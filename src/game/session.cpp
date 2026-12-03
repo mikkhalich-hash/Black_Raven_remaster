@@ -163,6 +163,7 @@ void GameSession::update() {
         for (int sid : sim_.soundEvents) sound_.play(sid);
         applyNewBuildings(sim_, content_);
         applyDestroyedBuildings(sim_, content_);
+        applyFelledTrees(sim_, content_);
         for (const std::string& ev : sim_.events) std::printf("%s\n", ev.c_str());
         sim_.events.clear();
         accumulator_ -= kStep;
@@ -219,6 +220,15 @@ void GameSession::render() {
     }
     drawBuildPreview(ren_, buildPreview_, cam_, map_);
 
+    if (gApp.pendingOrder > 0 && hudFontOk_) {
+        const char* hint = gApp.pendingOrder == 1
+                               ? "Идти: ЛКМ по точке, ПКМ отмена"
+                               : (gApp.pendingOrder == 2
+                                      ? "Атака: ЛКМ по цели, ПКМ отмена"
+                                      : "Ремонт: ЛКМ по своему зданию, ПКМ отмена");
+        hudFont_.draw(ren_, 12.0f, 12.0f, 1, hint,
+                      SDL_Color{150, 255, 170, 255});
+    }
     if (gApp.pendingRepair && hudFontOk_) {
         hudFont_.draw(ren_, 12.0f, 12.0f, 1,
                       "Ремонт: ЛКМ по своему зданию, ПКМ отмена",

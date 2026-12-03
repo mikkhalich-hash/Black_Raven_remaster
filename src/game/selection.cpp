@@ -121,6 +121,12 @@ std::vector<int> unitGroupBadges(const br::SimState& sim) {
 }
 
 void boxBegin(float x, float y) {
+    if (gApp.pendingOrder > 0 || gApp.pendingSpell >= 0 ||
+        gApp.debugPlace != 0) {
+        gApp.boxActive = false;
+        gApp.boxDragging = false;
+        return;
+    }
     gApp.boxActive = true;
     gApp.boxDragging = false;
     gApp.boxX0 = x;
@@ -130,7 +136,11 @@ void boxBegin(float x, float y) {
 }
 
 void boxMove(float x, float y) {
-    if (!gApp.boxActive) return;
+    if (!gApp.boxActive || gApp.pendingOrder > 0 || gApp.pendingSpell >= 0) {
+        gApp.boxActive = false;
+        gApp.boxDragging = false;
+        return;
+    }
     gApp.boxX1 = x;
     gApp.boxY1 = y;
     const float dx = gApp.boxX1 - gApp.boxX0;

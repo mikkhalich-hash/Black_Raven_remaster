@@ -266,6 +266,24 @@ void updateHarvest(SimState& state, const Content& content) {
 
         // Фаза 0: дойти до источника.
         if (u.harvestPhase == 0) {
+            // Дерево могло быть срублено другим рабочим — ищем соседнее.
+            if (!u.harvestMine &&
+                !isForestTile(content, content.map, u.harvestX, u.harvestY)) {
+                int nx = -1;
+                int ny = -1;
+                if (findNearestSource(content, u.x / kCellUnits,
+                                      u.y / kCellUnits, 24, false, &nx, &ny)) {
+                    u.harvestX = nx;
+                    u.harvestY = ny;
+                    moveOrderInternal(state, u.id, nx, ny, true);
+                } else {
+                    u.harvestX = -1;
+                    u.harvestY = -1;
+                    u.harvestPhase = 0;
+                    u.action = UnitAction::Idle;
+                    continue;
+                }
+            }
             const int srcNeed = u.harvestMine ? 2 : 1;
             if (trace && (state.tick % 200) == 0)
                 std::printf("[добыча] %d: фаза 0 (%d,%d) -> (%d,%d) действие %d\n",
@@ -423,6 +441,22 @@ void updateHarvest(SimState& state, const Content& content) {
             dropCarryView(u);
 
             u.harvestPhase = 0;
+            // Дерево могло быть срублено, пока рабочий нёс груз.
+            if (!u.harvestMine &&
+                !isForestTile(content, content.map, u.harvestX, u.harvestY)) {
+                int nx = -1;
+                int ny = -1;
+                if (findNearestSource(content, u.x / kCellUnits,
+                                      u.y / kCellUnits, 24, false, &nx, &ny)) {
+                    u.harvestX = nx;
+                    u.harvestY = ny;
+                } else {
+                    u.harvestX = -1;
+                    u.harvestY = -1;
+                    u.action = UnitAction::Idle;
+                    continue;
+                }
+            }
             moveOrderInternal(state, u.id, u.harvestX, u.harvestY, true);
         }
     }

@@ -60,14 +60,15 @@ void moveToward(UnitState& u, int nx, int ny, int speedPixels, const PathGrid& g
     }
 }
 
-// Занята ли клетка живым юнитом другой стороны.
+// Занята ли клетка юнитом, через которого нельзя пройти.
 //
-// Логика: враги блокируют и маршрут, и шаг; свои — только остановку
-// (сквозь них проходить можно, встать в их клетку нельзя).
-bool enemyAt(const SimState& state, int x, int y, int owner, int ignoreId) {
+// Идущие союзники друг друга пропускают; стоящие/работающие союзники и любые
+// враги блокируют клетку. Спрятанные в шахте рабочие не занимают карту.
+bool blockingUnitAt(const SimState& state, int x, int y, int owner,
+                    int ignoreId) {
     for (const UnitState& u : state.units) {
-        if (!u.alive || u.id == ignoreId) continue;
-        if (u.owner == owner) continue;
+        if (!u.alive || u.inside || u.id == ignoreId) continue;
+        if (u.owner == owner && u.action == UnitAction::Move) continue;
         if (u.x / kCellUnits == x && u.y / kCellUnits == y) return true;
     }
     return false;
@@ -111,9 +112,11 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         // клетки не закрываем: сквозь своих проходить разрешено.
         PathGrid grid = state.grid;
         for (const UnitState& other : state.units) {
-            if (!other.alive || other.id == u.id) continue;
-            // Своих пропускаем только на ходу: стоящий юнит занимает клетку.
-            if (other.owner == u.owner && other.action == UnitAction::Move) continue;
+            if (!other.alive || other.inside || other.id == u.id) continue;
+            // Своих пропускаем только на ходу: стоящий/работающий занимает
+            // клетку и должен обходиться.
+            if (other.owner == u.owner && other.action == UnitAction::Move)
+                continue;
             const int ox = cellOf(other.x);
             const int oy = cellOf(other.y);
             if (ox < 0 || oy < 0 || ox >= grid.width || oy >= grid.height) continue;
@@ -278,13 +281,26 @@ void updateMovement(SimState& state, const Content& content) {
         const int cx = cellOf(u.x);
         const int cy = cellOf(u.y);
 
-        // Враг в клетке — шаг запрещён. Стоим и через 20 тиков
-        // пересчитываем маршрут: враг мог уйти.
-        if (enemyAt(state, nx, ny, u.owner, u.id)) {
-            if (++u.stuckTicks > 20) {
+        // В клетке впереди стоит/работает другой юнит (или враг) — шаг
+        // запрещён. Идущие союзники друг друга пропускают.
+        const bool enteringNewCell = (nx != cx || ny != cy);
+        if (enteringNewCell &&
+            blockingUnitAt(state, nx, ny, u.owner, u.id)) {
+            if (++u.stuckTicks > 15) {
                 u.stuckTicks = 0;
-                if (u.targetX >= 0 && u.targetY >= 0)
-                    orderMove(state, u.id, u.targetX, u.targetY);
+                if (u.targetX >= 0 && u.targetY >= 0) {
+                    const bool keep = (u.harvestX >= 0 || u.buildType >= 0 ||
+                                       u.repairBuildingId >= 0 ||
+                                       u.targetBuildingId >= 0);
+                    if (!moveOrderInternal(state, u.id, u.targetX, u.targetY,
+                                           keep)) {
+                        u.targetX = -1;
+                        u.targetY = -1;
+                        u.path.clear();
+                        u.pathIndex = 0;
+                        u.action = UnitAction::Idle;
+                    }
+                }
             }
             continue;
         }

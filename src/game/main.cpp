@@ -493,6 +493,7 @@ int main(int argc, char** argv) {
         br::stepSim(sim, content);
         applyNewBuildings(sim, content);
         applyDestroyedBuildings(sim, content);
+        applyFelledTrees(sim, content);
     }
     // Туман пересчитываем после прогрева: иначе на кадре (--shot) он
     // остаётся с нулевого тика, а юниты уже сдвинулись.

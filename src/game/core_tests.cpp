@@ -21,6 +21,7 @@
 #include "data/level_json.h"
 #include "game/state.h"
 #include "core/sim_ai.h"
+#include "render/world_view.h"
 #include "core/unit_menu.h"
 #include "ui/hud.h"
 
@@ -508,6 +509,8 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             }
         int buildingId = -1;
         int beforeHp = 0;
+        int bldCx = -1;
+        int bldCy = -1;
         for (BuildingState& b : sim.buildings) {
             const BuildingInfo* info = content.rules.building(b.type);
             if (!b.alive || b.owner != side || !info || info->key == "mine")
@@ -515,6 +518,8 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             b.hp = info->health / 2;
             beforeHp = b.hp;
             buildingId = b.id;
+            bldCx = b.cx;
+            bldCy = b.cy;
             break;
         }
         check("ремонт: есть рабочий и здание",
@@ -525,6 +530,12 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             sim.pools[std::size_t(side)].add(side, money, 1000);
             sim.pools[std::size_t(side)].add(side, wood, 1000);
             std::string why;
+            int hitCx = -1;
+            int hitCy = -1;
+            const bool centerHit = buildingCenterAt(content.map, bldCx, bldCy,
+                                                    &hitCx, &hitCy);
+            check("ремонт: клик по центру здания",
+                  centerHit && hitCx == bldCx && hitCy == bldCy);
             check("ремонт: приказ принят",
                   orderRepair(sim, content, workerId, buildingId, &why));
             for (int i = 0; i < 240; ++i) stepSim(sim, content);
@@ -799,6 +810,42 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             check("меню мага " + std::to_string(mageType) +
                       ": ровно 6 кнопок",
                   mBtns.size() == 6 && spellCount == 3 && !wrongSpell);
+        }
+    }
+
+    // 11. Срубленное дерево: тайл 6, клетка снова проходима.
+    {
+        int fx = -1;
+        int fy = -1;
+        for (int y = 1; y < content.map.height - 1 && fy < 0; ++y)
+            for (int x = 1; x < content.map.width - 1; ++x) {
+                const int v = content.map.tile(std::uint16_t(x),
+                                               std::uint16_t(y)) & 0x7F;
+                if (v >= 61 && v <= 63 && !content.tileRoles.forest.empty()) {
+                    bool forest = false;
+                    for (int t : content.tileRoles.forest)
+                        if (t == v) forest = true;
+                    if (!forest) continue;
+                } else if (v < 61 || v > 63) {
+                    continue;
+                }
+                fx = x;
+                fy = y;
+                break;
+            }
+        check("лес: найдена клетка", fx >= 0);
+        if (fx >= 0) {
+            check("лес: тайл пня есть в атласе",
+                  content.tileRects.byTile.size() > 6 &&
+                      content.tileRects.byTile[6].valid());
+            SimState sim = initSim(content, simSeed);
+            sim.felledTrees.push_back(FelledTree{fx, fy});
+            applyFelledTrees(sim, content);
+            check("лес: тайл заменён пнём",
+                  (content.map.tile(std::uint16_t(fx), std::uint16_t(fy)) &
+                   0x7F) == 6);
+            check("лес: клетка разблокирована",
+                  sim.grid.free(fx, fy));
         }
     }
 

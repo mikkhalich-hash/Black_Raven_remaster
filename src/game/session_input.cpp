@@ -169,7 +169,73 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
     int cy = 0;
     screenToCell(ev.button.x, ev.button.y, cam_, map_, cx, cy);
 
-    // Режим ремонта: ЛКМ выбирает своё повреждённое здание, ПКМ отменяет.
+    // Режим приказа из панели: ЛКМ выполняет его, ПКМ отменяет.
+    if (gApp.pendingOrder > 0) {
+        if (ev.button.button == keyCfg_.mouseOrder) {
+            gApp.pendingOrder = 0;
+            std::printf("приказ: отменено\n");
+            return;
+        }
+        if (ev.button.button == keyCfg_.mouseSelect) {
+            const int mode = gApp.pendingOrder;
+            gApp.pendingOrder = 0;
+            gApp.commandClick = true;
+            if (!ordersAllowed() || gApp.selection.empty()) return;
+            if (mode == 1) {
+                if (gApp.selection.size() == 1)
+                    br::orderMove(sim_, gApp.selection.front(), cx, cy);
+                else
+                    br::orderGroupMove(sim_, gApp.selection, cx, cy);
+                return;
+            }
+            if (mode == 2) {
+                const int foeId = unitUnderCursor(ev.button.x, ev.button.y,
+                                                  cam_, map_, sim_, enemySide_);
+                if (foeId >= 0) {
+                    for (int id : gApp.selection)
+                        br::orderAttack(sim_, id, foeId);
+                    return;
+                }
+                int bcx = cx;
+                int bcy = cy;
+                if (br::buildingCenterAt(map_, cx, cy, &bcx, &bcy)) {
+                    for (const br::BuildingState& b : sim_.buildings)
+                        if (b.alive && b.owner != playerSide_ &&
+                            b.cx == bcx && b.cy == bcy) {
+                            for (int id : gApp.selection)
+                                br::orderAttackBuilding(sim_, id, b.id);
+                            return;
+                        }
+                }
+                if (gApp.selection.size() == 1)
+                    br::orderMove(sim_, gApp.selection.front(), cx, cy);
+                else
+                    br::orderGroupMove(sim_, gApp.selection, cx, cy);
+                return;
+            }
+            if (mode == 3) {
+                int bcx = cx;
+                int bcy = cy;
+                if (br::buildingCenterAt(map_, cx, cy, &bcx, &bcy)) {
+                    for (const br::BuildingState& b : sim_.buildings)
+                        if (b.alive && b.owner == playerSide_ &&
+                            b.cx == bcx && b.cy == bcy) {
+                            int started = 0;
+                            for (int id : gApp.selection)
+                                if (br::orderRepair(sim_, content_, id, b.id))
+                                    ++started;
+                            std::printf(started > 0
+                                            ? "ремонт: приказ отдан\n"
+                                            : "ремонт: нельзя чинить это здание\n");
+                            break;
+                        }
+                }
+                return;
+            }
+        }
+    }
+
+    // Старый режим ремонта из кнопки/контекста.
     if (gApp.pendingRepair) {
         if (ev.button.button == keyCfg_.mouseOrder) {
             gApp.pendingRepair = false;
@@ -265,9 +331,11 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 int(ev.button.x), int(ev.button.y), cx, cy, tileNum);
 
     // ПКМ по кнопке найма отменяет последний заказ (или текущий с возвратом).
-    if (ev.button.button == keyCfg_.mouseOrder && gApp.pendingSpell >= 0) {
+    if (ev.button.button == keyCfg_.mouseOrder &&
+        (gApp.pendingSpell >= 0 || gApp.pendingOrder > 0)) {
         gApp.pendingSpell = -1;
-        std::printf("магия: отменено\n");
+        gApp.pendingOrder = 0;
+        std::printf("приказ: отменено\n");
         return;
     }
     if (ev.button.button == keyCfg_.mouseOrder) {
@@ -293,6 +361,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
     // Режим заклинания: ЛКМ выбирает цель и применяет магию.
     if (gApp.pendingSpell >= 0 && ev.button.button == keyCfg_.mouseSelect) {
         const br::SpellDef* sd = content_.spells.find(gApp.pendingSpell);
+        gApp.commandClick = true;
         if (!sd) {
             gApp.pendingSpell = -1;
         } else {
@@ -362,14 +431,23 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             } else if (cb.kind == CmdKind::Wall) {
                 std::printf("стена: пока не реализована\n");
             } else if (cb.kind == CmdKind::Move) {
-                std::printf("идти: правой кнопкой по месту\n");
+                gApp.pendingOrder = 1;
+                gApp.pendingRepair = false;
+                gApp.pendingSpell = -1;
+                buildPreview_ = BuildPreview{};
+                std::printf("идти: выберите точку\n");
             } else if (cb.kind == CmdKind::Repair) {
-                gApp.pendingRepair = true;
+                gApp.pendingOrder = 3;
+                gApp.pendingRepair = false;
                 gApp.pendingSpell = -1;
                 buildPreview_ = BuildPreview{};
                 std::printf("ремонт: выберите своё повреждённое здание\n");
             } else if (cb.kind == CmdKind::Attack) {
-                std::printf("атака: правой кнопкой по цели\n");
+                gApp.pendingOrder = 2;
+                gApp.pendingRepair = false;
+                gApp.pendingSpell = -1;
+                buildPreview_ = BuildPreview{};
+                std::printf("атака: выберите цель\n");
             } else if (cb.kind == CmdKind::Stop) {
                 for (int id : gApp.selection) br::orderStop(sim_, id);
                 std::printf("стой: приказ отдан\n");
@@ -377,6 +455,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 std::printf("щит: пассивная защита, уровень — в исследованиях\n");
             } else if (cb.kind == CmdKind::Spell) {
                 gApp.pendingSpell = cb.arg;
+                gApp.pendingOrder = 0;
                 std::printf("магия: выберите цель (%s)\n", cb.name.c_str());
             } else if (cb.kind == CmdKind::Harvest) {
                 if (!ordersAllowed()) { std::printf("миссия окончена\n"); return; }
@@ -562,12 +641,14 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
             // выбирал бы дом и его нельзя было бы сдвинуть с места.
             gApp.selectedBuilding = -1;
             gApp.selection.clear();
+            gApp.pendingOrder = 0;
             gApp.cmdPage = 0;
             gApp.selection.push_back(id);
             std::printf("выделен юнит %d\n", id);
         } else if (hitBuilding >= 0) {
             gApp.selectedBuilding = hitBuilding;
             gApp.selection.clear();
+            gApp.pendingOrder = 0;
             gApp.cmdPage = 0;
             buildPreview_ = BuildPreview{};   // выбор здания отменяет стройку
             const br::BuildingState* hb = nullptr;
@@ -578,6 +659,7 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
         } else {
             gApp.selectedBuilding = -1;
             gApp.selection.clear();
+            gApp.pendingOrder = 0;
             gApp.cmdPage = 0;
             std::printf("выделение снято\n");
         }
@@ -634,7 +716,11 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
 
     const SDL_Scancode sc = ev.key.scancode;
     if (keyCfg_.quit.matches(sc)) {
-        if (gApp.debugPlace != 0) {
+        if (gApp.pendingOrder > 0 || gApp.pendingSpell >= 0) {
+            gApp.pendingOrder = 0;
+            gApp.pendingSpell = -1;
+            std::printf("приказ: отменено\n");
+        } else if (gApp.debugPlace != 0) {
             gApp.debugPlace = 0;
             gApp.debugPlaceType = -1;
             std::printf("отладка: установка отменена\n");
