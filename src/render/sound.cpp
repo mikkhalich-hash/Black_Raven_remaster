@@ -1,0 +1,127 @@
+// render/sound — короткие звуковые эффекты: реализация.
+//
+// Подробное описание — в render/sound.h.
+#include "render/sound.h"
+
+#include <cstdio>
+
+namespace br {
+
+namespace {
+
+// Формат каналов: S16, стерео, 44100 (SDL сконвертирует под карту).
+constexpr int kFreq = 44100;
+constexpr int kChannels = 2;
+
+}  // namespace
+
+SoundPlayer::~SoundPlayer() { shutdown(); }
+
+bool SoundPlayer::init(int channels) {
+    shutdown();
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        std::printf("звук эффектов: SDL_InitSubSystem: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_AudioSpec spec{};
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = kChannels;
+    spec.freq = kFreq;
+    for (int i = 0; i < channels; ++i) {
+        SDL_AudioStream* s = SDL_OpenAudioDeviceStream(
+            SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        if (!s) break;
+        SDL_SetAudioStreamGain(s, float(volume_) / 100.0f);
+        channels_.push_back(Channel{s});
+    }
+    if (channels_.empty()) {
+        std::printf("звук эффектов: нет устройства вывода: %s\n", SDL_GetError());
+        return false;
+    }
+    return true;
+}
+
+bool SoundPlayer::load(const SoundData& data) {
+    clips_.clear();
+    int maxId = -1;
+    for (const SoundEffect& e : data.effects)
+        if (e.id > maxId) maxId = e.id;
+    if (maxId < 0) return false;
+    clips_.resize(std::size_t(maxId) + 1);
+
+    SDL_AudioSpec outSpec{};
+    outSpec.format = SDL_AUDIO_S16;
+    outSpec.channels = kChannels;
+    outSpec.freq = kFreq;
+
+    int loaded = 0;
+    for (const SoundEffect& e : data.effects) {
+        SDL_AudioSpec wavSpec{};
+        Uint8* wav = nullptr;
+        Uint32 wavLen = 0;
+        if (!SDL_LoadWAV(e.wav.c_str(), &wavSpec, &wav, &wavLen)) {
+            std::printf("звук эффектов: не прочитать %s\n", e.wav.c_str());
+            continue;
+        }
+        SDL_AudioStream* conv = SDL_CreateAudioStream(&wavSpec, &outSpec);
+        if (!conv) {
+            SDL_free(wav);
+            continue;
+        }
+        SDL_PutAudioStreamData(conv, wav, int(wavLen));
+        SDL_FlushAudioStream(conv);
+        const int avail = SDL_GetAudioStreamAvailable(conv);
+        Clip clip;
+        if (avail > 0) {
+            clip.data.resize(std::size_t(avail));
+            SDL_GetAudioStreamData(conv, clip.data.data(), avail);
+            ++loaded;
+        }
+        SDL_DestroyAudioStream(conv);
+        SDL_free(wav);
+        clips_[std::size_t(e.id)] = std::move(clip);
+    }
+    if (loaded > 0)
+        std::printf("звук эффектов: клипов %d\n", loaded);
+    return loaded > 0;
+}
+
+void SoundPlayer::play(int effectId) {
+    if (channels_.empty()) return;
+    if (effectId < 0 || std::size_t(effectId) >= clips_.size()) return;
+    const Clip& clip = clips_[std::size_t(effectId)];
+    if (clip.data.empty()) return;
+
+    // Свободный канал — тот, где очередь пуста; иначе перехватываем первый.
+    int ch = -1;
+    for (std::size_t i = 0; i < channels_.size(); ++i) {
+        if (SDL_GetAudioStreamQueued(channels_[i].stream) == 0) {
+            ch = int(i);
+            break;
+        }
+    }
+    if (ch < 0) ch = 0;
+    SDL_AudioStream* s = channels_[std::size_t(ch)].stream;
+    SDL_ClearAudioStream(s);
+    SDL_PutAudioStreamData(s, clip.data.data(), int(clip.data.size()));
+    SDL_ResumeAudioStreamDevice(s);
+}
+
+void SoundPlayer::setVolume(int percent) {
+    volume_ = SDL_clamp(percent, 0, 100);
+    for (Channel& c : channels_)
+        if (c.stream) SDL_SetAudioStreamGain(c.stream, float(volume_) / 100.0f);
+}
+
+void SoundPlayer::shutdown() {
+    for (Channel& c : channels_) {
+        if (c.stream) {
+            SDL_DestroyAudioStream(c.stream);
+            c.stream = nullptr;
+        }
+    }
+    channels_.clear();
+    clips_.clear();
+}
+
+}  // namespace br

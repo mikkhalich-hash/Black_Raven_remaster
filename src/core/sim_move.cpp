@@ -1,0 +1,314 @@
+// core/sim_move — движение, маршруты и оглядывание: реализация.
+//
+// Перенесено из core/sim.cpp без изменения поведения.
+//
+// Зависимости: core/sim_internal.h, core/sim.h, core/path.h.
+#include "core/sim_internal.h"
+
+#include <cstdlib>
+#include <utility>
+#include <vector>
+
+namespace br {
+
+namespace {
+
+// Приближает значение к цели на шаг, не перескакивая её.
+//
+// Вход: value — текущее; target — цель; step — шаг (больше нуля).
+// Выход: новое значение, не дальше цели.
+int approach(int value, int target, int step) {
+    if (value < target) return (target - value <= step) ? target : value + step;
+    if (value > target) return (value - target <= step) ? target : value - step;
+    return value;
+}
+
+// Двигает юнита к центру клетки (nx, ny).
+//
+// Логика: оси двигаются раздельно. Сначала пробуем шаг по X, потом по Y,
+// и каждый проверяем по сетке. Так юнит не застревает на диагональном
+// углу: если по диагонали мешает стена, он проскользит вдоль неё.
+//
+// Вход: u — юнит (меняется); nx, ny — клетка, к центру которой идём;
+//       speedPixels — сколько пикселей за тик; grid — проходимость.
+void moveToward(UnitState& u, int nx, int ny, int speedPixels, const PathGrid& grid) {
+    const int tx = cellCenter(nx);
+    const int ty = cellCenter(ny);
+    const int step = speedPixels * kSubPixel;
+
+    // Направление поставим после шага — по фактическому смещению.
+    // Раньше оно считалось от центра целевой клетки, и после прохода
+    // центра спрайт разворачивался назад: юнит «шёл спиной».
+    const int oldX = u.x;
+    const int oldY = u.y;
+
+    if (u.x != tx) {
+        const int nxp = approach(u.x, tx, step);
+        if (grid.free(cellOf(nxp), cellOf(u.y))) u.x = nxp;
+    }
+    if (u.y != ty) {
+        const int nyp = approach(u.y, ty, step);
+        if (grid.free(cellOf(u.x), cellOf(nyp))) u.y = nyp;
+    }
+
+    // Направление — по реальному смещению за тик. Если юнит не сдвинулся,
+    // смотрим туда же, куда и раньше.
+    if (u.x != oldX || u.y != oldY) {
+        u.direction = dirBetween(u.x - oldX, u.y - oldY);
+    } else {
+        ++u.stuckTicks;
+    }
+}
+
+// Занята ли клетка живым юнитом другой стороны.
+//
+// Логика: враги блокируют и маршрут, и шаг; свои — только остановку
+// (сквозь них проходить можно, встать в их клетку нельзя).
+bool enemyAt(const SimState& state, int x, int y, int owner, int ignoreId) {
+    for (const UnitState& u : state.units) {
+        if (!u.alive || u.id == ignoreId) continue;
+        if (u.owner == owner) continue;
+        if (u.x / kCellUnits == x && u.y / kCellUnits == y) return true;
+    }
+    return false;
+}
+
+// Занята ли клетка любым живым юнитом (для проверки остановки).
+bool unitAtCell(const SimState& state, int x, int y, int ignoreId) {
+    for (const UnitState& u : state.units) {
+        if (!u.alive || u.id == ignoreId) continue;
+        if (u.x / kCellUnits == x && u.y / kCellUnits == y) return true;
+    }
+    return false;
+}
+
+// Оглядывание стоящего юнита: шаг поворота и паузы (тиков при 50 Гц).
+// Медленно и с разбросом: шаг 40..70 тиков (0,8..1,4 с), пауза между
+// поворотами 150..450 тиков (3..9 с). Юнит выглядит осматривающимся,
+// а не дёргающимся.
+constexpr int kIdleStepMin = 40;     // минимум тиков на шаг поворота
+constexpr int kIdleStepMax = 70;     // максимум тиков на шаг
+constexpr int kIdlePauseMin = 150;   // ~3 с
+constexpr int kIdlePauseMax = 450;   // ~9 с
+
+}  // namespace
+
+// Приказ движения. keepHarvest=true используют добыча и охрана: шаг к
+// источнику или складу не должен отменять сам приказ добычи.
+bool moveOrderInternal(SimState& state, int unitId, int x, int y,
+                       bool keepHarvest) {
+    for (UnitState& u : state.units) {
+        if (u.id != unitId) continue;
+        if (!u.alive) return false;
+        // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
+        // указанной клетки и сам вернётся к лесу или к шахте.
+        if (!keepHarvest && u.harvestX >= 0) cancelHarvest(state, unitId);
+
+        const int sx = cellOf(u.x);
+        const int sy = cellOf(u.y);
+
+        // Маршрут считается по сетке, где клетки врагов закрыты. Свои
+        // клетки не закрываем: сквозь своих проходить разрешено.
+        PathGrid grid = state.grid;
+        for (const UnitState& other : state.units) {
+            if (!other.alive || other.id == u.id) continue;
+            // Своих пропускаем только на ходу: стоящий юнит занимает клетку.
+            if (other.owner == u.owner && other.action == UnitAction::Move) continue;
+            const int ox = cellOf(other.x);
+            const int oy = cellOf(other.y);
+            if (ox < 0 || oy < 0 || ox >= grid.width || oy >= grid.height) continue;
+            grid.blocked[std::size_t(oy) * std::size_t(grid.width) +
+                         std::size_t(ox)] = 1;
+        }
+
+        // Своя клетка всегда свободна для выхода: юнит должен покинуть её,
+        // даже если там же стоит другой юнит той же стороны. Иначе двое,
+        // вставшие на одну клетку (например, у одного дерева), блокируют
+        // друг другу точку отправления, и findPath сразу возвращает пустой
+        // маршрут — отряд «замирает» на месте.
+        grid.blocked[std::size_t(sy) * std::size_t(grid.width) +
+                     std::size_t(sx)] = 0;
+
+        std::vector<int> path = findPath(grid, sx, sy, x, y);
+
+        // Пути нет: как в оригинале, идём к ближайшей доступной клетке
+        // вокруг цели. Перебираем кольцами от радиуса 1 до 6.
+        if (path.empty()) {
+            int bestX = -1;
+            int bestY = -1;
+            for (int r = 1; r <= 6 && bestX < 0; ++r) {
+                for (int dy = -r; dy <= r && bestX < 0; ++dy) {
+                    for (int dx = -r; dx <= r; ++dx) {
+                        if (std::abs(dx) != r && std::abs(dy) != r) continue;
+                        const int nx = x + dx;
+                        const int ny = y + dy;
+                        if (!grid.free(nx, ny)) continue;
+                        std::vector<int> alt = findPath(grid, sx, sy, nx, ny);
+                        if (alt.empty()) continue;
+                        bestX = nx;
+                        bestY = ny;
+                        path = std::move(alt);
+                        break;
+                    }
+                }
+            }
+            if (bestX < 0) return false;   // рядом тоже некуда
+            u.targetX = bestX;
+            u.targetY = bestY;
+        } else {
+            u.targetX = x;
+            u.targetY = y;
+        }
+
+        u.path = std::move(path);
+        u.pathIndex = 0;
+        u.action = UnitAction::Move;
+        u.stuckTicks = 0;
+        return true;
+    }
+    return false;
+}
+
+// Публичный приказ движения: отменяет добычу (см. moveOrderInternal).
+bool orderMove(SimState& state, int unitId, int x, int y) {
+    return moveOrderInternal(state, unitId, x, y, false);
+}
+
+// 1.5. Оглядывание: стоящий юнит медленно поворачивается.
+//
+// Логика:
+//   * занятый юнит (идёт, бьёт, оживляет) оглядывание сбрасывает;
+//   * серия из 1..3 шагов: каждый шаг — поворот на одно направление,
+//     случайно влево или вправо, чтобы не было постоянного вращения
+//     в одну сторону;
+//   * шаг делается раз в 40..70 тиков (0,8..1,4 с) — медленно;
+//   * после серии пауза 150..450 тиков (3..9 с) и новая серия.
+//
+// Позиция не меняется: правится только direction, поэтому занятость
+// клетки и маршрут не затрагиваются.
+void updateIdleLook(SimState& state) {
+    for (UnitState& u : state.units) {
+        if (!u.alive) continue;
+
+        const bool busy = (u.action != UnitAction::Idle) || (u.targetId >= 0) ||
+                          (u.raiseTargetId >= 0);
+        if (busy) {
+            u.idleStepsLeft = 0;
+            u.idlePause = 0;
+            u.idleStep = 0;
+            continue;
+        }
+
+        if (u.idleStepsLeft > 0) {
+            if (++u.idleStep < u.idleStepDelay) continue;
+            u.idleStep = 0;
+            u.idleStepDelay = kIdleStepMin +
+                              randomBelow(state, kIdleStepMax - kIdleStepMin + 1);
+
+            // Случайно в одну или другую сторону: постоянного вращения нет.
+            const bool plus = (randomBelow(state, 2) == 0);
+            u.direction = plus ? (u.direction + 1) % 8
+                               : (u.direction + 7) % 8;
+
+            --u.idleStepsLeft;
+            if (u.idleStepsLeft == 0)
+                u.idlePause = kIdlePauseMin +
+                              randomBelow(state, kIdlePauseMax - kIdlePauseMin + 1);
+            continue;
+        }
+
+        if (u.idlePause > 0) {
+            --u.idlePause;
+            continue;
+        }
+
+        // Новая серия поворотов.
+        u.idleStepsLeft = 1 + randomBelow(state, 3);   // 1..3 шага
+        u.idleStep = 0;
+        u.idleStepDelay = kIdleStepMin +
+                          randomBelow(state, kIdleStepMax - kIdleStepMin + 1);
+    }
+}
+
+// 2–3. Приказы и движение по запомненному маршруту.
+void updateMovement(SimState& state, const Content& content) {
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.action != UnitAction::Move) continue;
+
+        // Маршрут кончился — приказ выполнен.
+        if (u.path.empty() || std::size_t(u.pathIndex) >= u.path.size()) {
+            // Вставать в занятую клетку нельзя: если место занято, ищем
+            // свободного соседа и идём туда.
+            if (u.targetX >= 0 && u.targetY >= 0 &&
+                unitAtCell(state, u.targetX, u.targetY, u.id)) {
+                int bestX = -1;
+                int bestY = -1;
+                int bestDist = 1 << 30;
+                for (int d = 0; d < kDirCount; ++d) {
+                    const int ax = u.targetX + dirDx(d);
+                    const int ay = u.targetY + dirDy(d);
+                    if (!state.grid.free(ax, ay)) continue;
+                    if (unitAtCell(state, ax, ay, u.id)) continue;
+                    const int dist = std::abs(ax - cellOf(u.x)) +
+                                     std::abs(ay - cellOf(u.y));
+                    if (dist < bestDist) { bestDist = dist; bestX = ax; bestY = ay; }
+                }
+                if (bestX >= 0) {
+                    orderMove(state, u.id, bestX, bestY);
+                    continue;
+                }
+            }
+            if (u.targetX >= 0 && u.targetY >= 0 &&
+                state.grid.free(u.targetX, u.targetY)) {
+                u.x = cellCenter(u.targetX);
+                u.y = cellCenter(u.targetY);
+            }
+            u.targetX = -1;
+            u.targetY = -1;
+            u.path.clear();
+            u.pathIndex = 0;
+            u.action = UnitAction::Idle;
+            continue;
+        }
+
+        const int nextCellIdx = u.path[std::size_t(u.pathIndex)];
+        const int nx = state.grid.unpackX(nextCellIdx);
+        const int ny = state.grid.unpackY(nextCellIdx);
+
+        const int cx = cellOf(u.x);
+        const int cy = cellOf(u.y);
+
+        // Враг в клетке — шаг запрещён. Стоим и через 20 тиков
+        // пересчитываем маршрут: враг мог уйти.
+        if (enemyAt(state, nx, ny, u.owner, u.id)) {
+            if (++u.stuckTicks > 20) {
+                u.stuckTicks = 0;
+                if (u.targetX >= 0 && u.targetY >= 0)
+                    orderMove(state, u.id, u.targetX, u.targetY);
+            }
+            continue;
+        }
+        if (cx == nx && cy == ny) {
+            ++u.pathIndex;
+            continue;
+        }
+
+        const int before = u.x + u.y;
+        moveToward(u, nx, ny, effectiveSpeed(state, content, u), state.grid);
+        if (u.x + u.y == before) {
+            // Не сдвинулись: считаем залипание и через 50 тиков бросаем.
+            if (++u.stuckTicks > 50) {
+                u.targetX = -1;
+                u.targetY = -1;
+                u.path.clear();
+                u.pathIndex = 0;
+                u.action = UnitAction::Idle;
+                u.stuckTicks = 0;
+            }
+        } else {
+            u.stuckTicks = 0;
+        }
+    }
+}
+
+}  // namespace br

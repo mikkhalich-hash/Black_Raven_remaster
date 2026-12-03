@@ -1,0 +1,2671 @@
+{
+ "version": 1,
+ "tile": 16,
+ "note": "rect — координаты в PNG; русский текст только в comment",
+ "sets": {
+  "w1land": {
+   "atlas": "art/objects/w1land.png",
+   "source": "W1LAND.bmp",
+   "objects": [
+    {
+     "id": "bridge_horizontal",
+     "category": "landscape",
+     "comment": "Горизонтальный мост",
+     "rect": [
+      0,
+      0,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "bridge_vertical",
+     "category": "landscape",
+     "comment": "Вертикальный мост",
+     "rect": [
+      64,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "pine_tree",
+     "category": "landscape",
+     "comment": "Хвойное дерево",
+     "rect": [
+      112,
+      0,
+      16,
+      48
+     ],
+     "size_tiles": [
+      1,
+      3
+     ]
+    },
+    {
+     "id": "ground_details",
+     "category": "landscape",
+     "comment": "Элементы рельефа",
+     "rect": [
+      128,
+      0,
+      32,
+      48
+     ],
+     "size_tiles": [
+      2,
+      3
+     ]
+    },
+    {
+     "id": "shore_rocks",
+     "category": "landscape",
+     "comment": "Берег и скалы",
+     "rect": [
+      160,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "whirlpool",
+     "category": "landscape",
+     "comment": "Водоворот",
+     "rect": [
+      208,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "bush",
+     "category": "landscape",
+     "comment": "Куст",
+     "rect": [
+      0,
+      48,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v1",
+     "category": "landscape",
+     "comment": "Частокол 1",
+     "rect": [
+      48,
+      48,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v2",
+     "category": "landscape",
+     "comment": "Частокол 2",
+     "rect": [
+      112,
+      48,
+      64,
+      32
+     ],
+     "size_tiles": [
+      4,
+      2
+     ]
+    },
+    {
+     "id": "water_rapids",
+     "category": "landscape",
+     "comment": "Пороги",
+     "rect": [
+      176,
+      48,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_ripples",
+     "category": "landscape",
+     "comment": "Рябь",
+     "rect": [
+      0,
+      160,
+      48,
+      16
+     ],
+     "size_tiles": [
+      3,
+      1
+     ]
+    },
+    {
+     "id": "water_flow1",
+     "category": "landscape",
+     "comment": "Течение 1",
+     "rect": [
+      48,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow2",
+     "category": "landscape",
+     "comment": "Течение 2",
+     "rect": [
+      80,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow3",
+     "category": "landscape",
+     "comment": "Течение 3",
+     "rect": [
+      112,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "farm_house",
+     "category": "building",
+     "comment": "Ферма, дом с красной крышей",
+     "rect": [
+      0,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "storehouse",
+     "category": "building",
+     "comment": "Склад, жёлтая крыша и бочки",
+     "rect": [
+      48,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "barracks",
+     "category": "building",
+     "comment": "Казарма, зелёная крыша",
+     "rect": [
+      96,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "castle",
+     "category": "building",
+     "comment": "Замок с четырьмя башнями",
+     "rect": [
+      144,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "small_house",
+     "category": "building",
+     "comment": "Маленький домик",
+     "rect": [
+      192,
+      192,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "round_hut",
+     "category": "building",
+     "comment": "Круглая хижина-купол",
+     "rect": [
+      224,
+      192,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "watchtower",
+     "category": "building",
+     "comment": "Круглая каменная башня",
+     "rect": [
+      0,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "blacksmith",
+     "category": "building",
+     "comment": "Кузня с трубой",
+     "rect": [
+      48,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "church",
+     "category": "building",
+     "comment": "Белый храм",
+     "rect": [
+      96,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "magic_tree",
+     "category": "building",
+     "comment": "Жёлтое дерево-купол",
+     "rect": [
+      144,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "raven_shrine",
+     "category": "building",
+     "comment": "Святилище ворона",
+     "rect": [
+      192,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "skull_lair",
+     "category": "building",
+     "comment": "Логово-череп",
+     "rect": [
+      0,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "red_tower",
+     "category": "building",
+     "comment": "Красная башня",
+     "rect": [
+      48,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "citadel",
+     "category": "building",
+     "comment": "Каменная цитадель",
+     "rect": [
+      96,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "brown_dome",
+     "category": "building",
+     "comment": "Коричневый купол",
+     "rect": [
+      144,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "cone_towers",
+     "category": "building",
+     "comment": "Конусные башни",
+     "rect": [
+      192,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "granaries",
+     "category": "building",
+     "comment": "Амбары",
+     "rect": [
+      0,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "smelters",
+     "category": "building",
+     "comment": "Плавильни",
+     "rect": [
+      48,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "sun_temple",
+     "category": "building",
+     "comment": "Храм солнца",
+     "rect": [
+      96,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_farm",
+     "category": "construction",
+     "comment": "Стройка фермы",
+     "rect": [
+      0,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_storehouse",
+     "category": "construction",
+     "comment": "Стройка склада",
+     "rect": [
+      48,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_barracks",
+     "category": "construction",
+     "comment": "Стройка казармы",
+     "rect": [
+      96,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_castle",
+     "category": "construction",
+     "comment": "Стройка замка",
+     "rect": [
+      144,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_small_house",
+     "category": "construction",
+     "comment": "Стройка домика",
+     "rect": [
+      192,
+      384,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_round_hut",
+     "category": "construction",
+     "comment": "Стройка хижины",
+     "rect": [
+      224,
+      384,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_watchtower",
+     "category": "construction",
+     "comment": "Стройка башни",
+     "rect": [
+      0,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_blacksmith",
+     "category": "construction",
+     "comment": "Стройка кузни",
+     "rect": [
+      48,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_church",
+     "category": "construction",
+     "comment": "Стройка церкви",
+     "rect": [
+      96,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_magic_tree",
+     "category": "construction",
+     "comment": "Стройка дерева",
+     "rect": [
+      144,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_raven_shrine",
+     "category": "construction",
+     "comment": "Стройка святилища",
+     "rect": [
+      192,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_skull_lair",
+     "category": "construction",
+     "comment": "Стройка логова",
+     "rect": [
+      0,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_red_tower",
+     "category": "construction",
+     "comment": "Стройка башни",
+     "rect": [
+      48,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_citadel",
+     "category": "construction",
+     "comment": "Стройка цитадели",
+     "rect": [
+      96,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_brown_dome",
+     "category": "construction",
+     "comment": "Стройка купола",
+     "rect": [
+      144,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_cone_towers",
+     "category": "construction",
+     "comment": "Стройка башен",
+     "rect": [
+      192,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_granaries",
+     "category": "construction",
+     "comment": "Стройка амбаров",
+     "rect": [
+      0,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_smelters",
+     "category": "construction",
+     "comment": "Стройка плавилен",
+     "rect": [
+      48,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_sun_temple",
+     "category": "construction",
+     "comment": "Стройка храма",
+     "rect": [
+      96,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_materials_v1",
+     "category": "construction",
+     "comment": "Стройматериалы, брёвна",
+     "rect": [
+      144,
+      528,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_materials_v2",
+     "category": "construction",
+     "comment": "Стройматериалы, колышки",
+     "rect": [
+      176,
+      528,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    }
+   ]
+  },
+  "w2land": {
+   "atlas": "art/objects/w2land.png",
+   "source": "W2LAND.bmp",
+   "objects": [
+    {
+     "id": "bridge_horizontal",
+     "category": "landscape",
+     "comment": "Горизонтальный мост",
+     "rect": [
+      0,
+      0,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "bridge_vertical",
+     "category": "landscape",
+     "comment": "Вертикальный мост",
+     "rect": [
+      64,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "pine_tree",
+     "category": "landscape",
+     "comment": "Хвойное дерево",
+     "rect": [
+      112,
+      0,
+      16,
+      48
+     ],
+     "size_tiles": [
+      1,
+      3
+     ]
+    },
+    {
+     "id": "ground_details",
+     "category": "landscape",
+     "comment": "Элементы рельефа",
+     "rect": [
+      128,
+      0,
+      32,
+      48
+     ],
+     "size_tiles": [
+      2,
+      3
+     ]
+    },
+    {
+     "id": "shore_rocks",
+     "category": "landscape",
+     "comment": "Берег и скалы",
+     "rect": [
+      160,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "whirlpool",
+     "category": "landscape",
+     "comment": "Водоворот",
+     "rect": [
+      208,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "bush",
+     "category": "landscape",
+     "comment": "Куст",
+     "rect": [
+      0,
+      48,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v1",
+     "category": "landscape",
+     "comment": "Частокол 1",
+     "rect": [
+      48,
+      48,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v2",
+     "category": "landscape",
+     "comment": "Частокол 2",
+     "rect": [
+      112,
+      48,
+      64,
+      32
+     ],
+     "size_tiles": [
+      4,
+      2
+     ]
+    },
+    {
+     "id": "water_rapids",
+     "category": "landscape",
+     "comment": "Пороги",
+     "rect": [
+      176,
+      48,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_ripples",
+     "category": "landscape",
+     "comment": "Рябь",
+     "rect": [
+      0,
+      160,
+      48,
+      16
+     ],
+     "size_tiles": [
+      3,
+      1
+     ]
+    },
+    {
+     "id": "water_flow1",
+     "category": "landscape",
+     "comment": "Течение 1",
+     "rect": [
+      48,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow2",
+     "category": "landscape",
+     "comment": "Течение 2",
+     "rect": [
+      80,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow3",
+     "category": "landscape",
+     "comment": "Течение 3",
+     "rect": [
+      112,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "farm_house",
+     "category": "building",
+     "comment": "Ферма, дом с красной крышей",
+     "rect": [
+      0,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "storehouse",
+     "category": "building",
+     "comment": "Склад, жёлтая крыша и бочки",
+     "rect": [
+      48,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "barracks",
+     "category": "building",
+     "comment": "Казарма, зелёная крыша",
+     "rect": [
+      96,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "castle",
+     "category": "building",
+     "comment": "Замок с четырьмя башнями",
+     "rect": [
+      144,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "small_house",
+     "category": "building",
+     "comment": "Маленький домик",
+     "rect": [
+      192,
+      192,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "round_hut",
+     "category": "building",
+     "comment": "Круглая хижина-купол",
+     "rect": [
+      224,
+      192,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "watchtower",
+     "category": "building",
+     "comment": "Круглая каменная башня",
+     "rect": [
+      0,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "blacksmith",
+     "category": "building",
+     "comment": "Кузня с трубой",
+     "rect": [
+      48,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "church",
+     "category": "building",
+     "comment": "Белый храм",
+     "rect": [
+      96,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "magic_tree",
+     "category": "building",
+     "comment": "Жёлтое дерево-купол",
+     "rect": [
+      144,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "raven_shrine",
+     "category": "building",
+     "comment": "Святилище ворона",
+     "rect": [
+      192,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "skull_lair",
+     "category": "building",
+     "comment": "Логово-череп",
+     "rect": [
+      0,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "red_tower",
+     "category": "building",
+     "comment": "Красная башня",
+     "rect": [
+      48,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "citadel",
+     "category": "building",
+     "comment": "Каменная цитадель",
+     "rect": [
+      96,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "brown_dome",
+     "category": "building",
+     "comment": "Коричневый купол",
+     "rect": [
+      144,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "cone_towers",
+     "category": "building",
+     "comment": "Конусные башни",
+     "rect": [
+      192,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "granaries",
+     "category": "building",
+     "comment": "Амбары",
+     "rect": [
+      0,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "smelters",
+     "category": "building",
+     "comment": "Плавильни",
+     "rect": [
+      48,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "sun_temple",
+     "category": "building",
+     "comment": "Храм солнца",
+     "rect": [
+      96,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_farm",
+     "category": "construction",
+     "comment": "Стройка фермы",
+     "rect": [
+      0,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_storehouse",
+     "category": "construction",
+     "comment": "Стройка склада",
+     "rect": [
+      48,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_barracks",
+     "category": "construction",
+     "comment": "Стройка казармы",
+     "rect": [
+      96,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_castle",
+     "category": "construction",
+     "comment": "Стройка замка",
+     "rect": [
+      144,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_small_house",
+     "category": "construction",
+     "comment": "Стройка домика",
+     "rect": [
+      192,
+      384,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_round_hut",
+     "category": "construction",
+     "comment": "Стройка хижины",
+     "rect": [
+      224,
+      384,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_watchtower",
+     "category": "construction",
+     "comment": "Стройка башни",
+     "rect": [
+      0,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_blacksmith",
+     "category": "construction",
+     "comment": "Стройка кузни",
+     "rect": [
+      48,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_church",
+     "category": "construction",
+     "comment": "Стройка церкви",
+     "rect": [
+      96,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_magic_tree",
+     "category": "construction",
+     "comment": "Стройка дерева",
+     "rect": [
+      144,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_raven_shrine",
+     "category": "construction",
+     "comment": "Стройка святилища",
+     "rect": [
+      192,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_skull_lair",
+     "category": "construction",
+     "comment": "Стройка логова",
+     "rect": [
+      0,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_red_tower",
+     "category": "construction",
+     "comment": "Стройка башни",
+     "rect": [
+      48,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_citadel",
+     "category": "construction",
+     "comment": "Стройка цитадели",
+     "rect": [
+      96,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_brown_dome",
+     "category": "construction",
+     "comment": "Стройка купола",
+     "rect": [
+      144,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_cone_towers",
+     "category": "construction",
+     "comment": "Стройка башен",
+     "rect": [
+      192,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_granaries",
+     "category": "construction",
+     "comment": "Стройка амбаров",
+     "rect": [
+      0,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_smelters",
+     "category": "construction",
+     "comment": "Стройка плавилен",
+     "rect": [
+      48,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_sun_temple",
+     "category": "construction",
+     "comment": "Стройка храма",
+     "rect": [
+      96,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_materials_v1",
+     "category": "construction",
+     "comment": "Стройматериалы, брёвна",
+     "rect": [
+      144,
+      528,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_materials_v2",
+     "category": "construction",
+     "comment": "Стройматериалы, колышки",
+     "rect": [
+      176,
+      528,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    }
+   ]
+  },
+  "w3land": {
+   "atlas": "art/objects/w3land.png",
+   "source": "W3LAND.bmp",
+   "objects": [
+    {
+     "id": "bridge_horizontal",
+     "category": "landscape",
+     "comment": "Горизонтальный мост",
+     "rect": [
+      0,
+      0,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "bridge_vertical",
+     "category": "landscape",
+     "comment": "Вертикальный мост",
+     "rect": [
+      64,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "pine_tree",
+     "category": "landscape",
+     "comment": "Хвойное дерево",
+     "rect": [
+      112,
+      0,
+      16,
+      48
+     ],
+     "size_tiles": [
+      1,
+      3
+     ]
+    },
+    {
+     "id": "ground_details",
+     "category": "landscape",
+     "comment": "Элементы рельефа",
+     "rect": [
+      128,
+      0,
+      32,
+      48
+     ],
+     "size_tiles": [
+      2,
+      3
+     ]
+    },
+    {
+     "id": "shore_rocks",
+     "category": "landscape",
+     "comment": "Берег и скалы",
+     "rect": [
+      160,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "whirlpool",
+     "category": "landscape",
+     "comment": "Водоворот",
+     "rect": [
+      208,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "bush",
+     "category": "landscape",
+     "comment": "Куст",
+     "rect": [
+      0,
+      48,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v1",
+     "category": "landscape",
+     "comment": "Частокол 1",
+     "rect": [
+      48,
+      48,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v2",
+     "category": "landscape",
+     "comment": "Частокол 2",
+     "rect": [
+      112,
+      48,
+      64,
+      32
+     ],
+     "size_tiles": [
+      4,
+      2
+     ]
+    },
+    {
+     "id": "water_rapids",
+     "category": "landscape",
+     "comment": "Пороги",
+     "rect": [
+      176,
+      48,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_ripples",
+     "category": "landscape",
+     "comment": "Рябь",
+     "rect": [
+      0,
+      160,
+      48,
+      16
+     ],
+     "size_tiles": [
+      3,
+      1
+     ]
+    },
+    {
+     "id": "water_flow1",
+     "category": "landscape",
+     "comment": "Течение 1",
+     "rect": [
+      48,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow2",
+     "category": "landscape",
+     "comment": "Течение 2",
+     "rect": [
+      80,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow3",
+     "category": "landscape",
+     "comment": "Течение 3",
+     "rect": [
+      112,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    }
+   ]
+  },
+  "w4land": {
+   "atlas": "art/objects/w4land.png",
+   "source": "W4LAND.bmp",
+   "objects": [
+    {
+     "id": "bridge_horizontal",
+     "category": "landscape",
+     "comment": "Горизонтальный мост",
+     "rect": [
+      0,
+      0,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "bridge_vertical",
+     "category": "landscape",
+     "comment": "Вертикальный мост",
+     "rect": [
+      64,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "pine_tree",
+     "category": "landscape",
+     "comment": "Хвойное дерево",
+     "rect": [
+      112,
+      0,
+      16,
+      48
+     ],
+     "size_tiles": [
+      1,
+      3
+     ]
+    },
+    {
+     "id": "ground_details",
+     "category": "landscape",
+     "comment": "Элементы рельефа",
+     "rect": [
+      128,
+      0,
+      32,
+      48
+     ],
+     "size_tiles": [
+      2,
+      3
+     ]
+    },
+    {
+     "id": "shore_rocks",
+     "category": "landscape",
+     "comment": "Берег и скалы",
+     "rect": [
+      160,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "whirlpool",
+     "category": "landscape",
+     "comment": "Водоворот",
+     "rect": [
+      208,
+      0,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "bush",
+     "category": "landscape",
+     "comment": "Куст",
+     "rect": [
+      0,
+      48,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v1",
+     "category": "landscape",
+     "comment": "Частокол 1",
+     "rect": [
+      48,
+      48,
+      64,
+      48
+     ],
+     "size_tiles": [
+      4,
+      3
+     ]
+    },
+    {
+     "id": "palisade_v2",
+     "category": "landscape",
+     "comment": "Частокол 2",
+     "rect": [
+      112,
+      48,
+      64,
+      32
+     ],
+     "size_tiles": [
+      4,
+      2
+     ]
+    },
+    {
+     "id": "water_rapids",
+     "category": "landscape",
+     "comment": "Пороги",
+     "rect": [
+      176,
+      48,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_ripples",
+     "category": "landscape",
+     "comment": "Рябь",
+     "rect": [
+      0,
+      160,
+      48,
+      16
+     ],
+     "size_tiles": [
+      3,
+      1
+     ]
+    },
+    {
+     "id": "water_flow1",
+     "category": "landscape",
+     "comment": "Течение 1",
+     "rect": [
+      48,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow2",
+     "category": "landscape",
+     "comment": "Течение 2",
+     "rect": [
+      80,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "water_flow3",
+     "category": "landscape",
+     "comment": "Течение 3",
+     "rect": [
+      112,
+      144,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "farm_house",
+     "category": "building",
+     "comment": "Ферма, дом с красной крышей",
+     "rect": [
+      0,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "storehouse",
+     "category": "building",
+     "comment": "Склад, жёлтая крыша и бочки",
+     "rect": [
+      48,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "barracks",
+     "category": "building",
+     "comment": "Казарма, зелёная крыша",
+     "rect": [
+      96,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "castle",
+     "category": "building",
+     "comment": "Замок с четырьмя башнями",
+     "rect": [
+      144,
+      192,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "small_house",
+     "category": "building",
+     "comment": "Маленький домик",
+     "rect": [
+      192,
+      192,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "round_hut",
+     "category": "building",
+     "comment": "Круглая хижина-купол",
+     "rect": [
+      224,
+      192,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "watchtower",
+     "category": "building",
+     "comment": "Круглая каменная башня",
+     "rect": [
+      0,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "blacksmith",
+     "category": "building",
+     "comment": "Кузня с трубой",
+     "rect": [
+      48,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "church",
+     "category": "building",
+     "comment": "Белый храм",
+     "rect": [
+      96,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "magic_tree",
+     "category": "building",
+     "comment": "Жёлтое дерево-купол",
+     "rect": [
+      144,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "raven_shrine",
+     "category": "building",
+     "comment": "Святилище ворона",
+     "rect": [
+      192,
+      240,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "skull_lair",
+     "category": "building",
+     "comment": "Логово-череп",
+     "rect": [
+      0,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "red_tower",
+     "category": "building",
+     "comment": "Красная башня",
+     "rect": [
+      48,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "citadel",
+     "category": "building",
+     "comment": "Каменная цитадель",
+     "rect": [
+      96,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "brown_dome",
+     "category": "building",
+     "comment": "Коричневый купол",
+     "rect": [
+      144,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "cone_towers",
+     "category": "building",
+     "comment": "Конусные башни",
+     "rect": [
+      192,
+      288,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "granaries",
+     "category": "building",
+     "comment": "Амбары",
+     "rect": [
+      0,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "smelters",
+     "category": "building",
+     "comment": "Плавильни",
+     "rect": [
+      48,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "sun_temple",
+     "category": "building",
+     "comment": "Храм солнца",
+     "rect": [
+      96,
+      336,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_farm",
+     "category": "construction",
+     "comment": "Стройка фермы",
+     "rect": [
+      0,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_storehouse",
+     "category": "construction",
+     "comment": "Стройка склада",
+     "rect": [
+      48,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_barracks",
+     "category": "construction",
+     "comment": "Стройка казармы",
+     "rect": [
+      96,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_castle",
+     "category": "construction",
+     "comment": "Стройка замка",
+     "rect": [
+      144,
+      384,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_small_house",
+     "category": "construction",
+     "comment": "Стройка домика",
+     "rect": [
+      192,
+      384,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_round_hut",
+     "category": "construction",
+     "comment": "Стройка хижины",
+     "rect": [
+      224,
+      384,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_watchtower",
+     "category": "construction",
+     "comment": "Стройка башни",
+     "rect": [
+      0,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_blacksmith",
+     "category": "construction",
+     "comment": "Стройка кузни",
+     "rect": [
+      48,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_church",
+     "category": "construction",
+     "comment": "Стройка церкви",
+     "rect": [
+      96,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_magic_tree",
+     "category": "construction",
+     "comment": "Стройка дерева",
+     "rect": [
+      144,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_raven_shrine",
+     "category": "construction",
+     "comment": "Стройка святилища",
+     "rect": [
+      192,
+      432,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_skull_lair",
+     "category": "construction",
+     "comment": "Стройка логова",
+     "rect": [
+      0,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_red_tower",
+     "category": "construction",
+     "comment": "Стройка башни",
+     "rect": [
+      48,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_citadel",
+     "category": "construction",
+     "comment": "Стройка цитадели",
+     "rect": [
+      96,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_brown_dome",
+     "category": "construction",
+     "comment": "Стройка купола",
+     "rect": [
+      144,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_cone_towers",
+     "category": "construction",
+     "comment": "Стройка башен",
+     "rect": [
+      192,
+      480,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_granaries",
+     "category": "construction",
+     "comment": "Стройка амбаров",
+     "rect": [
+      0,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_smelters",
+     "category": "construction",
+     "comment": "Стройка плавилен",
+     "rect": [
+      48,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_sun_temple",
+     "category": "construction",
+     "comment": "Стройка храма",
+     "rect": [
+      96,
+      528,
+      48,
+      48
+     ],
+     "size_tiles": [
+      3,
+      3
+     ]
+    },
+    {
+     "id": "build_materials_v1",
+     "category": "construction",
+     "comment": "Стройматериалы, брёвна",
+     "rect": [
+      144,
+      528,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    },
+    {
+     "id": "build_materials_v2",
+     "category": "construction",
+     "comment": "Стройматериалы, колышки",
+     "rect": [
+      176,
+      528,
+      32,
+      32
+     ],
+     "size_tiles": [
+      2,
+      2
+     ]
+    }
+   ]
+  }
+ }
+}

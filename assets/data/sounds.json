@@ -1,0 +1,682 @@
+{
+ "version": 1,
+ "source": "WSOUND2.A80 (Copper Feet, сентябрь 1997)",
+ "format": "AY-3-8910: DEFW период (12 бит), DEFB громкость (0..15), DEFB шум (0..31, 0xFF — без шума)",
+ "tick_hz": 50,
+ "note": "одна нота — один тик прерывания (20 мс)",
+ "volume_by_distance": {
+  "radius": 12,
+  "rule": "громкость уменьшается на расстояние от центра экрана; ближе 6 клеток — максимум, дальше 12 — не слышно"
+ },
+ "effects": [
+  {
+   "id": 0,
+   "name": "меч",
+   "sprite": "атака юнита",
+   "picture": "кадр удара 16+направление",
+   "trigger": "удар в ближнем бою",
+   "priority": 10,
+   "notes": 7,
+   "duration_ms": 140,
+   "wav": "assets/sounds/fx/fx0_меч.wav",
+   "phases": [
+    {
+     "period": 27,
+     "volume": 12,
+     "noise": null
+    },
+    {
+     "period": 25,
+     "volume": 15,
+     "noise": 10
+    },
+    {
+     "period": 15,
+     "volume": 15,
+     "noise": 16
+    },
+    {
+     "period": 15,
+     "volume": 15,
+     "noise": 20
+    },
+    {
+     "period": 14,
+     "volume": 14,
+     "noise": 23
+    },
+    {
+     "period": 14,
+     "volume": 11,
+     "noise": 28
+    },
+    {
+     "period": 14,
+     "volume": 7,
+     "noise": 30
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "топор",
+   "sprite": "атака юнита",
+   "picture": "кадр удара 16+направление",
+   "trigger": "удар в ближнем бою",
+   "priority": 5,
+   "notes": 1,
+   "duration_ms": 20,
+   "wav": "assets/sounds/fx/fx1_топор.wav",
+   "phases": [
+    {
+     "period": 1540,
+     "volume": 13,
+     "noise": 1
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "взрыв катапульты",
+   "sprite": "cat_boom",
+   "picture": "взрыв 24x48, три фазы",
+   "trigger": "камень катапульты попал в цель",
+   "priority": 20,
+   "notes": 22,
+   "duration_ms": 440,
+   "wav": "assets/sounds/fx/fx2_взрыв_катапульты.wav",
+   "phases": [
+    {
+     "period": 1000,
+     "volume": 10,
+     "noise": 27
+    },
+    {
+     "period": 1200,
+     "volume": 14,
+     "noise": 24
+    },
+    {
+     "period": 1450,
+     "volume": 15,
+     "noise": 18
+    },
+    {
+     "period": 1650,
+     "volume": 15,
+     "noise": 15
+    },
+    {
+     "period": 1700,
+     "volume": 15,
+     "noise": 11
+    },
+    {
+     "period": 1800,
+     "volume": 15,
+     "noise": 16
+    },
+    {
+     "period": 1950,
+     "volume": 15,
+     "noise": 20
+    },
+    {
+     "period": 2050,
+     "volume": 15,
+     "noise": 26
+    },
+    {
+     "period": 2100,
+     "volume": 15,
+     "noise": 22
+    },
+    {
+     "period": 2200,
+     "volume": 15,
+     "noise": 21
+    },
+    {
+     "period": 2250,
+     "volume": 15,
+     "noise": 29
+    },
+    {
+     "period": 2300,
+     "volume": 15,
+     "noise": 23
+    },
+    {
+     "period": 2350,
+     "volume": 15,
+     "noise": 22
+    },
+    {
+     "period": 2400,
+     "volume": 15,
+     "noise": 17
+    },
+    {
+     "period": 2450,
+     "volume": 15,
+     "noise": 14
+    },
+    {
+     "period": 2500,
+     "volume": 15,
+     "noise": 10
+    },
+    {
+     "period": 2550,
+     "volume": 15,
+     "noise": 6
+    },
+    {
+     "period": 2600,
+     "volume": 15,
+     "noise": 7
+    },
+    {
+     "period": 2650,
+     "volume": 14,
+     "noise": 12
+    },
+    {
+     "period": 2700,
+     "volume": 14,
+     "noise": 18
+    },
+    {
+     "period": 2750,
+     "volume": 14,
+     "noise": 22
+    },
+    {
+     "period": 2800,
+     "volume": 14,
+     "noise": 27
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "выстрел из лука",
+   "sprite": "arrow",
+   "picture": "стрела летит",
+   "trigger": "выстрел лучника или лангольера",
+   "priority": 6,
+   "notes": 5,
+   "duration_ms": 100,
+   "wav": "assets/sounds/fx/fx3_выстрел_из_лука.wav",
+   "phases": [
+    {
+     "period": 4094,
+     "volume": 14,
+     "noise": 30
+    },
+    {
+     "period": 596,
+     "volume": 14,
+     "noise": 27
+    },
+    {
+     "period": 4094,
+     "volume": 13,
+     "noise": 25
+    },
+    {
+     "period": 596,
+     "volume": 11,
+     "noise": 20
+    },
+    {
+     "period": 3094,
+     "volume": 9,
+     "noise": 10
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "выстрел из катапульты",
+   "sprite": "stone",
+   "picture": "камень катапульты летит",
+   "trigger": "выстрел катапульты",
+   "priority": 15,
+   "notes": 8,
+   "duration_ms": 160,
+   "wav": "assets/sounds/fx/fx4_выстрел_из_катапульты.wav",
+   "phases": [
+    {
+     "period": 1096,
+     "volume": 11,
+     "noise": 31
+    },
+    {
+     "period": 946,
+     "volume": 12,
+     "noise": 20
+    },
+    {
+     "period": 2096,
+     "volume": 14,
+     "noise": 17
+    },
+    {
+     "period": 796,
+     "volume": 15,
+     "noise": 20
+    },
+    {
+     "period": 3094,
+     "volume": 15,
+     "noise": 22
+    },
+    {
+     "period": 646,
+     "volume": 15,
+     "noise": 26
+    },
+    {
+     "period": 4094,
+     "volume": 15,
+     "noise": 28
+    },
+    {
+     "period": 596,
+     "volume": 14,
+     "noise": 29
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "колдовство",
+   "sprite": "web",
+   "picture": "снаряд 8x16 летит",
+   "trigger": "плевок стеногрыза (несмотря на подпись колдовство)",
+   "priority": 12,
+   "notes": 13,
+   "duration_ms": 260,
+   "wav": "assets/sounds/fx/fx5_колдовство.wav",
+   "phases": [
+    {
+     "period": 40,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 80,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 50,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 100,
+     "volume": 13,
+     "noise": null
+    },
+    {
+     "period": 56,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 110,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 60,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 120,
+     "volume": 13,
+     "noise": null
+    },
+    {
+     "period": 70,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 140,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 80,
+     "volume": 14,
+     "noise": null
+    },
+    {
+     "period": 150,
+     "volume": 13,
+     "noise": null
+    },
+    {
+     "period": 300,
+     "volume": 11,
+     "noise": null
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "волшебники стреляют",
+   "sprite": "fire",
+   "picture": "огонь 8x16 летит",
+   "trigger": "священник, некромант, волшебник или варлок применяет оружие",
+   "priority": 9,
+   "notes": 3,
+   "duration_ms": 60,
+   "wav": "assets/sounds/fx/fx6_волшебники_стреляют.wav",
+   "phases": [
+    {
+     "period": 540,
+     "volume": 11,
+     "noise": 4
+    },
+    {
+     "period": 354,
+     "volume": 13,
+     "noise": 4
+    },
+    {
+     "period": 568,
+     "volume": 10,
+     "noise": null
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "укус",
+   "sprite": "атака юнита",
+   "picture": "кадр удара 16+направление",
+   "trigger": "укус в ближнем бою",
+   "priority": 8,
+   "notes": 1,
+   "duration_ms": 20,
+   "wav": "assets/sounds/fx/fx7_укус.wav",
+   "phases": [
+    {
+     "period": 1340,
+     "volume": 14,
+     "noise": null
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "малый взрыв",
+   "sprite": "cat_boom",
+   "picture": "взрыв 24x48, три фазы",
+   "trigger": "попадание огненного дождя, плевка стеногрыза или второй удар катапульты",
+   "priority": 14,
+   "notes": 10,
+   "duration_ms": 200,
+   "wav": "assets/sounds/fx/fx8_малый_взрыв.wav",
+   "phases": [
+    {
+     "period": 2900,
+     "volume": 13,
+     "noise": 30
+    },
+    {
+     "period": 2950,
+     "volume": 13,
+     "noise": 27
+    },
+    {
+     "period": 3100,
+     "volume": 12,
+     "noise": 26
+    },
+    {
+     "period": 3200,
+     "volume": 12,
+     "noise": 22
+    },
+    {
+     "period": 3300,
+     "volume": 12,
+     "noise": 17
+    },
+    {
+     "period": 3400,
+     "volume": 11,
+     "noise": 12
+    },
+    {
+     "period": 3500,
+     "volume": 11,
+     "noise": 7
+    },
+    {
+     "period": 3600,
+     "volume": 10,
+     "noise": 9
+    },
+    {
+     "period": 3750,
+     "volume": 10,
+     "noise": 16
+    },
+    {
+     "period": 3900,
+     "volume": 8,
+     "noise": 21
+    }
+   ]
+  }
+ ],
+ "impact_by_unit_type": [
+  {
+   "type": 0,
+   "effect": 1,
+   "name": "топор"
+  },
+  {
+   "type": 1,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 2,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 3,
+   "effect": 3,
+   "name": "выстрел из лука"
+  },
+  {
+   "type": 4,
+   "effect": 0,
+   "name": "меч"
+  },
+  {
+   "type": 5,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 6,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 7,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 8,
+   "effect": 0,
+   "name": "меч"
+  },
+  {
+   "type": 9,
+   "effect": 1,
+   "name": "топор"
+  },
+  {
+   "type": 10,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 11,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 12,
+   "effect": 3,
+   "name": "выстрел из лука"
+  },
+  {
+   "type": 13,
+   "effect": 0,
+   "name": "меч"
+  },
+  {
+   "type": 14,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 15,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 16,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 17,
+   "effect": 0,
+   "name": "меч"
+  },
+  {
+   "type": 18,
+   "effect": 7,
+   "name": "укус"
+  },
+  {
+   "type": 19,
+   "effect": 1,
+   "name": "топор"
+  },
+  {
+   "type": 20,
+   "effect": 7,
+   "name": "укус"
+  },
+  {
+   "type": 21,
+   "effect": 1,
+   "name": "топор"
+  },
+  {
+   "type": 22,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 23,
+   "effect": null,
+   "name": null
+  },
+  {
+   "type": 24,
+   "effect": 1,
+   "name": "топор"
+  },
+  {
+   "type": 25,
+   "effect": 0,
+   "name": "меч"
+  },
+  {
+   "type": 26,
+   "effect": null,
+   "name": null
+  }
+ ],
+ "chains": [
+  {
+   "types": [
+    3,
+    12
+   ],
+   "attack": "bow",
+   "shot_effect": 3,
+   "projectile": "arrow",
+   "impact_effect": null
+  },
+  {
+   "types": [
+    5,
+    6,
+    14,
+    15
+   ],
+   "attack": "spell",
+   "shot_effect": 6,
+   "projectile": "fire",
+   "impact_sprite": "fire_boom",
+   "impact_effect": null
+  },
+  {
+   "types": [
+    7,
+    16
+   ],
+   "attack": "siege",
+   "shot_effect": 4,
+   "projectile": "stone",
+   "impact_sprite": "cat_boom",
+   "impact_effect": [
+    2,
+    8
+   ]
+  },
+  {
+   "types": [
+    26
+   ],
+   "attack": "siege",
+   "shot_effect": 5,
+   "projectile": "web",
+   "impact_sprite": "cat_boom",
+   "impact_effect": 8
+  },
+  {
+   "types": [
+    4,
+    8,
+    13,
+    17,
+    19,
+    21,
+    24,
+    25
+   ],
+   "attack": "melee",
+   "shot_effect": null,
+   "impact_effect_by_type": "см. impact_by_unit_type"
+  }
+ ],
+ "note_sound_visual": "пара «звук — картинка» задаётся в коде вручную в каждой ветке; в данных вынесена в поля sprite и trigger"
+}

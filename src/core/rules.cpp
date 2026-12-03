@@ -1,0 +1,220 @@
+// core/rules — чтение файлов правил.
+//
+// Подробное описание форматов и источников — в core/rules.h и в
+// port/tools/gen_rules_json.py.
+//
+// Зависимости: core/json.h.
+// Потокобезопасность: только чтение после загрузки.
+#include "core/rules.h"
+
+#include "core/assets.h"
+#include "core/json.h"
+
+namespace br {
+
+namespace {
+
+// Целое поле объекта с подстановкой по умолчанию.
+int fieldInt(const json::Value& obj, const char* key, int fallback) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asInt(fallback) : fallback;
+}
+
+// Строковое поле объекта.
+std::string fieldStr(const json::Value& obj, const char* key) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asString() : std::string();
+}
+
+}  // namespace
+
+const UnitStats* Rules::unit(int id) const {
+    for (const UnitStats& u : units)
+        if (u.id == id) return &u;
+    return nullptr;
+}
+
+const BuildingInfo* Rules::building(int id) const {
+    for (const BuildingInfo& b : buildings)
+        if (b.id == id) return &b;
+    return nullptr;
+}
+
+std::string loadRulesFiles(const std::string& unitsPath,
+                           const std::string& buildingsPath, Rules& out) {
+    std::string err;
+
+    // --- units.json ---
+    json::Value unitsRoot;
+    if (!json::parseFile(unitsPath, unitsRoot, err)) return err;
+    const json::Value* units = unitsRoot.find("units");
+    if (!units || !units->isArray()) return unitsPath + ": нет массива units";
+
+    out.units.clear();
+    for (const json::Value& item : units->items()) {
+        UnitStats u;
+        u.id = fieldInt(item, "id", -1);
+        u.name = fieldStr(item, "name");
+        u.role = fieldStr(item, "role");
+        u.health = fieldInt(item, "health", 0);
+        u.mana = fieldInt(item, "mana", 0);
+        u.attack = fieldInt(item, "attack", 0);
+        u.defense = fieldInt(item, "defense", 0);
+        u.sight = fieldInt(item, "sight", 0);
+        u.scan = fieldInt(item, "scan", 0);
+        u.guardScan = fieldInt(item, "guard_scan", 0);
+
+        // Тайминги атаки.
+        u.shotDamage = fieldInt(item, "shot_damage", 0);
+        u.attackProjectile = fieldInt(item, "attack_projectile", 0);
+
+        // Дальность, обзор, скан и труп.
+        u.attackRange = fieldInt(item, "attack_range", 1);
+    u.hireTicks = fieldInt(item, "hire_ticks", 100);
+    u.hireCost = fieldInt(item, "hire_cost", 0);
+    u.hireWood = fieldInt(item, "hire_wood", 0);
+        u.vision = fieldInt(item, "vision", 2);
+        if (const json::Value* lc = item.find("leaves_corpse"))
+            u.leavesCorpse = lc->asBool(true);
+        u.corpseRotTicks = fieldInt(item, "corpse_rot_ticks", 0);
+
+        // Оживление трупов: сколько маны и с какого расстояния.
+        if (const json::Value* rd = item.find("raise_dead")) {
+            u.canRaise = true;
+            u.raiseMana = fieldInt(*rd, "mana", 60);
+            u.raiseRange = fieldInt(*rd, "range", 1);
+        }
+        u.strikeTicks = fieldInt(item, "strike_ticks", -1);
+        u.afterStrikeTicks = fieldInt(item, "after_strike_ticks", 0);
+        // Цикл атаки (Глава 05 §1): TimIMP + TimDEL + 2; у лучников
+        // TimIMP == -1, поэтому TimDEL + 1. Раньше strikeTicks == -1
+        // ошибочно давал 6/9 вместо 7/10.
+        const int defaultAttackTicks =
+            (u.strikeTicks >= 0) ? (u.strikeTicks + u.afterStrikeTicks + 2)
+                                 : (u.afterStrikeTicks + 1);
+        u.attackTicks = fieldInt(item, "attack_ticks", defaultAttackTicks);
+
+        // Способ боя и звуки — часть описания юнита.
+        if (const json::Value* at = item.find("attack_type"))
+            u.attackType = at->asString();
+        if (const json::Value* snd = item.find("sounds")) {
+            if (const json::Value* a = snd->find("attack"))
+                u.soundAttack = (a->isNull() ? -1 : a->asInt(-1));
+            if (const json::Value* sh = snd->find("shot"))
+                u.soundShot = (sh->isNull() ? -1 : sh->asInt(-1));
+            if (const json::Value* im = snd->find("impact")) {
+                u.soundImpact.clear();
+                if (im->isArray()) {
+                    for (const json::Value& f : im->items())
+                        u.soundImpact.push_back(f.asInt(-1));
+                } else if (!im->isNull()) {
+                    u.soundImpact.push_back(im->asInt(-1));
+                }
+            }
+        }
+
+        if (u.id < 0) return unitsPath + ": у юнита нет id";
+        if (u.name.empty())
+            return unitsPath + ": пустое имя у типа " + std::to_string(u.id);
+        if (u.health <= 0)
+            return unitsPath + ": у типа " + std::to_string(u.id) +
+                   " неположительное здоровье";
+        if (u.defense < 0 || u.defense > 4)
+            return unitsPath + ": у типа " + std::to_string(u.id) +
+                   " защита вне 0..4";
+        out.units.push_back(std::move(u));
+    }
+    if (out.units.empty()) return unitsPath + ": пустой список юнитов";
+
+    // --- buildings.json ---
+    json::Value bRoot;
+    if (!json::parseFile(buildingsPath, bRoot, err)) return err;
+    const json::Value* blds = bRoot.find("buildings");
+    if (!blds || !blds->isArray())
+        return buildingsPath + ": нет массива buildings";
+
+    out.buildings.clear();
+    for (const json::Value& item : blds->items()) {
+        BuildingInfo b;
+        b.id = fieldInt(item, "id", -1);
+        b.name = fieldStr(item, "name");
+        b.key = fieldStr(item, "key");
+        b.health = fieldInt(item, "health", 0);
+        b.tile = fieldInt(item, "tile", 0);
+    b.icon = fieldInt(item, "icon", -1);
+        b.owner = fieldInt(item, "owner", 0);
+        b.vision = fieldInt(item, "vision", 3);
+        b.size = fieldInt(item, "size", 3);
+
+        if (const json::Value* cost = item.find("cost")) {
+            if (cost->isObject()) {
+                b.buildTicks = fieldInt(item, "build_ticks", 0);
+
+                b.costMoney = fieldInt(*cost, "money", 0);
+                b.costWood = fieldInt(*cost, "wood", 0);
+                b.hasCost = true;
+            }
+        }
+        // Список производимых юнитов: массив id из units.json.
+        if (const json::Value* prod = item.find("produces")) {
+            if (prod->isArray()) {
+                for (const json::Value& v : prod->items())
+                    b.produces.push_back(v.asInt(-1));
+            }
+        }
+        // Иконки кнопок найма (номера в листе кнопок).
+        if (const json::Value* mi = item.find("menu_icons")) {
+            if (mi->isArray()) {
+                for (const json::Value& v : mi->items())
+                    b.menuIcons.push_back(v.asInt(-1));
+            }
+        }
+        // Меню здания: kind (none/hire/research), branches, cancel, produces.
+        if (const json::Value* menu = item.find("menu")) {
+            if (menu->isObject()) {
+                const std::string kind = fieldStr(*menu, "kind");
+                if (kind == "hire") b.menu = BuildingMenu::Hire;
+                else if (kind == "research") b.menu = BuildingMenu::Research;
+                if (const json::Value* br = menu->find("branches")) {
+                    if (br->isArray())
+                        for (const json::Value& v : br->items())
+                            b.researchBranches.push_back(v.asString());
+                }
+                if (const json::Value* c = menu->find("cancel"))
+                    b.menuCancel = c->asBool(false);
+                if (const json::Value* pr = menu->find("produces")) {
+                    if (pr->isArray()) {
+                        b.produces.clear();
+                        for (const json::Value& v : pr->items())
+                            b.produces.push_back(v.asInt(-1));
+                    }
+                }
+            }
+        }
+        // Обратная совместимость: produces без menu = меню найма.
+        if (b.menu == BuildingMenu::None && !b.produces.empty())
+            b.menu = BuildingMenu::Hire;
+        if (b.id < 0) return buildingsPath + ": у здания нет id";
+        out.buildings.push_back(std::move(b));
+    }
+    if (out.buildings.empty()) return buildingsPath + ": пустой список";
+
+    // tech.json читается один раз в loadTech (Content::tech): дублирующий
+    // разбор здесь больше не нужен.
+    return {};
+}
+
+
+// Совместимость: оба файла из одного каталога.
+std::string loadRules(const std::string& dir, Rules& out) {
+    return loadRulesFiles(dir + "/units.json", dir + "/buildings.json", out);
+}
+
+// Моды могут подменить только units.json или только buildings.json —
+// каждый путь разрешается отдельно по манифесту.
+std::string loadRules(const AssetManifest& manifest, Rules& out) {
+    return loadRulesFiles(resolveAsset(manifest, "units_rules"),
+                          resolveAsset(manifest, "buildings"), out);
+}
+
+}  // namespace br

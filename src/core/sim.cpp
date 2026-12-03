@@ -1,0 +1,351 @@
+// core/sim — состояние игры и шаг симуляции: реализация.
+//
+// Подробное описание — в core/sim.h.
+//
+// Зависимости: core/content.h, core/map.h, core/path.h, core/rules.h.
+#include "core/sim.h"
+
+#include "core/sim_internal.h"
+#include "core/sim_ai.h"
+
+#include <cstdlib>
+
+namespace br {
+
+namespace {
+
+// Хеш строки — зерно ГПСЧ по умолчанию. Одинаковое имя миссии даёт
+// одинаковый прогон, разные миссии — разные.
+std::uint32_t hashText(const std::string& text) {
+    std::uint32_t h = 2166136261u;   // FNV-1a
+    for (char c : text) {
+        h ^= std::uint8_t(c);
+        h *= 16777619u;
+    }
+    return h ? h : 1u;
+}
+
+// Ищет здание по номеру тайла центра.
+const BuildingInfo* buildingByTile(const Rules& rules, int tile) {
+    for (const BuildingInfo& b : rules.buildings)
+        if (b.tile == tile) return &b;
+    return nullptr;
+}
+
+// Ищет ближайшую свободную клетку вокруг заданной.
+//
+// Логика: обход кольцами до радиуса 6. Возвращает true, если нашлась.
+bool findFreeNear(const PathGrid& grid, int x, int y, int& outX, int& outY) {
+    for (int r = 1; r <= 6; ++r) {
+        for (int dy = -r; dy <= r; ++dy) {
+            for (int dx = -r; dx <= r; ++dx) {
+                if (std::abs(dx) != r && std::abs(dy) != r) continue;
+                const int nx = x + dx;
+                const int ny = y + dy;
+                if (!grid.free(nx, ny)) continue;
+                outX = nx;
+                outY = ny;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+std::uint32_t nextRandom(SimState& state) {
+    // xorshift32: три сдвига и три исключающих или. Ноль недопустим,
+    // поэтому состояние при инициализации не может быть нулём.
+    std::uint32_t x = state.rng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    state.rng = x ? x : 1u;
+    return state.rng;
+}
+
+int randomBelow(SimState& state, int bound) {
+    if (bound <= 0) return 0;
+    return int(nextRandom(state) % std::uint32_t(bound));
+}
+
+SimState initSim(const Content& content, std::uint32_t seed) {
+    SimState sim;
+    const MapData& map = content.map;
+
+    // Зерно: заданное или из имени миссии.
+    if (seed != 0) {
+        sim.rng = seed;
+    } else {
+        const std::string name = jsonString(map.missionJson, "name");
+        sim.rng = hashText(name.empty() ? std::string("mission") : name);
+    }
+
+    // Сетка проходимости: по ней ходят юниты.
+    sim.grid = makePathGrid(map, content.terrain);
+    sim.corpses = content.corpses;
+
+    // Зоны и триггеры миссии: карта только читается, а флаг срабатывания
+    // меняется в процессе игры, поэтому берём копию.
+    sim.zones = map.zones;
+    sim.triggers = map.triggers;
+    sim.outcome = MissionOutcome::None;
+
+    // ИИ включается только для кампании (JSON-уровни). Обычные .brmap
+    // остаются «спокойными»: так работают тесты, редактор и отладка.
+    sim.aiEnabled = content.levelFile.fromJson ? 1 : 0;
+    sim.playerSide = content.mission.human;
+    sim.endCondition = sim.aiEnabled ? content.levelFile.end
+                                     : EndCondition::Standard;
+    // Сколько врагов было на старте: нужно, чтобы «стандартная» победа не
+    // срабатывала мгновенно на картах без противника.
+    for (const UnitRecord& rec : content.map.units)
+        if (int(rec.owner) != sim.playerSide) ++sim.enemiesAtStart;
+    for (const BuildingBlock& blk : content.buildings) {
+        const int tile = content.map.tile(std::uint16_t(blk.cx),
+                                          std::uint16_t(blk.cy)) & 0x7F;
+        if (const BuildingInfo* info = buildingByTile(content.rules, tile))
+            if (info->owner != sim.playerSide && info->key != "mine")
+                ++sim.enemiesAtStart;
+    }
+
+    // Стартовые уровни исследований из секции LEVEL (hARC, hBLADE, ...):
+    // в оригинале это состояние на начало миссии, а не предел.
+    if (content.limits.valid) {
+        for (int i = 0; i < 2; ++i) {
+            const SideLimits& s = content.limits.sides[i];
+            sim.research[i].archer = s.archer;
+            sim.research[i].blade = s.blade;
+            sim.research[i].shield = s.shield;
+            sim.research[i].horse = s.horse;
+            sim.research[i].cleric = s.maxCleric;
+            sim.research[i].wizard = s.maxWizard;
+        }
+    }
+
+    // Ресурсы сторон: по одному набору на сторону.
+    sim.pools.clear();
+    const int sides = 2;
+    for (int i = 0; i < sides; ++i) sim.pools.emplace_back(content.resources, sides);
+
+    // Стартовые ресурсы миссии из JSON-уровня (start.money / start.wood).
+    // В .brmap MISSION.start лежит в BCD и пока не применяется; для JSON
+    // уровней числа уже десятичные. Выдаём только стороне игрока.
+    if (content.levelFile.valid) {
+        const int playerSide = content.levelFile.master;
+        if (playerSide >= 0 && playerSide < sides) {
+            if (const int money = content.resources.indexOfRole("money"); money >= 0)
+                sim.pools[std::size_t(playerSide)].add(playerSide, money,
+                                                       content.levelFile.startMoney);
+            if (const int wood = content.resources.indexOfRole("wood"); wood >= 0)
+                sim.pools[std::size_t(playerSide)].add(playerSide, wood,
+                                                       content.levelFile.startWood);
+        }
+    }
+
+    // Юниты из карты.
+    sim.units.reserve(map.units.size());
+    for (const UnitRecord& rec : map.units) {
+        UnitState u;
+        u.id = sim.nextUnitId++;
+        u.type = rec.type;
+        u.owner = rec.owner;
+        u.x = cellCenter(rec.x);
+        u.y = cellCenter(rec.y);
+        // Направление: из карты, а если там 0 (значение по умолчанию) —
+        // случайное. В оригинале NEWHER (WLIE.A80) всегда выдаёт
+        // RND & 7: новые юниты смотрят в разные стороны.
+        u.direction = (rec.direction & 7);
+        if (u.direction == 0) u.direction = randomBelow(sim, 8);
+
+        // Если юнит стоит в непроходимой клетке (например, внутри здания),
+        // выталкиваем его на ближайшую свободную: иначе он не виден и не
+        // может выйти.
+        if (!sim.grid.free(rec.x, rec.y)) {
+            int nx = 0;
+            int ny = 0;
+            if (findFreeNear(sim.grid, rec.x, rec.y, nx, ny)) {
+                u.x = cellCenter(nx);
+                u.y = cellCenter(ny);
+                sim.events.push_back("юнит " + std::to_string(u.id) +
+                                     " перенесён из (" + std::to_string(rec.x) +
+                                     "," + std::to_string(rec.y) + ") в (" +
+                                     std::to_string(nx) + "," + std::to_string(ny) +
+                                     ")");
+            }
+        }
+        u.level = rec.level;
+
+        if (const UnitStats* st = content.rules.unit(rec.type)) {
+            u.hp = st->health;
+            u.mana = st->mana;
+            u.defense = st->defense;
+        } else {
+            // Тип без правил — юнит всё равно нужен на карте, иначе
+            // расстановка разъедется. Здоровье ставим минимальное.
+            u.hp = 1;
+        }
+
+        sim.units.push_back(u);
+    }
+
+    // Здания из клеток карты. Блоки уже собраны при загрузке содержания
+    // (content.buildings), повторно карту не сканируем.
+    const std::vector<BuildingBlock>& blocks = content.buildings;
+    sim.buildings.reserve(blocks.size());
+    for (const BuildingBlock& blk : blocks) {
+        const int tile = map.tile(std::uint16_t(blk.cx), std::uint16_t(blk.cy)) & 0x7F;
+        const BuildingInfo* info = buildingByTile(content.rules, tile);
+
+        BuildingState b;
+        b.id = sim.nextBuildingId++;
+        b.cx = blk.cx;
+        b.cy = blk.cy;
+        b.size = blk.size;
+        b.type = info ? info->id : -1;
+        b.owner = info ? info->owner : 2;
+        b.hp = info ? info->health : 0;
+        b.buildProgress = 0;
+        // Шахты получают запас золота: из JSON-уровня (datMIN конкретной
+        // шахты), иначе общий запас из resources.json.
+        if (info && info->key == "mine") {
+            b.stock = content.resources.mineStockTrips;
+            for (const MineStock& ms : map.mineStocks) {
+                if (ms.x == blk.cx && ms.y == blk.cy) {
+                    b.stock = ms.trips;
+                    break;
+                }
+            }
+        }
+        sim.buildings.push_back(b);
+    }
+
+    sim.valid = true;
+    return sim;
+}
+
+// Полностью останавливает юнита: снимает движение, цель, добычу и ответ.
+//
+// Вход: state; unitId. Выход: нет.
+void orderStop(SimState& state, int unitId) {
+    for (UnitState& u : state.units) {
+        if (u.id != unitId) continue;
+        if (u.harvestX >= 0) cancelHarvest(state, unitId);
+        u.path.clear();
+        u.pathIndex = 0;
+        u.targetX = -1;
+        u.targetY = -1;
+        u.targetId = -1;
+        u.targetBuildingId = -1;
+        u.retaliateId = -1;
+        u.attackPhase = 0;
+        u.attackTicksLeft = 0;
+        u.stuckTicks = 0;
+        if (u.action != UnitAction::Dead) u.action = UnitAction::Idle;
+    }
+}
+
+void stepSim(SimState& state, const Content& content) {
+    state.events.clear();
+    state.soundEvents.clear();
+    // 1. Таймеры действий.
+    for (UnitState& u : state.units) {
+        if (!u.alive) continue;
+        if (u.timer > 0) --u.timer;
+    }
+
+    // 1.5. Оглядывание: стоящий юнит медленно поворачивается.
+    updateIdleLook(state);
+
+    // 2–3. Приказы и движение по запомненному маршруту.
+    updateMovement(state, content);
+
+    // 3.5. Магия: оживление трупов.
+    updateRaise(state, content);
+
+    // 4. Бой.
+    updateCombat(state, content);
+
+    // 4.2. Удары по зданиям: подход и разрушение (ИИ и игрок).
+    updateBuildingAttacks(state, content);
+
+    // 4.5. Магия: площадные поля, ауры, бессмертие, TTL призывов.
+    updateSpells(state, content);
+
+    // 5. Экономика: добыча рабочими и стройка.
+    updateHarvest(state, content);
+    updateBuild(state, content);
+    updateProduce(state, content);
+    updateResearch(state);
+
+    // 6. Уборка: труп гниёт по фазам, последняя исчезает.
+    updateCorpses(state);
+
+    // 6.5. Визуальные снаряды: тикают и исчезают, когда долетели.
+    updateEffects(state);
+
+    // 6.6. ИИ кампании: рабочие, найм, волны (выключен в тестах).
+    updateAI(state, content);
+
+    // 7. Триггеры миссии: победа, поражение, сообщения.
+    checkTriggers(state);
+    // 7.5. Условие конца JSON-уровня (7 изб, выход из пещеры, враг).
+    checkLevelEnd(state, content);
+
+    // 8. Тик и ГПСЧ.
+    ++state.tick;
+    nextRandom(state);
+}
+
+std::string dumpSim(const SimState& state) {    std::string out;
+    out.reserve(8192);
+    out += "{\n";
+    out += "  \"tick\": " + std::to_string(state.tick) + ",\n";
+    out += "  \"rng\": " + std::to_string(state.rng) + ",\n";
+
+    out += "  \"units\": [\n";
+    for (std::size_t i = 0; i < state.units.size(); ++i) {
+        const UnitState& u = state.units[i];
+        out += "    {\"id\": " + std::to_string(u.id) +
+               ", \"type\": " + std::to_string(u.type) +
+               ", \"owner\": " + std::to_string(u.owner) +
+               ", \"x\": " + std::to_string(u.x) +
+               ", \"y\": " + std::to_string(u.y) +
+               ", \"dir\": " + std::to_string(u.direction) +
+               ", \"hp\": " + std::to_string(u.hp) +
+               ", \"mana\": " + std::to_string(u.mana) +
+               ", \"action\": " + std::to_string(int(u.action)) +
+               ", \"timer\": " + std::to_string(u.timer) +
+               ", \"tx\": " + std::to_string(u.targetX) +
+               ", \"ty\": " + std::to_string(u.targetY) +
+               ", \"path\": " + std::to_string(u.path.size()) +
+               ", \"pathIndex\": " + std::to_string(u.pathIndex) +
+               ", \"phase\": " + std::to_string(u.attackPhase) +
+               ", \"tgt\": " + std::to_string(u.targetId) +
+               ", \"alive\": " + (u.alive ? "true" : "false") + "}";
+        if (i + 1 < state.units.size()) out += ",";
+        out += "\n";
+    }
+    out += "  ],\n";
+
+    out += "  \"buildings\": [\n";
+    for (std::size_t i = 0; i < state.buildings.size(); ++i) {
+        const BuildingState& b = state.buildings[i];
+        out += "    {\"id\": " + std::to_string(b.id) +
+               ", \"type\": " + std::to_string(b.type) +
+               ", \"owner\": " + std::to_string(b.owner) +
+               ", \"cx\": " + std::to_string(b.cx) +
+               ", \"cy\": " + std::to_string(b.cy) +
+               ", \"size\": " + std::to_string(b.size) +
+               ", \"hp\": " + std::to_string(b.hp) +
+               ", \"progress\": " + std::to_string(b.buildProgress) +
+               ", \"alive\": " + (b.alive ? "true" : "false") + "}";
+        if (i + 1 < state.buildings.size()) out += ",";
+        out += "\n";
+    }
+    out += "  ]\n}";
+    return out;
+}
+
+}  // namespace br

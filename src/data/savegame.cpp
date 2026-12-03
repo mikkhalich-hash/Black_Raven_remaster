@@ -1,0 +1,470 @@
+// data/savegame — сохранение и загрузка: реализация.
+#include "data/savegame.h"
+
+#include <cstdio>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/file_io.h"
+#include "core/json.h"
+#include "core/map.h"
+#include "core/path.h"
+#include "core/resources.h"
+
+namespace br {
+namespace data {
+
+namespace {
+
+json::Value jnum(double v) {
+    json::Value x;
+    x.type = json::Value::Type::Number;
+    x.num = v;
+    return x;
+}
+json::Value jbool(bool v) {
+    json::Value x;
+    x.type = json::Value::Type::Bool;
+    x.b = v;
+    return x;
+}
+json::Value jstr(const std::string& v) {
+    json::Value x;
+    x.type = json::Value::Type::String;
+    x.str = v;
+    return x;
+}
+json::Value jarr() {
+    json::Value x;
+    x.type = json::Value::Type::Array;
+    return x;
+}
+json::Value jobj() {
+    json::Value x;
+    x.type = json::Value::Type::Object;
+    return x;
+}
+
+void put(json::Value& obj, const char* key, json::Value value) {
+    obj.obj.push_back({key, std::move(value)});
+}
+
+int getInt(const json::Value& obj, const char* key, int fallback = 0) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asInt(fallback) : fallback;
+}
+double getNum(const json::Value& obj, const char* key, double fallback = 0.0) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asNumber(fallback) : fallback;
+}
+bool getBool(const json::Value& obj, const char* key, bool fallback = false) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asBool(fallback) : fallback;
+}
+const json::Value* field(const json::Value& obj, const char* key) {
+    return obj.find(key);
+}
+
+json::Value unitJson(const UnitState& u) {
+    json::Value o = jobj();
+    put(o, "id", jnum(u.id));
+    put(o, "type", jnum(u.type));
+    put(o, "owner", jnum(u.owner));
+    put(o, "x", jnum(u.x));
+    put(o, "y", jnum(u.y));
+    put(o, "dir", jnum(u.direction));
+    put(o, "hp", jnum(u.hp));
+    put(o, "def", jnum(u.defense));
+    put(o, "mana", jnum(u.mana));
+    put(o, "action", jnum(int(u.action)));
+    put(o, "timer", jnum(u.timer));
+    put(o, "target", jnum(u.targetId));
+    put(o, "targetBuilding", jnum(u.targetBuildingId));
+    put(o, "phase", jnum(u.attackPhase));
+    put(o, "phaseTicks", jnum(u.attackTicksLeft));
+    put(o, "retaliate", jnum(u.retaliateId));
+    put(o, "raise", jnum(u.raiseTargetId));
+    put(o, "idleSteps", jnum(u.idleStepsLeft));
+    put(o, "idlePause", jnum(u.idlePause));
+    put(o, "idleStep", jnum(u.idleStep));
+    put(o, "idleDelay", jnum(u.idleStepDelay));
+    put(o, "corpseView", jnum(u.corpseView));
+    put(o, "corpseTicks", jnum(u.corpseTicks));
+    put(o, "level", jnum(u.level));
+    put(o, "alive", jbool(u.alive));
+    put(o, "tx", jnum(u.targetX));
+    put(o, "ty", jnum(u.targetY));
+    json::Value path = jarr();
+    for (int c : u.path) path.arr.push_back(jnum(c));
+    put(o, "path", std::move(path));
+    put(o, "pathIndex", jnum(u.pathIndex));
+    put(o, "stuck", jnum(u.stuckTicks));
+    put(o, "harvestPhase", jnum(u.harvestPhase));
+    put(o, "harvestX", jnum(u.harvestX));
+    put(o, "harvestY", jnum(u.harvestY));
+    put(o, "harvestMine", jbool(u.harvestMine));
+    put(o, "harvestTimer", jnum(u.harvestTimer));
+    put(o, "carryKind", jnum(u.carryKind));
+    put(o, "carryAmount", jnum(u.carryAmount));
+    put(o, "baseType", jnum(u.baseType));
+    put(o, "inside", jbool(u.inside));
+    put(o, "buildType", jnum(u.buildType));
+    put(o, "buildTicks", jnum(u.buildTicksLeft));
+    put(o, "buildId", jnum(u.buildId));
+    put(o, "invuln", jnum(u.invulnTicks));
+    put(o, "aura", jnum(u.auraTicks));
+    put(o, "auraOwner", jnum(u.auraOwner));
+    put(o, "summoned", jbool(u.summoned));
+    return o;
+}
+
+json::Value buildingJson(const BuildingState& b) {
+    json::Value o = jobj();
+    put(o, "id", jnum(b.id));
+    put(o, "type", jnum(b.type));
+    put(o, "owner", jnum(b.owner));
+    put(o, "cx", jnum(b.cx));
+    put(o, "cy", jnum(b.cy));
+    put(o, "size", jnum(b.size));
+    put(o, "hp", jnum(b.hp));
+    put(o, "progress", jnum(b.buildProgress));
+    put(o, "stock", jnum(b.stock));
+    put(o, "produceType", jnum(b.produceType));
+    put(o, "produceTicks", jnum(b.produceTicksLeft));
+    json::Value queue = jarr();
+    for (int t : b.queue) queue.arr.push_back(jnum(t));
+    put(o, "queue", std::move(queue));
+    put(o, "alive", jbool(b.alive));
+    return o;
+}
+
+}  // namespace
+
+std::uint32_t crc32(const std::string& data) {
+    std::uint32_t crc = 0xFFFFFFFFu;
+    for (unsigned char c : data) {
+        crc ^= c;
+        for (int k = 0; k < 8; ++k)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xEDB88320u : 0u);
+    }
+    return ~crc;
+}
+
+std::string saveGame(const SimState& state, const Content& content,
+                     const std::string& path) {
+    json::Value payload = jobj();
+    put(payload, "format", jstr("blackraven.save/1"));
+    put(payload, "tick", jnum(state.tick));
+    put(payload, "rng", jnum(state.rng));
+    put(payload, "nextUnit", jnum(state.nextUnitId));
+    put(payload, "nextBuilding", jnum(state.nextBuildingId));
+    put(payload, "outcome", jnum(int(state.outcome)));
+    put(payload, "playerSide", jnum(state.playerSide));
+    put(payload, "aiEnabled", jnum(state.aiEnabled));
+    put(payload, "aiWaveTimer", jnum(state.aiWaveTimer));
+    put(payload, "aiWaveSize", jnum(state.aiWaveSize));
+    put(payload, "aiAlert", jnum(state.aiAlert));
+    put(payload, "enemiesAtStart", jnum(state.enemiesAtStart));
+    put(payload, "endCondition", jnum(int(state.endCondition)));
+    put(payload, "revealX", jnum(state.revealX));
+    put(payload, "revealY", jnum(state.revealY));
+    put(payload, "revealRadius", jnum(state.revealRadius));
+    put(payload, "revealTicks", jnum(state.revealTicks));
+
+    json::Value map = jobj();
+    put(map, "width", jnum(content.map.width));
+    put(map, "height", jnum(content.map.height));
+    json::Value tiles = jarr();
+    for (std::uint8_t t : content.map.tiles) tiles.arr.push_back(jnum(t));
+    put(map, "tiles", std::move(tiles));
+    json::Value mines = jarr();
+    for (const MineStock& m : content.map.mineStocks) {
+        json::Value mo = jobj();
+        put(mo, "x", jnum(m.x));
+        put(mo, "y", jnum(m.y));
+        put(mo, "trips", jnum(m.trips));
+        mines.arr.push_back(std::move(mo));
+    }
+    put(map, "mines", std::move(mines));
+    put(payload, "map", std::move(map));
+
+    json::Value units = jarr();
+    for (const UnitState& u : state.units) units.arr.push_back(unitJson(u));
+    put(payload, "units", std::move(units));
+
+    json::Value buildings = jarr();
+    for (const BuildingState& b : state.buildings)
+        buildings.arr.push_back(buildingJson(b));
+    put(payload, "buildings", std::move(buildings));
+
+    json::Value razed = jarr();
+    for (const BuildingState& b : state.razedBuildings)
+        razed.arr.push_back(buildingJson(b));
+    put(payload, "razed", std::move(razed));
+
+    json::Value pools = jarr();
+    for (const ResourcePool& pool : state.pools) {
+        json::Value side = jarr();
+        for (int k = 0; k < pool.kindCount(); ++k)
+            side.arr.push_back(jnum(pool.amount(0, k)));
+        pools.arr.push_back(std::move(side));
+    }
+    // Второй проход по сторонам: amount(side, kind) требует номер стороны.
+    for (std::size_t side = 0; side < state.pools.size(); ++side) {
+        for (int k = 0; k < state.pools[side].kindCount(); ++k)
+            pools.arr[side].arr[std::size_t(k)] =
+                jnum(state.pools[side].amount(int(side), k));
+    }
+    put(payload, "pools", std::move(pools));
+
+    json::Value research = jarr();
+    for (int side = 0; side < 2; ++side) {
+        json::Value s = jarr();
+        const SideResearch& r = state.research[side];
+        for (int v : {r.blade, r.shield, r.archer, r.horse, r.cleric, r.wizard,
+                      r.development})
+            s.arr.push_back(jnum(v));
+        research.arr.push_back(std::move(s));
+    }
+    put(payload, "research", std::move(research));
+
+    json::Value ticks = jarr();
+    for (int v : state.researchTicks) ticks.arr.push_back(jnum(v));
+    put(payload, "researchTicks", std::move(ticks));
+
+    json::Value triggers = jarr();
+    for (const Trigger& t : state.triggers) triggers.arr.push_back(jbool(t.fired));
+    put(payload, "triggers", std::move(triggers));
+
+    json::Value fields = jarr();
+    for (const SpellField& f : state.spellFields) {
+        json::Value o = jobj();
+        put(o, "x", jnum(f.x));
+        put(o, "y", jnum(f.y));
+        put(o, "radius", jnum(f.radius));
+        put(o, "damage", jnum(f.damage));
+        put(o, "rnd", jnum(f.damageRandom));
+        put(o, "period", jnum(f.period));
+        put(o, "ticks", jnum(f.ticks));
+        put(o, "owner", jnum(f.owner));
+        put(o, "spell", jnum(f.spell));
+        fields.arr.push_back(std::move(o));
+    }
+    put(payload, "spellFields", std::move(fields));
+
+    const std::string body = json::dump(payload);
+    json::Value root = jobj();
+    put(root, "format", jstr("blackraven.save/1"));
+    put(root, "crc", jnum(double(crc32(body))));
+    put(root, "payload", std::move(payload));
+
+    std::FILE* f = br::openFileUtf8(path, "wb");
+    if (!f) return "не записать " + path;
+    const std::string text = json::dump(root);
+    std::fwrite(text.data(), 1, text.size(), f);
+    std::fclose(f);
+    return {};
+}
+
+std::string loadGame(SimState& state, Content& content,
+                     const std::string& path) {
+    json::Value root;
+    std::string err;
+    if (!json::parseFile(path, root, err)) return path + ": " + err;
+    const json::Value* payload = field(root, "payload");
+    if (!payload) return path + ": нет payload";
+    const std::uint32_t crc =
+        std::uint32_t(getNum(root, "crc", 0.0));
+    if (crc != crc32(json::dump(*payload)))
+        return path + ": контрольная сумма не совпала (файл повреждён)";
+
+    const json::Value* mapJson = field(*payload, "map");
+    if (!mapJson) return path + ": нет карты";
+    const int w = getInt(*mapJson, "width", 0);
+    const int h = getInt(*mapJson, "height", 0);
+    if (w < 8 || h < 8 || w > 256 || h > 256) return path + ": плохой размер карты";
+    const json::Value* tiles = field(*mapJson, "tiles");
+    if (!tiles || int(tiles->items().size()) != w * h)
+        return path + ": тайлы не совпадают с размером";
+    content.map.width = std::uint16_t(w);
+    content.map.height = std::uint16_t(h);
+    content.map.tiles.resize(std::size_t(w) * std::size_t(h));
+    for (int i = 0; i < w * h; ++i)
+        content.map.tiles[std::size_t(i)] =
+            std::uint8_t(tiles->items()[std::size_t(i)].asInt(0));
+    content.map.mineStocks.clear();
+    if (const json::Value* mines = field(*mapJson, "mines")) {
+        for (const json::Value& m : mines->items()) {
+            MineStock stock;
+            stock.x = getInt(m, "x");
+            stock.y = getInt(m, "y");
+            stock.trips = getInt(m, "trips", 100);
+            content.map.mineStocks.push_back(stock);
+        }
+    }
+
+    // Карта изменилась (пни, новые здания) — пересобираем блоки и сетку.
+    content.buildings = collectBuildings(content.map, &content.buildingMask);
+
+    state = SimState{};
+    state.valid = true;
+    state.tick = getInt(*payload, "tick");
+    state.rng = std::uint32_t(getNum(*payload, "rng", 1.0));
+    if (state.rng == 0) state.rng = 1;
+    state.nextUnitId = getInt(*payload, "nextUnit");
+    state.nextBuildingId = getInt(*payload, "nextBuilding");
+    state.outcome = MissionOutcome(getInt(*payload, "outcome", 0));
+    state.playerSide = getInt(*payload, "playerSide", content.mission.human);
+    state.aiEnabled = getInt(*payload, "aiEnabled", 0);
+    state.aiWaveTimer = getInt(*payload, "aiWaveTimer");
+    state.aiWaveSize = getInt(*payload, "aiWaveSize");
+    state.aiAlert = getInt(*payload, "aiAlert");
+    state.enemiesAtStart = getInt(*payload, "enemiesAtStart");
+    state.endCondition = EndCondition(getInt(*payload, "endCondition", 0));
+    state.revealX = getInt(*payload, "revealX", -1);
+    state.revealY = getInt(*payload, "revealY", -1);
+    state.revealRadius = getInt(*payload, "revealRadius");
+    state.revealTicks = getInt(*payload, "revealTicks");
+    state.grid = makePathGrid(content.map, content.terrain);
+    state.corpses = content.corpses;
+    state.zones = content.map.zones;
+    state.triggers = content.map.triggers;
+    state.researchTicks.assign(14, 0);
+
+    if (const json::Value* units = field(*payload, "units")) {
+        for (const json::Value& o : units->items()) {
+            UnitState u;
+            u.id = getInt(o, "id");
+            u.type = getInt(o, "type");
+            u.owner = getInt(o, "owner");
+            u.x = getInt(o, "x");
+            u.y = getInt(o, "y");
+            u.direction = getInt(o, "dir");
+            u.hp = getInt(o, "hp");
+            u.defense = getInt(o, "def");
+            u.mana = getInt(o, "mana");
+            u.action = UnitAction(getInt(o, "action", 0));
+            u.timer = getInt(o, "timer");
+            u.targetId = getInt(o, "target", -1);
+            u.targetBuildingId = getInt(o, "targetBuilding", -1);
+            u.attackPhase = getInt(o, "phase");
+            u.attackTicksLeft = getInt(o, "phaseTicks");
+            u.retaliateId = getInt(o, "retaliate", -1);
+            u.raiseTargetId = getInt(o, "raise", -1);
+            u.idleStepsLeft = getInt(o, "idleSteps");
+            u.idlePause = getInt(o, "idlePause");
+            u.idleStep = getInt(o, "idleStep");
+            u.idleStepDelay = getInt(o, "idleDelay");
+            u.corpseView = getInt(o, "corpseView", -1);
+            u.corpseTicks = getInt(o, "corpseTicks");
+            u.level = getInt(o, "level");
+            u.alive = getBool(o, "alive", true);
+            u.targetX = getInt(o, "tx", -1);
+            u.targetY = getInt(o, "ty", -1);
+            if (const json::Value* p = field(o, "path"))
+                for (const json::Value& c : p->items())
+                    u.path.push_back(c.asInt());
+            u.pathIndex = getInt(o, "pathIndex");
+            u.stuckTicks = getInt(o, "stuck");
+            u.harvestPhase = getInt(o, "harvestPhase");
+            u.harvestX = getInt(o, "harvestX", -1);
+            u.harvestY = getInt(o, "harvestY", -1);
+            u.harvestMine = getBool(o, "harvestMine");
+            u.harvestTimer = getInt(o, "harvestTimer");
+            u.carryKind = getInt(o, "carryKind", -1);
+            u.carryAmount = getInt(o, "carryAmount");
+            u.baseType = getInt(o, "baseType", -1);
+            u.inside = getBool(o, "inside");
+            u.buildType = getInt(o, "buildType", -1);
+            u.buildTicksLeft = getInt(o, "buildTicks");
+            u.buildId = getInt(o, "buildId", -1);
+            u.invulnTicks = getInt(o, "invuln");
+            u.auraTicks = getInt(o, "aura");
+            u.auraOwner = getInt(o, "auraOwner", -1);
+            u.summoned = getBool(o, "summoned");
+            state.units.push_back(u);
+        }
+    }
+
+    if (const json::Value* list = field(*payload, "buildings")) {
+        for (const json::Value& o : list->items()) {
+            BuildingState b;
+            b.id = getInt(o, "id");
+            b.type = getInt(o, "type");
+            b.owner = getInt(o, "owner");
+            b.cx = getInt(o, "cx");
+            b.cy = getInt(o, "cy");
+            b.size = getInt(o, "size", 3);
+            b.hp = getInt(o, "hp");
+            b.buildProgress = getInt(o, "progress");
+            b.stock = getInt(o, "stock");
+            b.produceType = getInt(o, "produceType", -1);
+            b.produceTicksLeft = getInt(o, "produceTicks");
+            if (const json::Value* q = field(o, "queue"))
+                for (const json::Value& t : q->items())
+                    b.queue.push_back(t.asInt());
+            b.alive = getBool(o, "alive", true);
+            state.buildings.push_back(b);
+        }
+    }
+
+    state.pools.clear();
+    for (int i = 0; i < 2; ++i) state.pools.emplace_back(content.resources, 2);
+    if (const json::Value* pools = field(*payload, "pools")) {
+        for (std::size_t side = 0;
+             side < pools->items().size() && side < state.pools.size(); ++side) {
+            const json::Value& amounts = pools->items()[side];
+            for (std::size_t k = 0; k < amounts.items().size(); ++k)
+                state.pools[side].add(int(side), int(k),
+                                      amounts.items()[k].asInt(0));
+        }
+    }
+
+    if (const json::Value* research = field(*payload, "research")) {
+        for (int side = 0; side < 2 && side < int(research->items().size());
+             ++side) {
+            const json::Value& s = research->items()[std::size_t(side)];
+            const int v[7] = {
+                s.items().size() > 0 ? s.items()[0].asInt() : 0,
+                s.items().size() > 1 ? s.items()[1].asInt() : 0,
+                s.items().size() > 2 ? s.items()[2].asInt() : 0,
+                s.items().size() > 3 ? s.items()[3].asInt() : 0,
+                s.items().size() > 4 ? s.items()[4].asInt() : 0,
+                s.items().size() > 5 ? s.items()[5].asInt() : 0,
+                s.items().size() > 6 ? s.items()[6].asInt() : 0};
+            state.research[side] = SideResearch{v[0], v[1], v[2], v[3], v[4],
+                                               v[5], v[6]};
+        }
+    }
+    if (const json::Value* rt = field(*payload, "researchTicks")) {
+        state.researchTicks.clear();
+        for (const json::Value& v : rt->items())
+            state.researchTicks.push_back(v.asInt());
+        state.researchTicks.resize(14, 0);
+    }
+    if (const json::Value* tr = field(*payload, "triggers")) {
+        for (std::size_t i = 0;
+             i < tr->items().size() && i < state.triggers.size(); ++i)
+            state.triggers[i].fired = tr->items()[i].asBool(false);
+    }
+    if (const json::Value* sf = field(*payload, "spellFields")) {
+        for (const json::Value& o : sf->items()) {
+            SpellField f;
+            f.x = getInt(o, "x");
+            f.y = getInt(o, "y");
+            f.radius = getInt(o, "radius");
+            f.damage = getInt(o, "damage");
+            f.damageRandom = getInt(o, "rnd");
+            f.period = getInt(o, "period", 1);
+            f.ticks = getInt(o, "ticks");
+            f.owner = getInt(o, "owner");
+            f.spell = getInt(o, "spell");
+            state.spellFields.push_back(f);
+        }
+    }
+    return {};
+}
+
+}  // namespace data
+}  // namespace br

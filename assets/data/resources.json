@@ -1,0 +1,31 @@
+{
+ "version": 1,
+ "source": "W~VAR.A80 (MONEY1=0, WOOD1=150), WLIG.A80 (сложение и списание)",
+ "note": "в оригинале шесть десятичных разрядов в BCD, максимум 999999",
+ "digits": 6,
+ "resources": [
+  {
+   "id": "money",
+   "name": "деньги",
+   "max": 999999,
+   "start": 0,
+   "role": "money"
+  },
+  {
+   "id": "wood",
+   "name": "лес",
+   "max": 999999,
+   "start": 150,
+   "role": "wood"
+  }
+ ],
+ "harvest": {
+  "wood_per_trip": 100,
+  "chop_ticks": 60,
+  "money_per_trip": 100,
+  "mine_ticks": 15,
+  "mine_stock_trips": 100,
+  "source": "WLiH.ASM: ZZ5 (DE=#100 BCD — 100 за ходку), BrWOOD=60 (WLib1a.ASM: 60 ударов по лесу на поверхности), ZZ7 (15 тиков в шахте, #80+15), W~LEVEL.ASM: datMIN=100 (запас шахты в сотнях, 100 ходок)",
+  "note": "улучшений добычи в дерево технологий нет: BrWOOD и datMIN — константы уровня, а ветви исследований касаются боя и магии"
+ }
+}

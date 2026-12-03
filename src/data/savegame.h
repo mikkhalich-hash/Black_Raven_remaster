@@ -1,0 +1,38 @@
+// data/savegame — сохранение и загрузка состояния игры в JSON.
+//
+// Формат: обёртка {format, crc, payload}. CRC32 считается по каноническому
+// тексту payload (json::dump), поэтому сохраняется целостность и видно
+// повреждение файла. В payload лежит всё, что нужно для продолжения боя:
+// карта (тайлы), юниты со всеми полями, здания с очередью найма, ресурсы,
+// технологии, триггеры, заклинания и параметры ИИ.
+//
+// Зависимости: core (sim, content, map, resources), core/json.h.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "core/content.h"
+#include "core/sim.h"
+
+namespace br {
+namespace data {
+
+// Сохраняет состояние. Content нужен для карты (тайлы) и для списка
+// триггеров/цен ресурсов.
+//
+// Выход: пустая строка при успехе; иначе текст ошибки.
+std::string saveGame(const SimState& state, const Content& content,
+                     const std::string& path);
+
+// Загружает состояние. Побочные эффекты: меняет content.map.tiles,
+// content.buildings и content.buildingMask (карта могла измениться за бой).
+//
+// Выход: пустая строка при успехе; иначе текст ошибки.
+std::string loadGame(SimState& state, Content& content, const std::string& path);
+
+// CRC32 (IEEE 802.3) — для проверки целостности сейва.
+std::uint32_t crc32(const std::string& data);
+
+}  // namespace data
+}  // namespace br

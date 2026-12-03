@@ -1,0 +1,156 @@
+// ui/ui_config — настройки интерфейса из assets/data/ui.json.
+//
+// Вынесены размер окна и заголовок, путь шрифта, геометрия правой панели
+// (в координатах спрайта panel.png) и цвета. Код интерфейса читает gUi,
+// а не литералы, поэтому панель можно двигать и перекрашивать без сборки.
+//
+// Зависимости: SDL3, core/json.h.
+// Потокобезопасность: только чтение после загрузки.
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <array>
+#include <string>
+
+// Прямоугольник в координатах спрайта панели.
+struct UiRect {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    int spriteDy = 0;   // сдвиг спрайта внутри рамки (в пикселях панели)
+};
+
+// Где рисовать иконки уровня юнита (в координатах панели).
+struct UiLevelIcons {
+    int x = 46;
+    int y = 41;
+    int size = 8;
+    int gap = 2;
+};
+
+// Номера иконок в листе кнопок (assets/data/ui_buttons.json).
+struct UiButtons {
+    int move = 1;
+    int cancel = 2;
+    int noHarvest = 3;
+    int shield = 4;
+    int blade = 7;
+    int bow = 10;
+    int horse = 13;
+    int harvestWood = 18;
+    int harvestMine = 19;
+    int build = 20;
+    int buildExtra = 21;
+    int repair = 44;
+    int attack = 71;
+    int spellCleric = 45;
+    int spellWizard = 48;
+    int back = 2;
+};
+
+// Сетка кнопок: 2 столбца x 3 ряда, координаты в panel.png.
+struct UiButtonGrid {
+    std::array<int, 2> x{8, 32};
+    std::array<int, 3> y{81, 105, 129};
+    int size = 21;
+};
+
+// Геометрия правой панели (координаты внутри panel.png 62x192).
+struct UiPanel {
+    std::string sprite = "assets/sprites/ui/panel.png";
+    std::string buttonsSheet = "assets/sprites/ui/btns_hum.png";
+    int spriteWidth = 62;
+    int spriteHeight = 192;
+    int buttonSprite = 24;     // размер иконки в листе кнопок
+    int buttonColumns = 10;    // столбцов в листе кнопок
+    UiButtonGrid unitButtons;      // меню юнита (крестьянин и т.п.)
+    UiButtonGrid buildingButtons;  // меню здания (найм, исследования)
+    UiRect portrait{6, 62, 37, 46};
+    UiRect healthBar{35, 41, 4, 18};
+    UiRect manaBar{40, 41, 4, 18};
+    std::array<int, 2> goldText{34, 15};
+    std::array<int, 2> woodText{34, 31};
+    std::array<int, 2> nameText{3, 64};
+    UiLevelIcons levelIcons;
+};
+
+// Геометрия нижней полосы (отряд и сведения о здании).
+struct UiBottom {
+    int height = 64;
+    int squadX = 8;
+    int squadY = 4;
+    int squadSize = 28;
+    int squadGap = 6;
+    int hpY = 34;
+    int hpH = 4;
+    int textX = 10;
+    float buildingX = 0.45f;   // доля ширины окна
+};
+
+// Цвета интерфейса.
+struct UiColors {
+    SDL_Color gold{255, 240, 120, 255};
+    SDL_Color wood{200, 255, 140, 255};
+    SDL_Color health{220, 60, 60, 255};
+    SDL_Color mana{90, 220, 240, 255};
+};
+
+// Настройки камеры (PC-управление): прокрутка у края экрана и мышь.
+struct UiCamera {
+    bool edgeScroll = true;     // прокрутка при подведении курсора к краю
+    int edgeMargin = 14;        // ширина зоны у края, px
+    float edgeSpeed = 10.0f;    // скорость прокрутки у края, px мира за кадр
+    int panButton = 3;          // SDL_BUTTON_MIDDLE — панорамирование
+    int zoomMin = 1;
+    int zoomMax = 4;
+    float zoomStep = 1.0f;      // шаг колеса (в единицах зума)
+};
+
+// Раскладка миникарты. Не хардкодится в рендере: положение, размер и
+// привязка берутся из ui.json, поэтому миникарту можно двигать без сборки.
+struct MinimapLayoutConfig {
+    bool enabled = true;
+    std::string anchor = "bottom_left";  // top/bottom + left/right
+    int x = 8;          // отступ от края, к которому привязана
+    int y = 72;
+    int width = 192;
+    int height = 192;
+    int borderThickness = 2;
+    int opacity = 220;  // 0..255
+    bool showFog = true;
+    bool showBuildings = true;
+
+    // Прямоугольник на экране для окна заданного размера.
+    SDL_FRect rectFor(int windowWidth, int windowHeight) const;
+};
+
+// Все настройки интерфейса.
+struct UiConfig {
+    int windowWidth = 1280;
+    int windowHeight = 720;
+    std::string title = "Чёрный Ворон — brgame";
+    std::string fontPath = "assets/data/wfont.fnt";
+    UiPanel panel;
+    UiBottom bottom;
+    UiColors colors;
+    UiButtons buttons;
+    UiCamera camera;
+    MinimapLayoutConfig minimap;
+};
+
+// Глобальные настройки интерфейса (заполняются один раз при запуске).
+extern UiConfig gUi;
+
+// Читает ui.json.
+//
+// Вход: path — путь к файлу; out — куда записать.
+// Выход: пустая строка при успехе; иначе текст ошибки.
+std::string loadUi(const std::string& path, UiConfig& out);
+
+// Читает ui_buttons.json (номера иконок кнопок).
+//
+// Вход: path; out — куда записать (значения по умолчанию при ошибке).
+// Выход: пустая строка при успехе; иначе текст ошибки.
+std::string loadButtons(const std::string& path, UiButtons& out);

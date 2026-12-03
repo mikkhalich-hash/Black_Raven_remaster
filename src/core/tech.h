@@ -1,0 +1,85 @@
+// core/tech — дерево исследований и улучшений.
+//
+// Источник — ASM80:
+//   * HFCvar/HFCdat (WLIH.A80) — список исследований и предельные уровни;
+//   * hcTIME (WLIB4.A80) — время каждого исследования в тиках;
+//   * bvUPGR/bvUPG1/bvTBch/bvTBwz (WLIG.A80) — цены;
+//   * HvFrc/cSHILD/cARC/HvThor (WMISC_6.A80) — что даёт уровень.
+//
+// Данные лежат в assets/data/tech.json.
+//
+// Зависимости: core/json.h.
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace br {
+
+// Один уровень исследования.
+struct TechStep {
+    int level = 0;
+    int cost = 0;        // цена в деньгах
+    int time = 0;        // время в тиках счётчика производства
+    int warriorForce = 0;    // сила удара воина
+    int horsemanForce = 0;   // сила удара конника
+    int defense = 0;         // защита
+    int shotDamage = 0;      // сила стрелы
+    int vision = 0;          // радиус видимости
+    int scan = 0;            // радиус обнаружения
+    int speed = 0;           // скорость коней
+};
+
+// Ветка исследований.
+struct Research {
+    std::string id;         // "blade", "shield", ...
+    std::string name;       // человекочитаемое имя
+    std::string building;   // где исследуется
+    int buildingType = -1;  // номер типа здания
+    std::string effect;     // что даёт
+    std::vector<TechStep> levels;
+};
+
+// Всё дерево.
+struct TechTree {
+    std::vector<Research> research;
+    // Базовые значения без исследований.
+    int baseWarriorForce = 3;
+    int baseHorsemanForce = 4;
+    int baseArcherShot = 3;
+    int baseDefense = 0;
+    int baseHorseSpeed = 2;
+};
+
+// Читает tech.json.
+//
+// Логика: разбираются ветки, их уровни и базовые значения. Проверяется,
+// что уровни идут по возрастанию и что цены и время не отрицательные.
+//
+// Вход: path; out — куда записать.
+// Выход: пустая строка при успехе, иначе текст ошибки.
+std::string loadTech(const std::string& path, TechTree& out);
+
+// Ищет ветку по идентификатору.
+//
+// Вход: tree; id.
+// Выход: указатель на ветку или nullptr.
+const Research* findResearch(const TechTree& tree, const std::string& id);
+
+// Номер ветки в дереве (позиция в tech.json).
+//
+// Внимание: порядок веток в tech.json совпадает с полями SideResearch
+// (archer, blade, shield, horse, cleric, wizard, development) — на этом
+// держится researchLevel/researchAddLevel; менять порядок нельзя.
+//
+// Вход: tree; id ветки.
+// Выход: 0..N-1 или -1, если ветки нет.
+int researchIndex(const TechTree& tree, const std::string& id);
+
+// Уровень исследования: что даёт при данном числе уровней.
+//
+// Вход: tree; id ветки; level — сколько уровней уже изучено (0 — ничего).
+// Выход: значения уровня (при 0 — базовые), пустая структура если ветки нет.
+TechStep techLevelFor(const TechTree& tree, const std::string& id, int level);
+
+}  // namespace br

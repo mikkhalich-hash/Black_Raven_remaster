@@ -1,0 +1,125 @@
+// ui/menu — экраны меню в стиле оригинала (главное меню и пауза).
+//
+// Оформление: чёрный фон, жёлтый заголовок, пункты — строками; выбранный
+// пункт инвертируется (жёлтый фон, чёрный текст) — как в ZX-игре.
+//
+// Управление: вверх/вниз (стрелки или W/S), Enter/пробел, Esc; мышь —
+// наведение и клик по пункту.
+//
+// Зависимости: SDL3, render/font.h.
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <string>
+#include <vector>
+
+#include "render/font.h"
+
+namespace br {
+
+// Пункт меню.
+struct MenuItem {
+    std::string label;
+    bool enabled = true;
+};
+
+// Прямоугольники пунктов при текущем числе пунктов (для мыши и отрисовки).
+//
+// Вход: count — число пунктов.
+// Выход: прямоугольники в экранных координатах.
+std::vector<SDL_FRect> menuRects(std::size_t count);
+
+// Рисует меню. Возвращает прямоугольники пунктов.
+//
+// Вход: ren; font; title; subtitle; items; selected — номер выбранного;
+//   overlay — затемнить фон вместо заливки (для паузы).
+std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
+                                const std::string& title,
+                                const std::string& subtitle,
+                                const std::vector<MenuItem>& items, int selected,
+                                bool overlay = false);
+
+// Запускает цикл меню (главное меню).
+//
+// Вход: ren; font; title; subtitle; items; allowEsc — выход по Esc.
+// Выход: номер выбранного пункта; -1 — Esc или закрытие окна.
+int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
+            const std::string& subtitle, const std::vector<MenuItem>& items,
+            bool allowEsc);
+
+// Что выбрал игрок в паузе.
+enum class PauseResult {
+    None = 0,
+    Resume,     // продолжить
+    Settings,   // открыть настройки
+    MainMenu,   // выйти в главное меню
+    Quit,       // выйти из игры
+};
+
+// Меню паузы: состояние, ввод (клавиши и мышь) и отрисовка.
+class PauseMenu {
+public:
+    // Открывает меню (сброс выбора).
+    void open() {
+        visible_ = true;
+        sel_ = 0;
+    }
+    // Закрывает меню.
+    void close() { visible_ = false; }
+    // Открыто ли меню.
+    bool visible() const { return visible_; }
+
+    // Обрабатывает событие.
+    //
+    // Вход: ev.
+    // Выход: выбранное действие (None — пока ничего).
+    PauseResult handleEvent(const SDL_Event& ev);
+
+    // Рисует меню поверх игры.
+    //
+    // Вход: ren; font; mission — название миссии для подзаголовка.
+    void draw(SDL_Renderer* ren, br::FontAtlas& font, const std::string& mission);
+
+private:
+    bool visible_ = false;
+    int sel_ = 0;
+    std::vector<SDL_FRect> rects_;   // из последней отрисовки (для мыши)
+};
+
+
+// Что выбрал игрок в конце миссии.
+enum class EndResult {
+    None = 0,
+    Restart,    // начать заново
+    MainMenu,   // выйти в главное меню
+    Quit,       // выйти из игры
+};
+
+// Экран конца миссии: победа/поражение и выбор.
+class EndMenu {
+public:
+    // Открывает экран. Вход: win — миссия выиграна.
+    void open(bool win) {
+        visible_ = true;
+        win_ = win;
+        sel_ = 0;
+        rects_.clear();
+    }
+    void close() { visible_ = false; }
+    bool visible() const { return visible_; }
+
+    // Обрабатывает событие. Выход: выбранное действие.
+    EndResult handleEvent(const SDL_Event& ev);
+
+    // Рисует экран поверх игры.
+    void draw(SDL_Renderer* ren, br::FontAtlas& font, const std::string& mission);
+
+private:
+    bool visible_ = false;
+    bool win_ = false;
+    int sel_ = 0;
+    std::vector<SDL_FRect> rects_;
+};
+
+}  // namespace br

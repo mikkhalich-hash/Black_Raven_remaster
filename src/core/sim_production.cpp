@@ -1,0 +1,573 @@
+// core/sim_production — стройка, найм и исследования: реализация.
+//
+// Перенесено из core/sim.cpp без изменения поведения.
+//
+// Зависимости: core/sim_internal.h, core/sim.h, core/rules.h, core/tech.h,
+//   core/resources.h.
+#include "core/sim_internal.h"
+
+#include <cstdlib>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace br {
+
+namespace {
+
+// Сколько клеток занимает здание и где его центр.
+//
+// Вход: size — 3 или 2. Выход: сдвиги от центра к клеткам блока.
+int buildingCells(int size, int dxdy[9][2]) {
+    if (size >= 3) {
+        int n = 0;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                dxdy[n][0] = dx;
+                dxdy[n][1] = dy;
+                ++n;
+            }
+        return n;
+    }
+    dxdy[0][0] = -1; dxdy[0][1] = -1;
+    dxdy[1][0] = 0;  dxdy[1][1] = -1;
+    dxdy[2][0] = -1; dxdy[2][1] = 0;
+    dxdy[3][0] = 0;  dxdy[3][1] = 0;
+    return 4;
+}
+
+// Идентификаторы ветвей в порядке tech.json.
+const char* const kBranchIds[7] = {"archer", "blade", "shield", "horse",
+                                   "cleric_spells", "wizard_spells",
+                                   "development"};
+
+}  // namespace
+
+// Сколько уровней изучено. Описание — в sim.h.
+int researchLevel(const SimState& state, int side, int branch) {
+    if (side < 0 || side > 1) return 0;
+    const SideResearch& r = state.research[std::size_t(side)];
+    switch (branch) {
+        case 0: return r.archer;
+        case 1: return r.blade;
+        case 2: return r.shield;
+        case 3: return r.horse;
+        case 4: return r.cleric;
+        case 5: return r.wizard;
+        case 6: return r.development;
+        default: return 0;
+    }
+}
+
+// Прибавка уровня ветки.
+static void addResearchLevel(SimState& state, int side, int branch) {
+    if (side < 0 || side > 1) return;
+    SideResearch& r = state.research[std::size_t(side)];
+    switch (branch) {
+        case 0: ++r.archer; break;
+        case 1: ++r.blade; break;
+        case 2: ++r.shield; break;
+        case 3: ++r.horse; break;
+        case 4: ++r.cleric; break;
+        case 5: ++r.wizard; break;
+        case 6: ++r.development; break;
+        default: break;
+    }
+}
+
+// Запуск исследования. Описание — в sim.h.
+bool requestResearch(SimState& state, const Content& content, int side,
+                     int branch, std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    if (side < 0 || side > 1) return fail("неверная сторона");
+    if (branch < 0 || branch > 6) return fail("неверная ветка");
+    if (state.researchTicks.size() < 14) state.researchTicks.assign(14, 0);
+    if (state.researchTicks[std::size_t(side * 7 + branch)] > 0)
+        return fail("уже изучается");
+
+    // techLevelFor принимает ЦЕЛЕВОЙ уровень (1..N): следующий после текущего.
+    const int level = researchLevel(state, side, branch);
+    const TechStep step = techLevelFor(content.tech, kBranchIds[branch], level + 1);
+    if (step.level <= level || step.time <= 0)
+        return fail("ветка изучена полностью");
+
+    const std::pair<int, int> costs[1] = {{content.resources.moneyIndex, step.cost}};
+    int missing = -1;
+    if (content.rules.unit(0) &&
+        state.pools[std::size_t(side)].spend(side, costs, &missing) != SpendResult::Ok)
+        return fail("не хватает денег");
+
+    state.researchTicks[std::size_t(side * 7 + branch)] = step.time;
+    return true;
+}
+
+// Один шаг исследований: таймеры и рост уровней.
+void updateResearch(SimState& state) {
+    if (state.researchTicks.size() < 14) state.researchTicks.assign(14, 0);
+    for (int side = 0; side < 2; ++side)
+        for (int b = 0; b < 7; ++b) {
+            int& left = state.researchTicks[std::size_t(side * 7 + b)];
+            if (left <= 0) continue;
+            --left;
+            if (left > 0) continue;
+            addResearchLevel(state, side, b);
+            state.events.push_back(std::string("исследование готово: ") +
+                                   kBranchIds[b]);
+        }
+}
+
+// Предел слотов юнитов стороны (как в оригинале: 48 людей, 48 кунгов,
+// 6 пленных). См. DEVELOPMENT_SPEC-v4, модуль 1.
+int unitCapacity(int owner) {
+    return owner == 2 ? 6 : 48;
+}
+
+// Сколько живых юнитов стороны уже есть.
+int unitCount(const SimState& state, int owner) {
+    int count = 0;
+    for (const UnitState& u : state.units)
+        if (u.alive && u.owner == owner) ++count;
+    return count;
+}
+
+// Лимит еды: 4 * (число готовых изб) + 1. Применяется к типам < 18.
+int foodLimit(const SimState& state, const Content& content, int owner) {
+    int houses = 0;
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != owner || b.buildProgress > 0) continue;
+        const BuildingInfo* info = content.rules.building(b.type);
+        if (info && (info->key == "hut" || info->key == "shack")) ++houses;
+    }
+    return 4 * houses + 1;
+}
+
+// Сколько еды занято: юниты типа < 18 плюс заказанные в очередь.
+int foodUsed(const SimState& state, int owner) {
+    int used = 0;
+    for (const UnitState& u : state.units)
+        if (u.alive && u.owner == owner && u.type < 18) ++used;
+    for (const BuildingState& b : state.buildings)
+        if (b.alive && b.owner == owner) {
+            if (b.produceType >= 0 && b.produceType < 18) ++used;
+            for (int t : b.queue)
+                if (t < 18) ++used;
+        }
+    return used;
+}
+
+// Набор затрат на найм: деньги и лес (лучники/катапульты).
+std::vector<std::pair<int, int>> hireCosts(const Content& content,
+                                           const UnitStats& st) {
+    std::vector<std::pair<int, int>> costs;
+    if (content.resources.moneyIndex >= 0 && st.hireCost > 0)
+        costs.emplace_back(content.resources.moneyIndex, st.hireCost);
+    if (content.resources.woodIndex >= 0 && st.hireWood > 0)
+        costs.emplace_back(content.resources.woodIndex, st.hireWood);
+    return costs;
+}
+
+// Запускает производство (списывает деньги и лес). Возвращает false, если
+// не хватает ресурсов.
+bool startProduction(SimState& state, const Content& content, BuildingState& b,
+                     int unitType, std::string* reason) {
+    const UnitStats* st = content.rules.unit(unitType);
+    if (!st) {
+        if (reason) *reason = "неизвестный юнит";
+        return false;
+    }
+    const int side = b.owner & 1;
+    const std::vector<std::pair<int, int>> costs = hireCosts(content, *st);
+    if (!costs.empty()) {
+        int missing = -1;
+        if (state.pools[std::size_t(side)].spend(side, costs, &missing) !=
+            SpendResult::Ok) {
+            if (reason)
+                *reason = (missing == content.resources.woodIndex)
+                              ? "не хватает леса"
+                              : "не хватает денег";
+            return false;
+        }
+    }
+    b.produceType = unitType;
+    b.produceTicksLeft = st->hireTicks > 0 ? st->hireTicks : 100;
+    return true;
+}
+
+// Приказ производить юнита. Описание — в sim.h.
+bool orderProduce(SimState& state, const Content& content, int buildingId,
+                  int unitType, std::string* reason, bool checkFood) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+
+    BuildingState* b = nullptr;
+    for (BuildingState& x : state.buildings)
+        if (x.id == buildingId) b = &x;
+    if (!b || !b->alive) return fail("здание не найдено");
+    if (b->buildProgress > 0) return fail("здание ещё строится");
+
+    const UnitStats* st = content.rules.unit(unitType);
+    if (!st) return fail("неизвестный юнит");
+    if (!content.catalog.byId(unitType)) return fail("нет спрайта юнита");
+
+    // Меню здания, если оно задано, ограничивает список юнитов.
+    if (const BuildingInfo* bi = content.rules.building(b->type);
+        bi && !bi->produces.empty()) {
+        bool allowed = false;
+        for (int t : bi->produces)
+            if (t == unitType) allowed = true;
+        if (!allowed) return fail("этот юнит здесь не готовят");
+    }
+
+    // Глубина очереди на одно здание — 9 (включая текущего).
+    const int queued = (b->produceType >= 0 ? 1 : 0) + int(b->queue.size());
+    if (queued >= 9) return fail("очередь заполнена (9)");
+
+    // Свободные слоты юнитов стороны.
+    if (unitCount(state, b->owner) + queued >= unitCapacity(b->owner))
+        return fail("нет свободных слотов юнитов");
+
+    // Еда: типы < 18 (крестьяне, воины, маги) ограничены избами.
+    if (checkFood && unitType < 18) {
+        const int limit = foodLimit(state, content, b->owner);
+        int wouldUse = foodUsed(state, b->owner);
+        if (unitType < 18) ++wouldUse;
+        if (wouldUse > limit) return fail("не хватает еды (стройте избы)");
+    }
+
+    // Ресурсы проверяем сразу, но списываем при запуске каждого юнита:
+    // так очередь из 5 крестьян можно поставить, имея на одного.
+    {
+        const int side = b->owner & 1;
+        const std::vector<std::pair<int, int>> costs = hireCosts(content, *st);
+        int missing = -1;
+        if (!costs.empty() &&
+            state.pools[std::size_t(side)].canAfford(side, costs, &missing) !=
+                SpendResult::Ok) {
+            return fail(missing == content.resources.woodIndex ? "не хватает леса"
+                                                               : "не хватает денег");
+        }
+    }
+
+    if (b->produceType < 0)
+        return startProduction(state, content, *b, unitType, reason);
+    b->queue.push_back(unitType);
+    return true;
+}
+
+// Отмена последнего заказа найма.
+bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
+                        std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    BuildingState* b = nullptr;
+    for (BuildingState& x : state.buildings)
+        if (x.id == buildingId) b = &x;
+    if (!b || !b->alive) return fail("здание не найдено");
+    if (!b->queue.empty()) {
+        b->queue.pop_back();
+        return true;
+    }
+    if (b->produceType < 0) return fail("очередь пуста");
+
+    // Возврат денег за отменённый текущий заказ.
+    if (const UnitStats* st = content.rules.unit(b->produceType); st) {
+        const int side = b->owner & 1;
+        if (st->hireCost > 0)
+            state.pools[std::size_t(side)].add(side, content.resources.moneyIndex,
+                                               st->hireCost);
+        if (st->hireWood > 0)
+            state.pools[std::size_t(side)].add(side, content.resources.woodIndex,
+                                               st->hireWood);
+    }
+    b->produceType = -1;
+    b->produceTicksLeft = 0;
+    return true;
+}
+
+// Один шаг производства: таймер, появление юнита, запуск следующего заказа.
+void updateProduce(SimState& state, const Content& content) {
+    for (BuildingState& b : state.buildings) {
+        if (!b.alive || b.produceType < 0) continue;
+        if (b.buildProgress > 0) continue;
+        if (b.produceTicksLeft > 0) {
+            --b.produceTicksLeft;
+            continue;
+        }
+
+        // Ищем свободную клетку вокруг здания (вне его блока).
+        int sx = -1;
+        int sy = -1;
+        const int need = b.size / 2 + 1;
+        for (int r = need; r <= need + 3 && sx < 0; ++r) {
+            for (int dy = -r; dy <= r && sx < 0; ++dy)
+                for (int dx = -r; dx <= r && sx < 0; ++dx) {
+                    if (std::abs(dx) != r && std::abs(dy) != r) continue;
+                    const int x = b.cx + dx;
+                    const int y = b.cy + dy;
+                    if (!state.grid.free(x, y)) continue;
+                    bool busy = false;
+                    for (const UnitState& u : state.units)
+                        if (u.alive && u.x / kCellUnits == x && u.y / kCellUnits == y)
+                            busy = true;
+                    if (busy) continue;
+                    sx = x;
+                    sy = y;
+                }
+        }
+        if (sx < 0) continue;   // места нет — ждём
+
+        UnitState u;
+        u.id = state.nextUnitId++;
+        u.type = b.produceType;
+        u.owner = b.owner;
+        u.x = sx * kCellUnits + kCellUnits / 2;
+        u.y = sy * kCellUnits + kCellUnits / 2;
+        u.direction = 0;
+        const UnitStats* st = content.rules.unit(u.type);
+        u.hp = st && st->health > 0 ? st->health : 50;
+        u.action = UnitAction::Idle;
+        u.inside = false;
+        state.units.push_back(u);
+        state.events.push_back("готов юнит " + std::to_string(u.id));
+
+        b.produceType = -1;
+        b.produceTicksLeft = 0;
+        // Следующий заказ из очереди запускается сразу.
+        if (!b.queue.empty()) {
+            const int next = b.queue.front();
+            b.queue.erase(b.queue.begin());
+            std::string why;
+            if (!startProduction(state, content, b, next, &why))
+                state.events.push_back("очередь остановлена: " + why);
+        }
+    }
+}
+
+// Проверка площадки. Описание — в sim.h.
+bool canPlaceBuilding(const SimState& state, const Content& content,
+                      int buildType, int cx, int cy) {
+    const BuildingInfo* info = content.rules.building(buildType);
+    if (!info || info->tile <= 0) return false;
+
+    int cells[9][2];
+    const int n = buildingCells(info->size, cells);
+    for (int i = 0; i < n; ++i) {
+        const int x = cx + cells[i][0];
+        const int y = cy + cells[i][1];
+        if (x < 0 || y < 0 || x >= state.grid.width || y >= state.grid.height)
+            return false;
+        if (!state.grid.free(x, y)) return false;
+        for (const UnitState& u : state.units)
+            if (u.alive && u.x / kCellUnits == x && u.y / kCellUnits == y)
+                return false;
+    }
+    return true;
+}
+
+// Приказ строить. Описание — в sim.h.
+bool orderBuild(SimState& state, const Content& content, int unitId,
+                int buildType, int cx, int cy, std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+
+    UnitState* u = nullptr;
+    for (UnitState& x : state.units)
+        if (x.id == unitId) u = &x;
+    if (!u || !u->alive) return false;
+
+    const UnitSprite* sp = content.catalog.byId(u->type);
+    if (!sp || sp->role != "worker") return false;
+
+    const BuildingInfo* info = content.rules.building(buildType);
+    if (!info || info->tile <= 0) return fail("неизвестное здание");
+
+    // Площадка: все клетки блока должны быть проходимы и свободны от юнитов.
+    int cells[9][2];
+    const int n = buildingCells(info->size, cells);
+    for (int i = 0; i < n; ++i) {
+        const int x = cx + cells[i][0];
+        const int y = cy + cells[i][1];
+        if (!state.grid.free(x, y)) return fail("площадка занята");
+        for (const UnitState& other : state.units)
+            if (other.alive && other.x / kCellUnits == x && other.y / kCellUnits == y)
+                return false;
+    }
+
+    // Стоимость: деньги и лес из buildings.json. Нулевая позиция не вредит:
+    // canAfford пропускает пары с количеством 0.
+    const std::pair<int, int> costs[2] = {{content.resources.moneyIndex, info->costMoney},
+                                          {content.resources.woodIndex, info->costWood}};
+    {
+        const int side = u->owner & 1;
+        int missing = -1;
+        if (state.pools[std::size_t(side)].spend(side, costs, &missing) !=
+            SpendResult::Ok)
+            return fail(missing == 1 ? "не хватает леса" : "не хватает денег");
+    }
+
+    u->buildType = buildType;
+    u->buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
+    u->targetId = -1;
+    u->harvestX = -1;
+    u->retaliateId = -1;
+    u->action = UnitAction::Build;
+    moveOrderInternal(state, unitId, cx, cy, false);
+    // moveOrderInternal сбрасывает действие — возвращаем стройку.
+    for (UnitState& x : state.units) {
+        if (x.id != unitId) continue;
+        x.action = UnitAction::Build;
+        x.buildType = buildType;
+        x.buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
+    }
+    return true;
+}
+
+// Один шаг стройки.
+//
+// Логика:
+//   1. Рабочий с действием Build идёт к центру площадки (orderMove подбирает
+//      достижимую клетку рядом — центр блока непроходим).
+//   2. Подойдя, стоит и считает тики, «замахиваясь молотком».
+//   3. По нулю добавляется здание, клетки блока закрываются для пути, а
+//      запись уходит в newBuildings: игра запишет тайлы в карту.
+//
+// Вход: state; content.
+void updateBuild(SimState& state, const Content& content) {
+    for (UnitState& u : state.units) {
+        // Признак стройки — buildType: пока рабочий идёт, действие равно
+        // Move, иначе система движения его не поведёт.
+        if (!u.alive || u.buildType < 0) continue;
+
+        const BuildingInfo* info = content.rules.building(u.buildType);
+        if (!info) {
+            u.action = UnitAction::Idle;
+            u.buildType = -1;
+            continue;
+        }
+
+        const int cx = u.targetX;
+        const int cy = u.targetY;
+        const int ux = u.x / kCellUnits;
+        const int uy = u.y / kCellUnits;
+        const int dx = ux > cx ? ux - cx : cx - ux;
+        const int dy = uy > cy ? uy - cy : cy - uy;
+        const int need = info->size / 2 + 1;
+        if (dx > need || dy > need) {
+            // Ещё идём: приказ отдаём один раз, дальше ведёт движение.
+            if (u.action != UnitAction::Move)
+                moveOrderInternal(state, u.id, cx, cy, true);
+            continue;
+        }
+        if (u.action != UnitAction::Build) u.action = UnitAction::Build;
+
+        // Сколько стадий показывает стройка: у 3x3 их шесть (тайлы 80..85
+        // или 94..99), у 2x2 — одна (109/111), как в оригинале.
+        const int stages = info->size >= 3 ? 6 : 1;
+        const int total = info->buildTicks > 0 ? info->buildTicks : 100;
+
+        // Первый тик стройки: здание появляется сразу, но с прогрессом —
+        // так видно стадии, и в него нельзя встать.
+        if (u.buildId < 0) {
+            BuildingState b;
+            b.id = state.nextBuildingId++;
+            b.type = u.buildType;
+            b.owner = u.owner & 1;
+            b.cx = cx;
+            b.cy = cy;
+            b.size = info->size;
+            b.hp = info->health > 0 ? info->health : 100;
+            b.buildProgress = u.buildTicksLeft > 0 ? u.buildTicksLeft : total;
+            if (info->key == "mine") b.stock = content.resources.mineStockTrips;
+            state.buildings.push_back(b);
+            u.buildId = b.id;
+
+            int cells[9][2];
+            const int n = buildingCells(info->size, cells);
+            for (int i = 0; i < n; ++i) {
+                const int x = cx + cells[i][0];
+                const int y = cy + cells[i][1];
+                if (x < 0 || y < 0 || x >= state.grid.width ||
+                    y >= state.grid.height)
+                    continue;
+                state.grid.blocked[std::size_t(y) * std::size_t(state.grid.width) +
+                                   std::size_t(x)] = 1;
+            }
+
+            NewBuilding nb;
+            nb.type = b.type;
+            nb.owner = b.owner;
+            nb.cx = cx;
+            nb.cy = cy;
+            nb.size = info->size;
+            nb.stage = 0;
+            state.newBuildings.push_back(nb);
+        }
+
+        BuildingState* site = nullptr;
+        for (BuildingState& b : state.buildings)
+            if (b.id == u.buildId) site = &b;
+        if (!site) {
+            u.action = UnitAction::Idle;
+            u.buildType = -1;
+            u.buildId = -1;
+            continue;
+        }
+
+        if (u.buildTicksLeft > 0) {
+            const int before = site->buildProgress;
+            --u.buildTicksLeft;
+            if (site->buildProgress > 0) --site->buildProgress;
+            u.attackPhase = ((total - u.buildTicksLeft) % 8) < 3 ? 1 : 0;
+
+            // Смена стадии — сообщаем игре, чтобы она переписала тайл.
+            const int stageBefore =
+                stages > 1 ? (stages - 1) - (before * stages / total) : 0;
+            const int stageNow = stages > 1
+                                     ? (stages - 1) - (site->buildProgress * stages / total)
+                                     : 0;
+            if (stageNow != stageBefore) {
+                NewBuilding nb;
+                nb.type = site->type;
+                nb.owner = site->owner;
+                nb.cx = cx;
+                nb.cy = cy;
+                nb.size = info->size;
+                nb.stage = stageNow < 0 ? 0 : (stageNow >= stages ? stages - 1 : stageNow);
+                state.newBuildings.push_back(nb);
+            }
+            continue;
+        }
+
+        // Готово: финальные тайлы и запись для карты.
+        u.attackPhase = 0;
+        site->buildProgress = 0;
+
+        NewBuilding nb;
+        nb.type = site->type;
+        nb.owner = site->owner;
+        nb.cx = cx;
+        nb.cy = cy;
+        nb.size = info->size;
+        nb.stage = -1;
+        state.newBuildings.push_back(nb);
+        state.events.push_back("здание построено: " + info->name);
+
+        u.action = UnitAction::Idle;
+        u.buildType = -1;
+        u.buildId = -1;
+        u.buildTicksLeft = 0;
+        u.targetX = -1;
+        u.targetY = -1;
+    }
+}
+
+}  // namespace br

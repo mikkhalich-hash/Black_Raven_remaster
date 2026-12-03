@@ -1,0 +1,215 @@
+{
+ "version": 1,
+ "source": "WLIG.A80 (bvUPGR, bvUPG1, bvTBch, bvTBwz, vpTAB1/2), WLIB4.A80 (hcTIME, prcBT*), WLIH.A80 (HFCvar/HFCdat), WMISC_6.A80 (HvFrc, cSHILD, cARC, HvThor)",
+ "note": "исследования выполняются в зданиях; цены в деньгах, время в тиках счётчика производства",
+ "research": [
+  {
+   "id": "archer",
+   "name": "Лучники",
+   "building": "лесопилка",
+   "building_type": 2,
+   "effect": "усиливает стрелы и обзор лучников",
+   "levels": [
+    {
+     "level": 1,
+     "cost": 750,
+     "time": 150,
+     "shot_damage": 3,
+     "vision": 3,
+     "scan": 4
+    },
+    {
+     "level": 2,
+     "cost": 1500,
+     "time": 200,
+     "shot_damage": 4,
+     "vision": 3,
+     "scan": 4
+    }
+   ]
+  },
+  {
+   "id": "blade",
+   "name": "Клинок",
+   "building": "кузня",
+   "building_type": 4,
+   "effect": "сила удара воинов и конников",
+   "levels": [
+    {
+     "level": 1,
+     "cost": 750,
+     "time": 150,
+     "warrior_force": 4,
+     "horseman_force": 6
+    },
+    {
+     "level": 2,
+     "cost": 1500,
+     "time": 200,
+     "warrior_force": 5,
+     "horseman_force": 8
+    }
+   ]
+  },
+  {
+   "id": "shield",
+   "name": "Щиты",
+   "building": "кузня",
+   "building_type": 4,
+   "effect": "защита лучников, воинов и конников",
+   "levels": [
+    {
+     "level": 1,
+     "cost": 750,
+     "time": 150,
+     "defense": 1
+    },
+    {
+     "level": 2,
+     "cost": 1500,
+     "time": 200,
+     "defense": 2
+    }
+   ]
+  },
+  {
+   "id": "horse",
+   "name": "Кони",
+   "building": "конюшня",
+   "building_type": 5,
+   "effect": "скорость конников",
+   "levels": [
+    {
+     "level": 1,
+     "cost": 350,
+     "time": 100,
+     "speed": 3
+    },
+    {
+     "level": 2,
+     "cost": 350,
+     "time": 150,
+     "speed": 3
+    },
+    {
+     "level": 3,
+     "cost": 350,
+     "time": 200,
+     "speed": 4
+    }
+   ]
+  },
+  {
+   "id": "cleric_spells",
+   "name": "Заклинания священника",
+   "building": "церковь",
+   "building_type": 3,
+   "effect": "сколько заклинаний доступно священнику (1..3)",
+   "levels": [
+    {
+     "level": 1,
+     "cost": 800,
+     "time": 120
+    },
+    {
+     "level": 2,
+     "cost": 1500,
+     "time": 180
+    },
+    {
+     "level": 3,
+     "cost": 3000,
+     "time": 230
+    }
+   ]
+  },
+  {
+   "id": "wizard_spells",
+   "name": "Заклинания волшебника",
+   "building": "башня",
+   "building_type": 6,
+   "effect": "сколько заклинаний доступно волшебнику (1..3)",
+   "levels": [
+    {
+     "level": 1,
+     "cost": 900,
+     "time": 150
+    },
+    {
+     "level": 2,
+     "cost": 1500,
+     "time": 200
+    },
+    {
+     "level": 3,
+     "cost": 3000,
+     "time": 250
+    }
+   ]
+  },
+  {
+   "id": "development",
+   "name": "Развитие",
+   "building": "главная",
+   "building_type": 0,
+   "effect": "открывает продвинутые постройки",
+   "levels": [
+    {
+     "level": 1,
+     "cost": 500,
+     "time": 120
+    },
+    {
+     "level": 2,
+     "cost": 1000,
+     "time": 180
+    },
+    {
+     "level": 3,
+     "cost": 2000,
+     "time": 240
+    }
+   ]
+  }
+ ],
+ "base": {
+  "warrior_force": 3,
+  "horseman_force": 4,
+  "archer_shot_damage": 3,
+  "defense": 0,
+  "horse_speed": 2
+ },
+ "buildings_cost": {
+  "sawmill": {
+   "money": 600,
+   "wood": 400,
+   "time": 50
+  },
+  "smithy": {
+   "money": 800,
+   "wood": 500,
+   "time": 75
+  },
+  "stable": {
+   "money": 900,
+   "wood": 400,
+   "time": 60
+  },
+  "church": {
+   "money": 1000,
+   "wood": 400,
+   "time": 60
+  },
+  "tower": {
+   "money": 1400,
+   "wood": 300,
+   "time": 100
+  }
+ },
+ "notes": {
+  "time": "hcTIME: лук 150/200, меч 150/200, щит 150/200, кони 100/150/200, закл. свящ. 120/180/230, зал. волш. 150/200/250",
+  "cost": "bvUPGR = 750/1500/3000 для лука, меча и щита; bvUPG1 = 350 за уровень коней; церковь 800/1500/3000; башня 900/1500/3000",
+  "availability": "HFCdat: лук 1-2, клинок 1-2, кони 1-3, щит 1-2, заклинания священника по 1, волшебника по 1",
+  "counter": "у врага те же исследования с индексом 40+ (в коде: 40..-то же для врагов), уровни kARC/kBLADE/kSHILD/kHORSE"
+ }
+}

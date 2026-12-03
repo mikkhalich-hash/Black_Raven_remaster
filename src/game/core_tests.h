@@ -1,0 +1,19 @@
+// game/core_tests — аудит ядра: JSON, строй, обзор, лимиты.
+//
+// Регрессии из аудита модулей:
+//   * \uXXXX с кириллицей и суррогатной парой должен давать UTF-8;
+//   * formationCells не должен отдавать клетки, занятые посторонним
+//     союзником (иначе два отряда встают в одну клетку);
+//   * vision юнита обязан быть sight + 2 (иначе ближний бой слепой);
+//   * ветка development не должна упираться в жёсткий лимит 3.
+#pragma once
+
+#include <cstdint>
+
+#include "core/content.h"
+
+namespace br {
+
+int runCoreTests(Content& content, std::uint32_t simSeed);
+
+}  // namespace br

@@ -1,0 +1,204 @@
+// core/units — чтение каталога юнитов и вычисление номера кадра.
+//
+// Подробное описание формата и полей — в core/units.h и в
+// port/assets/data/units_sprites.json.
+//
+// Зависимости: core/json.h, <cstdio>.
+// Потокобезопасность: только чтение после загрузки.
+#include "core/units.h"
+
+#include "core/color.h"
+#include "core/json.h"
+#include "core/unit_limits.h"
+
+namespace br {
+
+namespace {
+
+// Читает целое поле объекта; при отсутствии возвращает значение по умолчанию.
+int fieldInt(const json::Value& obj, const char* key, int fallback) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asInt(fallback) : fallback;
+}
+
+// Читает строковое поле объекта.
+std::string fieldStr(const json::Value& obj, const char* key) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asString() : std::string();
+}
+
+// Читает число с плавающей точкой; при отсутствии возвращает fallback.
+double fieldNum(const json::Value& obj, const char* key, double fallback) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asNumber(fallback) : fallback;
+}
+
+// Читает логическое поле объекта.
+bool fieldBool(const json::Value& obj, const char* key, bool fallback) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asBool(fallback) : fallback;
+}
+
+}  // namespace
+
+const UnitSprite* UnitCatalog::byId(int id) const {
+    for (const UnitSprite& u : units) {
+        if (u.id == id) return &u;
+    }
+    return nullptr;
+}
+
+std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
+    json::Value root;
+    std::string err;
+    if (!json::parseFile(path, root, err)) return err;
+
+    if (!root.isObject()) return path + ": ожидался объект верхнего уровня";
+
+    out.tickHz = fieldInt(root, "tick_hz", 50);
+    if (out.tickHz <= 0) out.tickHz = 50;
+
+    // Палитры сторон: если заданы в данных, читаем; иначе остаются значения
+    // по умолчанию из структуры.
+    if (const json::Value* pal = root.find("palettes")) {
+        const char* keys[4] = {"humans", "kungi", "prisoners", "allies"};
+        for (int i = 0; i < 4; ++i) {
+            const json::Value* side = pal->find(keys[i]);
+            if (!side) continue;
+            if (const json::Value* ink = side->find("ink"))
+                out.palettes[i].ink = parseColor(ink->asString(), out.palettes[i].ink);
+            if (const json::Value* paper = side->find("paper"))
+                out.palettes[i].paper = parseColor(paper->asString(), out.palettes[i].paper);
+            // Оттенок для цветных PNG: [r,g,b].
+            if (const json::Value* tint = side->find("tint")) {
+                if (tint->isArray() && tint->items().size() >= 3) {
+                    out.palettes[i].tint =
+                        (std::uint32_t(tint->items()[0].asInt(255)) << 16) |
+                        (std::uint32_t(tint->items()[1].asInt(255)) << 8) |
+                        std::uint32_t(tint->items()[2].asInt(255));
+                }
+            }
+        }
+    }
+
+    const json::Value* units = root.find("units");
+    if (!units || !units->isArray()) return path + ": нет массива units";
+    if (units->items().empty()) return path + ": пустой массив units";
+
+    out.units.clear();
+    out.units.reserve(units->items().size());
+
+    for (const json::Value& item : units->items()) {
+        if (!item.isObject()) return path + ": элемент units не объект";
+
+        UnitSprite u;
+        u.id = fieldInt(item, "id", -1);
+        u.name = fieldStr(item, "name");
+        u.role = fieldStr(item, "role");
+        u.sheet = fieldStr(item, "sheet");
+        u.png = fieldStr(item, "png");
+
+        u.offset = fieldInt(item, "offset", 0);
+        u.cols = fieldInt(item, "cols", 2);
+        u.rows = fieldInt(item, "rows", 16);
+        u.width = fieldInt(item, "width", u.cols * 8);
+        u.height = fieldInt(item, "height", u.rows);
+        u.frameBytes = fieldInt(item, "frame_bytes", u.cols * u.rows * 2);
+
+        u.frames = fieldInt(item, "frames", 0);
+        u.directions = fieldInt(item, "directions", 8);
+        u.steps = fieldInt(item, "steps", 2);
+        u.attackFrames = fieldInt(item, "attack_frames", 0);
+        u.stepTicks = fieldInt(item, "step_ticks", 6);
+        u.attackTicks = fieldInt(item, "attack_ticks", 10);
+        u.animFps = fieldNum(item, "anim_fps", 50.0 / (u.stepTicks > 0 ? u.stepTicks : 6));
+
+        u.moveSpeed = fieldInt(item, "move_speed", 2);
+        u.moveDiag = fieldInt(item, "move_diag", u.moveSpeed);
+        u.moveTicksPerPixel = fieldInt(item, "move_ticks_per_px",
+                                       u.moveSpeed > 0 ? 16 / u.moveSpeed : 8);
+
+        // Рабочие: в кого превращается юнит, несущий груз.
+        u.carryWood = fieldInt(item, "carry_wood", -1);
+        u.carryMoney = fieldInt(item, "carry_money", -1);
+
+        // Конница: таблица скорости по уровням технологии.
+        if (const json::Value* tech = item.find("speed_by_tech")) {
+            if (tech->isArray()) {
+                for (const json::Value& lvl : tech->items()) {
+                    const int level = fieldInt(lvl, "level", -1);
+                    if (level < 0 || level > 3) continue;
+                    u.techSpeedH[level] = fieldInt(lvl, "speed", 2);
+                    u.techSpeedD[level] = fieldInt(lvl, "diag", 2);
+                    u.techSpeed = true;
+                }
+            }
+        }
+
+        // Крупный спрайт: 24 px по ширине (3 байтовые колонки) или выше
+        // 16 px. Раньше смотрели только rows > 16, и существа 3×2
+        // (костолом, демон, стеногрыз) ошибочно считались мелкими.
+        u.big = fieldBool(item, "big", u.cols > 2 || u.rows > 16);
+        u.mirrorFill = fieldBool(item, "mirror_fill", false);
+        u.fullFrames = fieldInt(item, "full_frames", u.frames);
+        if (u.mirrorFill && u.fullFrames < u.frames) u.fullFrames = u.frames;
+
+        // Таблица зеркалирования: если задана в данных — читаем.
+        if (const json::Value* map = item.find("mirror_map")) {
+            if (map->isArray()) {
+                const auto& items = map->items();
+                for (int d = 0; d < 8 && std::size_t(d) < items.size(); ++d)
+                    u.mirrorMap[d] = items[std::size_t(d)].asInt(u.mirrorMap[d]);
+            }
+        }
+
+        // Проверки: без них ошибка в данных проявится мусором на экране.
+        if (u.id < 0 || u.id >= kMaxUnitTypes)
+            return path + ": у юнита нет корректного id (0.." +
+                   std::to_string(kMaxUnitTypeId) + ")";
+        if (u.name.empty()) return path + ": у юнита без названия id=" +
+                                     std::to_string(u.id);
+        if (u.sheet.empty() && u.png.empty())
+            return path + ": у юнита id=" + std::to_string(u.id) +
+                   " не указан ни лист, ни png";
+        if (u.cols <= 0 || u.rows <= 0) return path + ": у юнита id=" +
+                                              std::to_string(u.id) + " неверные размеры";
+        if (u.frameBytes != u.cols * u.rows * 2)
+            return path + ": у юнита id=" + std::to_string(u.id) +
+                   " frame_bytes не совпал с cols*rows*2";
+        if (u.frames <= 0) return path + ": у юнита id=" + std::to_string(u.id) +
+                                     " нет кадров";
+        if (u.directions <= 0 || u.steps <= 0)
+            return path + ": у юнита id=" + std::to_string(u.id) +
+                   " неверные directions или steps";
+        if (u.stepTicks <= 0) u.stepTicks = 1;
+        // Скорость перемещения по оригиналу — 1..4; вне диапазона чиним,
+        // а не падаем: данные править будет человек.
+        if (u.moveSpeed < 1) u.moveSpeed = 1;
+        if (u.moveSpeed > 4) u.moveSpeed = 4;
+        if (u.moveDiag < 1) u.moveDiag = u.moveSpeed;
+        if (u.moveDiag > 4) u.moveDiag = 4;
+        if (u.moveTicksPerPixel <= 0) u.moveTicksPerPixel = 16 / u.moveSpeed;
+
+        out.units.push_back(std::move(u));
+    }
+    return {};
+}
+
+int unitFrameIndex(const UnitSprite& u, int direction, int step, bool attacking) {
+    const int dirs = u.directions > 0 ? u.directions : 8;
+    const int steps = u.steps > 0 ? u.steps : 1;
+    if (direction < 0) direction = 0;
+
+    const int total = u.totalFrames();
+    if (attacking && u.attackFrames > 0) {
+        int f = dirs * steps + (direction % dirs);
+        if (f >= total) f = total - 1;
+        return f;
+    }
+    int f = (direction % dirs) * steps + (step % steps);
+    if (f >= total) f = f % total;
+    return f;
+}
+
+}  // namespace br

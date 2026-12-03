@@ -1,0 +1,34 @@
+{
+ "version": 1,
+ "note": "Индексы иконок в листе кнопок (24x24, 10 столбцов). См. docs/UI_BUTTONS.md.",
+ "icons": {
+  "move": 1,
+  "cancel": 2,
+  "no_harvest": 3,
+  "shield": 4,
+  "blade": 7,
+  "bow": 10,
+  "horse": 13,
+  "harvest_wood": 18,
+  "harvest_mine": 19,
+  "build": 20,
+  "build_extra": 21,
+  "repair": 39,
+  "attack": 71,
+  "hold": 3,
+  "fortress": 27,
+  "spell_cleric": 45,
+  "spell_wizard": 48,
+  "spell_protection": 47,
+  "spell_scorpion": 58,
+  "spell_lightning": 49,
+  "spell_stenogryz": 59,
+  "back": 2
+ },
+ "levels": {
+  "shield": 4,
+  "blade": 7,
+  "bow": 10,
+  "horse": 13
+ }
+}

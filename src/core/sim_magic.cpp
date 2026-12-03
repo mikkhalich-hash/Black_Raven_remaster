@@ -1,0 +1,285 @@
+// core/sim_magic — заклинания: реализация.
+//
+// 12 заклинаний из spells.json. Мгновенные эффекты применяются сразу,
+// площадные (дождь, смерч) живут в SimState::spellFields и тикают в
+// updateSpells. Мана и TTL призывов обновляются там же.
+#include "core/sim_internal.h"
+
+#include <cstddef>
+#include <cstdlib>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "core/rules.h"
+#include "core/spells.h"
+
+namespace br {
+
+namespace {
+
+// Кто может применять заклинание (по типу юнита, как в оригинале).
+bool casterAllows(int casterType, int spellId) {
+    if (spellId >= 16 && spellId <= 18) return casterType == 5;   // священник
+    if (spellId >= 10 && spellId <= 12)
+        return casterType == 6 || casterType == 15;               // волшебник
+    if (spellId >= 13 && spellId <= 15)
+        return casterType == 14 || casterType == 15;              // варлок
+    if (spellId >= 19 && spellId <= 21) return casterType == 14;  // некромант
+    return false;
+}
+
+int distCells(const UnitState& u, int cx, int cy) {
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
+    const int dx = ux > cx ? ux - cx : cx - ux;
+    const int dy = uy > cy ? uy - cy : cy - uy;
+    return dx > dy ? dx : dy;
+}
+
+// Свободная клетка рядом с магом для призыва.
+bool freeCellNear(const SimState& state, int cx, int cy, int& ox, int& oy) {
+    for (int r = 1; r <= 5; ++r) {
+        for (int dy = -r; dy <= r; ++dy)
+            for (int dx = -r; dx <= r; ++dx) {
+                if (std::abs(dx) != r && std::abs(dy) != r) continue;
+                const int x = cx + dx;
+                const int y = cy + dy;
+                if (!state.grid.free(x, y)) continue;
+                bool busy = false;
+                for (const UnitState& u : state.units)
+                    if (u.alive && u.x / kCellUnits == x && u.y / kCellUnits == y)
+                        busy = true;
+                if (busy) continue;
+                ox = x;
+                oy = y;
+                return true;
+            }
+    }
+    return false;
+}
+
+}  // namespace
+
+bool orderSpell(SimState& state, const Content& content, int casterId,
+                int spellId, int targetUnitId, int tx, int ty,
+                std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    UnitState* caster = nullptr;
+    for (UnitState& u : state.units)
+        if (u.id == casterId) caster = &u;
+    if (!caster || !caster->alive) return fail("маг не найден");
+    if (!casterAllows(caster->type, spellId)) return fail("этот маг так не умеет");
+
+    const SpellDef* spell = content.spells.find(spellId);
+    if (!spell) return fail("заклинание не найдено");
+    if (caster->mana < spell->minMana) return fail("мало маны");
+    if (caster->mana < spell->mana) return fail("мало маны");
+
+    const int cx = caster->x / kCellUnits;
+    const int cy = caster->y / kCellUnits;
+
+    UnitState* target = nullptr;
+    if (targetUnitId >= 0)
+        for (UnitState& u : state.units)
+            if (u.id == targetUnitId) target = &u;
+
+    // Дальность проверяем для point/unit-целей.
+    if (spell->target != "self") {
+        const int px = target ? target->x / kCellUnits : tx;
+        const int py = target ? target->y / kCellUnits : ty;
+        if (distCells(*caster, px, py) > (spell->range > 0 ? spell->range : 1))
+            return fail("цель слишком далеко");
+    }
+
+    switch (spell->effect) {
+        case SpellEffect::Summon: {
+            if (spell->summonType < 0) return fail("нечего призывать");
+            int sx = 0;
+            int sy = 0;
+            if (!freeCellNear(state, cx, cy, sx, sy)) return fail("нет места");
+            UnitState u;
+            u.id = state.nextUnitId++;
+            u.type = spell->summonType;
+            u.owner = caster->owner;
+            u.x = sx * kCellUnits + kCellUnits / 2;
+            u.y = sy * kCellUnits + kCellUnits / 2;
+            u.hp = spell->summonHp > 0 ? spell->summonHp : 50;
+            u.mana = spell->summonTtl;
+            u.summoned = true;
+            u.action = UnitAction::Idle;
+            // Мана списывается ДО push_back: вектор может перевыделиться,
+            // и указатель caster станет висячим (проверено тестом).
+            caster->mana -= spell->mana;
+            state.units.push_back(u);
+            state.events.push_back("призван юнит " + std::to_string(u.id) +
+                                   " (" + spell->name + ")");
+            return true;
+        }
+
+        case SpellEffect::Rain:
+        case SpellEffect::Tornado: {
+            SpellField field;
+            field.x = tx;
+            field.y = ty;
+            field.radius = spell->radius > 0 ? spell->radius : 4;
+            field.damage = spell->damage;
+            field.damageRandom = spell->damageRandom;
+            field.period = spell->period > 0 ? spell->period : 1;
+            field.ticks = spell->ticks > 0 ? spell->ticks : 4;
+            field.owner = caster->owner;
+            field.spell = spell->id;
+            state.spellFields.push_back(field);
+            caster->mana -= spell->mana;
+            state.events.push_back("заклинание: " + spell->name);
+            return true;
+        }
+
+        case SpellEffect::Heal: {
+            if (!target || !target->alive) return fail("нет цели лечения");
+            const int missing = spell->healMax - target->hp;
+            if (missing <= 0) return fail("цель здорова");
+            int heal = missing;
+            const int affordable = caster->mana / spell->healCostPerHp;
+            if (heal > affordable) heal = affordable;
+            if (heal <= 0) return fail("мало маны");
+            target->hp += heal;
+            caster->mana -= heal * spell->healCostPerHp;
+            state.events.push_back("лечение: +" + std::to_string(heal) + " HP");
+            return true;
+        }
+
+        case SpellEffect::Aura:
+            if (!target || !target->alive) return fail("нет цели");
+            target->auraTicks = spell->duration > 0 ? spell->duration : 150;
+            target->auraOwner = caster->owner;
+            caster->mana -= spell->mana;
+            state.events.push_back("заклинание: огненный пояс");
+            return true;
+
+        case SpellEffect::Crystal:
+            if (!target || !target->alive) return fail("нет цели");
+            target->invulnTicks = spell->duration > 0 ? spell->duration : 150;
+            caster->mana -= spell->mana;
+            state.events.push_back("заклинание: хрустальная сфера");
+            return true;
+
+        case SpellEffect::Reveal:
+            state.revealX = tx;
+            state.revealY = ty;
+            state.revealRadius = spell->revealRadius > 0 ? spell->revealRadius : 2;
+            state.revealTicks = 50;
+            caster->mana -= spell->mana;
+            state.events.push_back("заклинание: " + spell->name);
+            return true;
+
+        case SpellEffect::Raise: {
+            int raised = 0;
+            const int cost = spell->manaPerSkeleton > 0 ? spell->manaPerSkeleton
+                                                        : spell->mana;
+            for (UnitState& u : state.units) {
+                if (u.alive) continue;
+                if (u.corpseView < 0 || u.corpseView > 7) continue;
+                const int ux = u.x / kCellUnits;
+                const int uy = u.y / kCellUnits;
+                const int dx = ux > tx ? ux - tx : tx - ux;
+                const int dy = uy > ty ? uy - ty : ty - uy;
+                if ((dx > dy ? dx : dy) > (spell->radius > 0 ? spell->radius : 3))
+                    continue;
+                if (caster->mana < cost) break;
+                caster->mana -= cost;
+                u.alive = true;
+                u.type = spell->summonType > 0 ? spell->summonType : 19;
+                u.owner = caster->owner;
+                u.hp = spell->summonHp > 0 ? spell->summonHp : 38;
+                u.mana = spell->summonTtl;
+                u.summoned = true;
+                u.action = UnitAction::Idle;
+                u.corpseView = -1;
+                u.corpseTicks = 0;
+                u.invulnTicks = 0;
+                u.auraTicks = 0;
+                u.targetId = -1;
+                ++raised;
+            }
+            if (raised == 0) return fail("рядом нет трупов");
+            state.events.push_back("поднято скелетов: " + std::to_string(raised));
+            return true;
+        }
+
+        default:
+            return fail("заклинание не реализовано");
+    }
+}
+
+void updateSpells(SimState& state, const Content& content) {
+    // 1. Регенерация маны магов: +1 раз в regenPeriod тиков.
+    const int period = content.spells.regenPeriod > 0
+                           ? content.spells.regenPeriod
+                           : 6;
+    if ((state.tick % period) == 0) {
+        for (UnitState& u : state.units) {
+            if (!u.alive || u.summoned) continue;
+            if (u.type != 5 && u.type != 6 && u.type != 14 && u.type != 15)
+                continue;
+            if (u.mana < content.spells.maxMana) ++u.mana;
+        }
+    }
+
+    // 2. TTL призванных: мана тает, по нулю существо теряет HP.
+    if ((state.tick % period) == 0) {
+        for (UnitState& u : state.units) {
+            if (!u.alive || !u.summoned) continue;
+            if (u.mana > 0) --u.mana;
+            else damageUnit(state, u, 6, -1, false);
+        }
+    }
+
+    // 3. Площадные заклинания: урон раз в period тиков.
+    for (std::size_t i = 0; i < state.spellFields.size();) {
+        SpellField& f = state.spellFields[i];
+        if (f.ticks <= 0) {
+            state.spellFields.erase(state.spellFields.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        --f.ticks;
+        if ((f.ticks % (f.period > 0 ? f.period : 1)) == 0) {
+            for (UnitState& u : state.units) {
+                if (!u.alive || u.owner == f.owner) continue;
+                const int ux = u.x / kCellUnits;
+                const int uy = u.y / kCellUnits;
+                const int dx = ux > f.x ? ux - f.x : f.x - ux;
+                const int dy = uy > f.y ? uy - f.y : f.y - uy;
+                if ((dx > dy ? dx : dy) > f.radius) continue;
+                int force = f.damage;
+                if (f.damageRandom > 0)
+                    force += randomBelow(state, f.damageRandom + 1);
+                damageUnit(state, u, force, -1, true);
+            }
+        }
+        ++i;
+    }
+
+    // 4. Огненный пояс: 5 урона врагам вокруг носителя каждый тик.
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.auraTicks <= 0) continue;
+        --u.auraTicks;
+        for (UnitState& other : state.units) {
+            if (!other.alive || other.id == u.id) continue;
+            if (other.owner == u.auraOwner) continue;
+            const int dx = std::abs(other.x / kCellUnits - u.x / kCellUnits);
+            const int dy = std::abs(other.y / kCellUnits - u.y / kCellUnits);
+            if (dx <= 1 && dy <= 1) damageUnit(state, other, 5, u.id, true);
+        }
+    }
+
+    // 5. Бессмертие тикает вниз; «дальнее зрение» живёт revealTicks.
+    for (UnitState& u : state.units)
+        if (u.alive && u.invulnTicks > 0) --u.invulnTicks;
+    if (state.revealTicks > 0) --state.revealTicks;
+}
+
+}  // namespace br

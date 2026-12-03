@@ -1,0 +1,149 @@
+{
+ "version": 1,
+ "note": "Настройки интерфейса: окно, шрифт, геометрия правой панели (в координатах спрайта panel.png 62x192) и цвета. Меняются без пересборки.",
+ "window": {
+  "width": 1280,
+  "height": 720,
+  "title": "Чёрный Ворон — ремастер"
+ },
+ "font": {
+  "path": "assets/data/wfont.fnt"
+ },
+ "panel": {
+  "sprite": "assets/sprites/ui/panel.png",
+  "sprite_width": 62,
+  "sprite_height": 192,
+  "buttons": {
+   "x": [
+    8,
+    32
+   ],
+   "y": [
+    75,
+    105,
+    129
+   ],
+   "size": 24,
+   "sprite": 24,
+   "columns": 10
+  },
+  "unit_buttons": {
+   "x": [
+    8,
+    32
+   ],
+   "y": [
+    81,
+    105,
+    129
+   ],
+   "size": 21
+  },
+  "building_buttons": {
+   "x": [
+    8,
+    32
+   ],
+   "y": [
+    81,
+    105,
+    129
+   ],
+   "size": 21
+  },
+  "portrait": {
+   "x": 4,
+   "y": 39,
+   "w": 29,
+   "h": 25,
+   "sprite_dy": -6
+  },
+  "health_bar": {
+   "x": 41,
+   "y": 39,
+   "w": 3,
+   "h": 18
+  },
+  "mana_bar": {
+   "x": 48,
+   "y": 39,
+   "w": 3,
+   "h": 18
+  },
+  "gold_text": {
+   "x": 34,
+   "y": 15
+  },
+  "wood_text": {
+   "x": 34,
+   "y": 31
+  },
+  "name_text": {
+   "x": 3,
+   "y": 65
+  },
+  "buttons_sheet": "assets/sprites/ui/buttons_hum.png",
+  "level_icons": {
+   "x": 5,
+   "y": 56,
+   "size": 7,
+   "gap": 2
+  }
+ },
+ "colors": {
+  "gold": [
+   255,
+   240,
+   120
+  ],
+  "wood": [
+   200,
+   255,
+   140
+  ],
+  "health": [
+   220,
+   60,
+   60
+  ],
+  "mana": [
+   90,
+   220,
+   240
+  ]
+ },
+ "bottom": {
+  "height": 64,
+  "squad": {
+   "x": 8,
+   "y": 4,
+   "size": 28,
+   "gap": 6,
+   "hp_y": 34,
+   "hp_h": 4
+  },
+  "text_x": 10,
+  "building_x": 0.45
+ },
+ "camera": {
+  "edge_scroll": true,
+  "edge_margin": 14,
+  "edge_speed": 10.0,
+  "pan_button": 3,
+  "zoom_min": 1,
+  "zoom_max": 4,
+  "zoom_step": 1.0
+ },
+ "minimap": {
+  "enabled": true,
+  "anchor": "bottom_left",
+  "x": 10,
+  "y": 74,
+  "width": 192,
+  "height": 192,
+  "border_thickness": 2,
+  "opacity": 225,
+  "show_fog": true,
+  "show_buildings": true
+ }
+}

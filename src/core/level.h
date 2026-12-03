@@ -1,0 +1,84 @@
+// core/level — лимиты миссии из секции LEVEL карты.
+//
+// Секция LEVEL (id 6) хранит JSON с объектом "sides": состояние стороны
+// на старте миссии (в оригинале — w~level.asm):
+//
+//   hTOWER / kTOWER — макс. число типов вооружения (1..4);
+//   hARC / kARC     — СТАРТОВЫЙ уровень лучников (0..2), не предел;
+//   hHORSE / kHORSE — стартовый уровень коней (0..3);
+//   hSHILD / kSHILD — стартовый уровень щитов (0..2);
+//   hBLADE / kBLADE — стартовый уровень клинка (0..2);
+//   hmaxC / kmaxC   — сколько заклинаний священника доступно (0..3);
+//   hmaxW / kmaxW   — сколько заклинаний волшебника (0..3);
+//   hmaxB1          — сколько стандартных зданий можно строить (0..2);
+//   hmaxB2          — сколько доп. зданий (0..4);
+//   hWALL           — можно ли строить стены (0/1; 17 — код кнопки
+//                     частокола в панели, а не значение флага).
+//
+// Максимумы исследований — правила оригинала: 2 для archer/blade/shield,
+// 3 для horse. Их возвращает researchLimit; h*/k* — только старт.
+//
+// "h*" — люди, "k*" — кунги.
+//
+// Зависимости: core/json.h.
+#pragma once
+
+#include <string>
+
+namespace br {
+
+// Пределы одной стороны.
+struct SideLimits {
+    int tower = 1;       // типов вооружения у крепости
+    int archer = 0;      // СТАРТОВЫЙ уровень лука
+    int horse = 0;       // стартовый уровень коней
+    int shield = 0;      // стартовый уровень щитов
+    int blade = 0;       // стартовый уровень клинка
+    int maxCleric = 0;   // доступных заклинаний священника
+    int maxWizard = 0;   // доступных заклинаний волшебника
+    int maxB1 = 0;       // стандартных зданий
+    int maxB2 = 0;       // доп. зданий
+    int wall = 0;        // 0/1 — стены
+};
+
+// Максимумы исследований из правил оригинала.
+constexpr int kMaxArcherLevel = 2;
+constexpr int kMaxBladeLevel = 2;
+constexpr int kMaxShieldLevel = 2;
+constexpr int kMaxHorseLevel = 3;
+constexpr int kMaxSpellResearchLevel = 3;
+constexpr int kMaxDevelopmentLevel = 4;
+
+// Лимиты миссии для обеих сторон.
+struct LevelLimits {
+    SideLimits sides[2];
+    int level = 0;       // номер миссии (поле LEVEL)
+    int master = 0;      // сторона игрока (MASTER)
+    int levMax = 1;      // волны ИИ (levMAX)
+    int lev1st = 150;    // первая волна (lev1ST)
+    int levDel = 100;    // задержка волн (levDEL)
+    int levTyp = 0;      // тип волн (levTYP)
+    int pntX = 32;       // точка сбора (pntX)
+    int pntY = 31;
+    int pntDel = 22;
+    int pntTar = 0;
+    int peonW = 0;       // поведение крестьян (peon_W)
+    bool valid = false;  // секция LEVEL найдена и разобрана
+};
+
+// Разбирает JSON секции LEVEL.
+//
+// Вход: json — текст секции; out — куда записать.
+// Выход: пустая строка при успехе; иначе текст ошибки (out не меняется,
+//   кроме valid = false).
+std::string loadLevelLimits(const std::string& json, LevelLimits& out);
+
+// Предел уровня ветки исследований для стороны.
+//
+// Вход: limits; side (0 — люди, 1 — кунги); branchId — id ветки из
+//   tech.json (archer/blade/shield/horse/cleric_spells/wizard_spells).
+// Выход: максимальный уровень ветки; для неизвестной ветки — 0.
+int researchLimit(const LevelLimits& limits, int side,
+                  const std::string& branchId);
+
+}  // namespace br

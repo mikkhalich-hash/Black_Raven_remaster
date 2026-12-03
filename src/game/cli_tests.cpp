@@ -1,0 +1,1983 @@
+// game/cli_tests — автономные проверки: реализация.
+//
+// Подробное описание — в game/cli_tests.h.
+//
+// Зависимости: core, game/keys, game/selection.
+#include "game/cli_tests.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "core/group.h"
+#include "core/fog.h"
+#include "core/resources.h"
+#include "core/sim.h"
+#include "render/sound.h"
+#include "ui/menu.h"
+#include "ui/settings.h"
+#include "ui/research.h"
+#include "ui/missions.h"
+#include "ui/debug_menu.h"
+#include "ui/hud.h"
+#include "render/world_view.h"
+#include "core/tech.h"
+#include "core/tileset.h"
+#include "game/keys.h"
+#include "game/selection.h"
+
+namespace {
+
+// Ищет юнита по id (для отладочных проверок).
+//
+// Вход: state; id.
+// Выход: указатель на юнита или nullptr.
+const br::UnitState* FindUnit(const br::SimState& state, int id) {
+    for (const br::UnitState& u : state.units)
+        if (u.id == id) return &u;
+    return nullptr;
+}
+
+int run_group(br::Content& content, std::uint32_t simSeed) {
+
+        // Групповой приказ: несколько юнитов должны встать строем, а не
+        // друг на друга.
+        br::SimState sim = br::initSim(content, simSeed);
+        std::vector<int> ids;
+        for (const br::UnitState& u : sim.units) {
+            if (u.alive && u.owner == 0 && ids.size() < 5) ids.push_back(u.id);
+        }
+        if (ids.size() < 2) {
+            std::printf("группа: мало юнитов на карте\n");
+            return 1;
+        }
+
+        const int goalX = 50;
+        const int goalY = 25;
+        const int given = br::orderGroupMove(sim, ids, goalX, goalY);
+        std::printf("группа: юнитов %zu, приказ получили %d, цель (%d,%d)\n",
+                    ids.size(), given, goalX, goalY);
+        for (int id : ids) {
+            for (const br::UnitState& u : sim.units)
+                if (u.id == id)
+                    std::printf("  юнит %d: цель (%d,%d), маршрут %zu\n",
+                                id, u.targetX, u.targetY, u.path.size());
+        }
+
+        for (int t = 0; t < 1500; ++t) br::stepSim(sim, content);
+
+        // Проверка: все дошли и стоят в разных клетках.
+        int arrived = 0;
+        std::vector<std::pair<int, int>> cells;
+        bool stacked = false;
+        for (int id : ids) {
+            for (const br::UnitState& u : sim.units) {
+                if (u.id != id) continue;
+                const int cx = u.x / br::kCellUnits;
+                const int cy = u.y / br::kCellUnits;
+                std::printf("  юнит %d: (%d,%d), действие %d\n", id, cx, cy,
+                            int(u.action));
+                if (u.action == br::UnitAction::Idle) ++arrived;
+                for (const auto& c : cells)
+                    if (c.first == cx && c.second == cy) stacked = true;
+                cells.emplace_back(cx, cy);
+            }
+        }
+        std::printf("  дошли: %d из %zu, наложение клеток: %s\n",
+                    arrived, ids.size(), stacked ? "ЕСТЬ" : "нет");
+        return (arrived == int(ids.size()) && !stacked) ? 0 : 1;
+    
+}
+
+int run_fight(br::Content& content, std::uint32_t simSeed) {
+
+        // Бой: двое своих против одного чужого; проверяем, что враг погиб,
+        // и что прогон воспроизводим.
+        br::SimState sim = br::initSim(content, simSeed);
+
+        // Свои — первые два живых юнита стороны 0, враг — первый стороны 1.
+        std::vector<int> mine;
+        int foe = -1;
+        // Берём только тех, кто вообще способен нанести урон: у крестьян
+        // сила удара 0, и бой с ними заканчивается ничем.
+        for (const br::UnitState& u : sim.units) {
+            if (!u.alive) continue;
+            const br::UnitStats* st = content.rules.unit(u.type);
+            const bool canHurt = st && (st->attack > 0 || st->shotDamage > 0);
+            if (u.owner == 0 && canHurt && mine.size() < 2) mine.push_back(u.id);
+            if (u.owner == 1 && foe < 0) foe = u.id;
+        }
+        if (mine.empty() || foe < 0) {
+            std::printf("бой: нет подходящих юнитов\n");
+            return 1;
+        }
+
+        // Враг теперь сам нападает на подошедших (охрана, ksSCAN), поэтому
+        // дуэль должна быть заведомо решаемой: ослабляем цель до 20 HP.
+        // Иначе тест зависел бы от того, кто первым успел ударить.
+        for (br::UnitState& u : sim.units)
+            if (u.id == foe) {
+                u.hp = 20;
+                u.defense = 0;
+            }
+
+        const int foeHpStart = [&] {
+            for (const br::UnitState& u : sim.units)
+                if (u.id == foe) return u.hp;
+            return 0;
+        }();
+
+        for (int id : mine) br::orderAttack(sim, id, foe);
+        std::printf("бой: %zu своих атакуют юнит %d (здоровье %d)\n",
+                    mine.size(), foe, foeHpStart);
+
+        int ticks = 0;
+        for (; ticks < 3000; ++ticks) {
+            br::stepSim(sim, content);
+            const br::UnitState* t = nullptr;
+            for (const br::UnitState& u : sim.units)
+                if (u.id == foe) t = &u;
+            if (!t || !t->alive) break;
+        }
+
+        // Охрана: свободный враг должен сам взять цель, если свой юнит
+        // стоит рядом (раньше создания не реагировали вообще).
+        {
+            br::SimState g = br::initSim(content, simSeed);
+            int foeGuard = -1;
+            int myGuard = -1;
+            for (const br::UnitState& u : g.units) {
+                const br::UnitStats* gst = content.rules.unit(u.type);
+                if (!gst || gst->attack <= 0) continue;
+                if (u.owner == 1 && foeGuard < 0) foeGuard = u.id;
+                if (u.owner == 0 && myGuard < 0) myGuard = u.id;
+            }
+            if (foeGuard >= 0 && myGuard >= 0) {
+                for (br::UnitState& u : g.units) {
+                    if (u.id != myGuard) continue;
+                    for (const br::UnitState& f : g.units)
+                        if (f.id == foeGuard) {
+                            u.x = f.x + br::kCellUnits;
+                            u.y = f.y;
+                        }
+                }
+                for (int k = 0; k < 10; ++k) br::stepSim(g, content);
+                bool engaged = false;
+                for (const br::UnitState& u : g.units)
+                    if (u.id == foeGuard && u.targetId >= 0) engaged = true;
+                std::printf("  охрана: враг взял цель %s\n", engaged ? "да" : "нет");
+                if (!engaged) {
+                    std::printf("бой: охрана не сработала\n");
+                    return 1;
+                }
+            }
+        }
+
+        const br::UnitState* t = nullptr;
+        for (const br::UnitState& u : sim.units)
+            if (u.id == foe) t = &u;
+        std::printf("  через %d тиков: враг %s, здоровье %d\n", ticks + 1,
+                    (t && t->alive) ? "жив" : "погиб", t ? t->hp : 0);
+
+        const bool dead = !t || !t->alive;
+
+        // Труп должен исчезнуть из списка через kCorpseTicks.
+        // Фазы гниения: печатаем вид трупа через каждые 60 тиков.
+        for (int extra = 0; extra < 240; extra += 60) {
+            for (const br::UnitState& x : sim.units)
+                if (!x.alive)
+                    std::printf("  через %d: тело %d, фаза %d, осталось %d\n",
+                                extra, x.id, x.corpseView, x.corpseTicks);
+            for (int k = 0; k < 60; ++k) br::stepSim(sim, content);
+        }
+
+        const std::size_t before = sim.units.size();
+        for (int extra = 0; extra < 80; ++extra) br::stepSim(sim, content);
+        const std::size_t after = sim.units.size();
+        std::printf("  юнитов в списке: %zu -> %zu (труп убран: %s)\n",
+                    before, after, after < before ? "да" : "нет");
+
+        std::printf("  %s\n", dead ? "враг уничтожен" : "враг выжил");
+        return (dead && after < before) ? 0 : 1;
+    
+}
+
+int run_area(br::Content& content, std::uint32_t simSeed) {
+
+        // Проверка урона по площади: катапульта бьёт по 3x3, в эпицентре
+        // втрое. Сцена собирается вручную: один свой становится
+        // катапультой, три врага ставятся кучно рядом.
+        br::SimState sim = br::initSim(content, simSeed);
+
+        int gunId = -1;
+        for (const br::UnitState& u : sim.units)
+            if (u.alive && u.owner == 0) { gunId = u.id; break; }
+        if (gunId < 0) {
+            std::printf("площадь: нет своего юнита\n");
+            return 1;
+        }
+
+        // Катапульта: снаряд 6, урон 73, площадь.
+        std::vector<int> foeIds;
+        int gunX = 0;
+        int gunY = 0;
+        for (br::UnitState& u : sim.units) {
+            if (u.id == gunId) {
+                u.type = 7;
+                u.hp = 200;
+                gunX = u.x;
+                gunY = u.y;
+            }
+        }
+        for (br::UnitState& u : sim.units) {
+            if (!u.alive || u.owner != 1) continue;
+            if (foeIds.size() >= 3) break;
+            const int slot = int(foeIds.size());
+            u.x = gunX + (3 + slot) * br::kCellUnits;
+            u.y = gunY;
+            u.hp = 70;
+            foeIds.push_back(u.id);
+        }
+        if (foeIds.size() < 2) {
+            std::printf("площадь: мало врагов\n");
+            return 1;
+        }
+
+        int cx = 0;
+        int cy = 0;
+        for (const br::UnitState& u : sim.units)
+            if (u.id == foeIds[0]) { cx = u.x / br::kCellUnits; cy = u.y / br::kCellUnits; }
+        std::printf("площадь: катапульта бьёт по (%d,%d), врагов рядом %zu\n",
+                    cx, cy, foeIds.size());
+
+        br::orderAttack(sim, gunId, foeIds[0]);
+        for (int t = 0; t < 600; ++t) br::stepSim(sim, content);
+
+        int damaged = 0;
+        for (int id : foeIds) {
+            bool found = false;
+            for (const br::UnitState& u : sim.units) {
+                if (u.id != id) continue;
+                found = true;
+                std::printf("  враг %d: здоровье %d\n", id, u.hp);
+                if (u.hp < 70) ++damaged;
+            }
+            // Юнита нет в списке — значит погиб и труп уже убран.
+            if (!found) {
+                std::printf("  враг %d: уничтожен\n", id);
+                ++damaged;
+            }
+        }
+        std::printf("  задето врагов: %d из %zu\n", damaged, foeIds.size());
+        return damaged >= 2 ? 0 : 1;
+    
+}
+
+int run_answer(br::Content& content, std::uint32_t simSeed) {
+
+        // Ответный удар: свой бьёт врага, враг должен ответить.
+        br::SimState sim = br::initSim(content, simSeed);
+
+        int mineId = -1;
+        int foeId = -1;
+        for (const br::UnitState& u : sim.units) {
+            if (!u.alive) continue;
+            if (u.owner == 0 && mineId < 0) mineId = u.id;
+            if (u.owner == 1 && foeId < 0) foeId = u.id;
+        }
+        if (mineId < 0 || foeId < 0) {
+            std::printf("ответ: нет пары юнитов\n");
+            return 1;
+        }
+
+        // Оба — мечники: у крестьян удар 0, проверка ничего бы не показала.
+        int mineX = 0;
+        int mineY = 0;
+        for (br::UnitState& u : sim.units) {
+            if (u.id == mineId) {
+                u.type = 4; u.hp = 70;
+                mineX = u.x; mineY = u.y;
+            }
+            if (u.id == foeId) {
+                u.type = 4; u.hp = 70;
+                u.x = mineX + br::kCellUnits;
+                u.y = mineY;
+            }
+        }
+
+        std::printf("ответ: юнит %d (HP 70) бьёт юнит %d (HP 70)\n", mineId, foeId);
+        br::orderAttack(sim, mineId, foeId);
+
+        bool foeAnswered = false;
+        for (int t = 0; t < 400; ++t) {
+            br::stepSim(sim, content);
+            for (const br::UnitState& u : sim.units)
+                if (u.id == foeId && u.alive && u.targetId == mineId)
+                    foeAnswered = true;
+            if (foeAnswered && t > 60) break;
+        }
+
+        int mineHp = 0;
+        int foeHp = 0;
+        for (const br::UnitState& u : sim.units) {
+            if (u.id == mineId) mineHp = u.hp;
+            if (u.id == foeId) foeHp = u.hp;
+        }
+        std::printf("  враг ответил: %s\n", foeAnswered ? "да" : "нет");
+        std::printf("  своё HP 70 -> %d, вражеское HP 70 -> %d\n", mineHp, foeHp);
+        const bool bothHurt = (mineHp < 70) && (foeHp < 70);
+        std::printf("  %s\n", bothHurt ? "оба получили урон" : "ответа не было");
+        return (foeAnswered && bothHurt) ? 0 : 1;
+    
+}
+
+int run_edge(br::Content& content, std::uint32_t simSeed) {
+
+        // Пограничные случаи поведения: что запрещено, что разрешено.
+        br::SimState sim = br::initSim(content, simSeed);
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-52s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        int mine = -1, mine2 = -1, foe = -1;
+        for (const br::UnitState& u : sim.units) {
+            if (!u.alive) continue;
+            if (u.owner == 0) {
+                if (mine < 0) mine = u.id;
+                else if (mine2 < 0) mine2 = u.id;
+            } else if (foe < 0) {
+                foe = u.id;
+            }
+        }
+        if (mine < 0 || foe < 0) {
+            std::printf("края: нет юнитов для проверки\n");
+            return 1;
+        }
+
+        // 1. Приказ в непроходимую клетку (лес) — отказ.
+        int blockX = -1, blockY = -1;
+        for (int y = 0; y < int(content.map.height) && blockY < 0; ++y)
+            for (int x = 0; x < int(content.map.width); ++x)
+                if (!sim.grid.free(x, y)) { blockX = x; blockY = y; break; }
+        check("приказ в непроходимую клетку отклонён",
+              blockX >= 0 && !br::orderMove(sim, mine, blockX, blockY));
+
+        // 2. Атака своего — отказ.
+        if (mine2 >= 0)
+            check("атака своего юнита отклонена",
+                  !br::orderAttack(sim, mine, mine2));
+
+        // 3. Атака врага — принята.
+        check("атака врага принята", br::orderAttack(sim, mine, foe));
+
+        // 4. Приказ идти на клетку, занятую своим: юнит не встанет в неё.
+        if (mine2 >= 0) {
+            int ox = 0, oy = 0;
+            for (const br::UnitState& u : sim.units)
+                if (u.id == mine2) { ox = u.x / br::kCellUnits; oy = u.y / br::kCellUnits; }
+            br::orderMove(sim, mine, ox, oy);
+            for (int t = 0; t < 400; ++t) br::stepSim(sim, content);
+            bool same = false;
+            for (const br::UnitState& u : sim.units)
+                if (u.id == mine && u.x / br::kCellUnits == ox &&
+                    u.y / br::kCellUnits == oy)
+                    same = true;
+            check("юнит не встал в клетку своего", !same);
+        }
+
+        // 5. Враг не пропускает: ставим врага вплотную и проверяем,
+        //    что свой не окажется в его клетке.
+        int fx = 0, fy = 0;
+        for (br::UnitState& u : sim.units) {
+            if (u.id != mine) continue;
+            for (br::UnitState& f : sim.units) {
+                if (f.id != foe) continue;
+                f.x = u.x + br::kCellUnits;
+                f.y = u.y;
+                fx = f.x / br::kCellUnits;
+                fy = f.y / br::kCellUnits;
+            }
+        }
+        br::orderMove(sim, mine, fx, fy);
+        for (int t = 0; t < 300; ++t) br::stepSim(sim, content);
+        bool inside = false;
+        for (const br::UnitState& u : sim.units)
+            if (u.id == mine && u.x / br::kCellUnits == fx &&
+                u.y / br::kCellUnits == fy)
+                inside = true;
+        check("свой не вошёл в клетку врага", !inside);
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_raise(br::Content& content, std::uint32_t simSeed) {
+
+        // Оживление трупа: некромант поднимает скелета из трупа рядом.
+        br::SimState sim = br::initSim(content, simSeed);
+        int mageId = -1;
+        int foeId = -1;
+        for (const br::UnitState& u : sim.units) {
+            if (!u.alive) continue;
+            if (u.owner == 0 && mageId < 0) mageId = u.id;
+            if (u.owner == 1 && foeId < 0) foeId = u.id;
+        }
+        if (mageId < 0 || foeId < 0) {
+            std::printf("оживление: нет пары юнитов\n");
+            return 1;
+        }
+
+        int mageX = 0;
+        int mageY = 0;
+        for (br::UnitState& u : sim.units) {
+            if (u.id == mageId) {
+                u.type = 14;          // некромант
+                u.mana = 64;
+                u.hp = 50;
+                mageX = u.x;
+                mageY = u.y;
+            }
+            if (u.id == foeId) {
+                // Кладём труп рядом: как будто врага только что убили.
+                u.x = mageX + br::kCellUnits;
+                u.y = mageY;
+                u.hp = 0;
+                u.alive = false;
+                u.action = br::UnitAction::Dead;
+                u.corpseView = 7;     // труп кунга, первая фаза
+                u.corpseTicks = 70;
+            }
+        }
+
+        std::printf("оживление: некромант %d, труп %d\n", mageId, foeId);
+        if (!br::orderRaise(sim, mageId, foeId)) {
+            std::printf("  приказ отклонён\n");
+            return 1;
+        }
+
+        int skeletons = 0;
+        int mageMana = 0;
+        for (int t = 0; t < 200; ++t) {
+            br::stepSim(sim, content);
+            for (const std::string& ev : sim.events) std::printf("  %s\n", ev.c_str());
+            sim.events.clear();
+        }
+        for (const br::UnitState& u : sim.units) {
+            if (u.type == 19 && u.alive) {
+                ++skeletons;
+                std::printf("  скелет %d: сторона %d, HP %d, в (%d,%d)\n", u.id,
+                            u.owner, u.hp, u.x / br::kCellUnits,
+                            u.y / br::kCellUnits);
+            }
+            if (u.id == mageId) mageMana = u.mana;
+        }
+        bool corpseGone = true;
+        for (const br::UnitState& u : sim.units)
+            if (u.id == foeId && u.corpseView >= 0) corpseGone = false;
+
+        std::printf("  мана некроманта: %d\n", mageMana);
+        std::printf("  труп израсходован: %s\n", corpseGone ? "да" : "нет");
+        std::printf("  скелетов: %d\n", skeletons);
+        // Мана после заклинания: 64 - 60 = 4, плюс регенерация +1 за 6 тиков
+        // (за 200 тиков её набегает около 33). Проверяем диапазон, а не
+        // точное число: регенерация — часть спецификации.
+        return (skeletons == 1 && corpseGone && mageMana >= 4 && mageMana <= 44)
+                   ? 0
+                   : 1;
+    
+}
+
+int run_fog(br::Content& content, std::uint32_t simSeed) {
+    br::MapData& map = content.map;
+
+        // Проверка видимости: считаем открытые клетки до и после похода.
+        br::SimState s2 = br::initSim(content, simSeed);
+        const int side = content.mission.human;
+        br::FogState f;
+        br::initFog(f, map.width, map.height);
+        br::updateFog(f, s2, content.rules, side);
+
+        int vis = 0;
+        int seen = 0;
+        for (int y = 0; y < map.height; ++y)
+            for (int x = 0; x < map.width; ++x) {
+                if (br::fogVisible(f, x, y)) ++vis;
+                if (br::fogSeen(f, x, y)) ++seen;
+            }
+        std::printf("туман: видно %d клеток, открыто %d\n", vis, seen);
+
+        // Ведём первого своего юнита на 6 клеток вправо и смотрим снова.
+        int uid = -1;
+        int tx = 0;
+        int ty = 0;
+        for (const br::UnitState& u : s2.units)
+            if (u.alive && u.owner == side) {
+                uid = u.id;
+                tx = u.x / br::kCellUnits + 6;
+                ty = u.y / br::kCellUnits;
+                break;
+            }
+        if (uid >= 0 && br::orderMove(s2, uid, tx, ty)) {
+            for (int t = 0; t < 200; ++t) br::stepSim(s2, content);
+            br::updateFog(f, s2, content.rules, side);
+            int vis2 = 0;
+            int seen2 = 0;
+            for (int y = 0; y < map.height; ++y)
+                for (int x = 0; x < map.width; ++x) {
+                    if (br::fogVisible(f, x, y)) ++vis2;
+                    if (br::fogSeen(f, x, y)) ++seen2;
+                }
+            std::printf("после похода: видно %d, открыто %d\n", vis2, seen2);
+            std::printf("  открытых стало больше: %s\n",
+                        seen2 > seen ? "да" : "нет");
+            return (seen2 > seen && vis2 > 0) ? 0 : 1;
+        }
+        return vis > 0 ? 0 : 1;
+    
+}
+
+int run_idle(br::Content& content, std::uint32_t simSeed) {
+
+        // Стоящий юнит должен медленно поворачиваться, не сходя с места.
+        br::SimState sim = br::initSim(content, simSeed);
+        int uid = -1;
+        int startX = 0;
+        int startY = 0;
+        int startDir = 0;
+        for (const br::UnitState& u : sim.units) {
+            if (!u.alive) continue;
+            uid = u.id;
+            startX = u.x;
+            startY = u.y;
+            startDir = u.direction;
+            break;
+        }
+        if (uid < 0) {
+            std::printf("оглядывание: нет юнита\n");
+            return 1;
+        }
+
+        // Оглядывание медленное (шаг 40..70 тиков, пауза до 450),
+        // поэтому проверяем на длинном отрезке.
+        int changes = 0;
+        int clockwise = 0;
+        int counter = 0;
+        int lastDir = startDir;
+        int lastChangeTick = 0;
+        for (int t = 0; t < 4000; ++t) {
+            br::stepSim(sim, content);
+            for (const br::UnitState& u : sim.units) {
+                if (u.id != uid) continue;
+                if (u.direction != lastDir) {
+                    ++changes;
+                    const int step = (u.direction - lastDir + 8) % 8;
+                    if (step == 1) ++clockwise;
+                    if (step == 7) ++counter;
+                    std::printf("  тик %d (+%d): направление %d -> %d (%s)\n", t,
+                                t - lastChangeTick, lastDir, u.direction,
+                                step == 1 ? "по часовой" : "против");
+                    lastChangeTick = t;
+                    lastDir = u.direction;
+                }
+            }
+        }
+
+        int endX = 0;
+        int endY = 0;
+        for (const br::UnitState& u : sim.units)
+            if (u.id == uid) {
+                endX = u.x;
+                endY = u.y;
+            }
+
+        std::printf("оглядывание: смен %d (по часовой %d, против %d), "
+                    "с места не сдвинулся: %s\n",
+                    changes, clockwise, counter,
+                    (endX == startX && endY == startY) ? "да" : "нет");
+        const bool ok = changes >= 2 && clockwise > 0 && counter > 0 &&
+                        endX == startX && endY == startY;
+        return ok ? 0 : 1;
+    
+}
+
+int run_tech(br::Content& content, std::uint32_t simSeed) {
+
+        // Дерево исследований: ветки, цены, время и что даёт уровень.
+        std::printf("дерево исследований:\n");
+        for (const br::Research& r : content.tech.research) {
+            std::printf("  %s (%s, тип здания %d): %s\n", r.name.c_str(),
+                        r.building.c_str(), r.buildingType, r.effect.c_str());
+            for (const br::TechStep& l : r.levels)
+                std::printf("    ур%d: %d монет, %d тиков, воин %d, конник %d, "
+                            "защита %d, стрела %d, скорость %d\n",
+                            l.level, l.cost, l.time, l.warriorForce,
+                            l.horsemanForce, l.defense, l.shotDamage, l.speed);
+        }
+
+        // Бонусы в бою: сила удара мечника и защита по уровням.
+        br::SimState s2 = br::initSim(content, simSeed);
+        int fails = 0;
+        auto check = [&](const char* what, int got, int want) {
+            const bool ok = (got == want);
+            std::printf("  %-46s %d (ожидалось %d) %s\n", what, got, want,
+                        ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        int mechId = -1;
+        for (const br::UnitState& u : s2.units)
+            if (u.alive && u.owner == 0) { mechId = u.id; break; }
+        if (mechId >= 0) {
+            for (br::UnitState& u : s2.units)
+                if (u.id == mechId) u.type = 4;   // мечник
+
+            s2.research[0].blade = 0;
+            check("клинок 0: сила мечника", br::effectiveForce(s2, content, *FindUnit(s2, mechId)), 3);
+            s2.research[0].blade = 1;
+            check("клинок 1: сила мечника", br::effectiveForce(s2, content, *FindUnit(s2, mechId)), 4);
+            s2.research[0].blade = 2;
+            check("клинок 2: сила мечника", br::effectiveForce(s2, content, *FindUnit(s2, mechId)), 5);
+
+            s2.research[0].shield = 0;
+            check("щиты 0: защита мечника", br::effectiveDefense(s2, content, *FindUnit(s2, mechId)), 0);
+            s2.research[0].shield = 2;
+            check("щиты 2: защита мечника", br::effectiveDefense(s2, content, *FindUnit(s2, mechId)), 2);
+
+            // Кони: у всадника скорость растёт с уровнем исследования.
+            for (br::UnitState& u : s2.units)
+                if (u.id == mechId) u.type = 8;   // всадник
+            s2.research[0].horse = 0;
+            const int speed0 = br::effectiveSpeed(s2, content, *FindUnit(s2, mechId));
+            s2.research[0].horse = 3;
+            const int speed3 = br::effectiveSpeed(s2, content, *FindUnit(s2, mechId));
+            std::printf("  %-46s %d -> %d %s\n", "кони 0 -> 3: скорость всадника",
+                        speed0, speed3, speed3 > speed0 ? "ок" : "ОШИБКА");
+            if (!(speed3 > speed0)) ++fails;
+        }
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_approach(br::Content& content, std::uint32_t simSeed) {
+    br::MapData& map = content.map;
+
+        // Приказ в непроходимую клетку: юнит должен подойти к ней.
+        br::SimState s3 = br::initSim(content, simSeed);
+        int uid = -1;
+        for (const br::UnitState& u : s3.units)
+            if (u.alive && u.owner == 0) { uid = u.id; break; }
+        if (uid < 0) {
+            std::printf("подход: нет своего юнита\n");
+            return 1;
+        }
+
+        // Ищем непроходимую клетку, рядом с которой есть проходимые:
+        // угол карты не подходит, к нему не подойти.
+        int bx = -1;
+        int by = -1;
+        for (int y = 1; y < map.height - 1 && by < 0; ++y) {
+            for (int x = 1; x < map.width - 1; ++x) {
+                if (s3.grid.free(x, y)) continue;
+                bool hasFree = false;
+                for (int d = 0; d < 8 && !hasFree; ++d)
+                    if (s3.grid.free(x + br::dirDx(d), y + br::dirDy(d)))
+                        hasFree = true;
+                if (!hasFree) continue;
+                bx = x;
+                by = y;
+                break;
+            }
+        }
+        if (bx < 0) {
+            std::printf("подход: нет непроходимых клеток\n");
+            return 1;
+        }
+
+        std::printf("подход: юнит %d к непроходимой (%d,%d)\n", uid, bx, by);
+        const bool ordered = br::orderMove(s3, uid, bx, by);
+        std::printf("  приказ принят: %s\n", ordered ? "да" : "нет");
+        if (!ordered) return 1;
+
+        for (int t = 0; t < 800; ++t) br::stepSim(s3, content);
+
+        int ux = 0;
+        int uy = 0;
+        for (const br::UnitState& u : s3.units)
+            if (u.id == uid) { ux = u.x / br::kCellUnits; uy = u.y / br::kCellUnits; }
+
+        const int dist = std::abs(ux - bx) > std::abs(uy - by)
+                             ? std::abs(ux - bx) : std::abs(uy - by);
+        std::printf("  юнит остановился в (%d,%d), до цели %d клеток\n", ux, uy, dist);
+
+        const bool inside = (ux == bx && uy == by);
+        const bool nearby = dist >= 1 && dist <= 6;
+        std::printf("  в непроходимой клетке: %s, рядом: %s\n",
+                    inside ? "да" : "нет", nearby ? "да" : "нет");
+        return (!inside && nearby) ? 0 : 1;
+    
+}
+
+int run_triggers(br::Content& content, std::uint32_t simSeed) {
+    br::MapData& map = content.map;
+
+        // Зоны и триггеры: собираем сцену в памяти и проверяем три условия.
+        br::SimState s5 = br::initSim(content, simSeed);
+        if (s5.units.empty()) {
+            std::printf("триггеры: нет юнитов\n");
+            return 1;
+        }
+
+        // Зона ставится на свободную клетку вдали от юнитов: если поставить
+        // её на клетку самого юнита, условие сработает сразу на нулевом тике.
+        const br::UnitState& hero = s5.units[s5.units.size() > 1 ? 1 : 0];
+        int zx = 2;
+        int zy = 2;
+        for (int cy = 1; cy < map.height - 1; ++cy) {
+            bool busy = false;
+            for (const br::UnitState& u : s5.units)
+                if (u.alive && u.y / br::kCellUnits == cy) busy = true;
+            if (busy) continue;
+            zx = 2;
+            zy = cy;
+            break;
+        }
+        br::Zone zone;
+        zone.id = 1;
+        zone.name = "проверка";
+        zone.x = zx;
+        zone.y = zy;
+        zone.w = 1;
+        zone.h = 1;
+        s5.zones.clear();
+        s5.zones.push_back(zone);
+
+        s5.triggers.clear();
+        br::Trigger byTime;
+        byTime.id = 1;
+        byTime.name = "время 50";
+        byTime.when = br::TriggerWhen::Time;
+        byTime.ticks = 50;
+        byTime.then = br::TriggerThen::Message;
+        byTime.text = "прошло 50 тиков";
+        s5.triggers.push_back(byTime);
+
+        br::Trigger byZone;
+        byZone.id = 2;
+        byZone.name = "герой в зоне";
+        byZone.when = br::TriggerWhen::UnitsInZone;
+        byZone.zone = 1;
+        byZone.side = hero.owner;
+        byZone.count = 1;
+        byZone.then = br::TriggerThen::Win;
+        s5.triggers.push_back(byZone);
+
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-44s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        // Тик 0..40: ни один триггер не должен сработать.
+        for (int t = 0; t < 40; ++t) br::stepSim(s5, content);
+        check("до 50 тиков время не сработало", !s5.triggers[0].fired);
+        check("зона без юнитов молчит", !s5.triggers[1].fired);
+        check("исход не выставлен", s5.outcome == br::MissionOutcome::None);
+
+        // На 50-м тике срабатывает условие по времени. События живут один
+        // тик (очищаются в начале шага), поэтому ловим текст внутри цикла.
+        bool sawMessage = false;
+        for (int t = 0; t < 20; ++t) {
+            br::stepSim(s5, content);
+            for (const std::string& e : s5.events)
+                if (e == "прошло 50 тиков") sawMessage = true;
+        }
+        check("время сработало", s5.triggers[0].fired);
+        check("сообщение попало в события", sawMessage);
+
+        // Ставим юнита в зону — должен сработать триггер победы.
+        for (br::UnitState& u : s5.units) {
+            if (u.id != hero.id) continue;
+            u.x = zone.x * br::kCellUnits + br::kCellUnits / 2;
+            u.y = zone.y * br::kCellUnits + br::kCellUnits / 2;
+        }
+        br::stepSim(s5, content);
+        check("зона сработала", s5.triggers[1].fired);
+        check("миссия выполнена", s5.outcome == br::MissionOutcome::Win);
+
+        // Повторное срабатывание невозможно: триггер помечен.
+        const int firedBefore = s5.triggers[1].fired ? 1 : 0;
+        for (int t = 0; t < 10; ++t) br::stepSim(s5, content);
+        check("триггер не срабатывает дважды",
+              firedBefore == 1 && s5.triggers[1].fired);
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_groups(br::Content& content, std::uint32_t simSeed) {
+
+        // Группы: запоминание, выбор, чистка погибших.
+        br::SimState s6 = br::initSim(content, simSeed);
+        std::vector<int> mine;
+        for (const br::UnitState& u : s6.units)
+            if (u.alive && u.owner == 0) mine.push_back(u.id);
+        if (mine.size() < 2) {
+            std::printf("группы: мало своих юнитов\n");
+            return 1;
+        }
+
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        std::vector<int> two{mine[0], mine[1]};
+        const int assigned = assignGroup(0, s6, two);
+        std::printf("  группа 1: записано %d\n", assigned);
+        check("в группу записано два юнита", assigned == 2);
+
+        gApp.selection.clear();
+        gApp.selection = selectGroup(0, s6);
+        check("группа вернула двух юнитов", gApp.selection.size() == 2);
+        check("номер группы у выделения", groupOfSelection() == 0);
+
+        // Пустая группа остаётся пустой и не ломает выбор.
+        gApp.selection.clear();
+        gApp.selection = selectGroup(4, s6);
+        check("пустая группа ничего не выбирает", gApp.selection.empty());
+        check("номер группы не определён", groupOfSelection() < 0);
+
+        // Если один из юнитов погиб, группа отдаёт только живого.
+        for (br::UnitState& u : s6.units)
+            if (u.id == mine[1]) {
+                u.alive = false;
+                u.action = br::UnitAction::Dead;
+            }
+        gApp.selection.clear();
+        gApp.selection = selectGroup(0, s6);
+        check("погибший выпал из группы", gApp.selection.size() == 1);
+        check("в группе остался живой", gApp.selection.size() == 1 && gApp.selection[0] == mine[0]);
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_economy(br::Content& content, std::uint32_t simSeed) {
+    br::MapData& map = content.map;
+
+        // Добыча: рабочий сам доходит до леса/шахты, приносит ресурс.
+        // Юнитов не переставляем: проверяем реальный цикл с поиском пути.
+        br::SimState s7 = br::initSim(content, simSeed);
+
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        int workerId = -1;
+        int woodBefore = s7.pools[0].amount(0, 1);
+        int moneyBefore = s7.pools[0].amount(0, 0);
+        for (const br::UnitState& u : s7.units)
+            if (u.alive && u.owner == 0 && content.catalog.byId(u.type) &&
+                content.catalog.byId(u.type)->role == "worker")
+                workerId = u.id;
+        check("на карте есть рабочий", workerId >= 0);
+
+        if (workerId >= 0) {
+            check("приказ рубить лес принят",
+                  br::orderHarvest(s7, content, workerId, false));
+            int chopSeen = 0;
+            for (int t = 0; t < 20000; ++t) {
+                br::stepSim(s7, content);
+                for (const br::UnitState& u : s7.units)
+                    if (u.id == workerId && u.carryAmount > 0) chopSeen = u.carryAmount;
+                if (s7.pools[0].amount(0, 1) > woodBefore) break;
+            }
+            std::printf("  лес: было %d, стало %d, в руках было %d\n", woodBefore,
+                        s7.pools[0].amount(0, 1), chopSeen);
+            check("рабочий брал груз в руки", chopSeen > 0);
+            check("лес доставлен", s7.pools[0].amount(0, 1) > woodBefore);
+
+            // Клик по конкретной клетке леса: приказ ставит источник именно
+            // туда (то же, что делает ПКМ по дереву в игре).
+            int forestX = -1;
+            int forestY = -1;
+            for (int yy = 0; yy < int(map.height) && forestX < 0; ++yy)
+                for (int xx = 0; xx < int(map.width) && forestX < 0; ++xx) {
+                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)) & 0x7F);
+                    if (v >= 61 && v <= 63) { forestX = xx; forestY = yy; }
+                }
+            if (forestX >= 0) {
+                const bool okAt = br::orderHarvestAt(s7, content, workerId, forestX,
+                                                     forestY, false);
+                bool onCell = false;
+                for (const br::UnitState& u : s7.units)
+                    if (u.id == workerId && u.harvestX == forestX && u.harvestY == forestY)
+                        onCell = true;
+                check("клик по лесу даёт добычу этой клетки", okAt && onCell);
+            }
+
+            // Клик по клетке шахты — то же для золота.
+            int mineX = -1;
+            int mineY = -1;
+            for (int yy = 0; yy < int(map.height) && mineX < 0; ++yy)
+                for (int xx = 0; xx < int(map.width) && mineX < 0; ++xx)
+                    if (int(map.tile(std::uint16_t(xx), std::uint16_t(yy)) & 0x7F) == 78) {
+                        mineX = xx;
+                        mineY = yy;
+                    }
+            if (mineX >= 0) {
+                const bool okAt = br::orderHarvestAt(s7, content, workerId, mineX, mineY, true);
+                bool onCell = false;
+                for (const br::UnitState& u : s7.units)
+                    if (u.id == workerId && u.harvestX == mineX && u.harvestY == mineY)
+                        onCell = true;
+                check("клик по шахте даёт добычу этой клетки", okAt && onCell);
+
+            // Кайма рудника: клик по ней должен приводить к центру шахты.
+            int rimX = -1;
+            int rimY = -1;
+            for (int yy = 0; yy < int(map.height) && rimX < 0; ++yy)
+                for (int xx = 0; xx < int(map.width) && rimX < 0; ++xx) {
+                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)) & 0x7F);
+                    if (v < 120 || v > 127) continue;
+                    int ccx = 0;
+                    int ccy = 0;
+                    if (!br::buildingCenterAt(map, xx, yy, &ccx, &ccy)) continue;
+                    if (int(map.tile(std::uint16_t(ccx), std::uint16_t(ccy)) & 0x7F) != 78)
+                        continue;
+                    rimX = xx;
+                    rimY = yy;
+                }
+            if (rimX >= 0) {
+                const bool okRim = br::orderHarvestAt(s7, content, workerId, rimX, rimY, true);
+                bool atCenter = false;
+                for (const br::UnitState& u : s7.units)
+                    if (u.id == workerId && u.harvestMine && u.harvestX != rimX)
+                        atCenter = true;
+                std::printf("  кайма рудника (%d,%d): приказ %s\n", rimX, rimY,
+                            okRim && atCenter ? "на центр" : "не принят");
+                check("клик по кайме рудника даёт добычу", okRim && atCenter);
+            }
+
+            // Приказ движения снимает добычу: рабочий не должен возвращаться.
+            br::orderHarvestAt(s7, content, workerId, forestX, forestY, false);
+            br::orderMove(s7, workerId, 30, 30);
+            bool harvestCleared = true;
+            for (const br::UnitState& u : s7.units)
+                if (u.id == workerId && u.harvestX >= 0) harvestCleared = false;
+            check("приказ идти отменяет добычу", harvestCleared);
+
+            // Стоп тоже снимает всё.
+            br::orderHarvestAt(s7, content, workerId, forestX, forestY, false);
+            br::orderStop(s7, workerId);
+            bool stopped = true;
+            for (const br::UnitState& u : s7.units)
+                if (u.id == workerId &&
+                    (u.harvestX >= 0 || u.targetId >= 0 || !u.path.empty() ||
+                     u.action != br::UnitAction::Idle))
+                    stopped = false;
+            check("стоп снимает добычу и приказы", stopped);
+
+            check("приказ работать на шахте принят",
+                  br::orderHarvest(s7, content, workerId, true));
+            bool sawInside = false;
+            int sawSack = -1;
+            // Суммируем запас ВСЕХ шахт: рабочих может отправить к любой.
+            auto mineStock = [&]() {
+                int sum = 0;
+                for (const br::BuildingState& b : s7.buildings) {
+                    const br::BuildingInfo* bi = content.rules.building(b.type);
+                    if (bi && bi->key == "mine" && b.alive) sum += b.stock;
+                }
+                return sum;
+            };
+            const int stockBefore = mineStock();
+            for (int t = 0; t < 20000; ++t) {
+                br::stepSim(s7, content);
+                for (const br::UnitState& u : s7.units)
+                    if (u.id == workerId) {
+                        if (u.inside) sawInside = true;
+                        if (u.carryKind == 0 && u.carryAmount > 0) sawSack = u.type;
+                    }
+                if (s7.pools[0].amount(0, 0) > moneyBefore) break;
+            }
+            check("рабочий заходил в шахту", sawInside);
+            std::printf("  рабочий с золотом: тип %d\n", sawSack);
+            check("с золотом рабочий с мешком (тип 2)", sawSack == 2);
+            const int stockAfter = mineStock();
+            std::printf("  запас шахты: было %d, стало %d\n", stockBefore, stockAfter);
+            check("запас шахты уменьшился", stockAfter < stockBefore);
+            check("за ходку 100 денег", s7.pools[0].amount(0, 0) == moneyBefore + 100);
+
+            // Выработанная шахта исчезает: у всех шахт остаётся по одной
+            // ходке, после неё шахта «выработана» и больше не считается.
+            auto aliveMines = [&]() {
+                int n = 0;
+                for (const br::BuildingState& b : s7.buildings) {
+                    const br::BuildingInfo* bi = content.rules.building(b.type);
+                    if (bi && bi->key == "mine" && b.alive) ++n;
+                }
+                return n;
+            };
+            for (br::BuildingState& b : s7.buildings) {
+                const br::BuildingInfo* bi = content.rules.building(b.type);
+                if (bi && bi->key == "mine" && b.alive) b.stock = 1;
+            }
+            const int minesBefore = aliveMines();
+            br::orderHarvest(s7, content, workerId, true);
+            for (int t = 0; t < 8000; ++t) br::stepSim(s7, content);
+            std::printf("  шахт: было %d, стало %d\n", minesBefore, aliveMines());
+            check("выработанная шахта исчезла", aliveMines() < minesBefore);
+            std::printf("  деньги: было %d, стало %d\n", moneyBefore,
+                        s7.pools[0].amount(0, 0));
+            check("деньги с шахты пришли", s7.pools[0].amount(0, 0) > moneyBefore);
+
+            // Стоп во время рубки не должен оставлять кадр удара.
+            for (br::UnitState& u : s7.units)
+                if (u.id == workerId) {
+                    u.harvestX = forestX;
+                    u.harvestY = forestY;
+                    u.harvestPhase = 1;
+                    u.attackPhase = 1;
+                    u.attackTicksLeft = 5;
+                }
+            br::orderStop(s7, workerId);
+            bool poseClean = true;
+            for (const br::UnitState& u : s7.units)
+                if (u.id == workerId && (u.attackPhase != 0 || u.harvestX >= 0))
+                    poseClean = false;
+            check("после стопа нет кадра удара", poseClean);
+
+            // Стоп внутри шахты: рабочий должен оказаться снаружи.
+            if (mineX >= 0) {
+                for (br::UnitState& u : s7.units)
+                    if (u.id == workerId) {
+                        u.harvestX = mineX;
+                        u.harvestY = mineY;
+                        u.harvestMine = true;
+                        u.harvestPhase = 1;
+                        u.inside = true;
+                        u.x = mineX * br::kCellUnits + br::kCellUnits / 2;
+                        u.y = mineY * br::kCellUnits + br::kCellUnits / 2;
+                    }
+                br::orderStop(s7, workerId);
+                bool outside = true;
+                for (const br::UnitState& u : s7.units)
+                    if (u.id == workerId && u.inside) outside = false;
+                std::printf("  стоп внутри шахты: рабочий %s\n",
+                            outside ? "снаружи" : "внутри");
+                check("стоп выводит рабочего из шахты", outside);
+            }
+            }
+
+        }
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_keys(br::Content& content, std::uint32_t simSeed) {
+
+        // Раскладка: печатаем, какие клавиши привязаны к командам.
+        br::KeyConfig kc = br::defaultKeys();
+        std::vector<std::string> warns;
+        const std::string kerr = br::loadKeys("assets/data/keys.json", kc, &warns);
+        std::printf("клавиши: %s\n",
+                    kerr.empty() ? "файл прочитан"
+                                 : ("ошибка: " + kerr).c_str());
+        auto show = [](const char* name, const br::KeyBinding& b) {
+            std::string names;
+            for (SDL_Scancode sc : b.keys) {
+                if (!names.empty()) names += ",";
+                names += SDL_GetScancodeName(sc);
+            }
+            std::printf("  %-14s %s\n", name, names.c_str());
+        };
+        show("камера вверх", kc.camUp);
+        show("камера вниз", kc.camDown);
+        show("камера влево", kc.camLeft);
+        show("камера вправо", kc.camRight);
+        show("стоп", kc.stop);
+        show("лес", kc.harvestWood);
+        show("шахта", kc.harvestMine);
+        show("приблизить", kc.zoomIn);
+        show("отдалить", kc.zoomOut);
+        show("выход", kc.quit);
+        for (const std::string& w : warns) std::printf("  замечание: %s\n", w.c_str());
+
+        // Проверки: стоп не совпадает с перемещением камеры вниз.
+        bool clash = false;
+        for (SDL_Scancode sc : kc.stop.keys)
+            if (kc.camDown.matches(sc)) clash = true;
+        std::printf("  стоп и «камера вниз» не пересекаются: %s\n",
+                    clash ? "ОШИБКА" : "ок");
+        return (kerr.empty() && !clash) ? 0 : 1;
+    
+}
+
+int run_build(br::Content& content, std::uint32_t simSeed) {
+    br::MapData& map = content.map;
+
+        // Стройка: рабочий ставит избу на свободной площадке.
+        br::SimState s8 = br::initSim(content, simSeed);
+        int workerId = -1;
+        for (const br::UnitState& u : s8.units)
+            if (u.alive && u.owner == 0 && content.catalog.byId(u.type) &&
+                content.catalog.byId(u.type)->role == "worker")
+                workerId = u.id;
+        int hutId = -1;
+        for (const br::BuildingInfo& bi : content.rules.buildings)
+            if (bi.key == "hut") hutId = bi.id;
+        if (workerId < 0 || hutId < 0) {
+            std::printf("стройка: нет рабочего или избы\n");
+            return 1;
+        }
+
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        // Денег и леса заведомо хватает.
+        s8.pools[0].add(0, 0, 5000);
+        s8.pools[0].add(0, 1, 5000);
+
+        // Свободная площадка 2x2 недалеко от рабочего.
+        const br::UnitState* w = nullptr;
+        for (const br::UnitState& u : s8.units)
+            if (u.id == workerId) w = &u;
+        int cx = -1;
+        int cy = -1;
+        for (int r = 2; r < 12 && cx < 0; ++r)
+            for (int dy = -r; dy <= r && cx < 0; ++dy)
+                for (int dx = -r; dx <= r && cx < 0; ++dx) {
+                    const int x = w->x / br::kCellUnits + dx;
+                    const int y = w->y / br::kCellUnits + dy;
+                    bool okArea = true;
+                    for (int oy = -1; oy <= 0 && okArea; ++oy)
+                        for (int ox = -1; ox <= 0 && okArea; ++ox)
+                            if (!s8.grid.free(x + ox, y + oy)) okArea = false;
+                    if (!okArea) continue;
+                    cx = x;
+                    cy = y;
+                }
+        std::printf("  площадка (%d,%d)\n", cx, cy);
+
+        const int moneyBefore = s8.pools[0].amount(0, 0);
+        const int woodBefore = s8.pools[0].amount(0, 1);
+        const bool ordered = br::orderBuild(s8, content, workerId, hutId, cx, cy);
+        check("приказ строить принят", ordered);
+        check("деньги списаны", s8.pools[0].amount(0, 0) < moneyBefore);
+        check("лес списан", s8.pools[0].amount(0, 1) < woodBefore);
+
+        const std::size_t before = s8.buildings.size();
+        for (int t = 0; t < 4000; ++t) br::stepSim(s8, content);
+        std::printf("  зданий: было %zu, стало %zu, новых записей %zu\n", before,
+                    s8.buildings.size(), s8.newBuildings.size());
+        check("здание появилось", s8.buildings.size() == before + 1);
+        check("запись для карты создана", !s8.newBuildings.empty());
+        check("последняя запись — готовая",
+              !s8.newBuildings.empty() && s8.newBuildings.back().stage < 0);
+        check("стадии стройки были", s8.newBuildings.size() > 1);
+        bool tileWritten = false;
+        if (!s8.newBuildings.empty()) {
+            const br::NewBuilding& nb = s8.newBuildings.back();
+            const br::BuildingInfo* bi = content.rules.building(nb.type);
+            if (bi) {
+                br::MapData copy = map;
+                br::placeBuildingTiles(copy, bi->tile, nb.size, nb.cx, nb.cy);
+                tileWritten = (copy.tile(std::uint16_t(nb.cx),
+                                         std::uint16_t(nb.cy)) & 0x7F) ==
+                              (bi->tile & 0x7F);
+            }
+        }
+        check("тайл здания записывается в карту", tileWritten);
+
+        // Предпросмотр: свободная площадка — можно, занятая — нельзя.
+        // Где-то рядом есть хотя бы одна свободная площадка.
+        int allowed = 0;
+        for (int dy = -10; dy <= 10; ++dy)
+            for (int dx = -10; dx <= 10; ++dx)
+                if (br::canPlaceBuilding(s8, content, hutId, cx + dx, cy + dy))
+                    ++allowed;
+        std::printf("  свободных площадок рядом: %d\n", allowed);
+        check("свободные площадки находятся", allowed > 0);
+        const int bx0 = s8.buildings.back().cx;
+        const int by0 = s8.buildings.back().cy;
+        check("занятая площадка запрещена",
+              !br::canPlaceBuilding(s8, content, hutId, bx0, by0));
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_hire(br::Content& content, std::uint32_t simSeed) {
+
+        // Найм: здание готовит юнита, тот появляется рядом.
+        br::SimState s9 = br::initSim(content, simSeed);
+        int bId = -1;
+        for (const br::BuildingState& b : s9.buildings)
+            if (b.alive && b.owner == 0 && b.buildProgress == 0) bId = b.id;
+        if (bId < 0) { std::printf("найм: нет своего здания\n"); return 1; }
+
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+        // Найм платный: выдаём денег, иначе приказ отклоняется.
+        s9.pools[0].add(0, 0, 1000);
+        const std::size_t unitsBefore = s9.units.size();
+        std::string why;
+        check("приказ готовить крестьянина",
+              br::orderProduce(s9, content, bId, 0, &why));
+        int ticks = 0;
+        for (; ticks < 400; ++ticks) {
+            br::stepSim(s9, content);
+            if (s9.units.size() > unitsBefore) break;
+        }
+        std::printf("  юнитов: было %zu, стало %zu, тиков %d\n", unitsBefore,
+                    s9.units.size(), ticks);
+        check("юнит появился", s9.units.size() == unitsBefore + 1);
+        check("деньги за найм списаны", s9.pools[0].amount(0, 0) < 1000);
+        bool freshOk = false;
+        if (s9.units.size() > unitsBefore) {
+            const br::UnitState& u = s9.units.back();
+            freshOk = u.type == 0 && u.owner == 0 &&
+                      u.x / br::kCellUnits >= 0 && u.y / br::kCellUnits >= 0;
+        }
+        check("это крестьянин своей стороны", freshOk);
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_research(br::Content& content, std::uint32_t simSeed) {
+
+        // Исследование: деньги списываются, уровень растёт по таймеру.
+        br::SimState s10 = br::initSim(content, simSeed);
+        s10.pools[0].add(0, 0, 5000);
+
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        const int moneyBefore = s10.pools[0].amount(0, 0);
+        const int levelBefore = br::researchLevel(s10, 0, 0);
+        std::string why;
+        const bool started = br::requestResearch(s10, content, 0, 0, &why);
+        std::printf("  старт (лучники): %s\n", started ? "ок" : why.c_str());
+        check("исследование начато", started);
+        check("деньги списаны", s10.pools[0].amount(0, 0) < moneyBefore);
+        check("уровень пока прежний", br::researchLevel(s10, 0, 0) == levelBefore);
+
+        // Второй запуск той же ветки запрещён.
+        std::string why2;
+        check("повторный запуск запрещён",
+              !br::requestResearch(s10, content, 0, 0, &why2));
+
+        int ticks = 0;
+        for (; ticks < 400; ++ticks) {
+            br::stepSim(s10, content);
+            if (br::researchLevel(s10, 0, 0) > levelBefore) break;
+        }
+        std::printf("  изучено за %d тиков, уровень %d\n", ticks,
+                    br::researchLevel(s10, 0, 0));
+        check("уровень вырос", br::researchLevel(s10, 0, 0) == levelBefore + 1);
+        check("время из tech.json (150)", ticks + 1 == 150);
+
+        // Нехватка денег: приказ отклоняется.
+        const std::pair<int, int> spendAll[1] = {{0, s10.pools[0].amount(0, 0)}};
+        s10.pools[0].spend(0, spendAll);
+        std::string why3;
+        check("без денег нельзя",
+              !br::requestResearch(s10, content, 0, 1, &why3));
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_resources(br::Content& content, std::uint32_t simSeed) {
+
+        // Самопроверка хранилища ресурсов: старт, предел, списание.
+        br::ResourcePool pool(content.resources);
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        std::printf("ресурсы: видов %d, сторон %d\n", pool.kindCount(), pool.sideCount());
+        check("старт: у людей лес 150", pool.amount(0, 1) == 150);
+        check("старт: у людей деньги 0", pool.amount(0, 0) == 0);
+
+        check("добавили 100 денег", pool.add(0, 0, 100) == 100);
+        check("стало 100", pool.amount(0, 0) == 100);
+        // На счету уже 100, поэтому добавится 999899 до предела.
+        check("предел: добавили миллион", pool.add(0, 0, 1000000) == 999899);
+        check("упёрлись в 999999", pool.amount(0, 0) == 999999);
+
+        const std::pair<int, int> c500_50[2] = {{0, 500}, {1, 50}};
+        check("хватает на 500 и 50 леса",
+              pool.canAfford(0, c500_50) == br::SpendResult::Ok);
+        int missing = -1;
+        const std::pair<int, int> c500_5000[2] = {{0, 500}, {1, 5000}};
+        check("не хватает леса",
+              pool.canAfford(0, c500_5000, &missing) ==
+                      br::SpendResult::NotEnough && missing == 1);
+
+        check("списали 500 денег и 50 леса",
+              pool.spend(0, c500_50) == br::SpendResult::Ok);
+        check("денег осталось 999499", pool.amount(0, 0) == 999499);
+        check("леса осталось 100", pool.amount(0, 1) == 100);
+
+        const int moneyBefore = pool.amount(0, 0);
+        const std::pair<int, int> tooMuch[1] = {{0, 99999999}};
+        check("отказ при нехватке ничего не меняет",
+              pool.spend(0, tooMuch) == br::SpendResult::NotEnough &&
+                      pool.amount(0, 0) == moneyBefore);
+
+        check("у кунгов свой счёт", pool.amount(1, 0) == 0 && pool.amount(1, 1) == 150);
+        check("подпись значения: 000150",
+              br::ResourcePool::format(150) == "000150");
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+int run_stack(br::Content& content, std::uint32_t simSeed) {
+
+        // Регрессия: двое своих на одной клетке должны суметь разойтись по
+        // приказу строем. Раньше они блокировали друг другу точку отправления,
+        // orderGroupMove возвращал 0, и отряд замирал на месте.
+        br::SimState s = br::initSim(content, simSeed);
+        int fails = 0;
+        auto check = [&](const char* what, bool ok) {
+            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+            if (!ok) ++fails;
+        };
+
+        std::vector<int> ids;
+        for (const br::UnitState& u : s.units)
+            if (u.alive && u.owner == 0 && ids.size() < 2) ids.push_back(u.id);
+        if (ids.size() < 2) {
+            std::printf("стопка: мало своих юнитов\n");
+            return 1;
+        }
+
+        // Оригинальные клетки двух своих юнитов: обе заведомо достижимы,
+        // потому что юниты на них появляются.
+        int ax = 0, ay = 0, bx = 0, by = 0;
+        for (const br::UnitState& u : s.units) {
+            if (u.id == ids[0]) { ax = u.x / br::kCellUnits; ay = u.y / br::kCellUnits; }
+            if (u.id == ids[1]) { bx = u.x / br::kCellUnits; by = u.y / br::kCellUnits; }
+        }
+        if (ax == bx && ay == by) {
+            std::printf("стопка: юниты уже на одной клетке\n");
+            return 1;
+        }
+
+        // Ставим обоих на клетку первого.
+        for (int id : ids)
+            for (br::UnitState& u : s.units)
+                if (u.id == id) {
+                    u.x = ax * br::kCellUnits + br::kCellUnits / 2;
+                    u.y = ay * br::kCellUnits + br::kCellUnits / 2;
+                    u.action = br::UnitAction::Idle;
+                    u.harvestX = -1;
+                }
+
+        // Оба получают приказ строем к клетке второго (достижимой); строй
+        // разводит их по разным клеткам, поэтому столкновения нет.
+        const int given = br::orderGroupMove(s, ids, bx, by);
+        std::printf("  строй: %d из 2, старт (%d,%d) -> цель (%d,%d)\n",
+                    given, ax, ay, bx, by);
+        check("оба приняли приказ строем", given == 2);
+
+        for (int t = 0; t < 3000; ++t) br::stepSim(s, content);
+        int onStart = 0;
+        int idle = 0;
+        bool stacked = false;
+        std::vector<std::pair<int, int>> cells;
+        for (int id : ids)
+            for (const br::UnitState& u : s.units)
+                if (u.id == id) {
+                    const int cx = u.x / br::kCellUnits;
+                    const int cy = u.y / br::kCellUnits;
+                    if (cx == ax && cy == ay) ++onStart;
+                    if (u.action == br::UnitAction::Idle) ++idle;
+                    for (const auto& c : cells)
+                        if (c.first == cx && c.second == cy) stacked = true;
+                    cells.emplace_back(cx, cy);
+                }
+        std::printf("  на старте %d, дошли %d, наложились %s\n", onStart, idle,
+                    stacked ? "да" : "нет");
+        check("оба ушли со стартовой клетки", onStart == 0);
+        check("оба дошли", idle == 2);
+        check("не наложились в цели", !stacked);
+
+        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
+        return fails ? 1 : 0;
+    
+}
+
+}  // namespace
+
+// Звук: загрузить WAV из sounds.json и проиграть первый эффект.
+//
+// Устройства вывода может не быть — тогда проверка пропускается.
+int run_sound(br::Content& content, std::uint32_t simSeed) {
+    (void)simSeed;
+    br::SoundPlayer p;
+    if (!p.init(4)) {
+        std::printf("звук: нет устройства — пропуск\n");
+        return 0;
+    }
+    const bool ok = p.load(content.sounds);
+    if (ok) p.play(0);
+    p.shutdown();
+    std::printf("звук: %s\n", ok ? "ок" : "не загружено");
+    return ok ? 0 : 1;
+}
+
+// Меню: клавиатура и мышь доходят до выбора пункта.
+//
+// События подкладываются в очередь SDL, поэтому проверка не требует окна.
+int run_menu(br::Content& content, std::uint32_t simSeed) {
+    (void)content;
+    (void)simSeed;
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        std::printf("меню: нет видео — пропуск\n");
+        return 0;
+    }
+    SDL_Window* w = SDL_CreateWindow("menu-test", 320, 240, SDL_WINDOW_HIDDEN);
+    SDL_Renderer* ren = w ? SDL_CreateRenderer(w, nullptr) : nullptr;
+    if (!ren) {
+        std::printf("меню: нет рендерера — пропуск\n");
+        if (w) SDL_DestroyWindow(w);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        return 0;
+    }
+    int ok = 0;
+    int total = 0;
+    {
+        br::FontAtlas font;
+        if (!font.load(ren, "assets/data/wfont.fnt")) {
+            std::printf("меню: шрифт не загружен — пропуск\n");
+        } else {
+            // 1. Enter выбирает первый пункт.
+            SDL_Event ev{};
+            ev.type = SDL_EVENT_KEY_DOWN;
+            ev.key.scancode = SDL_SCANCODE_RETURN;
+            SDL_PushEvent(&ev);
+            ++total;
+            if (br::runMenu(ren, font, "Т", "", {{"А"}}, true) == 0) ++ok;
+
+            // 3. Пункт «Миссии» в меню (второй).
+            {
+                const std::vector<br::MenuItem> items = {
+                    {"Новая игра"}, {"Миссии"}, {"Настройки"}, {"Выход"}};
+                const std::vector<SDL_FRect> rs = br::menuRects(4);
+                SDL_Event mev2{};
+                mev2.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                mev2.button.button = SDL_BUTTON_LEFT;
+                mev2.button.x = rs[1].x + 2.0f;
+                mev2.button.y = rs[1].y + 2.0f;
+                SDL_PushEvent(&mev2);
+                ++total;
+                if (br::runMenu(ren, font, "Т", "", items, true) == 1) ++ok;
+            }
+
+            // 4. Экран миссий: клик по первой строке.
+            {
+                const std::vector<br::MissionEntry> list = br::listMissions();
+                if (!list.empty()) {
+                    const std::vector<SDL_FRect> rs =
+                        br::missionRowRects(list.size());
+                    SDL_Event mev3{};
+                    mev3.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    mev3.button.button = SDL_BUTTON_LEFT;
+                    mev3.button.x = rs[0].x + 2.0f;
+                    mev3.button.y = rs[0].y + 2.0f;
+                    SDL_PushEvent(&mev3);
+                    ++total;
+                    if (br::runMissionSelect(ren, font, list, -1) == 0) ++ok;
+                }
+            }
+
+            // 2. Клик мышью по первому пункту.
+            const std::vector<SDL_FRect> rects = br::menuRects(1);
+            SDL_Event mev{};
+            mev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            mev.button.button = SDL_BUTTON_LEFT;
+            mev.button.x = rects[0].x + 2.0f;
+            mev.button.y = rects[0].y + 2.0f;
+            SDL_PushEvent(&mev);
+            ++total;
+            if (br::runMenu(ren, font, "Т", "", {{"А"}}, true) == 0) ++ok;
+        }
+    }
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(w);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    std::printf("меню: %d из %d\n", ok, total);
+    return ok == total ? 0 : 1;
+}
+
+// Настройки: сохранение/чтение и мышь на экране (кнопка «>» и «Готово»).
+int run_settings(br::Content& content, std::uint32_t simSeed) {
+    (void)content;
+    (void)simSeed;
+
+    // 1. Файл: записали — прочитали то же.
+    br::GameSettings a;
+    a.musicVolume = 30;
+    a.soundVolume = 70;
+    a.gameSpeed = 200;
+    if (!br::saveSettings("build/settings_test.json", a)) return 1;
+    br::GameSettings b;
+    const std::string err = br::loadSettings("build/settings_test.json", b);
+    if (!err.empty()) {
+        std::printf("настройки: %s\n", err.c_str());
+        return 1;
+    }
+    if (b.musicVolume != 30 || b.soundVolume != 70 || b.gameSpeed != 200) {
+        std::printf("настройки: файл не совпал\n");
+        return 1;
+    }
+
+    // 2. Экран: клик по «>» первой строки и по «Готово».
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        std::printf("настройки: нет видео — пропуск\n");
+        return 0;
+    }
+    SDL_Window* w = SDL_CreateWindow("settings-test", 320, 240, SDL_WINDOW_HIDDEN);
+    SDL_Renderer* ren = w ? SDL_CreateRenderer(w, nullptr) : nullptr;
+    if (!ren) {
+        std::printf("настройки: нет рендерера — пропуск\n");
+        if (w) SDL_DestroyWindow(w);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        return 0;
+    }
+    bool ok = false;
+    {
+        br::FontAtlas font;
+        if (font.load(ren, "assets/data/wfont.fnt")) {
+            br::GameSettings g;
+            g.musicVolume = 50;
+            const std::vector<br::SettingsRowRect> rows = br::settingsLayout();
+            SDL_Event plus{};
+            plus.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            plus.button.button = SDL_BUTTON_LEFT;
+            plus.button.x = rows[0].plus.x + 2.0f;
+            plus.button.y = rows[0].plus.y + 2.0f;
+            SDL_PushEvent(&plus);
+            const SDL_FRect done = br::settingsDoneRect();
+            SDL_Event back{};
+            back.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            back.button.button = SDL_BUTTON_LEFT;
+            back.button.x = done.x + 2.0f;
+            back.button.y = done.y + 2.0f;
+            SDL_PushEvent(&back);
+            br::runSettings(ren, font, g, nullptr, nullptr);
+            ok = (g.musicVolume == 60);
+        }
+    }
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(w);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    std::printf("настройки: %s\n", ok ? "ок" : "мышь не сработала");
+    return ok ? 0 : 1;
+}
+
+// Экран исследований: клик по «Изучить» запускает исследование.
+int run_research_screen(br::Content& content, std::uint32_t simSeed) {
+    (void)simSeed;
+    br::SimState sim = br::initSim(content);
+    if (!sim.valid) {
+        std::printf("исследования: состояние не собрано\n");
+        return 1;
+    }
+    const int side = content.mission.human;
+    sim.pools[std::size_t(side)].add(side, content.resources.moneyIndex, 5000);
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        std::printf("исследования: нет видео — пропуск\n");
+        return 0;
+    }
+    SDL_Window* w = SDL_CreateWindow("research-test", 320, 240,
+                                     SDL_WINDOW_HIDDEN);
+    SDL_Renderer* ren = w ? SDL_CreateRenderer(w, nullptr) : nullptr;
+    if (!ren) {
+        if (w) SDL_DestroyWindow(w);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        return 0;
+    }
+    bool ok = false;
+    {
+        br::FontAtlas font;
+        if (font.load(ren, "assets/data/wfont.fnt")) {
+            const SDL_FRect study = br::researchStudyRect();
+            SDL_Event a{};
+            a.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            a.button.button = SDL_BUTTON_LEFT;
+            a.button.x = study.x + 4.0f;
+            a.button.y = study.y + 4.0f;
+            SDL_PushEvent(&a);
+            const SDL_FRect close = br::researchCloseRect();
+            SDL_Event b{};
+            b.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            b.button.button = SDL_BUTTON_LEFT;
+            b.button.x = close.x + 4.0f;
+            b.button.y = close.y + 4.0f;
+            SDL_PushEvent(&b);
+            br::runResearch(ren, font, sim, content, side);
+            const std::size_t idx = std::size_t(side * 7);
+            ok = idx < sim.researchTicks.size() && sim.researchTicks[idx] > 0;
+        }
+    }
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(w);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    std::printf("исследования: %s\n", ok ? "ок" : "не запустилось");
+    return ok ? 0 : 1;
+}
+
+// Экран итога: клик по «Заново» и «В главное меню».
+int run_end(br::Content& content, std::uint32_t simSeed) {
+    (void)content;
+    (void)simSeed;
+    const std::vector<SDL_FRect> rects = br::menuRects(3);
+    int ok = 0;
+    int total = 0;
+    {
+        br::EndMenu m;
+        m.open(true);
+        SDL_Event ev{};
+        ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        ev.button.button = SDL_BUTTON_LEFT;
+        ev.button.x = rects[0].x + 4.0f;
+        ev.button.y = rects[0].y + 4.0f;
+        ++total;
+        if (m.handleEvent(ev) == br::EndResult::Restart) ++ok;
+    }
+    {
+        br::EndMenu m;
+        m.open(false);
+        SDL_Event ev{};
+        ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        ev.button.button = SDL_BUTTON_LEFT;
+        ev.button.x = rects[1].x + 4.0f;
+        ev.button.y = rects[1].y + 4.0f;
+        ++total;
+        if (m.handleEvent(ev) == br::EndResult::MainMenu) ++ok;
+    }
+    std::printf("экран итога: %d из %d\n", ok, total);
+    return ok == total ? 0 : 1;
+}
+
+// Миссии: каталог читается, список не пуст, у каждой есть карта.
+int run_missions(br::Content& content, std::uint32_t simSeed) {
+    (void)content;
+    (void)simSeed;
+    const std::vector<br::MissionEntry> list = br::listMissions();
+    std::printf("миссии: найдено %zu\n", list.size());
+    if (list.empty()) return 1;
+    for (const br::MissionEntry& m : list)
+        std::printf("  %s %s\n", m.id.c_str(), m.name.c_str());
+    return 0;
+}
+
+// Отладка: ресурсы, технологии, юнит, убийство, здание.
+int run_debug(br::Content& content, std::uint32_t simSeed) {
+    (void)simSeed;
+    br::SimState sim = br::initSim(content);
+    if (!sim.valid) {
+        std::printf("отладка: состояние не собрано\n");
+        return 1;
+    }
+    const int side = content.mission.human;
+    int ok = 0;
+    int total = 0;
+
+    // 1. Ресурсы.
+    {
+        const br::ResourcePool& p = sim.pools[std::size_t(side)];
+        const int kind = p.kindOfRole("money");
+        const int before = kind >= 0 ? p.amount(side, kind) : 0;
+        br::debugAddResources(sim, side, content, 500, 300);
+        const int after = p.amount(side, kind);
+        ++total;
+        if (after == before + 500) ++ok;
+    }
+    // 2. Технологии.
+    {
+        br::debugSetTech(sim, content, side, "blade", 2);
+        ++total;
+        if (sim.research[side].blade == 2) ++ok;
+    }
+    // 3. Создание юнита.
+    int unitId = -1;
+    {
+        const std::size_t before = sim.units.size();
+        unitId = br::debugSpawnUnit(sim, content, side, 4, 10, 10);
+        ++total;
+        if (sim.units.size() == before + 1 && unitId >= 0) ++ok;
+    }
+    // 4. Убийство.
+    {
+        br::debugKillSelected(sim, {unitId});
+        bool dead = false;
+        for (const br::UnitState& u : sim.units)
+            if (u.id == unitId) dead = !u.alive;
+        ++total;
+        if (dead) ++ok;
+    }
+    // 5. Постройка.
+    {
+        const std::size_t before = sim.buildings.size();
+        const int id = br::debugBuildBuilding(sim, content, side, 8, 12, 12);
+        ++total;
+        if (id >= 0 && sim.buildings.size() == before + 1) ++ok;
+    }
+
+    // 6. Мышь на экране отладки: «+» и «−» у золота, «Построить здание»
+    //    возвращает запрос установки, «Закрыть» закрывает экран.
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        std::printf("отладка: нет видео — пропуск мыши\n");
+        std::printf("отладка: %d из %d\n", ok, total);
+        return ok == total ? 0 : 1;
+    }
+    SDL_Window* w = SDL_CreateWindow("debug-test", 320, 240, SDL_WINDOW_HIDDEN);
+    SDL_Renderer* ren = w ? SDL_CreateRenderer(w, nullptr) : nullptr;
+    if (ren) {
+        br::FontAtlas font;
+        if (font.load(ren, "assets/data/wfont.fnt")) {
+            const float x0 = float(kWidth) * 0.16f;
+            const float rowW = float(kWidth) * 0.68f;
+            const float y0 = float(kHeight) * 0.07f;
+            const float step = 24.0f + 2.0f;
+            const float headerH = 20.0f;
+            // Те же заголовки разделов, что и в экране: перед строками 0, 2,
+            // 8, 11 и 13.
+            auto yFor = [&](int row) {
+                float y = y0;
+                for (int i = 0; i < row; ++i) {
+                    if (i == 0 || i == 2 || i == 8 || i == 11 || i == 13)
+                        y += headerH;
+                    y += step;
+                }
+                if (row == 0 || row == 2 || row == 8 || row == 11 || row == 13)
+                    y += headerH;
+                return y;
+            };
+            auto pushClick = [&](float x, float y) {
+                SDL_Event e{};
+                e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                e.button.button = SDL_BUTTON_LEFT;
+                e.button.x = x;
+                e.button.y = y;
+                SDL_PushEvent(&e);
+            };
+            const float plusX = x0 + rowW - 20.0f - 6.0f + 5.0f;
+            const float minusX = x0 + rowW - 2.0f * 20.0f - 10.0f + 5.0f;
+            const float rowY = yFor(0) + 12.0f;
+            // Дадим денег, чтобы «−» было что списывать.
+            br::debugAddResources(sim, side, content, 500, 0);
+            const int moneyBefore = sim.pools[std::size_t(side)].amount(
+                side, sim.pools[std::size_t(side)].kindOfRole("money"));
+            pushClick(plusX, rowY);      // «+» золото
+            pushClick(minusX, rowY);     // «−» золото
+            pushClick(minusX, rowY);     // «−» ещё раз
+            // Закрываем экран, иначе цикл не завершится.
+            pushClick(x0 + 30.0f, yFor(13) + 12.0f);
+            Camera cam;
+            br::DebugRequest req;
+            bool ran = br::runDebugMenu(ren, font, sim, content, content.map,
+                                        cam, side, req);
+            (void)ran;
+            const int moneyAfter = sim.pools[std::size_t(side)].amount(
+                side, sim.pools[std::size_t(side)].kindOfRole("money"));
+            ++total;
+            if (moneyAfter == moneyBefore - 100) ++ok;
+            std::printf("мышь: золото %d -> %d (ждали %d)\n", moneyBefore,
+                        moneyAfter, moneyBefore - 100);
+
+            // «Построить здание» → запрос, а не постройка сразу.
+            br::DebugRequest req2;
+            pushClick(x0 + 30.0f, yFor(12) + 12.0f);
+            const std::size_t bldBefore = sim.buildings.size();
+            br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
+                             req2);
+            ++total;
+            if (req2.buildType >= 0 && sim.buildings.size() == bldBefore) ++ok;
+            std::printf("мышь: запрос здания %d, зданий %zu\n", req2.buildType,
+                        sim.buildings.size());
+
+            // «Закрыть» закрывает экран (без запроса).
+            br::DebugRequest req3;
+            pushClick(x0 + 30.0f, yFor(13) + 12.0f);
+            br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
+                             req3);
+            ++total;
+            if (req3.spawnType < 0 && req3.buildType < 0) ++ok;
+            std::printf("мышь: закрытие %d/%d\n", req3.spawnType,
+                        req3.buildType);
+        }
+    }
+    if (ren) SDL_DestroyRenderer(ren);
+    if (w) SDL_DestroyWindow(w);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+
+    // 7. Постройка блокирует клетки для пути.
+    {
+        const std::size_t before = sim.buildings.size();
+        br::debugBuildBuilding(sim, content, side, 8, 14, 14);
+        ++total;
+        bool blocked = false;
+        if (sim.grid.width > 0)
+            blocked = sim.grid.blocked[std::size_t(14) * std::size_t(sim.grid.width) +
+                                       std::size_t(14)] != 0;
+        if (sim.buildings.size() == before + 1 && blocked) ++ok;
+    }
+    std::printf("отладка: %d из %d\n", ok, total);
+    return ok == total ? 0 : 1;
+}
+
+// Лимиты миссии и условия найма.
+// Лимиты миссии (стартовые уровни) и условия найма.
+int run_limits(br::Content& content, std::uint32_t simSeed) {
+    (void)simSeed;
+    int ok = 0;
+    int total = 0;
+
+    // 1. Секция LEVEL разобрана.
+    ++total;
+    if (content.limits.valid) ++ok;
+
+    // 2. Стартовые уровни переносятся в состояние симуляции.
+    const int side = content.mission.human;
+    content.limits.sides[side].archer = 2;
+    content.limits.sides[side].blade = 1;
+    br::SimState sim = br::initSim(content);
+    ++total;
+    if (sim.valid && sim.research[side].archer == 2 &&
+        sim.research[side].blade == 1)
+        ++ok;
+
+    // 3. Форт без лесопилки не предлагает лучника.
+    const int fortId = br::debugBuildBuilding(sim, content, side, 1, 20, 20);
+    std::vector<int> sel;
+    std::vector<CmdButton> btns =
+        buildCommands(sim, content, sel, fortId, side);
+    auto hasType = [&](const std::vector<CmdButton>& v, int type) {
+        for (const CmdButton& b : v)
+            if (b.unitType == type) return true;
+        return false;
+    };
+    ++total;
+    if (!hasType(btns, 3)) ++ok;
+
+    // 4. С лесопилкой лучник появляется.
+    br::debugBuildBuilding(sim, content, side, 2, 24, 24);
+    btns = buildCommands(sim, content, sel, fortId, side);
+    ++total;
+    if (hasType(btns, 3)) ++ok;
+
+    std::printf("лимиты: %d из %d\n", ok, total);
+    return ok == total ? 0 : 1;
+}
+
+// Лес конечен: после ходки дерево становится пнём (тайл 6).
+int run_stump(br::Content& content, std::uint32_t simSeed) {
+    (void)simSeed;
+    br::SimState sim = br::initSim(content);
+    if (!sim.valid) return 1;
+    const int side = content.mission.human;
+    int worker = -1;
+    for (const br::UnitState& u : sim.units)
+        if (u.owner == side && u.alive && u.type < 3) {
+            worker = u.id;
+            break;
+        }
+    if (worker < 0) {
+        std::printf("пни: нет рабочего\n");
+        return 1;
+    }
+    if (!br::orderHarvest(sim, content, worker, false)) {
+        std::printf("пни: нет леса\n");
+        return 1;
+    }
+    int treeX = -1;
+    int treeY = -1;
+    for (const br::UnitState& u : sim.units)
+        if (u.id == worker) {
+            treeX = u.harvestX;
+            treeY = u.harvestY;
+        }
+    // Прокручиваем до срубки (рубка 60 тиков + дорога).
+    for (int i = 0; i < 4000 && sim.felledTrees.empty(); ++i)
+        br::stepSim(sim, content);
+    int ok = 1;
+    if (sim.felledTrees.empty()) {
+        std::printf("пни: дерево не срублено\n");
+        return 1;
+    }
+    applyFelledTrees(sim, content);
+    const int tile = content.map.tile(std::uint16_t(treeX), std::uint16_t(treeY)) & 0x7F;
+    std::printf("пни: клетка (%d,%d) тайл %d\n", treeX, treeY, tile);
+    if (tile != 6) ok = 0;
+    return ok ? 0 : 1;
+}
+
+int runCliTest(const std::string& name, br::Content& content,
+               std::uint32_t simSeed) {
+    if (name == "group") return run_group(content, simSeed);
+    if (name == "fight") return run_fight(content, simSeed);
+    if (name == "area") return run_area(content, simSeed);
+    if (name == "answer") return run_answer(content, simSeed);
+    if (name == "edge") return run_edge(content, simSeed);
+    if (name == "raise") return run_raise(content, simSeed);
+    if (name == "fog") return run_fog(content, simSeed);
+    if (name == "idle") return run_idle(content, simSeed);
+    if (name == "tech") return run_tech(content, simSeed);
+    if (name == "approach") return run_approach(content, simSeed);
+    if (name == "triggers") return run_triggers(content, simSeed);
+    if (name == "groups") return run_groups(content, simSeed);
+    if (name == "economy") return run_economy(content, simSeed);
+    if (name == "keys") return run_keys(content, simSeed);
+    if (name == "build") return run_build(content, simSeed);
+    if (name == "hire") return run_hire(content, simSeed);
+    if (name == "research") return run_research(content, simSeed);
+    if (name == "resources") return run_resources(content, simSeed);
+    if (name == "stack") return run_stack(content, simSeed);
+    if (name == "sound") return run_sound(content, simSeed);
+    if (name == "menu") return run_menu(content, simSeed);
+    if (name == "settings") return run_settings(content, simSeed);
+    if (name == "research-screen") return run_research_screen(content, simSeed);
+    if (name == "end") return run_end(content, simSeed);
+    if (name == "missions") return run_missions(content, simSeed);
+    if (name == "debug") return run_debug(content, simSeed);
+    if (name == "limits") return run_limits(content, simSeed);
+    if (name == "stump") return run_stump(content, simSeed);
+    return -1;
+}

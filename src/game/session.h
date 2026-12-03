@@ -1,0 +1,123 @@
+// game/session — интерактивная сессия игры: главный цикл.
+//
+// Инкапсулирует цикл while(running): обработку событий (handleEvent),
+// движение камеры и шаг симуляции (update), отрисовку сцены и интерфейса
+// (render). Все зависимости передаются в конструктор по ссылке — сессия
+// не владеет атласами, симуляцией и данными, а только управляет кадром.
+//
+// Зависимости: game/camera.h, game/selection.h, game/keys.h, game/cli_options.h,
+// ui/hud.h, render/world_view.h, core/*.
+// Потокобезопасность: не требуется (главный поток).
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/content.h"
+#include "core/fog.h"
+#include "core/rules.h"
+#include "core/sim.h"
+#include "game/camera.h"
+#include "game/cli_options.h"
+#include "game/keys.h"
+#include "render/audio.h"
+#include "render/atlas.h"
+#include "render/corpses.h"
+#include "render/font.h"
+#include "render/sound.h"
+#include "render/units.h"
+#include "render/world_view.h"
+#include "ui/hud.h"
+#include "ui/menu.h"
+#include "ui/settings.h"
+
+class GameSession {
+public:
+    GameSession(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& unitAtlas,
+                br::CorpseAtlas& corpses, bool corpseOk,
+                br::EffectAtlas& effectAtlas, br::FontAtlas& hudFont,
+                bool hudFontOk, br::SimState& sim, br::Content& content,
+                br::MapData& map, br::Rules& rules, br::UnitCatalog& catalog,
+                Camera& cam, br::FogState& fog, BuildPreview& buildPreview,
+                br::MusicPlayer& music, std::vector<std::string>& trackFiles,
+                int& trackIndex, int playerSide, int enemySide,
+                br::GameSettings& settings, const LaunchOptions& opts);
+
+    // Запускает главный цикл. Выход: 0 (обычное завершение).
+    int run();
+
+private:
+    // Обрабатывает одно событие; при выходе ставит running = false.
+    void handleEvent(const SDL_Event& ev, bool& running);
+
+    // Разбор событий по типам.
+    void handleMouseDown(const SDL_Event& ev);
+    void handleMouseUp(const SDL_Event& ev);
+    void handleKeyDown(const SDL_Event& ev, bool& running);
+
+    // Можно ли отдавать приказы (миссия ещё идёт).
+    bool ordersAllowed() const {
+        return sim_.outcome == br::MissionOutcome::None;
+    }
+
+    // Движение камеры удерживаемыми клавишами и шаг симуляции.
+    void update();
+
+    // Отрисовка сцены, интерфейса, предпросмотра и рамки.
+    void render();
+
+    SDL_Renderer* ren_;
+    br::TileAtlas& atlas_;
+    br::UnitAtlas& unitAtlas_;
+    br::CorpseAtlas& corpses_;
+    br::EffectAtlas& effectAtlas_;
+    bool corpseOk_;
+    br::FontAtlas& hudFont_;
+    bool hudFontOk_;
+    br::SimState& sim_;
+    br::Content& content_;
+    br::MapData& map_;
+    br::Rules& rules_;
+    br::UnitCatalog& catalog_;
+    Camera& cam_;
+    br::FogState& fog_;
+    BuildPreview& buildPreview_;
+    br::MusicPlayer& music_;
+    br::SoundPlayer sound_;
+    std::vector<std::string>& trackFiles_;
+    int& trackIndex_;
+    int playerSide_;
+    int enemySide_;
+    const LaunchOptions& opts_;
+
+    // Меню паузы: Esc открывает/закрывает, игра замирает.
+    br::PauseMenu pauseMenu_;
+    br::EndMenu endMenu_;        // экран конца миссии
+    bool restartRequested_ = false;   // начать заново
+    bool endShown_ = false;           // экран итога уже показан
+    br::GameSettings& settings_;   // громкости и скорость игры
+    bool exitToMenu_ = false;   // выход в главное меню, а не из игры
+
+    // Экран брифинга показывается до первого нажатия.
+    bool briefingVisible_ = false;
+    br::KeyConfig keyCfg_;
+    double accumulator_ = 0.0;
+    std::uint64_t lastCounter_ = 0;
+    double kFreq_ = 0.0;
+    std::uint64_t frames_ = 0;
+
+    // Панорамирование средней кнопкой мыши (PC-управление).
+    bool panning_ = false;
+    float panLastX_ = 0.0f;
+    float panLastY_ = 0.0f;
+
+    // Протяжка по миникарте: тянем камеру за собой.
+    bool minimapDrag_ = false;
+
+    // Номер контрольной группы по id юнита (0 — не в группе). Считается
+    // перед отрисовкой, чтобы слой render не зависел от game/selection.
+    std::vector<int> groupBadges_;
+};

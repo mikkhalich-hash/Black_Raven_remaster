@@ -1,0 +1,220 @@
+{
+ "source": "WLAND.CPP, комментарий в конце файла",
+ "note": "Типы тайлов ландшафта. Значения — номера тайлов в data/w?spr.dat",
+ "ranges": [
+  {
+   "from": 0,
+   "to": 0,
+   "kind": "border",
+   "name": "граница"
+  },
+  {
+   "from": 1,
+   "to": 3,
+   "kind": "grass",
+   "name": "трава"
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "kind": "stone",
+   "name": "камни"
+  },
+  {
+   "from": 6,
+   "to": 6,
+   "kind": "stump",
+   "name": "пни"
+  },
+  {
+   "from": 7,
+   "to": 7,
+   "kind": "path_human",
+   "name": "дорожка людей"
+  },
+  {
+   "from": 8,
+   "to": 8,
+   "kind": "path_kungi",
+   "name": "дорожка кунгов"
+  },
+  {
+   "from": 9,
+   "to": 16,
+   "kind": "trail",
+   "name": "тропы"
+  },
+  {
+   "from": 17,
+   "to": 25,
+   "kind": "ashes",
+   "name": "пепелище"
+  },
+  {
+   "from": 26,
+   "to": 29,
+   "kind": "shore_corner",
+   "name": "углы берега (проходимы)"
+  },
+  {
+   "from": 30,
+   "to": 38,
+   "kind": "bridge1",
+   "name": "мост 1"
+  },
+  {
+   "from": 39,
+   "to": 47,
+   "kind": "bridge2",
+   "name": "мост 2"
+  },
+  {
+   "from": 48,
+   "to": 50,
+   "kind": "unused",
+   "name": "не используется"
+  },
+  {
+   "from": 51,
+   "to": 51,
+   "kind": "fence_bottom",
+   "name": "низ забора"
+  },
+  {
+   "from": 52,
+   "to": 55,
+   "kind": "shore_straight",
+   "name": "прямые берега"
+  },
+  {
+   "from": 56,
+   "to": 56,
+   "kind": "water",
+   "name": "вода (анимация)"
+  },
+  {
+   "from": 57,
+   "to": 60,
+   "kind": "shore_block",
+   "name": "берега непроходимые (анимация)"
+  },
+  {
+   "from": 61,
+   "to": 63,
+   "kind": "forest",
+   "name": "лес"
+  },
+  {
+   "from": 64,
+   "to": 70,
+   "kind": "fence",
+   "name": "целый забор"
+  },
+  {
+   "from": 71,
+   "to": 72,
+   "kind": "fence_broken",
+   "name": "ломаный забор"
+  },
+  {
+   "from": 78,
+   "to": 78,
+   "kind": "mine",
+   "name": "шахта"
+  },
+  {
+   "from": 79,
+   "to": 79,
+   "kind": "site3",
+   "name": "стройка 3x3"
+  },
+  {
+   "from": 80,
+   "to": 85,
+   "kind": "build_human",
+   "name": "строительство людей"
+  },
+  {
+   "from": 86,
+   "to": 93,
+   "kind": "building_human",
+   "name": "здания людей"
+  },
+  {
+   "from": 94,
+   "to": 99,
+   "kind": "build_kungi",
+   "name": "строительство кунгов"
+  },
+  {
+   "from": 100,
+   "to": 107,
+   "kind": "building_kungi",
+   "name": "здания кунгов"
+  },
+  {
+   "from": 108,
+   "to": 108,
+   "kind": "site2",
+   "name": "строительство 2x2"
+  },
+  {
+   "from": 109,
+   "to": 109,
+   "kind": "build_hut",
+   "name": "строительство избы"
+  },
+  {
+   "from": 110,
+   "to": 110,
+   "kind": "hut",
+   "name": "изба"
+  },
+  {
+   "from": 111,
+   "to": 111,
+   "kind": "build_shack",
+   "name": "строительство хибары"
+  },
+  {
+   "from": 112,
+   "to": 112,
+   "kind": "shack",
+   "name": "хибара"
+  },
+  {
+   "from": 113,
+   "to": 127,
+   "kind": "water_anim",
+   "name": "анимация воды"
+  },
+  {
+   "from": 128,
+   "to": 367,
+   "kind": "ext3",
+   "name": "расширенные изображения 3x3"
+  },
+  {
+   "from": 368,
+   "to": 382,
+   "kind": "ext2",
+   "name": "расширенные изображения 2x2"
+  },
+  {
+   "from": 383,
+   "to": 383,
+   "kind": "invisible",
+   "name": "невидимое поле"
+  }
+ ],
+ "roles": {
+  "forest": [
+   61,
+   62,
+   63
+  ],
+  "mine_center": [
+   78
+  ]
+ }
+}

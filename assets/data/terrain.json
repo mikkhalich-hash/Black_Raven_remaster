@@ -1,0 +1,320 @@
+{
+ "version": 1,
+ "source": "tiles_semantics.json (WLAND.CPP), проходимость — WLIB1A.A80 setMAP",
+ "rule": "go_Max = 52: тайлы меньше 52 проходимы, кроме тайла 0 (граница)",
+ "go_max": 52,
+ "default_passable": false,
+ "note": "цвета приближены по палитре Spectrum; точные атрибуты оригинала не восстановлены",
+ "cost": {
+  "uniform": true,
+  "note": "стоимость пути по типам в оригинале не найдена"
+ },
+ "ranges": [
+  {
+   "from": 0,
+   "to": 0,
+   "kind": "border",
+   "name": "граница",
+   "ink": "#404040",
+   "paper": "#CDCDCD",
+   "passable": false
+  },
+  {
+   "from": 1,
+   "to": 3,
+   "kind": "grass",
+   "name": "трава",
+   "ink": "#005000",
+   "paper": "#00CD00",
+   "passable": true
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "kind": "stone",
+   "name": "камни",
+   "ink": "#606060",
+   "paper": "#B0B0A8",
+   "passable": true
+  },
+  {
+   "from": 6,
+   "to": 6,
+   "kind": "stump",
+   "name": "пни",
+   "ink": "#503000",
+   "paper": "#009A00",
+   "passable": true
+  },
+  {
+   "from": 7,
+   "to": 7,
+   "kind": "path_human",
+   "name": "дорожка людей",
+   "ink": "#8B6A30",
+   "paper": "#D8C084",
+   "passable": true
+  },
+  {
+   "from": 8,
+   "to": 8,
+   "kind": "path_kungi",
+   "name": "дорожка кунгов",
+   "ink": "#604020",
+   "paper": "#A08050",
+   "passable": true
+  },
+  {
+   "from": 9,
+   "to": 16,
+   "kind": "trail",
+   "name": "тропы",
+   "ink": "#705830",
+   "paper": "#C8B078",
+   "passable": true
+  },
+  {
+   "from": 17,
+   "to": 25,
+   "kind": "ashes",
+   "name": "пепелище",
+   "ink": "#303030",
+   "paper": "#808078",
+   "passable": true
+  },
+  {
+   "from": 26,
+   "to": 29,
+   "kind": "shore_corner",
+   "name": "углы берега (проходимы)",
+   "ink": "#000060",
+   "paper": "#00CD00",
+   "passable": true
+  },
+  {
+   "from": 30,
+   "to": 38,
+   "kind": "bridge1",
+   "name": "мост 1",
+   "ink": "#503010",
+   "paper": "#A87840",
+   "passable": true
+  },
+  {
+   "from": 39,
+   "to": 47,
+   "kind": "bridge2",
+   "name": "мост 2",
+   "ink": "#40280C",
+   "paper": "#906434",
+   "passable": true
+  },
+  {
+   "from": 48,
+   "to": 50,
+   "kind": "unused",
+   "name": "не используется",
+   "ink": "#000000",
+   "paper": "#00CD00",
+   "passable": true
+  },
+  {
+   "from": 51,
+   "to": 51,
+   "kind": "fence_bottom",
+   "name": "низ забора",
+   "ink": "#403010",
+   "paper": "#00CD00",
+   "passable": true
+  },
+  {
+   "from": 52,
+   "to": 55,
+   "kind": "shore_straight",
+   "name": "прямые берега",
+   "ink": "#000060",
+   "paper": "#00CD00",
+   "passable": false
+  },
+  {
+   "from": 56,
+   "to": 56,
+   "kind": "water",
+   "name": "вода (анимация)",
+   "ink": "#000060",
+   "paper": "#0000CD",
+   "passable": false
+  },
+  {
+   "from": 57,
+   "to": 60,
+   "kind": "shore_block",
+   "name": "берега непроходимые (анимация)",
+   "ink": "#000050",
+   "paper": "#000090",
+   "passable": false
+  },
+  {
+   "from": 61,
+   "to": 63,
+   "kind": "forest",
+   "name": "лес",
+   "ink": "#003000",
+   "paper": "#007000",
+   "passable": false
+  },
+  {
+   "from": 64,
+   "to": 70,
+   "kind": "fence",
+   "name": "целый забор",
+   "ink": "#503814",
+   "paper": "#00CD00",
+   "passable": false
+  },
+  {
+   "from": 71,
+   "to": 72,
+   "kind": "fence_broken",
+   "name": "ломаный забор",
+   "ink": "#503814",
+   "paper": "#00CD00",
+   "passable": false
+  },
+  {
+   "from": 78,
+   "to": 78,
+   "kind": "mine",
+   "name": "шахта",
+   "ink": "#303030",
+   "paper": "#808080",
+   "passable": false
+  },
+  {
+   "from": 79,
+   "to": 79,
+   "kind": "site3",
+   "name": "стройка 3x3",
+   "ink": "#CDCD00",
+   "paper": "#605030",
+   "passable": false
+  },
+  {
+   "from": 80,
+   "to": 85,
+   "kind": "build_human",
+   "name": "строительство людей",
+   "ink": "#CDCD00",
+   "paper": "#706040",
+   "passable": false
+  },
+  {
+   "from": 86,
+   "to": 93,
+   "kind": "building_human",
+   "name": "здания людей",
+   "ink": "#CD0000",
+   "paper": "#CDCDCD",
+   "passable": false
+  },
+  {
+   "from": 94,
+   "to": 99,
+   "kind": "build_kungi",
+   "name": "строительство кунгов",
+   "ink": "#CDCD00",
+   "paper": "#403020",
+   "passable": false
+  },
+  {
+   "from": 100,
+   "to": 107,
+   "kind": "building_kungi",
+   "name": "здания кунгов",
+   "ink": "#600000",
+   "paper": "#C0A080",
+   "passable": false
+  },
+  {
+   "from": 108,
+   "to": 108,
+   "kind": "site2",
+   "name": "строительство 2x2",
+   "ink": "#CDCD00",
+   "paper": "#605030",
+   "passable": false
+  },
+  {
+   "from": 109,
+   "to": 109,
+   "kind": "build_hut",
+   "name": "строительство избы",
+   "ink": "#CDCD00",
+   "paper": "#605030",
+   "passable": false
+  },
+  {
+   "from": 110,
+   "to": 110,
+   "kind": "hut",
+   "name": "изба",
+   "ink": "#602000",
+   "paper": "#C09050",
+   "passable": false
+  },
+  {
+   "from": 111,
+   "to": 111,
+   "kind": "build_shack",
+   "name": "строительство хибары",
+   "ink": "#CDCD00",
+   "paper": "#605030",
+   "passable": false
+  },
+  {
+   "from": 112,
+   "to": 112,
+   "kind": "shack",
+   "name": "хибара",
+   "ink": "#402000",
+   "paper": "#A07040",
+   "passable": false
+  },
+  {
+   "from": 113,
+   "to": 127,
+   "kind": "water_anim",
+   "name": "анимация воды",
+   "ink": "#000060",
+   "paper": "#0000CD",
+   "passable": false
+  },
+  {
+   "from": 128,
+   "to": 367,
+   "kind": "ext3",
+   "name": "расширенные изображения 3x3",
+   "ink": "#CD0000",
+   "paper": "#CDCDCD",
+   "passable": false
+  },
+  {
+   "from": 368,
+   "to": 382,
+   "kind": "ext2",
+   "name": "расширенные изображения 2x2",
+   "ink": "#CD0000",
+   "paper": "#CDCDCD",
+   "passable": false
+  },
+  {
+   "from": 383,
+   "to": 383,
+   "kind": "invisible",
+   "name": "невидимое поле",
+   "ink": "#101010",
+   "paper": "#202020",
+   "passable": false
+  }
+ ]
+}

@@ -1,0 +1,42 @@
+{
+ "version": 1,
+ "id": "w101_s4",
+ "name": "w101_s4",
+ "human": 0,
+ "briefing": "W101",
+ "zones": [
+  {
+   "id": 1,
+   "name": "лагерь кунгов",
+   "x": 10,
+   "y": 4,
+   "w": 5,
+   "h": 5,
+   "side": 1
+  }
+ ],
+ "triggers": [
+  {
+   "id": 1,
+   "name": "полминуты",
+   "when": "time",
+   "then": "message",
+   "zone": -1,
+   "side": -1,
+   "count": 1,
+   "ticks": 1500,
+   "text": "разведка: прошло 30 секунд"
+  },
+  {
+   "id": 2,
+   "name": "наши в лагере",
+   "when": "units_in_zone",
+   "then": "message",
+   "zone": 1,
+   "side": 0,
+   "count": 1,
+   "ticks": 0,
+   "text": "наши вошли в лагерь кунгов"
+  }
+ ]
+}

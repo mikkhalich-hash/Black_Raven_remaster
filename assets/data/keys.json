@@ -1,0 +1,80 @@
+{
+ "version": 1,
+ "note": "Имена клавиш — как их понимает SDL (SDL_GetScancodeFromName): W, LEFT, ESCAPE, =, Keypad +. Для команды можно задать несколько клавиш: сработает любая. Файл читается при запуске, пересборка не нужна.",
+ "bindings": {
+  "camera_up": [
+   "UP",
+   "W"
+  ],
+  "camera_down": [
+   "DOWN",
+   "S"
+  ],
+  "camera_left": [
+   "LEFT",
+   "A"
+  ],
+  "camera_right": [
+   "RIGHT",
+   "D"
+  ],
+  "quit": [
+   "ESCAPE"
+  ],
+  "stop": [
+   "X"
+  ],
+  "harvest_wood": [
+   "H"
+  ],
+  "harvest_mine": [
+   "G"
+  ],
+  "zoom_in": [
+   "=",
+   "Keypad +"
+  ],
+  "zoom_out": [
+   "-",
+   "Keypad -"
+  ],
+  "next_track": [
+   "M"
+  ],
+  "music_stop": [
+   "N"
+  ],
+  "build": [
+   "B"
+  ],
+  "research": [
+   "R"
+  ],
+  "group_slots": [
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8",
+   "9"
+  ],
+  "group_modifier": "CTRL",
+  "mouse_select": "LEFT",
+  "mouse_order": "RIGHT",
+  "research_screen": [
+   "TAB"
+  ],
+  "debug_menu": [
+   "F1"
+  ],
+  "save_game": [
+   "F5"
+  ],
+  "load_game": [
+   "F6"
+  ]
+ }
+}

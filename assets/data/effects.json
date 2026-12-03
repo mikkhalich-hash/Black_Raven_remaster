@@ -1,0 +1,262 @@
+{
+ "version": 1,
+ "source": "wmisc.dat, wscreat1.dat; разметка из WLIK.A80 (WYbull, WYbT)",
+ "frame_rule": "колонки по 8 пикселей, 2 байта на строку: маска, маска^данные",
+ "note": "8x8-снаряды читаются как 8x8 (раньше ошибочно 8x16); cat_boom — wscreat1.dat +9328; PNG из WMISC",
+ "sprites": [
+  {
+   "id": "arrow_hum",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/arrow_hum.png",
+   "offset": 3328,
+   "width": 8,
+   "height": 8,
+   "frames": 4,
+   "frame_bytes": 16,
+   "directional": true,
+   "directions": 4,
+   "note": "стрелы людей (лучник), 4 направления"
+  },
+  {
+   "id": "arrow_kung",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/arrow_kung.png",
+   "offset": 3328,
+   "width": 8,
+   "height": 8,
+   "frames": 4,
+   "frame_bytes": 16,
+   "directional": true,
+   "directions": 4,
+   "note": "стрелы кунгов (лангольер), 4 направления"
+  },
+  {
+   "id": "fire_priest",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/fire_priest.png",
+   "offset": 3392,
+   "width": 8,
+   "height": 8,
+   "frames": 2,
+   "frame_bytes": 16,
+   "note": "огонь священника и волшебника, 2 кадра"
+  },
+  {
+   "id": "fire_boom_wizard",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/fire_boom_wizard.png",
+   "offset": 3424,
+   "width": 8,
+   "height": 8,
+   "frames": 2,
+   "frame_bytes": 16,
+   "note": "взрыв огня волшебника, 2 кадра"
+  },
+  {
+   "id": "stone_catapult",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/stone_catapult.png",
+   "offset": 3456,
+   "width": 8,
+   "height": 8,
+   "frames": 8,
+   "frame_bytes": 16,
+   "directional": true,
+   "directions": 8,
+   "note": "камень катапульты, 8 направлений"
+  },
+  {
+   "id": "web_stenogr",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/web_stenogr.png",
+   "offset": 3584,
+   "width": 8,
+   "height": 8,
+   "frames": 1,
+   "frame_bytes": 16,
+   "note": "снаряд стеногрыза"
+  },
+  {
+   "id": "rain",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/rain.png",
+   "offset": 3600,
+   "width": 8,
+   "height": 8,
+   "frames": 1,
+   "frame_bytes": 16,
+   "note": "огненный дождь"
+  },
+  {
+   "id": "stars",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/stars.png",
+   "offset": 1600,
+   "width": 16,
+   "height": 16,
+   "frames": 3,
+   "frame_bytes": 64,
+   "note": "волшебные звёздочки / магия лечения, 3 кадра"
+  },
+  {
+   "id": "cat_boom",
+   "file": "wscreat1.dat",
+   "png": "assets/sprites/projectiles/cat_boom.png",
+   "offset": 9328,
+   "width": 24,
+   "height": 24,
+   "frames": 3,
+   "frame_bytes": 144,
+   "note": "взрыв камня катапульты, 3 кадра"
+  },
+  {
+   "id": "building_boom",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/building_boom.png",
+   "offset": 2560,
+   "width": 32,
+   "height": 32,
+   "frames": 3,
+   "frame_bytes": 256,
+   "note": "взрыв здания, 3 кадра"
+  },
+  {
+   "id": "kung_magic",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/kung_magic.png",
+   "offset": 1792,
+   "width": 32,
+   "height": 32,
+   "frames": 3,
+   "frame_bytes": 256,
+   "note": "магия волшебника кунгов, 3 кадра"
+  },
+  {
+   "id": "priest_magic",
+   "file": "wscreat1.dat",
+   "png": "assets/sprites/projectiles/priest_magic.png",
+   "offset": 8752,
+   "width": 24,
+   "height": 24,
+   "frames": 1,
+   "frame_bytes": 144,
+   "note": "магия священника"
+  },
+  {
+   "id": "shield_magic",
+   "file": "wscreat1.dat",
+   "png": "assets/sprites/projectiles/shield_magic.png",
+   "offset": 8896,
+   "width": 24,
+   "height": 24,
+   "frames": 3,
+   "frame_bytes": 144,
+   "note": "магия щита, 3 кадра"
+  },
+  {
+   "id": "smoke",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/smoke.png",
+   "offset": 1024,
+   "width": 16,
+   "height": 16,
+   "frames": 3,
+   "frame_bytes": 64,
+   "note": "дым, 3 фазы (не используется)"
+  },
+  {
+   "id": "fire_weak",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/fire_weak.png",
+   "offset": 1216,
+   "width": 16,
+   "height": 16,
+   "frames": 3,
+   "frame_bytes": 64,
+   "note": "слабое пламя, 3 фазы (не используется)"
+  },
+  {
+   "id": "fire_strong",
+   "file": "wmisc.dat",
+   "png": "assets/sprites/projectiles/fire_strong.png",
+   "offset": 1408,
+   "width": 16,
+   "height": 16,
+   "frames": 3,
+   "frame_bytes": 64,
+   "note": "сильное пламя, 3 фазы (не используется)"
+  }
+ ],
+ "projectiles": [
+  {
+   "type": 1,
+   "name": "стрелы людей",
+   "sprite": "arrow_hum"
+  },
+  {
+   "type": 2,
+   "name": "стрелы кунгов",
+   "sprite": "arrow_kung"
+  },
+  {
+   "type": 3,
+   "name": "огонь священника",
+   "sprite": "fire_priest"
+  },
+  {
+   "type": 4,
+   "name": "взрыв огня волшебника",
+   "sprite": "fire_boom_wizard"
+  },
+  {
+   "type": 5,
+   "name": "огонь волшебника",
+   "sprite": "fire_priest"
+  },
+  {
+   "type": 6,
+   "name": "камень катапульты",
+   "sprite": "stone_catapult"
+  },
+  {
+   "type": 7,
+   "name": "снаряд стеногрыза",
+   "sprite": "web_stenogr"
+  },
+  {
+   "type": 8,
+   "name": "огненный дождь",
+   "sprite": "rain"
+  },
+  {
+   "type": 9,
+   "name": "волшебные звёздочки",
+   "sprite": "stars"
+  },
+  {
+   "type": 10,
+   "name": "взрыв камня катапульты",
+   "sprite": "cat_boom"
+  },
+  {
+   "type": 11,
+   "name": "взрыв здания",
+   "sprite": "building_boom"
+  },
+  {
+   "type": 12,
+   "name": "магия волшебника кунгов",
+   "sprite": "kung_magic"
+  },
+  {
+   "type": 13,
+   "name": "магия священника",
+   "sprite": "priest_magic"
+  },
+  {
+   "type": 14,
+   "name": "магия щита",
+   "sprite": "shield_magic"
+  }
+ ]
+}

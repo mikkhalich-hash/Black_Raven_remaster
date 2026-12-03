@@ -1,0 +1,68 @@
+// core/file_io — реализация.
+#include "core/file_io.h"
+
+#include <filesystem>
+#include <string>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace br {
+
+namespace {
+
+#ifdef _WIN32
+std::wstring widen(const std::string& text) {
+    if (text.empty()) return {};
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+    if (size <= 1) return {};
+    std::wstring wide(std::size_t(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wide.data(), size);
+    wide.resize(std::size_t(size - 1));
+    return wide;
+}
+#endif
+
+}  // namespace
+
+std::FILE* openFileUtf8(const std::string& path, const char* mode) {
+    if (path.empty() || !mode) return nullptr;
+#ifdef _WIN32
+    try {
+        const std::wstring wide = widen(path);
+        const std::wstring wmode(mode,
+                                 mode + std::char_traits<char>::length(mode));
+        return _wfopen(wide.c_str(), wmode.c_str());
+    } catch (...) {
+        return nullptr;
+    }
+#else
+    return std::fopen(path.c_str(), mode);
+#endif
+}
+
+bool fileExistsUtf8(const std::string& path) {
+    if (path.empty()) return false;
+#ifdef _WIN32
+    const std::wstring wide = widen(path);
+    if (wide.empty()) return false;
+    const DWORD attrs = GetFileAttributesW(wide.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES;
+#else
+    std::error_code ec;
+    return std::filesystem::exists(std::filesystem::path(path), ec);
+#endif
+}
+
+std::string resolveRelativePath(const std::string& baseFile,
+                                const std::string& relPath) {
+    if (relPath.empty() || relPath.front() == '/' || relPath.front() == '\\')
+        return relPath;
+    const std::size_t slash = baseFile.find_last_of("/\\");
+    if (slash == std::string::npos) return relPath;
+    const std::string candidate = baseFile.substr(0, slash + 1) + relPath;
+    return fileExistsUtf8(candidate) ? candidate : relPath;
+}
+
+}  // namespace br

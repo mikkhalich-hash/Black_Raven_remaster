@@ -1,0 +1,92 @@
+// game/camera — камера мира: реализация.
+//
+// Подробное описание — в game/camera.h.
+//
+// Зависимости: SDL3, core/map.h, core/tileset.h, core/sim.h.
+#include "game/camera.h"
+
+#include <algorithm>
+
+namespace {
+
+// Горизонтальный отступ центрирования: если карта уже окна, картинку
+// сдвигают, чтобы она стояла по центру.
+//
+// Вход: map; cam.
+// Выход: отступ в пикселях экрана (0, если карта шире окна).
+float offsetX(const br::MapData& map, const Camera& cam) {
+    const float worldW = float(map.width) * float(br::Tileset::kTileSide) * cam.zoom;
+    return worldW < kWidth ? (kWidth - worldW) / 2.0f : 0.0f;
+}
+
+float offsetY(const br::MapData& map, const Camera& cam) {
+    const float worldH = float(map.height) * float(br::Tileset::kTileSide) * cam.zoom;
+    return worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
+}
+
+}  // namespace
+
+float Camera::worldToScreenX(float worldPx, const br::MapData& map) const {
+    return worldPx * float(zoom) - x + offsetX(map, *this);
+}
+
+float Camera::worldToScreenY(float worldPy, const br::MapData& map) const {
+    return worldPy * float(zoom) - y + offsetY(map, *this);
+}
+
+float Camera::screenToWorldX(float screenX, const br::MapData& map) const {
+    return (screenX - offsetX(map, *this) + x) / float(zoom);
+}
+
+float Camera::screenToWorldY(float screenY, const br::MapData& map) const {
+    return (screenY - offsetY(map, *this) + y) / float(zoom);
+}
+
+void clampCamera(Camera& cam, const br::MapData& map) {
+    const float worldW = float(map.width) * float(br::Tileset::kTileSide) * cam.zoom;
+    const float worldH = float(map.height) * float(br::Tileset::kTileSide) * cam.zoom;
+    cam.x = worldW <= kWidth ? 0.0f : SDL_clamp(cam.x, 0.0f, worldW - kWidth);
+    cam.y = worldH <= kHeight ? 0.0f : SDL_clamp(cam.y, 0.0f, worldH - kHeight);
+}
+
+void zoomCameraAt(Camera& cam, const br::MapData& map, float screenX,
+                  float screenY, int newZoom) {
+    const int zoom = SDL_clamp(newZoom, 1, 4);
+    if (zoom == cam.zoom) return;
+    // Мировая точка под курсором до смены зума.
+    const float worldX = cam.screenToWorldX(screenX, map);
+    const float worldY = cam.screenToWorldY(screenY, map);
+    cam.zoom = zoom;
+    // Возвращаем её под курсор с учётом нового масштаба и центрирования.
+    const float worldW = float(map.width) * float(br::Tileset::kTileSide) * cam.zoom;
+    const float worldH = float(map.height) * float(br::Tileset::kTileSide) * cam.zoom;
+    const float offX = worldW < kWidth ? (kWidth - worldW) / 2.0f : 0.0f;
+    const float offY = worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
+    cam.x = worldX * float(cam.zoom) - screenX + offX;
+    cam.y = worldY * float(cam.zoom) - screenY + offY;
+    clampCamera(cam, map);
+}
+
+void panCameraBy(Camera& cam, const br::MapData& map, float dx, float dy) {
+    cam.x -= dx;
+    cam.y -= dy;
+    clampCamera(cam, map);
+}
+
+void screenToCell(float x, float y, const Camera& cam, const br::MapData& map,
+                  int& outX, int& outY) {
+    outX = int(cam.screenToWorldX(x, map) / float(br::Tileset::kTileSide));
+    outY = int(cam.screenToWorldY(y, map) / float(br::Tileset::kTileSide));
+}
+
+bool centerCameraOnPlayer(Camera& cam, const br::MapData& map,
+                          const br::SimState& sim, int side) {
+    for (const br::UnitState& u : sim.units) {
+        if (!u.alive || u.owner != side) continue;
+        cam.x = float(u.x) / float(br::kSubPixel) * float(cam.zoom) - kWidth / 2.0f;
+        cam.y = float(u.y) / float(br::kSubPixel) * float(cam.zoom) - kHeight / 2.0f;
+        (void)map;
+        return true;
+    }
+    return false;
+}

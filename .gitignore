@@ -1,0 +1,17 @@
+# Сборка и артефакты
+build/
+*.exe
+*.dll
+*.o
+*.a
+
+# Сохранения и снимки
+quicksave.json
+save_test.json
+*.save
+*.bmp
+!docs/**/*.bmp
+
+# Временные данные
+*.log
+__pycache__/

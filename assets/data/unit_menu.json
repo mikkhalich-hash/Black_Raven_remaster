@@ -1,0 +1,1230 @@
+{
+ "version": 2,
+ "note": "type -> main[6] + pages; null = empty slot; icon = index in btns_hum/btns_orc",
+ "types": {
+  "0": {
+   "main": [
+    {
+     "kind": "move",
+     "name": "Идти",
+     "icon": 1
+    },
+    {
+     "kind": "harvest_menu",
+     "name": "Добывать",
+     "icon": 18
+    },
+    {
+     "kind": "repair",
+     "name": "Ремонт",
+     "icon": 39
+    },
+    {
+     "kind": "page",
+     "name": "Постройки",
+     "icon": 20,
+     "arg": 4
+    },
+    {
+     "kind": "page",
+     "name": "Постройки+",
+     "icon": 21,
+     "arg": 5
+    },
+    {
+     "kind": "shield",
+     "name": "Щит",
+     "icon": 4,
+     "icon_base": 4,
+     "branch": "shield"
+    }
+   ],
+   "pages": {
+    "2": [
+     {
+      "kind": "harvest",
+      "name": "Лес",
+      "icon": 18,
+      "arg": 0
+     },
+     {
+      "kind": "harvest",
+      "name": "Шахта",
+      "icon": 19,
+      "arg": 1
+     },
+     {
+      "kind": "back",
+      "name": "Назад",
+      "icon": 2
+     },
+     null,
+     null,
+     null
+    ],
+    "4": [
+     {
+      "kind": "build",
+      "name": "Изба",
+      "icon": 26,
+      "key": "hut"
+     },
+     {
+      "kind": "build",
+      "name": "Крепость",
+      "icon": 27,
+      "key": "fort"
+     },
+     {
+      "kind": "build",
+      "name": "Лесопилка",
+      "icon": 28,
+      "key": "sawmill"
+     },
+     null,
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ],
+    "5": [
+     {
+      "kind": "build",
+      "name": "Церковь",
+      "icon": 29,
+      "key": "church",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Кузня",
+      "icon": 39,
+      "key": "smith",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Конюшня",
+      "icon": 31,
+      "key": "stable",
+      "branch": "development",
+      "min_level": 2
+     },
+     {
+      "kind": "build",
+      "name": "Башня",
+      "icon": 30,
+      "key": "tower",
+      "branch": "development",
+      "min_level": 2
+     },
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ]
+   }
+  },
+  "1": {
+   "main": [
+    {
+     "kind": "move",
+     "name": "Идти",
+     "icon": 1
+    },
+    {
+     "kind": "harvest_menu",
+     "name": "Добывать",
+     "icon": 18
+    },
+    {
+     "kind": "repair",
+     "name": "Ремонт",
+     "icon": 39
+    },
+    {
+     "kind": "page",
+     "name": "Постройки",
+     "icon": 20,
+     "arg": 4
+    },
+    {
+     "kind": "page",
+     "name": "Постройки+",
+     "icon": 21,
+     "arg": 5
+    },
+    {
+     "kind": "shield",
+     "name": "Щит",
+     "icon": 4,
+     "icon_base": 4,
+     "branch": "shield"
+    }
+   ],
+   "pages": {
+    "2": [
+     {
+      "kind": "harvest",
+      "name": "Лес",
+      "icon": 18,
+      "arg": 0
+     },
+     {
+      "kind": "harvest",
+      "name": "Шахта",
+      "icon": 19,
+      "arg": 1
+     },
+     {
+      "kind": "back",
+      "name": "Назад",
+      "icon": 2
+     },
+     null,
+     null,
+     null
+    ],
+    "4": [
+     {
+      "kind": "build",
+      "name": "Изба",
+      "icon": 26,
+      "key": "hut"
+     },
+     {
+      "kind": "build",
+      "name": "Крепость",
+      "icon": 27,
+      "key": "fort"
+     },
+     {
+      "kind": "build",
+      "name": "Лесопилка",
+      "icon": 28,
+      "key": "sawmill"
+     },
+     null,
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ],
+    "5": [
+     {
+      "kind": "build",
+      "name": "Церковь",
+      "icon": 29,
+      "key": "church",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Кузня",
+      "icon": 39,
+      "key": "smith",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Конюшня",
+      "icon": 31,
+      "key": "stable",
+      "branch": "development",
+      "min_level": 2
+     },
+     {
+      "kind": "build",
+      "name": "Башня",
+      "icon": 30,
+      "key": "tower",
+      "branch": "development",
+      "min_level": 2
+     },
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ]
+   }
+  },
+  "2": {
+   "main": [
+    {
+     "kind": "move",
+     "name": "Идти",
+     "icon": 1
+    },
+    {
+     "kind": "harvest_menu",
+     "name": "Добывать",
+     "icon": 18
+    },
+    {
+     "kind": "repair",
+     "name": "Ремонт",
+     "icon": 39
+    },
+    {
+     "kind": "page",
+     "name": "Постройки",
+     "icon": 20,
+     "arg": 4
+    },
+    {
+     "kind": "page",
+     "name": "Постройки+",
+     "icon": 21,
+     "arg": 5
+    },
+    {
+     "kind": "shield",
+     "name": "Щит",
+     "icon": 4,
+     "icon_base": 4,
+     "branch": "shield"
+    }
+   ],
+   "pages": {
+    "2": [
+     {
+      "kind": "harvest",
+      "name": "Лес",
+      "icon": 18,
+      "arg": 0
+     },
+     {
+      "kind": "harvest",
+      "name": "Шахта",
+      "icon": 19,
+      "arg": 1
+     },
+     {
+      "kind": "back",
+      "name": "Назад",
+      "icon": 2
+     },
+     null,
+     null,
+     null
+    ],
+    "4": [
+     {
+      "kind": "build",
+      "name": "Изба",
+      "icon": 26,
+      "key": "hut"
+     },
+     {
+      "kind": "build",
+      "name": "Крепость",
+      "icon": 27,
+      "key": "fort"
+     },
+     {
+      "kind": "build",
+      "name": "Лесопилка",
+      "icon": 28,
+      "key": "sawmill"
+     },
+     null,
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ],
+    "5": [
+     {
+      "kind": "build",
+      "name": "Церковь",
+      "icon": 29,
+      "key": "church",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Кузня",
+      "icon": 39,
+      "key": "smith",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Конюшня",
+      "icon": 31,
+      "key": "stable",
+      "branch": "development",
+      "min_level": 2
+     },
+     {
+      "kind": "build",
+      "name": "Башня",
+      "icon": 30,
+      "key": "tower",
+      "branch": "development",
+      "min_level": 2
+     },
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ]
+   }
+  },
+  "3": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 10,
+    "icon_base": 10,
+    "branch": "archer"
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "4": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 7,
+    "icon_base": 7,
+    "branch": "blade"
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "5": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 44
+   },
+   {
+    "kind": "spell",
+    "name": "Лечить",
+    "icon": 45,
+    "branch": "cleric_spells",
+    "min_level": 1
+   },
+   {
+    "kind": "spell",
+    "name": "Видение",
+    "icon": 46,
+    "branch": "cleric_spells",
+    "min_level": 2
+   },
+   {
+    "kind": "spell",
+    "name": "Защита",
+    "icon": 47,
+    "branch": "cleric_spells",
+    "min_level": 3
+   },
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "6": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 44
+   },
+   {
+    "kind": "spell",
+    "name": "Скорпион",
+    "icon": 58,
+    "branch": "wizard_spells",
+    "min_level": 1
+   },
+   {
+    "kind": "spell",
+    "name": "Молния",
+    "icon": 49,
+    "branch": "wizard_spells",
+    "min_level": 2
+   },
+   {
+    "kind": "spell",
+    "name": "Стеногрыз",
+    "icon": 59,
+    "branch": "wizard_spells",
+    "min_level": 3
+   },
+   null
+  ],
+  "7": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 44
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   {
+    "kind": "attack",
+    "name": "Кулак",
+    "icon": 71
+   },
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "8": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 7,
+    "icon_base": 7,
+    "branch": "blade"
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "9": {
+   "main": [
+    {
+     "kind": "move",
+     "name": "Идти",
+     "icon": 1
+    },
+    {
+     "kind": "harvest_menu",
+     "name": "Добывать",
+     "icon": 18
+    },
+    {
+     "kind": "repair",
+     "name": "Ремонт",
+     "icon": 39
+    },
+    {
+     "kind": "page",
+     "name": "Постройки",
+     "icon": 20,
+     "arg": 4
+    },
+    {
+     "kind": "page",
+     "name": "Постройки+",
+     "icon": 21,
+     "arg": 5
+    },
+    {
+     "kind": "shield",
+     "name": "Щит",
+     "icon": 4,
+     "icon_base": 4,
+     "branch": "shield"
+    }
+   ],
+   "pages": {
+    "2": [
+     {
+      "kind": "harvest",
+      "name": "Лес",
+      "icon": 18,
+      "arg": 0
+     },
+     {
+      "kind": "harvest",
+      "name": "Шахта",
+      "icon": 19,
+      "arg": 1
+     },
+     {
+      "kind": "back",
+      "name": "Назад",
+      "icon": 2
+     },
+     null,
+     null,
+     null
+    ],
+    "4": [
+     {
+      "kind": "build",
+      "name": "Изба",
+      "icon": 26,
+      "key": "hut"
+     },
+     {
+      "kind": "build",
+      "name": "Крепость",
+      "icon": 27,
+      "key": "fort"
+     },
+     {
+      "kind": "build",
+      "name": "Лесопилка",
+      "icon": 28,
+      "key": "sawmill"
+     },
+     null,
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ],
+    "5": [
+     {
+      "kind": "build",
+      "name": "Церковь",
+      "icon": 29,
+      "key": "church",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Кузня",
+      "icon": 39,
+      "key": "smith",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Конюшня",
+      "icon": 31,
+      "key": "stable",
+      "branch": "development",
+      "min_level": 2
+     },
+     {
+      "kind": "build",
+      "name": "Башня",
+      "icon": 30,
+      "key": "tower",
+      "branch": "development",
+      "min_level": 2
+     },
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ]
+   }
+  },
+  "10": {
+   "main": [
+    {
+     "kind": "move",
+     "name": "Идти",
+     "icon": 1
+    },
+    {
+     "kind": "harvest_menu",
+     "name": "Добывать",
+     "icon": 18
+    },
+    {
+     "kind": "repair",
+     "name": "Ремонт",
+     "icon": 39
+    },
+    {
+     "kind": "page",
+     "name": "Постройки",
+     "icon": 20,
+     "arg": 4
+    },
+    {
+     "kind": "page",
+     "name": "Постройки+",
+     "icon": 21,
+     "arg": 5
+    },
+    {
+     "kind": "shield",
+     "name": "Щит",
+     "icon": 4,
+     "icon_base": 4,
+     "branch": "shield"
+    }
+   ],
+   "pages": {
+    "2": [
+     {
+      "kind": "harvest",
+      "name": "Лес",
+      "icon": 18,
+      "arg": 0
+     },
+     {
+      "kind": "harvest",
+      "name": "Шахта",
+      "icon": 19,
+      "arg": 1
+     },
+     {
+      "kind": "back",
+      "name": "Назад",
+      "icon": 2
+     },
+     null,
+     null,
+     null
+    ],
+    "4": [
+     {
+      "kind": "build",
+      "name": "Изба",
+      "icon": 26,
+      "key": "hut"
+     },
+     {
+      "kind": "build",
+      "name": "Крепость",
+      "icon": 27,
+      "key": "fort"
+     },
+     {
+      "kind": "build",
+      "name": "Лесопилка",
+      "icon": 28,
+      "key": "sawmill"
+     },
+     null,
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ],
+    "5": [
+     {
+      "kind": "build",
+      "name": "Церковь",
+      "icon": 29,
+      "key": "church",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Кузня",
+      "icon": 39,
+      "key": "smith",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Конюшня",
+      "icon": 31,
+      "key": "stable",
+      "branch": "development",
+      "min_level": 2
+     },
+     {
+      "kind": "build",
+      "name": "Башня",
+      "icon": 30,
+      "key": "tower",
+      "branch": "development",
+      "min_level": 2
+     },
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ]
+   }
+  },
+  "11": {
+   "main": [
+    {
+     "kind": "move",
+     "name": "Идти",
+     "icon": 1
+    },
+    {
+     "kind": "harvest_menu",
+     "name": "Добывать",
+     "icon": 18
+    },
+    {
+     "kind": "repair",
+     "name": "Ремонт",
+     "icon": 39
+    },
+    {
+     "kind": "page",
+     "name": "Постройки",
+     "icon": 20,
+     "arg": 4
+    },
+    {
+     "kind": "page",
+     "name": "Постройки+",
+     "icon": 21,
+     "arg": 5
+    },
+    {
+     "kind": "shield",
+     "name": "Щит",
+     "icon": 4,
+     "icon_base": 4,
+     "branch": "shield"
+    }
+   ],
+   "pages": {
+    "2": [
+     {
+      "kind": "harvest",
+      "name": "Лес",
+      "icon": 18,
+      "arg": 0
+     },
+     {
+      "kind": "harvest",
+      "name": "Шахта",
+      "icon": 19,
+      "arg": 1
+     },
+     {
+      "kind": "back",
+      "name": "Назад",
+      "icon": 2
+     },
+     null,
+     null,
+     null
+    ],
+    "4": [
+     {
+      "kind": "build",
+      "name": "Изба",
+      "icon": 26,
+      "key": "hut"
+     },
+     {
+      "kind": "build",
+      "name": "Крепость",
+      "icon": 27,
+      "key": "fort"
+     },
+     {
+      "kind": "build",
+      "name": "Лесопилка",
+      "icon": 28,
+      "key": "sawmill"
+     },
+     null,
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ],
+    "5": [
+     {
+      "kind": "build",
+      "name": "Церковь",
+      "icon": 29,
+      "key": "church",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Кузня",
+      "icon": 39,
+      "key": "smith",
+      "branch": "development",
+      "min_level": 1
+     },
+     {
+      "kind": "build",
+      "name": "Конюшня",
+      "icon": 31,
+      "key": "stable",
+      "branch": "development",
+      "min_level": 2
+     },
+     {
+      "kind": "build",
+      "name": "Башня",
+      "icon": 30,
+      "key": "tower",
+      "branch": "development",
+      "min_level": 2
+     },
+     null,
+     {
+      "kind": "back",
+      "name": "Выход",
+      "icon": 2
+     }
+    ]
+   }
+  },
+  "12": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 7,
+    "icon_base": 7,
+    "branch": "blade"
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "13": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 7,
+    "icon_base": 7,
+    "branch": "blade"
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "14": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 44
+   },
+   {
+    "kind": "spell",
+    "name": "Скорпион",
+    "icon": 58,
+    "branch": "wizard_spells",
+    "min_level": 1
+   },
+   {
+    "kind": "spell",
+    "name": "Молния",
+    "icon": 49,
+    "branch": "wizard_spells",
+    "min_level": 2
+   },
+   {
+    "kind": "spell",
+    "name": "Стеногрыз",
+    "icon": 59,
+    "branch": "wizard_spells",
+    "min_level": 3
+   },
+   null
+  ],
+  "15": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 44
+   },
+   {
+    "kind": "spell",
+    "name": "Скорпион",
+    "icon": 58,
+    "branch": "wizard_spells",
+    "min_level": 1
+   },
+   {
+    "kind": "spell",
+    "name": "Молния",
+    "icon": 49,
+    "branch": "wizard_spells",
+    "min_level": 2
+   },
+   {
+    "kind": "spell",
+    "name": "Стеногрыз",
+    "icon": 59,
+    "branch": "wizard_spells",
+    "min_level": 3
+   },
+   null
+  ],
+  "16": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 44
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   {
+    "kind": "attack",
+    "name": "Кулак",
+    "icon": 71
+   },
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "17": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 7,
+    "icon_base": 7,
+    "branch": "blade"
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "20": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 25
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "26": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 44
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "27": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 7,
+    "icon_base": 7,
+    "branch": "blade"
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ]
+ }
+}

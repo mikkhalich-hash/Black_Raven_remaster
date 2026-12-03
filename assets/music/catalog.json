@@ -1,0 +1,202 @@
+[
+ {
+  "name": "crow_3",
+  "wav_kb": 2193,
+  "ogg_kb": 305,
+  "seconds": 25.5,
+  "loop_seconds": null,
+  "rms": 0.162,
+  "notes": 24,
+  "top_hz": [
+   86,
+   104,
+   116,
+   232,
+   258,
+   260,
+   292,
+   310
+  ]
+ },
+ {
+  "name": "crow_4",
+  "wav_kb": 2279,
+  "ogg_kb": 323,
+  "seconds": 26.5,
+  "loop_seconds": null,
+  "rms": 0.16,
+  "notes": 25,
+  "top_hz": [
+   86,
+   88,
+   100,
+   108,
+   128,
+   130,
+   146,
+   148
+  ]
+ },
+ {
+  "name": "crow_5",
+  "wav_kb": 15504,
+  "ogg_kb": 2019,
+  "seconds": 180.0,
+  "loop_seconds": 56.4,
+  "rms": 0.14,
+  "notes": 70,
+  "top_hz": [
+   82,
+   96,
+   98,
+   106,
+   108,
+   110,
+   116,
+   128
+  ]
+ },
+ {
+  "name": "crow_a2",
+  "wav_kb": 15504,
+  "ogg_kb": 1985,
+  "seconds": 180.0,
+  "loop_seconds": 153.5,
+  "rms": 0.141,
+  "notes": 40,
+  "top_hz": [
+   82,
+   86,
+   88,
+   96,
+   98,
+   114,
+   116,
+   118
+  ]
+ },
+ {
+  "name": "crow_b1",
+  "wav_kb": 15504,
+  "ogg_kb": 2020,
+  "seconds": 180.0,
+  "loop_seconds": 44.9,
+  "rms": 0.141,
+  "notes": 40,
+  "top_hz": [
+   86,
+   92,
+   98,
+   116,
+   124,
+   138,
+   144,
+   146
+  ]
+ },
+ {
+  "name": "crow_b2",
+  "wav_kb": 2005,
+  "ogg_kb": 267,
+  "seconds": 23.3,
+  "loop_seconds": null,
+  "rms": 0.169,
+  "notes": 12,
+  "top_hz": [
+   146,
+   184,
+   232,
+   246,
+   278,
+   292,
+   368,
+   370
+  ]
+ },
+ {
+  "name": "crow_h",
+  "wav_kb": 219,
+  "ogg_kb": 37,
+  "seconds": 2.5,
+  "loop_seconds": null,
+  "rms": 0.53,
+  "notes": 1,
+  "top_hz": [
+   292
+  ]
+ },
+ {
+  "name": "crow_k",
+  "wav_kb": 1097,
+  "ogg_kb": 126,
+  "seconds": 12.7,
+  "loop_seconds": null,
+  "rms": 0.101,
+  "notes": 6,
+  "top_hz": [
+   82,
+   92,
+   102,
+   104,
+   106,
+   518
+  ]
+ },
+ {
+  "name": "forgivme",
+  "wav_kb": 15504,
+  "ogg_kb": 2344,
+  "seconds": 180.0,
+  "loop_seconds": 38.4,
+  "rms": 0.18,
+  "notes": 48,
+  "top_hz": [
+   86,
+   88,
+   98,
+   110,
+   112,
+   116,
+   130,
+   146
+  ]
+ },
+ {
+  "name": "osen",
+  "wav_kb": 4002,
+  "ogg_kb": 608,
+  "seconds": 46.5,
+  "loop_seconds": null,
+  "rms": 0.241,
+  "notes": 18,
+  "top_hz": [
+   258,
+   260,
+   392,
+   416,
+   418,
+   486,
+   492,
+   494
+  ]
+ },
+ {
+  "name": "x_txy",
+  "wav_kb": 13340,
+  "ogg_kb": 1922,
+  "seconds": 154.9,
+  "loop_seconds": null,
+  "rms": 0.157,
+  "notes": 86,
+  "top_hz": [
+   82,
+   84,
+   86,
+   88,
+   92,
+   94,
+   120,
+   124
+  ]
+ }
+]

@@ -1,0 +1,142 @@
+{
+ "version": 1,
+ "source": "WLIH.A80 (KilNxt, NxtTro, TimTro), WLIB2.A80 (WYTr)",
+ "note": "труп рисуется спрайтом вида из wmisc.dat; фазы сменяются по таймеру, последняя исчезает. Труп катапульты — отдельный спрайт 24x24 из wscreat1.dat",
+ "sprite": {
+  "file": "wmisc.dat",
+  "offset": 0,
+  "width": 16,
+  "height": 16,
+  "frame_bytes": 64,
+  "count": 16,
+  "png": "assets/sprites/corpses/corpses.png"
+ },
+ "big": {
+  "view": 16,
+  "file": "wscreat1.dat",
+  "offset": 8608,
+  "width": 24,
+  "height": 24,
+  "frame_bytes": 144,
+  "png": "assets/sprites/corpses/catapult.png"
+ },
+ "views": [
+  {
+   "id": 0,
+   "ticks": 50,
+   "next": null
+  },
+  {
+   "id": 1,
+   "ticks": 60,
+   "next": 0
+  },
+  {
+   "id": 2,
+   "ticks": 60,
+   "next": 1
+  },
+  {
+   "id": 3,
+   "ticks": 70,
+   "next": 2
+  },
+  {
+   "id": 4,
+   "ticks": 50,
+   "next": null
+  },
+  {
+   "id": 5,
+   "ticks": 60,
+   "next": 4
+  },
+  {
+   "id": 6,
+   "ticks": 60,
+   "next": 5
+  },
+  {
+   "id": 7,
+   "ticks": 70,
+   "next": 6
+  },
+  {
+   "id": 8,
+   "ticks": 1,
+   "next": null
+  },
+  {
+   "id": 9,
+   "ticks": 1,
+   "next": 9
+  },
+  {
+   "id": 10,
+   "ticks": 1,
+   "next": 8
+  },
+  {
+   "id": 11,
+   "ticks": 50,
+   "next": 12
+  },
+  {
+   "id": 12,
+   "ticks": 40,
+   "next": null
+  },
+  {
+   "id": 13,
+   "ticks": 50,
+   "next": 12
+  },
+  {
+   "id": 14,
+   "ticks": 50,
+   "next": 12
+  },
+  {
+   "id": 15,
+   "ticks": 50,
+   "next": 12
+  },
+  {
+   "id": 16,
+   "ticks": 80,
+   "next": null
+  }
+ ],
+ "type_to_view": [
+  3,
+  3,
+  3,
+  3,
+  3,
+  3,
+  3,
+  16,
+  3,
+  7,
+  7,
+  7,
+  7,
+  7,
+  7,
+  7,
+  16,
+  7,
+  13,
+  15,
+  14,
+  11,
+  3,
+  7,
+  10,
+  10,
+  10
+ ],
+ "special": {
+  "catapult": "типы 7 и 16: отдельный труп катапульты, вид 16 (24x24)"
+ }
+}

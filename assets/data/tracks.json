@@ -1,0 +1,136 @@
+{
+ "version": 1,
+ "source": "port/assets/music, рендер из .mus через z80play",
+ "note": "wav — для проигрывания сейчас; ogg — для поставки, нужен декодер",
+ "tick_note": "loop: true означает бесшовный трек, согласованный по фразам",
+ "tracks": [
+  {
+   "id": 0,
+   "name": "crow_3",
+   "wav": "crow_3.wav",
+   "ogg": "crow_3.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 1,
+   "name": "crow_4",
+   "wav": "crow_4.wav",
+   "ogg": "crow_4.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 2,
+   "name": "crow_5",
+   "wav": "crow_5.wav",
+   "ogg": "crow_5.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 3,
+   "name": "crow_5",
+   "wav": "crow_5_loop.wav",
+   "ogg": "crow_5.ogg",
+   "loop": true,
+   "tags": [
+    "loop"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "crow_a2",
+   "wav": "crow_a2.wav",
+   "ogg": "crow_a2.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 5,
+   "name": "crow_a2",
+   "wav": "crow_a2_loop.wav",
+   "ogg": "crow_a2.ogg",
+   "loop": true,
+   "tags": [
+    "loop"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "crow_b1",
+   "wav": "crow_b1.wav",
+   "ogg": "crow_b1.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 7,
+   "name": "crow_b1",
+   "wav": "crow_b1_loop.wav",
+   "ogg": "crow_b1.ogg",
+   "loop": true,
+   "tags": [
+    "loop"
+   ]
+  },
+  {
+   "id": 8,
+   "name": "crow_b2",
+   "wav": "crow_b2.wav",
+   "ogg": "crow_b2.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 9,
+   "name": "crow_h",
+   "wav": "crow_h.wav",
+   "ogg": "crow_h.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 10,
+   "name": "crow_k",
+   "wav": "crow_k.wav",
+   "ogg": "crow_k.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 11,
+   "name": "forgivme",
+   "wav": "forgivme.wav",
+   "ogg": "forgivme.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 12,
+   "name": "forgivme",
+   "wav": "forgivme_loop.wav",
+   "ogg": "forgivme.ogg",
+   "loop": true,
+   "tags": [
+    "loop"
+   ]
+  },
+  {
+   "id": 13,
+   "name": "osen",
+   "wav": "osen.wav",
+   "ogg": "osen.ogg",
+   "loop": false,
+   "tags": []
+  },
+  {
+   "id": 14,
+   "name": "x_txy",
+   "wav": "x_txy.wav",
+   "ogg": "x_txy.ogg",
+   "loop": false,
+   "tags": []
+  }
+ ]
+}

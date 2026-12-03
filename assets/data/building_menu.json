@@ -1,0 +1,342 @@
+{
+ "version": 1,
+ "note": "building key -> 6 slots; null = empty; research level = target level",
+ "buildings": {
+  "church": [
+   {
+    "kind": "hire",
+    "name": "Священник",
+    "icon": 29,
+    "arg": 5
+   },
+   {
+    "kind": "research",
+    "name": "Лечение",
+    "icon": 45,
+    "key": "cleric_spells",
+    "level": 1
+   },
+   {
+    "kind": "research",
+    "name": "Видение",
+    "icon": 46,
+    "key": "cleric_spells",
+    "level": 2
+   },
+   {
+    "kind": "research",
+    "name": "Защита",
+    "icon": 47,
+    "key": "cleric_spells",
+    "level": 3
+   },
+   null,
+   null
+  ],
+  "stable": [
+   {
+    "kind": "research",
+    "name": "Лошадь",
+    "icon": 31,
+    "key": "horse"
+   }
+  ],
+  "sawmill": [
+   {
+    "kind": "research",
+    "name": "Лук",
+    "icon": 10,
+    "key": "archer"
+   }
+  ],
+  "tower": [
+   {
+    "kind": "hire",
+    "name": "Волшебник",
+    "icon": 30,
+    "arg": 6
+   },
+   {
+    "kind": "research",
+    "name": "Скорпион",
+    "icon": 58,
+    "key": "wizard_spells",
+    "level": 1
+   },
+   {
+    "kind": "research",
+    "name": "Молния",
+    "icon": 49,
+    "key": "wizard_spells",
+    "level": 2
+   },
+   {
+    "kind": "research",
+    "name": "Стеногрыз",
+    "icon": 59,
+    "key": "wizard_spells",
+    "level": 3
+   },
+   null,
+   null
+  ],
+  "fort": [
+   {
+    "kind": "hire",
+    "name": "Воин",
+    "icon": 7,
+    "arg": 3,
+    "requires": "sawmill"
+   },
+   {
+    "kind": "hire",
+    "name": "Лучник",
+    "icon": 10,
+    "arg": 4
+   },
+   {
+    "kind": "hire",
+    "name": "Конник",
+    "icon": 13,
+    "arg": 8,
+    "requires": "stable"
+   },
+   {
+    "kind": "hire",
+    "name": "Катапульта",
+    "icon": 71,
+    "arg": 7,
+    "requires": "smith"
+   },
+   null,
+   null
+  ],
+  "smith": [
+   {
+    "kind": "research",
+    "name": "Меч",
+    "icon": 7,
+    "key": "blade"
+   },
+   {
+    "kind": "research",
+    "name": "Щит",
+    "icon": 4,
+    "key": "shield"
+   }
+  ],
+  "hut": [
+   {
+    "kind": "info",
+    "name": "Пища",
+    "icon": 78,
+    "key": "food"
+   },
+   {
+    "kind": "info",
+    "name": "Пища",
+    "icon": 78,
+    "key": "food"
+   },
+   {
+    "kind": "info",
+    "name": "Люди",
+    "icon": 77,
+    "key": "people"
+   },
+   {
+    "kind": "info",
+    "name": "Люди",
+    "icon": 77,
+    "key": "people"
+   }
+  ],
+  "main": [
+   {
+    "kind": "path",
+    "name": "Дорожки",
+    "icon": 18
+   },
+   {
+    "kind": "hire",
+    "name": "Крестьянин",
+    "icon": 1,
+    "arg": 0
+   },
+   {
+    "kind": "wall",
+    "name": "Стена",
+    "icon": 16
+   },
+   {
+    "kind": "research",
+    "name": "Развитие",
+    "icon": 32,
+    "key": "development"
+   }
+  ],
+  "main_kungi": [
+   {
+    "kind": "path",
+    "name": "Дорожки",
+    "icon": 18
+   },
+   {
+    "kind": "hire",
+    "name": "Пеон",
+    "icon": 1,
+    "arg": 9
+   },
+   {
+    "kind": "wall",
+    "name": "Стена",
+    "icon": 16
+   },
+   {
+    "kind": "research",
+    "name": "Развитие",
+    "icon": 32,
+    "key": "development"
+   }
+  ],
+  "fort_kungi": [
+   {
+    "kind": "hire",
+    "name": "Лангольер",
+    "icon": 7,
+    "arg": 12
+   },
+   {
+    "kind": "hire",
+    "name": "Кунг",
+    "icon": 7,
+    "arg": 13
+   },
+   {
+    "kind": "hire",
+    "name": "Грюнвер",
+    "icon": 7,
+    "arg": 17
+   },
+   {
+    "kind": "hire",
+    "name": "Катапульта",
+    "icon": 71,
+    "arg": 16,
+    "requires": "smith_kungi"
+   },
+   null,
+   null
+  ],
+  "sawmill_kungi": [
+   {
+    "kind": "research",
+    "name": "Лук",
+    "icon": 10,
+    "key": "archer"
+   }
+  ],
+  "shrine": [
+   {
+    "kind": "research",
+    "name": "Лечение",
+    "icon": 45,
+    "key": "cleric_spells",
+    "level": 1
+   },
+   {
+    "kind": "research",
+    "name": "Видение",
+    "icon": 46,
+    "key": "cleric_spells",
+    "level": 2
+   },
+   {
+    "kind": "research",
+    "name": "Защита",
+    "icon": 47,
+    "key": "cleric_spells",
+    "level": 3
+   }
+  ],
+  "smith_kungi": [
+   {
+    "kind": "research",
+    "name": "Меч",
+    "icon": 7,
+    "key": "blade"
+   },
+   {
+    "kind": "research",
+    "name": "Щит",
+    "icon": 4,
+    "key": "shield"
+   }
+  ],
+  "pen": [
+   {
+    "kind": "research",
+    "name": "Лошадь",
+    "icon": 31,
+    "key": "horse"
+   }
+  ],
+  "tower_kungi": [
+   {
+    "kind": "hire",
+    "name": "Волшебник",
+    "icon": 30,
+    "arg": 15
+   },
+   {
+    "kind": "research",
+    "name": "Скорпион",
+    "icon": 58,
+    "key": "wizard_spells",
+    "level": 1
+   },
+   {
+    "kind": "research",
+    "name": "Молния",
+    "icon": 49,
+    "key": "wizard_spells",
+    "level": 2
+   },
+   {
+    "kind": "research",
+    "name": "Стеногрыз",
+    "icon": 59,
+    "key": "wizard_spells",
+    "level": 3
+   },
+   null,
+   null
+  ],
+  "shack": [
+   {
+    "kind": "info",
+    "name": "Пища",
+    "icon": 78,
+    "key": "food"
+   },
+   {
+    "kind": "info",
+    "name": "Пища",
+    "icon": 78,
+    "key": "food"
+   },
+   {
+    "kind": "info",
+    "name": "Люди",
+    "icon": 77,
+    "key": "people"
+   },
+   {
+    "kind": "info",
+    "name": "Люди",
+    "icon": 77,
+    "key": "people"
+   }
+  ]
+ }
+}
