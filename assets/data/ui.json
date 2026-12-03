@@ -129,7 +129,7 @@
   "edge_scroll": true,
   "edge_margin": 14,
   "edge_speed": 10.0,
-  "pan_button": 3,
+  "pan_button": 2,
   "zoom_min": 1,
   "zoom_max": 4,
   "zoom_step": 1.0

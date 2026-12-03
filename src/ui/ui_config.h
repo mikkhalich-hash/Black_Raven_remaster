@@ -102,7 +102,7 @@ struct UiCamera {
     bool edgeScroll = true;     // прокрутка при подведении курсора к краю
     int edgeMargin = 14;        // ширина зоны у края, px
     float edgeSpeed = 10.0f;    // скорость прокрутки у края, px мира за кадр
-    int panButton = 3;          // SDL_BUTTON_MIDDLE — панорамирование
+    int panButton = 2;          // SDL_BUTTON_MIDDLE (2) — панорамирование
     int zoomMin = 1;
     int zoomMax = 4;
     float zoomStep = 1.0f;      // шаг колеса (в единицах зума)
