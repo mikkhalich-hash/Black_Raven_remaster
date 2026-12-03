@@ -52,6 +52,34 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         }
     for (int t = 0; t < 300; ++t) stepSim(sim, content);
 
+    // Поля, добавленные после первого релиза: должны пережить сохранение.
+    if (!sim.units.empty()) {
+        sim.units.front().aiRole = AiRole::Miner;
+        sim.units.front().homeX = 3;
+        sim.units.front().homeY = 4;
+        sim.units.front().repairBuildingId = 7;
+    }
+    sim.aiRallyX = 12;
+    sim.aiRallyY = 13;
+    sim.aiWaveRemaining = 2;
+    sim.aiWaveUnitType = 13;
+    sim.aiTargetUnitId = 5;
+    sim.aiTargetBuildingId = 6;
+    sim.waveActivated = true;
+    sim.timedAssault = true;
+    sim.bossPatched = true;
+    sim.caveHeroSeen = true;
+    {
+        SpellField f;
+        f.spell = 14;
+        f.x = 10;
+        f.y = 11;
+        f.drops = 6;
+        f.vx = -1;
+        f.vy = 1;
+        sim.spellFields.push_back(f);
+    }
+
     const std::string path = "save_test.json";
     std::string err = data::saveGame(sim, content, path);
     check("сохранение", err.empty());
@@ -77,6 +105,31 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     check("ресурсы совпали",
           loaded.pools[0].amount(0, content.resources.indexOfRole("money")) ==
               sim.pools[0].amount(0, content.resources.indexOfRole("money")));
+    if (!loaded.units.empty()) {
+        check("AI-роль юнита сохранена",
+              loaded.units.front().aiRole == AiRole::Miner);
+        check("дом и ремонт юнита сохранены",
+              loaded.units.front().homeX == 3 &&
+                  loaded.units.front().homeY == 4 &&
+                  loaded.units.front().repairBuildingId == 7);
+    }
+    check("планировщик ИИ сохранён",
+          loaded.aiRallyX == 12 && loaded.aiRallyY == 13 &&
+              loaded.aiWaveRemaining == 2 && loaded.aiWaveUnitType == 13 &&
+              loaded.aiTargetUnitId == 5 && loaded.aiTargetBuildingId == 6);
+    check("флаги миссий сохранены",
+          loaded.waveActivated && loaded.timedAssault &&
+              loaded.bossPatched && loaded.caveHeroSeen);
+    check("смерч сохранён",
+          loaded.spellFields.size() == 1 &&
+              loaded.spellFields[0].drops == 6 &&
+              loaded.spellFields[0].vx == -1 &&
+              loaded.spellFields[0].vy == 1);
+    if (!loaded.buildings.empty()) {
+        const BuildingState& b = loaded.buildings.front();
+        check("клетка здания заблокирована",
+              !loaded.grid.free(b.cx, b.cy));
+    }
 
     // Продолжение боя должно идти одинаково.
     for (int t = 0; t < 200; ++t) {

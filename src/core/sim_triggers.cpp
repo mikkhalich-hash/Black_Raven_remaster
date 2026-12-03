@@ -104,6 +104,40 @@ void checkLevelEnd(SimState& state, const Content& content) {
     }
 
     switch (state.endCondition) {
+        case EndCondition::WaveActivation:
+            // Миссия 113: порционная активация волн. Точный pntACT в
+            // текущем AI не восстановлен, но скрипт больше не попадает в
+            // default и включает наступление.
+            if (!state.waveActivated) {
+                state.waveActivated = true;
+                state.aiAlert = 1;
+                state.events.push_back("волны ИИ активированы");
+            }
+            break;
+
+        case EndCondition::TimedAssault:
+            // Миссия 208: через 3000 тиков (01:00) все силы ИИ идут в атаку.
+            if (!state.timedAssault && state.tick >= 3000) {
+                state.timedAssault = true;
+                state.aiAlert = 1;
+                state.events.push_back("ИИ: время штурма");
+            }
+            break;
+
+        case EndCondition::BossPatch:
+            // Миссия 114: пока враг жив, огонь варлока бьёт на 200;
+            // после уничтожения врагов возвращается штатный урон.
+            if (enemyUnits > 0 || enemyBuildings > 0) {
+                if (!state.bossPatched) {
+                    state.bossPatched = true;
+                    state.events.push_back("патч босса активирован");
+                }
+            } else if (state.bossPatched) {
+                state.bossPatched = false;
+                state.events.push_back("патч босса снят");
+            }
+            break;
+
         case EndCondition::BuildSevenHouses:
             if (playerHouses >= 7) {
                 state.outcome = MissionOutcome::Win;
@@ -112,10 +146,20 @@ void checkLevelEnd(SimState& state, const Content& content) {
             break;
 
         case EndCondition::CaveExit: {
+            // Поражение, если у игрока не осталось ни юнитов, ни зданий:
+            // END_1 == 2 в оригинале завершает миссию.
+            if (playerUnits == 0 && playerBuildings == 0) {
+                state.outcome = MissionOutcome::Lose;
+                state.events.push_back(
+                    "миссия провалена: армия и база потеряны");
+                break;
+            }
             // Выход — клетка с тайлом 5; туда должен дойти князь или Гризольда.
+            bool heroAlive = false;
             for (const UnitState& u : state.units) {
                 if (!u.alive || u.owner != player) continue;
                 if (u.type != 22 && u.type != 23) continue;
+                heroAlive = true;
                 const int cx = u.x / kCellUnits;
                 const int cy = u.y / kCellUnits;
                 if (content.map.tile(std::uint16_t(cx), std::uint16_t(cy)) == 5) {
@@ -123,6 +167,12 @@ void checkLevelEnd(SimState& state, const Content& content) {
                     state.events.push_back("миссия выполнена: выход найден");
                     break;
                 }
+            }
+            if (heroAlive) state.caveHeroSeen = true;
+            if (state.caveHeroSeen && !heroAlive) {
+                state.outcome = MissionOutcome::Lose;
+                state.events.push_back(
+                    "миссия провалена: сопровождаемый герой погиб");
             }
             break;
         }

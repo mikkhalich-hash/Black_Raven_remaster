@@ -57,6 +57,7 @@ void updateCombat(SimState& state, const Content& content);
 void updateBuildingAttacks(SimState& state, const Content& content);
 void updateHarvest(SimState& state, const Content& content);
 void updateBuild(SimState& state, const Content& content);
+void updateRepair(SimState& state, const Content& content);
 void updateProduce(SimState& state, const Content& content);
 void updateResearch(SimState& state);
 void updateCorpses(SimState& state);

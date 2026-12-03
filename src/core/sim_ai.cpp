@@ -1,29 +1,40 @@
-// core/sim_ai — тактический ИИ: реализация.
+// core/sim_ai — тактический и стратегический ИИ: реализация.
 #include "core/sim_ai.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
-#include "core/group.h"
 #include "core/rules.h"
+#include "core/sim_internal.h"
 
 namespace br {
 
 namespace {
 
-// Роль юнита по данным каталога.
 std::string roleOf(const Content& content, int type) {
     const UnitSprite* sp = content.catalog.byId(type);
     return sp ? sp->role : std::string();
 }
 
-// Военный юнит (не рабочий, не герой-без-атаки).
 bool isMilitary(const Content& content, const UnitState& u) {
     const std::string role = roleOf(content, u.type);
     if (role == "worker" || role == "hero") return false;
     const UnitStats* st = content.rules.unit(u.type);
     return st && (st->attack > 0 || st->attackType != "none");
+}
+
+bool isMage(int type) {
+    return type == 5 || type == 6 || type == 14 || type == 15;
+}
+
+bool isSiege(int type) { return type == 7 || type == 16; }
+
+int chebyshev(int x0, int y0, int x1, int y1) {
+    const int dx = std::abs(x0 - x1);
+    const int dy = std::abs(y0 - y1);
+    return dx > dy ? dx : dy;
 }
 
 int nearestEnemyUnit(const SimState& state, int side, int cx, int cy,
@@ -32,11 +43,8 @@ int nearestEnemyUnit(const SimState& state, int side, int cx, int cy,
     int bestDist = maxDist + 1;
     for (const UnitState& u : state.units) {
         if (!u.alive || u.owner == side) continue;
-        const int ux = u.x / kCellUnits;
-        const int uy = u.y / kCellUnits;
-        const int dx = std::abs(ux - cx);
-        const int dy = std::abs(uy - cy);
-        const int dist = dx > dy ? dx : dy;
+        const int dist =
+            chebyshev(u.x / kCellUnits, u.y / kCellUnits, cx, cy);
         if (dist < bestDist) {
             bestDist = dist;
             best = u.id;
@@ -45,222 +53,441 @@ int nearestEnemyUnit(const SimState& state, int side, int cx, int cy,
     return best;
 }
 
-// Ближайшая цель игрока: сначала военные юниты, затем рабочие, затем
-// здания. Именно так ИИ доводит бой до конца, а не «убил одного и ушёл».
-bool playerTarget(const SimState& state, const Content& content, int playerSide,
-                  int fromX, int fromY, int& outUnit, int& outBuilding, int& tx,
-                  int& ty) {
-    outUnit = -1;
-    outBuilding = -1;
-    int bestDist = 1 << 30;
-    bool foundMilitary = false;
-    for (const UnitState& u : state.units) {
-        if (!u.alive || u.owner != playerSide) continue;
-        const int ux = u.x / kCellUnits;
-        const int uy = u.y / kCellUnits;
-        const int dist = std::max(std::abs(ux - fromX), std::abs(uy - fromY));
-        const bool military = isMilitary(content, u);
-        // Военный приоритет: даже дальний воин важнее рабочего рядом.
-        if (military && !foundMilitary) {
-            foundMilitary = true;
-            bestDist = dist;
-            outUnit = u.id;
-            tx = ux;
-            ty = uy;
-            continue;
-        }
-        if (military == foundMilitary && dist < bestDist) {
-            bestDist = dist;
-            outUnit = u.id;
-            tx = ux;
-            ty = uy;
-        }
+// Выбор новой общей цели волны (selTAR): сначала здания игрока, затем юниты.
+void selectGlobalTarget(SimState& state, const Content& content, int aiSide) {
+    if (state.aiTargetUnitId >= 0) {
+        bool ok = false;
+        for (const UnitState& u : state.units)
+            if (u.id == state.aiTargetUnitId && u.alive) ok = true;
+        if (!ok) state.aiTargetUnitId = -1;
     }
-    if (outUnit >= 0) return true;
+    if (state.aiTargetBuildingId >= 0) {
+        bool ok = false;
+        for (const BuildingState& b : state.buildings)
+            if (b.id == state.aiTargetBuildingId && b.alive) ok = true;
+        if (!ok) state.aiTargetBuildingId = -1;
+    }
+    if (state.aiTargetUnitId >= 0 || state.aiTargetBuildingId >= 0) return;
 
-    bestDist = 1 << 30;
-    for (const BuildingState& b : state.buildings) {
-        if (!b.alive || b.owner != playerSide) continue;
-        const int dist = std::max(std::abs(b.cx - fromX), std::abs(b.cy - fromY));
-        if (dist < bestDist) {
-            bestDist = dist;
-            outBuilding = b.id;
-            tx = b.cx;
-            ty = b.cy;
-        }
+    std::vector<int> enemyUnits;
+    for (const UnitState& u : state.units)
+        if (u.alive && u.owner != aiSide) enemyUnits.push_back(u.id);
+    if (!enemyUnits.empty()) {
+        state.aiTargetUnitId =
+            enemyUnits[std::size_t(randomBelow(state, int(enemyUnits.size())))];
+        return;
     }
-    return outBuilding >= 0;
+
+    std::vector<int> enemyBuildings;
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner == aiSide) continue;
+        const BuildingInfo* info = content.rules.building(b.type);
+        if (info && info->key == "mine") continue;
+        enemyBuildings.push_back(b.id);
+    }
+    if (!enemyBuildings.empty()) {
+        state.aiTargetBuildingId = enemyBuildings[std::size_t(randomBelow(
+            state, int(enemyBuildings.size())))];
+    }
 }
 
-// Рабочие: свободные — на добычу; при нехватке золота переводим лесоруба
-// в шахту (иначе экономика ИИ навсегда остаётся деревянной).
-void aiWorkers(SimState& state, const Content& content, int side) {
-    const int wood = content.resources.indexOfRole("wood");
-    const int money = content.resources.indexOfRole("money");
-    const int woodAmount =
-        wood >= 0 ? state.pools[std::size_t(side)].amount(side, wood) : 0;
-    const int moneyAmount =
-        money >= 0 ? state.pools[std::size_t(side)].amount(side, money) : 0;
-    const bool needWood = woodAmount < 250;
-    const bool needMoney = moneyAmount < 600;
+// Магия ИИ: лечение, баффы, призывы и боевые заклинания по ролям 10..17.
+bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
+    const int side = u.owner & 1;
+    const SideLimits& lim = content.limits.sides[side];
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
 
-    // Сколько рабочих уже занято шахтой и лесом.
-    int miners = 0;
-    for (const UnitState& u : state.units) {
-        if (!u.alive || u.owner != side) continue;
-        if (roleOf(content, u.type) != "worker") continue;
-        if (u.harvestX >= 0 && u.harvestMine) ++miners;
+    const int threat = nearestEnemyUnit(state, u.owner, ux, uy, 4);
+    if (threat >= 0 && randomBelow(state, 8) == 0 && u.homeX >= 0) {
+        orderMove(state, u.id, u.homeX, u.homeY);
+        return true;
     }
 
-    int assigned = 0;
-    for (UnitState& u : state.units) {
-        if (!u.alive || u.owner != side) continue;
-        if (roleOf(content, u.type) != "worker") continue;
-        // Уже занятого лесоруба переводим в шахту при нехватке золота.
-        if (needMoney && miners < 2 && u.harvestX >= 0 && !u.harvestMine) {
-            if (orderHarvest(state, content, u.id, true)) {
-                ++miners;
-                continue;
+    if (u.type == 5 || u.type == 14) {
+        if (int(u.aiRole) >= 14 && lim.maxCleric >= 3 && u.mana >= 239) {
+            if (u.type == 5) {
+                for (const UnitState& ally : state.units) {
+                    if (!ally.alive || ally.owner != u.owner ||
+                        ally.auraTicks > 0)
+                        continue;
+                    if (chebyshev(ux, uy, ally.x / kCellUnits,
+                                  ally.y / kCellUnits) <= 8) {
+                        if (orderSpell(state, content, u.id, 18, ally.id, 0, 0))
+                            return true;
+                    }
+                }
+            } else if (orderSpell(state, content, u.id, 19, -1, ux, uy)) {
+                return true;
             }
         }
-        if (u.action != UnitAction::Idle || u.harvestPhase != 0) continue;
-        if (assigned >= 2) break;
-        // Один рабочий на лес, один на золото (если лес не в дефиците).
-        const bool mine = needWood ? false : (assigned == 0);
-        if (orderHarvest(state, content, u.id, mine)) ++assigned;
+        if (u.mana >= 60) {
+            for (const UnitState& ally : state.units) {
+                if (!ally.alive || ally.owner != u.owner) continue;
+                const UnitStats* st = content.rules.unit(ally.type);
+                if (!st || ally.hp >= st->health - 15) continue;
+                if (chebyshev(ux, uy, ally.x / kCellUnits,
+                              ally.y / kCellUnits) > 8)
+                    continue;
+                if (u.type == 5 &&
+                    orderSpell(state, content, u.id, 16, ally.id, 0, 0))
+                    return true;
+                if (u.type == 14 && u.mana >= 239 &&
+                    orderSpell(state, content, u.id, 21, ally.id, 0, 0))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    if (u.type == 6 || u.type == 15) {
+        const int foeId = nearestEnemyUnit(state, u.owner, ux, uy, 8);
+        int fx = ux;
+        int fy = uy;
+        if (foeId >= 0) {
+            for (const UnitState& f : state.units)
+                if (f.id == foeId) {
+                    fx = f.x / kCellUnits;
+                    fy = f.y / kCellUnits;
+                }
+        }
+
+        if ((u.aiRole == AiRole::WizardGuard || int(u.aiRole) >= 17) &&
+            lim.maxWizard >= 3 && u.mana >= 239) {
+            const int spell = (u.type == 6) ? 12 : 15;
+            if (orderSpell(state, content, u.id, spell, -1, ux, uy))
+                return true;
+        }
+        if (int(u.aiRole) >= 16 && lim.maxWizard >= 2 && foeId >= 0 &&
+            u.mana >= 120) {
+            const int spell = (u.type == 6) ? 11 : 14;
+            if (orderSpell(state, content, u.id, spell, -1, fx, fy))
+                return true;
+        }
+        if (u.mana >= 60 && (foeId >= 0 || u.mana >= 230)) {
+            const int spell = (u.type == 6) ? 10 : 13;
+            if (orderSpell(state, content, u.id, spell, -1, ux, uy))
+                return true;
+        }
+    }
+    return false;
+}
+
+// kINTEL: поведение простаивающего юнита ИИ согласно его роли.
+void updateAiRoles(SimState& state, const Content& content, int side) {
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.owner != side || u.action != UnitAction::Idle ||
+            u.targetId >= 0 || u.targetBuildingId >= 0)
+            continue;
+
+        const int cx = u.x / kCellUnits;
+        const int cy = u.y / kCellUnits;
+
+        switch (u.aiRole) {
+            case AiRole::Guard:
+                if (u.homeX >= 0 && chebyshev(cx, cy, u.homeX, u.homeY) > 1)
+                    orderMove(state, u.id, u.homeX, u.homeY);
+                break;
+
+            case AiRole::WaveRecruit:
+                if (state.aiRallyX >= 0 &&
+                    chebyshev(cx, cy, state.aiRallyX, state.aiRallyY) > 2)
+                    orderMove(state, u.id, state.aiRallyX, state.aiRallyY);
+                break;
+
+            case AiRole::Attacker:
+                selectGlobalTarget(state, content, side);
+                if (state.aiTargetUnitId >= 0)
+                    orderAttack(state, u.id, state.aiTargetUnitId);
+                else if (state.aiTargetBuildingId >= 0)
+                    orderAttackBuilding(state, u.id,
+                                        state.aiTargetBuildingId);
+                break;
+
+            case AiRole::Lumberjack:
+                if (u.harvestX < 0) orderHarvest(state, content, u.id, false);
+                break;
+
+            case AiRole::Miner:
+                if (u.harvestX < 0) {
+                    if (!orderHarvest(state, content, u.id, true)) {
+                        u.aiRole = AiRole::Lumberjack;
+                        orderHarvest(state, content, u.id, false);
+                    }
+                }
+                break;
+
+            case AiRole::Builder:
+                if (u.repairBuildingId < 0) u.aiRole = AiRole::Lumberjack;
+                break;
+
+            case AiRole::ClericGuard:
+            case AiRole::WizardGuard:
+                if (!runAiMageLogic(state, content, u)) {
+                    if (u.homeX >= 0 &&
+                        chebyshev(cx, cy, u.homeX, u.homeY) > 1)
+                        orderMove(state, u.id, u.homeX, u.homeY);
+                }
+                break;
+
+            default:
+                if (!runAiMageLogic(state, content, u)) {
+                    selectGlobalTarget(state, content, side);
+                    if (state.aiTargetUnitId >= 0)
+                        orderAttack(state, u.id, state.aiTargetUnitId);
+                    else if (state.aiTargetBuildingId >= 0)
+                        orderAttackBuilding(state, u.id,
+                                            state.aiTargetBuildingId);
+                }
+                break;
+        }
     }
 }
 
-// Найм в зданиях ИИ.
-void aiProduction(SimState& state, const Content& content, int side) {
-    const int money = content.resources.indexOfRole("money");
-    if (money < 0) return;
-    if (state.pools[std::size_t(side)].amount(side, money) < 200) return;
-    int orders = 0;
-    for (BuildingState& b : state.buildings) {
-        if (!b.alive || b.owner != side || b.buildProgress > 0) continue;
-        if (b.produceType >= 0) continue;
-        if (orders >= 2) break;
-        const BuildingInfo* info = content.rules.building(b.type);
-        if (!info || info->produces.empty()) continue;
-        // Берём первого доступного по деньгам.
-        for (int type : info->produces) {
-            const UnitStats* st = content.rules.unit(type);
-            if (!st) continue;
-            if (state.pools[std::size_t(side)].amount(side, money) <
-                st->hireCost + 100)
-                continue;
-            std::string why;
-            if (orderProduce(state, content, b.id, type, &why, false)) {
-                ++orders;
+int rollWaveUnitType(SimState& state, int side) {
+    const int roll = randomBelow(state, 256);
+    if (roll < 81) return (side == 0) ? 8 : 17;
+    if (roll < 151) return (side == 0) ? 3 : 12;
+    if (roll < 201) return (side == 0) ? 4 : 13;
+    if (roll < 226) return (side == 0) ? 6 : 15;
+    if (roll < 246) return (side == 0) ? 5 : 14;
+    return (side == 0) ? 7 : 16;
+}
+
+// pntACT: сбор отряда у точки сбора и отправка в атаку.
+void updateAiWaves(SimState& state, const Content& content, int side) {
+    if (state.aiWaveTimer > 0) return;
+
+    if (state.aiWaveRemaining <= 0) {
+        std::vector<const BuildingState*> myBuildings;
+        for (const BuildingState& b : state.buildings)
+            if (b.alive && b.owner == side && b.buildProgress == 0)
+                myBuildings.push_back(&b);
+        if (myBuildings.empty()) return;
+
+        const BuildingState* rallyBld = myBuildings[std::size_t(
+            randomBelow(state, int(myBuildings.size())))];
+        state.aiRallyX = rallyBld->cx;
+        state.aiRallyY = rallyBld->cy + rallyBld->size / 2 + 1;
+
+        const int levMax = (content.limits.valid && content.limits.levMax > 0)
+                               ? content.limits.levMax
+                               : 4;
+        int waveSize = 1;
+        if (levMax >= 2) {
+            for (int i = 0; i < levMax - 1; ++i)
+                if (randomBelow(state, 2) == 0) ++waveSize;
+        } else {
+            waveSize = levMax;
+        }
+        state.aiWaveRemaining = waveSize;
+        state.aiWaveUnitType =
+            (randomBelow(state, 256) >= 201) ? rollWaveUnitType(state, side)
+                                             : -1;
+    }
+
+    if (state.aiWaveRemaining > 0) {
+        const int desiredType = (state.aiWaveUnitType >= 0)
+                                    ? state.aiWaveUnitType
+                                    : rollWaveUnitType(state, side);
+        bool recruited = false;
+        if (isMage(desiredType)) {
+            for (UnitState& u : state.units) {
+                if (u.alive && u.owner == side && u.type == desiredType &&
+                    (u.aiRole == AiRole::ClericGuard ||
+                     u.aiRole == AiRole::WizardGuard)) {
+                    u.aiRole = AiRole::WaveRecruit;
+                    recruited = true;
+                    break;
+                }
+            }
+        }
+        if (!recruited) {
+            for (BuildingState& b : state.buildings) {
+                if (!b.alive || b.owner != side || b.buildProgress > 0)
+                    continue;
+                if (b.produceType >= 0) continue;
+                const BuildingInfo* info = content.rules.building(b.type);
+                if (!info) continue;
+                bool canMake = false;
+                for (int t : info->produces)
+                    if (t == desiredType) canMake = true;
+                if (!canMake) continue;
+
+                // ИИ собирает волну без списания ресурсов (NEWHER).
+                const UnitStats* st = content.rules.unit(desiredType);
+                b.produceType = desiredType;
+                b.produceTicksLeft =
+                    (st && st->hireTicks > 0) ? st->hireTicks : 100;
+                state.aiWaveTimer = b.produceTicksLeft;
+                recruited = true;
+                break;
+            }
+        }
+        if (!recruited) state.aiWaveTimer = 16;
+        --state.aiWaveRemaining;
+
+        if (state.aiWaveRemaining <= 0) {
+            int waveCount = 0;
+            for (UnitState& u : state.units) {
+                if (!u.alive || u.owner != side) continue;
+                if (u.aiRole == AiRole::WaveRecruit || isSiege(u.type)) {
+                    if (u.type == 5 || u.type == 14) {
+                        const int r = randomBelow(state, 4);
+                        u.aiRole = (r == 0) ? AiRole::ClericAttack
+                                            : AiRole(12 + (r % 3));
+                    } else if (u.type == 6 || u.type == 15) {
+                        const int r = randomBelow(state, 4);
+                        u.aiRole = (r == 0) ? AiRole::WizardAttack
+                                            : AiRole(15 + (r % 3));
+                    } else {
+                        u.aiRole = AiRole::Attacker;
+                    }
+                    ++waveCount;
+                }
+            }
+            const int baseDelay =
+                (content.limits.valid && content.limits.levDel > 0)
+                    ? content.limits.levDel
+                    : 150;
+            state.aiWaveTimer = baseDelay + randomBelow(state, 32);
+            if (waveCount > 0) {
+                state.events.push_back(
+                    "ИИ: волна из " + std::to_string(waveCount) +
+                    " юнитов пошла в атаку");
+            }
+        }
+    }
+}
+
+// REpeon + REMONT: восполнение рабочих и бесплатный ремонт зданий.
+void updateAiMaintenance(SimState& state, const Content& content, int side) {
+    int workers = 0;
+    const int workerType = (side == 0) ? 0 : 9;
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.owner != side) continue;
+        if (roleOf(content, u.type) == "worker") {
+            ++workers;
+            if (u.aiRole != AiRole::Lumberjack &&
+                u.aiRole != AiRole::Miner && u.aiRole != AiRole::Builder)
+                u.aiRole = (workers % 2 == 1) ? AiRole::Miner
+                                               : AiRole::Lumberjack;
+        }
+    }
+    const int targetWorkers =
+        (content.limits.valid && content.limits.peonW > 0)
+            ? content.limits.peonW
+            : 3;
+    if (workers < targetWorkers) {
+        for (BuildingState& b : state.buildings) {
+            if (!b.alive || b.owner != side || b.buildProgress > 0) continue;
+            if (b.produceType >= 0) continue;
+            const BuildingInfo* info = content.rules.building(b.type);
+            if (info && (info->key == "main" ||
+                         info->key == "main_kungi")) {
+                b.produceType = workerType;
+                b.produceTicksLeft = 100;
                 break;
             }
         }
     }
-}
 
-// Армия: собрать свободных и отправить волной, но только после того, как
-// враг обнаружен. До обнаружения воины стоят на своих местах (как в
-// оригинале) и отвечают только авто-охраной в радиусе сканирования.
-void aiArmy(SimState& state, const Content& content, int side) {
-    std::vector<int> idle;
-    int fromX = 0;
-    int fromY = 0;
-    int count = 0;
-    for (const UnitState& u : state.units) {
-        if (!u.alive || u.owner != side) continue;
-        if (!isMilitary(content, u)) continue;
-        fromX += u.x / kCellUnits;
-        fromY += u.y / kCellUnits;
-        ++count;
-        if (u.action == UnitAction::Idle) idle.push_back(u.id);
-    }
-    if (idle.empty()) return;
-    if (count > 0) {
-        fromX /= count;
-        fromY /= count;
-    }
-
-    // Охрана: враг рядом со зданием — атакуем без ожидания волны.
-    for (const BuildingState& b : state.buildings) {
-        if (!b.alive || b.owner != side) continue;
-        const int foe = nearestEnemyUnit(state, side, b.cx, b.cy, 7);
-        if (foe >= 0) {
-            for (int id : idle)
-                orderAttack(state, id, foe);
-            return;
+    for (BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side || b.buildProgress > 0) continue;
+        const BuildingInfo* info = content.rules.building(b.type);
+        if (!info || info->key == "mine" || b.hp >= info->health) continue;
+        bool busy = false;
+        for (const UnitState& u : state.units)
+            if (u.alive && u.owner == side && u.repairBuildingId == b.id)
+                busy = true;
+        if (busy) continue;
+        for (UnitState& u : state.units) {
+            if (!u.alive || u.owner != side || u.repairBuildingId >= 0)
+                continue;
+            if (roleOf(content, u.type) != "worker") continue;
+            u.aiRole = AiRole::Builder;
+            if (orderRepair(state, content, u.id, b.id)) break;
         }
-    }
-
-    if (!state.aiAlert) return;
-    if (state.aiWaveTimer > 0) return;
-    if (idle.size() < 2) return;
-
-    int targetUnit = -1;
-    int targetBuilding = -1;
-    int tx = 0;
-    int ty = 0;
-    if (!playerTarget(state, content, state.playerSide, fromX, fromY, targetUnit,
-                      targetBuilding, tx, ty))
-        return;
-
-    int given = 0;
-    if (targetUnit >= 0) {
-        for (int id : idle)
-            if (orderAttack(state, id, targetUnit)) ++given;
-    } else if (targetBuilding >= 0) {
-        for (int id : idle)
-            if (orderAttackBuilding(state, id, targetBuilding)) ++given;
-    }
-    if (given > 0) {
-        state.aiWaveSize = given;
-        state.aiWaveTimer = 150 + randomBelow(state, 100);
-        state.events.push_back(
-            "ИИ: волна из " + std::to_string(given) + " юнитов атакует " +
-            (targetUnit >= 0 ? "юнит " + std::to_string(targetUnit)
-                             : "здание " + std::to_string(targetBuilding)));
     }
 }
 
 }  // namespace
 
+void triggerHelpMe(SimState& state, int side, int cx, int cy, int byId,
+                   int radius) {
+    if (!state.aiEnabled || side == state.playerSide) return;
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.owner != side || u.id == byId) continue;
+        const int dist = chebyshev(u.x / kCellUnits, u.y / kCellUnits, cx, cy);
+        if (dist > radius) continue;
+        if (u.aiRole == AiRole::Lumberjack || u.aiRole == AiRole::Miner ||
+            u.aiRole == AiRole::ClericGuard ||
+            u.aiRole == AiRole::WizardGuard) {
+            orderStop(state, u.id);
+            continue;
+        }
+        if (u.targetId < 0 && u.targetBuildingId < 0 &&
+            orderAttack(state, u.id, byId)) {
+            if (u.aiRole == AiRole::Guard && u.homeX >= 0) {
+                for (UnitState& sub : state.units) {
+                    if (sub.alive && sub.owner == side &&
+                        sub.type == u.type &&
+                        sub.aiRole == AiRole::WaveRecruit) {
+                        sub.aiRole = AiRole::Guard;
+                        sub.homeX = u.homeX;
+                        sub.homeY = u.homeY;
+                        break;
+                    }
+                }
+            }
+            u.aiRole = AiRole::Attacker;
+            u.homeX = -1;
+            u.homeY = -1;
+        }
+    }
+}
+
 void updateAI(SimState& state, const Content& content) {
     if (!state.aiEnabled || state.outcome != MissionOutcome::None) return;
     if (state.aiWaveTimer > 0) --state.aiWaveTimer;
-
-    // Решения принимаем не каждый тик: 50 Гц для планировщика слишком часто.
     if ((state.tick & 7) != 3) return;
 
     for (int side = 0; side < 2; ++side) {
         if (side == state.playerSide) continue;
 
-        // Обнаружение: воины стоят, пока не увидят юнита игрока (или пока
-        // по ним не ударят — тогда retaliateId уже выставлен).
-        if (!state.aiAlert) {
-            bool spotted = false;
-            for (const UnitState& u : state.units) {
-                if (!u.alive || u.owner != side) continue;
-                if (u.retaliateId >= 0) {
-                    spotted = true;
-                    break;
-                }
-                const int ux = u.x / kCellUnits;
-                const int uy = u.y / kCellUnits;
-                if (nearestEnemyUnit(state, side, ux, uy, 6) >= 0) {
-                    spotted = true;
-                    break;
-                }
-            }
-            if (spotted) {
-                state.aiAlert = 1;
-                state.events.push_back("ИИ: противник обнаружен");
+        // Охрана зданий реагирует на врага в радиусе 7 клеток.
+        for (const BuildingState& b : state.buildings) {
+            if (!b.alive || b.owner != side) continue;
+            const int foe = nearestEnemyUnit(state, side, b.cx, b.cy, 7);
+            if (foe >= 0) {
+                triggerHelpMe(state, side, b.cx, b.cy, foe, 7);
+                break;
             }
         }
 
-        aiWorkers(state, content, side);
-        // Найм и волны — пореже, чтобы не тратить ресурсы каждый тик.
-        if ((state.tick % 48) == 3) aiProduction(state, content, side);
-        if ((state.tick % 16) == 3) aiArmy(state, content, side);
+        updateAiRoles(state, content, side);
+        // Тревога: даже без собранной волны свободная охрана отвечает на
+        // обнаруженного врага (иначе ИИ на картах без казарм пассивен).
+        if (state.aiAlert) {
+            selectGlobalTarget(state, content, side);
+            for (UnitState& u : state.units) {
+                if (!u.alive || u.owner != side || u.action != UnitAction::Idle ||
+                    u.targetId >= 0 || u.targetBuildingId >= 0)
+                    continue;
+                if (!isMilitary(content, u)) continue;
+                if (state.aiTargetUnitId >= 0 &&
+                    orderAttack(state, u.id, state.aiTargetUnitId)) {
+                    u.aiRole = AiRole::Attacker;
+                } else if (state.aiTargetBuildingId >= 0 &&
+                           orderAttackBuilding(state, u.id,
+                                               state.aiTargetBuildingId)) {
+                    u.aiRole = AiRole::Attacker;
+                }
+            }
+        }
+        updateAiWaves(state, content, side);
+        if ((state.tick & 63) == 53)
+            updateAiMaintenance(state, content, side);
     }
 }
 

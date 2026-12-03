@@ -50,6 +50,7 @@ enum class UnitAction : std::uint8_t {
     Raise = 5,     // маг идёт к трупу и оживляет его
     Harvest = 6,   // рабочий добывает лес или работает на шахте
     Build = 7,     // рабочий строит здание
+    Repair = 8,    // рабочий чинит повреждённое здание
 };
 
 // Изученные улучшения стороны (сколько уровней).
@@ -79,10 +80,27 @@ struct NewBuilding {
 // Карта хранит только расстановку (владелец, тип, клетка, уровень,
 // направление). Всё остальное — здесь: позиция в долях пикселя, здоровье,
 // цель, таймеры. Это состояние и попадает в снапшот.
+// Роль юнита в стратегическом ИИ (08_ИИ §2–4).
+enum class AiRole : std::uint8_t {
+    Guard = 1,          // охрана: возвращается на (homeX, homeY)
+    WaveRecruit = 2,    // новобранец волны: ждёт у точки сбора
+    Attacker = 3,       // атакующий: идёт на общую цель
+    Lumberjack = 6,     // лесоруб
+    Miner = 7,          // рудокоп
+    Builder = 8,        // ремонтник
+    ClericGuard = 10,   // священник-охранник
+    WizardGuard = 11,   // волшебник-охранник
+    ClericAttack = 12,
+    WizardAttack = 15,
+};
+
 struct UnitState {
     int id = -1;             // постоянный номер, не переиспользуется
     int type = 0;            // тип из units_sprites.json / units.json
     int owner = 0;           // 0 — люди, 1 — кунги, 2 — пленники
+    AiRole aiRole = AiRole::Guard;
+    int homeX = -1;          // домашняя клетка охраны
+    int homeY = -1;
     int x = 0;               // центр в 1/256 пикселя
     int y = 0;
     int direction = 0;       // 0 — юг, дальше по часовой
@@ -157,6 +175,7 @@ struct UnitState {
     int buildType = -1;
     int buildTicksLeft = 0;
     int buildId = -1;   // id строящегося здания (-1 — ещё нет)
+    int repairBuildingId = -1;  // id ремонтируемого здания
 };
 
 // Здание в симуляции.
@@ -206,6 +225,16 @@ struct ShotEffect {
     // (стрелы — 4, камень катапульты — 8). У остальных кадр идёт по времени.
     int direction = 0;
     bool directional = false;
+
+    // Отложенный урон катапульты: применяется при прилёте, а не выстреле.
+    bool impactArea = false;
+    int impactForce = 0;
+    int impactOwner = 0;
+    int impactBy = -1;
+    // Отложенный урон по зданию (катапульта).
+    bool impactBuilding = false;
+    int impactBuildingId = -1;
+    int impactBuildingDamage = 0;
 };
 
 // Действующее площадное заклинание (дождь, смерч).
@@ -219,6 +248,9 @@ struct SpellField {
     int ticks = 0;          // сколько всего тиков действует
     int owner = 0;          // чьё заклинание (не бьёт своих)
     int spell = 0;          // номер заклинания (для эффекта)
+    int drops = 4;          // число капель дождя
+    int vx = 0;             // дрейф смерча по X (клетки за шаг)
+    int vy = 0;             // дрейф смерча по Y
 };
 
 struct SimState {
@@ -279,6 +311,19 @@ struct SimState {
     int aiWaveTimer = 0;   // тиков до следующей волны
     int aiWaveSize = 0;    // размер последней волны (для отладки)
     int aiAlert = 0;       // 1 — враг обнаружен, можно наступать
+    // Служебные флаги скриптовых миссий (WaveActivation/TimedAssault/BossPatch).
+    bool waveActivated = false;
+    bool timedAssault = false;
+    bool bossPatched = false;
+    bool caveHeroSeen = false;
+
+    // Стратегический планировщик ИИ (pntACT).
+    int aiRallyX = -1;
+    int aiRallyY = -1;
+    int aiWaveRemaining = 0;
+    int aiWaveUnitType = -1;
+    int aiTargetUnitId = -1;
+    int aiTargetBuildingId = -1;
 
     // Условие конца миссии из JSON-уровня и число врагов на старте.
     // Для обычных .brmap условия задаются триггерами, как раньше.
@@ -460,6 +505,10 @@ bool canPlaceBuilding(const SimState& state, const Content& content,
 
 bool orderBuild(SimState& state, const Content& content, int unitId,
                 int buildType, int cx, int cy, std::string* reason = nullptr);
+
+// Приказ рабочему чинить повреждённое здание своей стороны.
+bool orderRepair(SimState& state, const Content& content, int unitId,
+                 int buildingId, std::string* reason = nullptr);
 
 // Полная остановка: снимает движение, цель, добычу и ответный удар.
 //

@@ -68,7 +68,8 @@ std::string resolveAsset(const AssetManifest& manifest, const std::string& name)
 // Логика: по списку имён проверяется наличие разрешённого файла.
 //
 // Вход: manifest; names — имена ассетов.
-// Выход: список строк вида «нет звуков боя: assets/data/sounds.json».
+// Выход: список строк вида «нет файла: assets/data/sounds.json» или
+//        «в манифесте нет ассета <name>».
 std::vector<std::string> missingAssets(const AssetManifest& manifest,
                                        const std::vector<std::string>& names);
 

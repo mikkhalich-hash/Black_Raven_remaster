@@ -5,6 +5,7 @@
 // Зависимости: core/sim_internal.h, core/sim.h, core/rules.h, core/tech.h,
 //   core/effects.h, core/corpses.h.
 #include "core/sim_internal.h"
+#include "core/sim_ai.h"
 
 #include <cstddef>
 #include <cstdlib>
@@ -41,7 +42,8 @@ int cellChebyshev(const UnitState& a, const UnitState& b) {
 int rollDamage(SimState& state, int force, int defense) {
     if (force <= 0) return 0;
     int damage = force;
-    if (defense > 0 && randomBelow(state, 4) < defense) damage /= 2;
+    if (defense > 0 && randomBelow(state, 4) < defense)
+        damage = (damage + 1) >> 1;   // IMPACT: округление вверх
     return damage > 0 ? damage : 1;
 }
 
@@ -60,6 +62,9 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
     const int damage = rollDamage(state, force, target.defense);
     if (damage <= 0) return 0;
     target.hp -= damage;
+    if (byId >= 0 && target.owner != state.playerSide)
+        triggerHelpMe(state, target.owner, target.x / kCellUnits,
+                      target.y / kCellUnits, byId, 6);
     if (target.hp <= 0) {
         target.hp = 0;
         target.alive = false;
@@ -75,6 +80,22 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
     // Ответ: если потерпевший ещё никого не выбрал — запоминает обидчика.
     if (target.retaliateId < 0 && target.targetId < 0) {
         target.retaliateId = byId;
+    }
+    // Ответ стороны игрока: все свои в квадрате 3x3 вокруг жертвы
+    // немедленно отвечают обидчику (respond/answer в оригинале).
+    if (target.owner == state.playerSide) {
+        const int tx = target.x / kCellUnits;
+        const int ty = target.y / kCellUnits;
+        for (UnitState& ally : state.units) {
+            if (!ally.alive || ally.id == target.id || ally.owner != target.owner)
+                continue;
+            const int ax = ally.x / kCellUnits;
+            const int ay = ally.y / kCellUnits;
+            if (ax < tx - 1 || ax > tx + 1 || ay < ty - 1 || ay > ty + 1)
+                continue;
+            if (ally.targetId < 0 && ally.retaliateId < 0)
+                ally.retaliateId = byId;
+        }
     }
 
     // От заклинания в половине случаев убегают (WLIH.A80, IMPACT: RRCA).
@@ -213,7 +234,7 @@ int effectiveForce(const SimState& state, const Content& content,
     if (!st) return 0;
     const SideResearch& rs = state.research[u.owner & 1];
     const TechStep blade = techLevelFor(content.tech, "blade", rs.blade);
-    if (u.type == 4) return blade.warriorForce;
+    if (u.type == 4 || u.type == 13) return blade.warriorForce;
     if (u.type == 8 || u.type == 17) return blade.horsemanForce;
     return st->attack;
 }
@@ -223,6 +244,8 @@ int effectiveShot(const SimState& state, const Content& content,
                   const UnitState& u) {
     const UnitStats* st = content.rules.unit(u.type);
     if (!st) return 0;
+    // Миссия 114 (W~114.A80): пока враг жив, огонь варлока-босса бьёт на 200.
+    if (state.bossPatched && u.type == 15) return 200;
     const SideResearch& rs = state.research[u.owner & 1];
     if (u.type == 3 || u.type == 12) {
         const TechStep arc = techLevelFor(content.tech, "archer", rs.archer);
@@ -238,7 +261,9 @@ int effectiveDefense(const SimState& state, const Content& content,
     const UnitStats* st = content.rules.unit(u.type);
     if (!st) return 0;
     const SideResearch& rs = state.research[u.owner & 1];
-    const bool shielded = (u.type == 3 || u.type == 4 || u.type == 8 || u.type == 17);
+    // DEFENC[3/4/8/12/13/17] — все, кого усиливает cSHILD.
+    const bool shielded = (u.type == 3 || u.type == 4 || u.type == 8 ||
+                           u.type == 12 || u.type == 13 || u.type == 17);
     if (!shielded) return st->defense;
     const TechStep sh = techLevelFor(content.tech, "shield", rs.shield);
     return sh.defense > st->defense ? sh.defense : st->defense;
@@ -364,11 +389,53 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
 
         // Таймер атаки тикает в начале шага; 0 — можно бить.
         if (u.timer > 0) continue;
-        const int force = effectiveForce(state, content, u);
-        int damage = (force + randomBelow(state, 8)) >> 3;
+        int damage = 0;
+        bool delayed = false;
+        if (st && st->attackProjectile == 6) {
+            // Оригинал (WLIH.A80, cMPACT): по зданию катапульта бьёт в центр
+            // дважды силой снаряда (BFORCE = 73) без урона по площади 3x3.
+            const int shot = effectiveShot(state, content, u);
+            damage = ((shot + randomBelow(state, 8)) >> 3) +
+                     ((shot + randomBelow(state, 8)) >> 3);
+
+            const EffectProjectile* ep = content.effects.projectile(6);
+            const int si = ep ? content.effects.spriteIndex(ep->sprite) : -1;
+            if (si >= 0) {
+                ShotEffect e;
+                e.sprite = si;
+                e.x0 = u.x;
+                e.y0 = u.y;
+                e.x1 = bx;
+                e.y1 = by;
+                e.duration = 2 * dist + 1;
+                e.direction = u.direction;
+                e.directional = true;
+                e.frame = e.direction & 7;
+                e.impactSprite = impactSpriteFor(content.effects, 6);
+                e.impactBuilding = true;
+                e.impactBuildingId = target->id;
+                e.impactBuildingDamage = damage;
+                state.effects.push_back(e);
+                delayed = true;
+            }
+        } else {
+            const bool ranged = st && st->attackType != "melee";
+            const int force = ranged ? effectiveShot(state, content, u)
+                                     : effectiveForce(state, content, u);
+            damage = (force + randomBelow(state, 8)) >> 3;
+            if (ranged && st && st->soundShot >= 0)
+                state.soundEvents.push_back(st->soundShot);
+            else if (!ranged && st && st->soundAttack >= 0)
+                state.soundEvents.push_back(st->soundAttack);
+        }
+
         if (damage < 1) damage = 1;
-        target->hp -= damage;
         u.timer = (st && st->attackTicks > 0) ? st->attackTicks : 10;
+        if (delayed) continue;
+
+        target->hp -= damage;
+        if (st && st->attackProjectile == 6)
+            state.soundEvents.push_back(2);   // взрыв ядра
         if (target->hp <= 0) {
             target->hp = 0;
             target->alive = false;
@@ -569,7 +636,8 @@ void updateCombat(SimState& state, const Content& content) {
                 --u.attackTicksLeft;
                 continue;
             }
-            // Визуальный снаряд: летит от стрелка к цели (на игру не влияет).
+            // Визуальный снаряд: летит от стрелка к цели.
+            bool shotCreated = false;
             if (st && st->attackType != "melee") {
                 const EffectProjectile* ep =
                     content.effects.projectile(st->attackProjectile);
@@ -595,7 +663,11 @@ void updateCombat(SimState& state, const Content& content) {
                     }
                     e.impactSprite = impactSpriteFor(content.effects,
                                                     st->attackProjectile);
+                    // Ядро катапульты летит 2*dist+1 тиков.
+                    if (st->attackProjectile == 6)
+                        e.duration = 2 * dist + 1;
                     state.effects.push_back(e);
+                    shotCreated = true;
                 }
             }
 
@@ -621,9 +693,18 @@ void updateCombat(SimState& state, const Content& content) {
                     hitUnit(state, *target, forceBonus, u.id, false);
                 }
             } else if (st && st->attackProjectile == 6) {
-                hitArea(state, u.owner, target->x / kCellUnits,
-                        target->y / kCellUnits, forceBonus, u.id, false);
-                state.soundEvents.push_back(2);   // взрыв катапульты
+                if (shotCreated) {
+                    // Урон и звук взрыва — при прилёте ядра.
+                    ShotEffect& e = state.effects.back();
+                    e.impactArea = true;
+                    e.impactForce = forceBonus;
+                    e.impactOwner = u.owner;
+                    e.impactBy = u.id;
+                } else {
+                    hitArea(state, u.owner, target->x / kCellUnits,
+                            target->y / kCellUnits, forceBonus, u.id, false);
+                    state.soundEvents.push_back(2);   // взрыв катапульты
+                }
             } else {
                 hitUnit(state, *target, forceBonus, u.id, spell);
             }
@@ -680,6 +761,32 @@ void updateEffects(SimState& state) {
         // У направляемых снарядов кадр зафиксирован при выстреле.
         if (!e.directional) e.frame = e.ticks / 3;
         if (e.ticks >= e.duration) {
+            // Ядро катапульты: урон по зданию только по прилёте.
+            if (e.impactBuilding) {
+                for (BuildingState& b : state.buildings) {
+                    if (b.id != e.impactBuildingId || !b.alive) continue;
+                    b.hp -= e.impactBuildingDamage;
+                    if (b.hp <= 0) {
+                        b.hp = 0;
+                        b.alive = false;
+                        state.razedBuildings.push_back(b);
+                        state.events.push_back("здание " +
+                                               std::to_string(b.id) +
+                                               " разрушено");
+                        for (UnitState& other : state.units)
+                            if (other.targetBuildingId == b.id)
+                                other.targetBuildingId = -1;
+                    }
+                    break;
+                }
+                state.soundEvents.push_back(2);
+            }
+            // Ядро катапульты по юнитам: урон и звук взрыва только по прилёте.
+            if (e.impactArea) {
+                hitArea(state, e.impactOwner, e.x1 / kCellUnits,
+                        e.y1 / kCellUnits, e.impactForce, e.impactBy, false);
+                state.soundEvents.push_back(2);
+            }
             // На месте попадания — вспышка (если задана), но не цепочкой.
             if (!e.isImpact && e.impactSprite >= 0) {
                 ShotEffect boom;

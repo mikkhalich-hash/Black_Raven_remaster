@@ -18,6 +18,8 @@ std::string loadBuildingMenus(const std::string& path, BuildingMenus& out) {
     for (const auto& kv : buildings->obj) {
         if (kv.first.empty()) return path + ": пустой ключ здания";
         std::vector<MenuAction> actions;
+        // parseMenuActions уже гарантирует не больше 6 кнопок; отдельная
+        // проверка здесь была бы недостижима.
         if (!parseMenuActions(kv.second, actions, err))
             return path + ": " + kv.first + ": " + err;
         out.byKey[kv.first] = std::move(actions);

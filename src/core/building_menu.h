@@ -5,8 +5,8 @@
 //
 // Приоритет источников меню (важно для модов):
 //   * если ключ здания есть в building_menu.json — его массив кнопок
-//     ПОЛНОСТЬЮ заменяет меню из buildings.json (menu/produces/menuIcons/
-//     researchBranches/menuCancel не смешиваются с ним);
+//     ПОЛНОСТЬЮ заменяет меню из buildings.json (menu_icons, branches,
+//     cancel и produces не смешиваются с ним);
 //   * если ключа нет — HUD строит меню из полей BuildingInfo в buildings.json.
 // Так мод может переопределить только конкретное здание, не трогая rules.
 //

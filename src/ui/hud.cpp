@@ -114,6 +114,10 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             case br::UnitAction::Move: action = "идёт"; break;
             case br::UnitAction::Attack: action = "в бою"; break;
             case br::UnitAction::Dying: action = "умирает"; break;
+            case br::UnitAction::Raise: action = "оживляет"; break;
+            case br::UnitAction::Harvest: action = "добывает"; break;
+            case br::UnitAction::Build: action = "строит"; break;
+            case br::UnitAction::Repair: action = "чинит"; break;
             default: action = "мёртв"; break;
         }
 
@@ -232,9 +236,52 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         }
         if (b.kind == CmdKind::None) return;
 
+        if (b.kind == CmdKind::Spell) {
+            const br::SpellDef* sd = content.spells.find(a.arg);
+            if (!sd) {
+                b.enabled = false;
+                out.push_back(b);
+                return;
+            }
+            if (b.name.empty()) b.name = sd->name;
+            bool hasMana = false;
+            for (int id : selection) {
+                for (const br::UnitState& x : sim.units)
+                    if (x.id == id && x.alive && x.mana >= sd->minMana)
+                        hasMana = true;
+            }
+            b.enabled = techOk && hasMana;
+            out.push_back(b);
+            return;
+        }
+
         if (b.kind == CmdKind::Build) {
             for (const br::BuildingInfo& bi : content.rules.buildings) {
                 if (bi.key != a.key) continue;
+
+                // hmaxB1/hmaxB2 задают, сколько стандартных/продвинутых
+                // зданий доступно в меню стройки.
+                if (content.limits.valid && (side == 0 || side == 1)) {
+                    const br::SideLimits& lim = content.limits.sides[side];
+                    int b1Rank = 0;
+                    if (bi.key == "hut" || bi.key == "shack") b1Rank = 1;
+                    else if (bi.key == "sawmill" ||
+                             bi.key == "lumber_mill")
+                        b1Rank = 2;
+
+                    int b2Rank = 0;
+                    if (bi.key == "church" || bi.key == "temple") b2Rank = 1;
+                    else if (bi.key == "smith" || bi.key == "forge")
+                        b2Rank = 2;
+                    else if (bi.key == "stable" || bi.key == "kennel")
+                        b2Rank = 3;
+                    else if (bi.key == "tower" || bi.key == "watchtower")
+                        b2Rank = 4;
+
+                    if (b1Rank > 0 && lim.maxB1 < b1Rank) return;
+                    if (b2Rank > 0 && lim.maxB2 < b2Rank) return;
+                }
+
                 b.arg = bi.id;
                 b.tile = bi.tile;
                 b.money = bi.costMoney;
@@ -404,34 +451,6 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
     const auto it = content.unitMenu.byType.find(first->type);
     if (it == content.unitMenu.byType.end()) return out;
 
-    // Заклинания выбранного мага: кнопки с номером действия.
-    const br::UnitSprite* sp = content.catalog.byId(first->type);
-    const std::string role = sp ? sp->role : std::string();
-    if (role == "priest" || role == "wizard") {
-        int ids[6] = {0, 0, 0, 0, 0, 0};
-        int count = 0;
-        auto addSpell = [&](int id) {
-            if (count < 6) ids[count++] = id;
-        };
-        if (first->type == 5) { addSpell(16); addSpell(17); addSpell(18); }
-        else if (first->type == 6) { addSpell(10); addSpell(11); addSpell(12); }
-        else if (first->type == 14) { addSpell(19); addSpell(20); addSpell(21); }
-        else if (first->type == 15) { addSpell(13); addSpell(14); addSpell(15); }
-        for (int i = 0; i < count; ++i) {
-            const br::SpellDef* sd = content.spells.find(ids[i]);
-            if (!sd) continue;
-            CmdButton b;
-            b.kind = CmdKind::Spell;
-            b.arg = ids[i];
-            b.name = sd->name;
-            b.icon = (first->type == 5) ? gUi.buttons.spellCleric
-                                        : gUi.buttons.spellWizard;
-            b.enabled = first->mana >= sd->minMana;
-            b.money = 0;
-            out.push_back(b);
-        }
-    }
-
     const std::vector<br::MenuAction>* actions = &it->second.main;
     if (gApp.cmdPage != 0) {
         const auto page = it->second.pages.find(gApp.cmdPage);
@@ -566,7 +585,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         SDL_SetRenderDrawColor(ren, 45, 45, 45, 255);
         SDL_RenderFillRect(ren, &cell);
         const SDL_FRect src = units.srcRect(u->type, 0);
-        SDL_RenderTexture(ren, units.texture(), &src, &cell);
+        SDL_RenderTexture(ren, units.texture(u->owner), &src, &cell);
 
         const br::UnitStats* st = rules.unit(u->type);
         const float maxHp = (st && st->health > 0) ? float(st->health) : 1.0f;

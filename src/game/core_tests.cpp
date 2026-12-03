@@ -18,6 +18,9 @@
 #include "core/sim.h"
 #include "core/terrain.h"
 #include "core/tile_rects.h"
+#include "data/level_json.h"
+#include "game/state.h"
+#include "core/sim_ai.h"
 #include "core/unit_menu.h"
 #include "ui/hud.h"
 
@@ -141,6 +144,14 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("building_menu: пустой buildings отклонён",
               !loadBuildingMenus(p4, bm).empty());
         std::filesystem::remove(std::filesystem::u8path(p4));
+
+        const std::string p5 = "core_test_building_limit.json";
+        writeFile(p5,
+                  "{\"buildings\":{\"hut\":[null,null,null,null,null,null,"
+                  "null]}}");
+        check("building_menu: 7 кнопок отклонены",
+              !loadBuildingMenus(p5, bm).empty());
+        std::filesystem::remove(std::filesystem::u8path(p5));
     }
 
     // 1д3. Мод может добавить только файл миссии, не подменяя весь data/.
@@ -276,6 +287,32 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
               pool.canAfford(0, bad) == SpendResult::BadKind);
     }
 
+    // 1м. MASTER=1: владельцы абсолютные, h*/k* не меняются местами.
+    {
+        MapData km;
+        LevelFile klf;
+        const std::string err =
+            data::loadLevelJson("assets/levels/level_kung_08.json", km, klf);
+        check("level_json: кунг-уровень загружен", err.empty());
+        check("level_json: MASTER=1", klf.master == 1);
+        bool hasKungUnit = false;
+        bool hasHumanUnit = false;
+        for (const UnitRecord& u : km.units) {
+            if (u.owner == 0) hasHumanUnit = true;
+            if (u.owner == 1) hasKungUnit = true;
+        }
+        check("level_json: стороны юнитов не инвертированы",
+              hasKungUnit && hasHumanUnit);
+        json::Value lj;
+        std::string jerr;
+        const bool ljParsed = json::parse(km.levelJson, lj, jerr);
+        const json::Value* ljSides = ljParsed ? lj.find("sides") : nullptr;
+        check("level_json: hARC/kARC не переставлены",
+              ljSides &&
+                  ljSides->find("hARC")->asInt(-1) == 0 &&
+                  ljSides->find("kARC")->asInt(-1) == 2);
+    }
+
     // 2. Строй не занимает клетку постороннего союзника.
     {
         SimState sim = initSim(content, simSeed);
@@ -388,6 +425,115 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
               rain && rain->dropCount == 4);
     }
 
+    // 3в2. buildings.json приведён к мастер-документу.
+    {
+        const BuildingInfo* smith = content.rules.building(4);
+        const BuildingInfo* tower = content.rules.building(6);
+        const BuildingInfo* palace = content.rules.building(7);
+        const BuildingInfo* main = content.rules.building(0);
+        const BuildingInfo* fort = content.rules.building(1);
+        const BuildingInfo* fortK = content.rules.building(11);
+        const BuildingInfo* kMain = content.rules.building(10);
+        const BuildingInfo* shack = content.rules.building(18);
+        check("здания: иконка кузни 30", smith && smith->icon == 30);
+        check("здания: иконка башни 32", tower && tower->icon == 32);
+        check("здания: иконка дворца 33", palace && palace->icon == 33);
+        check("здания: главная нанимает только рабочего",
+              main && main->produces.size() == 1 && main->produces[0] == 0);
+        check("здания: форт — воин/лучник/конник/катапульта",
+              fort && fort->produces ==
+                          std::vector<int>({4, 3, 8, 7}));
+        check("здания: форт кунгов — тот же порядок",
+              fortK && fortK->produces ==
+                           std::vector<int>({13, 12, 17, 16}));
+        check("здания: иконки кунгов 35..43",
+              kMain && kMain->icon == 35 && fortK && fortK->icon == 36 &&
+                  shack && shack->icon == 43);
+        check("здания: имена кунгов",
+              kMain && kMain->name == "Дом Воеводы" &&
+                  fortK && fortK->name == "Крепость" &&
+                  shack && shack->name == "Амбар");
+        check("здания: цены церкви/кузни/конюшни/башни",
+              content.rules.building(3)->costMoney == 800 &&
+                  content.rules.building(3)->costWood == 500 &&
+                  content.rules.building(4)->costMoney == 900 &&
+                  content.rules.building(4)->costWood == 400 &&
+                  content.rules.building(5)->costMoney == 1000 &&
+                  content.rules.building(5)->costWood == 400 &&
+                  content.rules.building(6)->costMoney == 1400 &&
+                  content.rules.building(6)->costWood == 300);
+        bool visionOk = true;
+        for (const BuildingInfo& b : content.rules.buildings)
+            if (b.vision != 3) visionOk = false;
+        check("здания: единый обзор 3", visionOk);
+    }
+
+    // 3в3. Экономика/горение: рубка 240 тиков, повреждённое здание теряет HP.
+    {
+        check("экономика: рубка 240 тиков",
+              content.resources.chopTicks == 240);
+        SimState fire = initSim(content, simSeed);
+        int buildingId = -1;
+        int maxHp = 0;
+        for (BuildingState& b : fire.buildings) {
+            const BuildingInfo* info = content.rules.building(b.type);
+            if (!b.alive || !info || info->key == "mine") continue;
+            if (b.owner != content.mission.human) continue;
+            b.hp = info->health / 2;
+            maxHp = info->health;
+            buildingId = b.id;
+            break;
+        }
+        check("горение: есть здание игрока", buildingId >= 0);
+        if (buildingId >= 0) {
+            for (int i = 0; i < 16; ++i) stepSim(fire, content);
+            for (const BuildingState& b : fire.buildings)
+                if (b.id == buildingId)
+                    check("горение: HP ниже 75% падает", b.hp < maxHp / 2);
+        }
+    }
+
+    // 3в4. Ремонт: рабочий восстанавливает повреждённое здание.
+    {
+        SimState sim = initSim(content, simSeed);
+        const int side = content.mission.human;
+        int workerId = -1;
+        for (const UnitState& u : sim.units)
+            if (u.alive && u.owner == side) {
+                const UnitSprite* sp = content.catalog.byId(u.type);
+                if (sp && sp->role == "worker") {
+                    workerId = u.id;
+                    break;
+                }
+            }
+        int buildingId = -1;
+        int beforeHp = 0;
+        for (BuildingState& b : sim.buildings) {
+            const BuildingInfo* info = content.rules.building(b.type);
+            if (!b.alive || b.owner != side || !info || info->key == "mine")
+                continue;
+            b.hp = info->health / 2;
+            beforeHp = b.hp;
+            buildingId = b.id;
+            break;
+        }
+        check("ремонт: есть рабочий и здание",
+              workerId >= 0 && buildingId >= 0);
+        if (workerId >= 0 && buildingId >= 0) {
+            const int money = content.resources.moneyIndex;
+            const int wood = content.resources.woodIndex;
+            sim.pools[std::size_t(side)].add(side, money, 1000);
+            sim.pools[std::size_t(side)].add(side, wood, 1000);
+            std::string why;
+            check("ремонт: приказ принят",
+                  orderRepair(sim, content, workerId, buildingId, &why));
+            for (int i = 0; i < 240; ++i) stepSim(sim, content);
+            for (const BuildingState& b : sim.buildings)
+                if (b.id == buildingId)
+                    check("ремонт: HP вырос", b.hp > beforeHp);
+        }
+    }
+
     // 3г. Стартовые уровни не являются потолком исследований.
     {
         check("правила: archer max = 2",
@@ -464,6 +610,195 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             for (std::size_t i = 0; i + 1 < cmds.size(); ++i)
                 if (cmds[i].kind != CmdKind::None) emptyFirst = false;
             check("панель: первые 5 слотов пусты", emptyFirst);
+        }
+    }
+
+    // 6. Меню рабочих кунгов и иконка башни.
+    {
+        const auto kung = content.unitMenu.byType.find(9);
+        check("меню: рабочий кунгов есть", kung != content.unitMenu.byType.end());
+        if (kung != content.unitMenu.byType.end()) {
+            const auto& pages = kung->second.pages;
+            check("меню кунгов: page 4 — амбар",
+                  pages.count(4) && pages.at(4).size() > 0 &&
+                      pages.at(4)[0].key == "shack");
+            check("меню кунгов: page 5 — светлица",
+                  pages.count(5) && pages.at(5).size() > 0 &&
+                      pages.at(5)[0].key == "shrine");
+        }
+        const auto human = content.unitMenu.byType.find(0);
+        if (human != content.unitMenu.byType.end()) {
+            const auto& p5 = human->second.pages;
+            bool tower32 = false;
+            if (p5.count(5))
+                for (const MenuAction& a : p5.at(5))
+                    if (a.key == "tower" && a.icon == 32) tower32 = true;
+            check("меню: иконка башни 32", tower32);
+        }
+        const auto priest = content.unitMenu.byType.find(5);
+        const auto wizard = content.unitMenu.byType.find(6);
+        const auto necro = content.unitMenu.byType.find(14);
+        const auto warlock = content.unitMenu.byType.find(15);
+        check("меню магов: ровно 6 слотов",
+              priest != content.unitMenu.byType.end() &&
+                  priest->second.main.size() == 6 &&
+                  wizard != content.unitMenu.byType.end() &&
+                  wizard->second.main.size() == 6 &&
+                  necro != content.unitMenu.byType.end() &&
+                  necro->second.main.size() == 6 &&
+                  warlock != content.unitMenu.byType.end() &&
+                  warlock->second.main.size() == 6);
+        auto spellArgs = [](const UnitMenuDef& def) {
+            std::vector<int> args;
+            for (const MenuAction& a : def.main)
+                if (a.kind == "spell") args.push_back(a.arg);
+            return args;
+        };
+        check("меню магов: заклинания по классам",
+              priest != content.unitMenu.byType.end() &&
+                  spellArgs(priest->second) ==
+                      std::vector<int>({16, 17, 18}) &&
+                  wizard != content.unitMenu.byType.end() &&
+                  spellArgs(wizard->second) ==
+                      std::vector<int>({10, 11, 12}) &&
+                  necro != content.unitMenu.byType.end() &&
+                  spellArgs(necro->second) ==
+                      std::vector<int>({19, 20, 21}) &&
+                  warlock != content.unitMenu.byType.end() &&
+                  spellArgs(warlock->second) ==
+                      std::vector<int>({13, 14, 15}));
+    }
+
+    // 7. maxB1/maxB2 скрывают кнопки стройки.
+    {
+        Content lim = content;
+        lim.limits.valid = true;
+        lim.limits.sides[0].maxB1 = 0;
+        lim.limits.sides[0].maxB2 = 0;
+        SimState sim = initSim(lim, simSeed);
+        int worker = -1;
+        for (const UnitState& u : sim.units)
+            if (u.alive && u.owner == 0 && u.type == 0) {
+                worker = u.id;
+                break;
+            }
+        check("лимиты: рабочий найден", worker >= 0);
+        if (worker >= 0) {
+            const int saved = gApp.cmdPage;
+            gApp.cmdPage = 4;
+            const auto p4 = buildCommands(sim, lim, {worker}, -1, 0);
+            bool build4 = false;
+            for (const CmdButton& b : p4) {
+                if (b.kind != CmdKind::Build) continue;
+                const BuildingInfo* bi = content.rules.building(b.arg);
+                if (bi && (bi->key == "hut" || bi->key == "shack"))
+                    build4 = true;
+            }
+            check("лимиты: maxB1=0 скрывает стройку", !build4);
+            gApp.cmdPage = 5;
+            const auto p5 = buildCommands(sim, lim, {worker}, -1, 0);
+            bool build5 = false;
+            for (const CmdButton& b : p5)
+                if (b.kind == CmdKind::Build) build5 = true;
+            check("лимиты: maxB2=0 скрывает стройку+", !build5);
+            gApp.cmdPage = saved;
+        }
+    }
+
+    // 8. HELPme и ZAMENA.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        UnitState* guard = nullptr;
+        UnitState* recruit = nullptr;
+        int attacker = -1;
+        for (UnitState& u : sim.units) {
+            if (!u.alive) continue;
+            if (u.owner == 0 && attacker < 0) attacker = u.id;
+            if (u.owner == 1 && u.type == 13) {
+                if (!guard) guard = &u;
+                else if (!recruit) recruit = &u;
+            }
+        }
+        check("ИИ: есть охранник, новобранец и цель",
+              guard && recruit && attacker >= 0);
+        if (guard && recruit && attacker >= 0) {
+            guard->aiRole = AiRole::Guard;
+            guard->homeX = 20;
+            guard->homeY = 20;
+            guard->x = 20 * kCellUnits;
+            guard->y = 20 * kCellUnits;
+            recruit->aiRole = AiRole::WaveRecruit;
+            recruit->x = 40 * kCellUnits;
+            recruit->y = 40 * kCellUnits;
+            triggerHelpMe(sim, 1, 20, 20, attacker, 6);
+            check("ИИ: охранник перешёл в атаку",
+                  guard->aiRole == AiRole::Attacker &&
+                      guard->targetId == attacker);
+            check("ИИ: новобранец занял пост",
+                  recruit->aiRole == AiRole::Guard &&
+                      recruit->homeX == 20 && recruit->homeY == 20);
+        }
+    }
+
+    // 10. Меню кунгов и магов: свои постройки, без дублей заклинаний.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.research[1].development = 2;
+        sim.research[1].cleric = 3;
+        sim.research[1].wizard = 3;
+        content.limits.valid = true;
+        content.limits.sides[1].maxB1 = 2;
+        content.limits.sides[1].maxB2 = 4;
+
+        UnitState workerK;
+        workerK.id = sim.nextUnitId++;
+        workerK.type = 9;
+        workerK.owner = 1;
+        workerK.alive = true;
+        sim.units.push_back(workerK);
+
+        const int savedPage = gApp.cmdPage;
+        gApp.cmdPage = 4;
+        const std::vector<CmdButton> kBtns =
+            buildCommands(sim, content, {workerK.id}, -1, 1);
+        gApp.cmdPage = savedPage;
+
+        bool hasShack = false;
+        bool hasHumanHut = false;
+        for (const CmdButton& b : kBtns) {
+            if (b.kind != CmdKind::Build) continue;
+            if (b.arg == 18) hasShack = true;
+            if (b.arg == 8) hasHumanHut = true;
+        }
+        check("меню кунгов: рабочий строит Амбар (shack)", hasShack);
+        check("меню кунгов: рабочий не строит Избу людей", !hasHumanHut);
+
+        for (int mageType : {5, 6, 14, 15}) {
+            UnitState mage;
+            mage.id = sim.nextUnitId++;
+            mage.type = mageType;
+            mage.owner = (mageType >= 14) ? 1 : 0;
+            mage.mana = 240;
+            mage.alive = true;
+            sim.units.push_back(mage);
+
+            const std::vector<CmdButton> mBtns =
+                buildCommands(sim, content, {mage.id}, -1, mage.owner);
+            int spellCount = 0;
+            bool wrongSpell = false;
+            for (const CmdButton& b : mBtns) {
+                if (b.kind != CmdKind::Spell) continue;
+                ++spellCount;
+                if (mageType == 14 && (b.arg < 19 || b.arg > 21))
+                    wrongSpell = true;
+                if (mageType == 15 && (b.arg < 13 || b.arg > 15))
+                    wrongSpell = true;
+            }
+            check("меню мага " + std::to_string(mageType) +
+                      ": ровно 6 кнопок",
+                  mBtns.size() == 6 && spellCount == 3 && !wrongSpell);
         }
     }
 

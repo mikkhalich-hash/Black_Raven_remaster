@@ -10,6 +10,7 @@
 #include "core/terrain.h"
 #include "core/tileset.h"
 #include "core/units.h"
+#include "core/path.h"
 #include "render/scene.h"
 
 // Отладка: рамка клетки под каждым юнитом.
@@ -91,7 +92,27 @@ void applyDestroyedBuildings(br::SimState& sim, br::Content& content) {
         }
     }
     sim.razedBuildings.clear();
-    content.buildings = br::collectBuildings(content.map, &content.buildingMask);
+    content.buildings =
+        br::collectBuildings(content.map, &content.buildingMask);
+    // Разрушенное здание/шахта больше не блокирует клетки.
+    sim.grid = br::makePathGrid(content.map, content.terrain);
+    // Пересборка по тайлам не должна разблокировать живые здания, чьи
+    // клетки ещё не записаны в карту (например, только что построенные).
+    for (const br::BuildingState& b : sim.buildings) {
+        if (!b.alive) continue;
+        const int lo = -1;
+        const int hi = (b.size >= 3) ? 1 : 0;
+        for (int dy = lo; dy <= hi; ++dy)
+            for (int dx = lo; dx <= hi; ++dx) {
+                const int gx = b.cx + dx;
+                const int gy = b.cy + dy;
+                if (gx >= 0 && gy >= 0 && gx < sim.grid.width &&
+                    gy < sim.grid.height)
+                    sim.grid.blocked[std::size_t(gy) *
+                                         std::size_t(sim.grid.width) +
+                                     std::size_t(gx)] = 1;
+            }
+    }
 }
 
 
@@ -281,6 +302,11 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             continue;
         }
         const br::UnitState& u = sim.units[it.index];
+        // Враг в неразведанной/невидимой клетке не рисуется.
+        if (fog && fogEnabled && u.alive && u.owner != sim.playerSide &&
+            !br::fogVisible(*fog, u.x / br::kCellUnits,
+                            u.y / br::kCellUnits))
+            continue;
         // Позиция в 1/256 пикселя -> пиксели мира -> экран.
         // Рабочий внутри шахты: в оригинале он исчезает с карты (ZZ7->ZZ57).
         // Проверка стоит до заливки «бумаги», иначе белый квадрат юнита
@@ -408,6 +434,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const SDL_FRect mark{px - 1.0f, py - 1.0f, scale + 2.0f, scale + 2.0f};
             SDL_SetRenderDrawColor(ren, 255, 230, 60, 255);
             SDL_RenderRect(ren, &mark);
+        }
 
         // Номер контрольной группы — в левом нижнем углу спрайта, поверх
         // него. Рисуется для всех юнитов группы, а не только выделенных:
@@ -428,7 +455,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             hudFont->draw(ren, px + 1.0f, py + scale - 10.0f, 1, digit,
                           SDL_Color{255, 230, 60, 255});
         }
-        }
 
         if (gDebugCells) {
             // Рамка самой клетки: по ней видно, совпадает ли спрайт с клеткой.
@@ -443,6 +469,12 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
     if (effectAtlas && effectAtlas->valid() && effects) {
         const float es = float(cam.zoom);
         for (const br::ShotEffect& e : sim.effects) {
+            if (fog && fogEnabled &&
+                !br::fogVisible(*fog, e.x0 / br::kCellUnits,
+                                e.y0 / br::kCellUnits) &&
+                !br::fogVisible(*fog, e.x1 / br::kCellUnits,
+                                e.y1 / br::kCellUnits))
+                continue;
             const float t =
                 e.duration > 0 ? float(e.ticks) / float(e.duration) : 1.0f;
             const float wx =

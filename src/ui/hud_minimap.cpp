@@ -99,6 +99,8 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     if (config.showBuildings) {
         for (const br::BuildingState& b : sim.buildings) {
             if (!b.alive) continue;
+            // Неразведанные здания не выдаём на миникарте.
+            if (config.showFog && !br::fogSeen(fog, b.cx, b.cy)) continue;
             SDL_Color color = SDL_Color{210, 190, 90, 255};
             if (b.type >= 0) color = sideColor(b.owner, playerSide);
             SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, 255);

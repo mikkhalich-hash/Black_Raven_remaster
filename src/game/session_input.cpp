@@ -169,6 +169,35 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
     int cy = 0;
     screenToCell(ev.button.x, ev.button.y, cam_, map_, cx, cy);
 
+    // Режим ремонта: ЛКМ выбирает своё повреждённое здание, ПКМ отменяет.
+    if (gApp.pendingRepair) {
+        if (ev.button.button == keyCfg_.mouseOrder) {
+            gApp.pendingRepair = false;
+            std::printf("ремонт: отменено\n");
+            return;
+        }
+        if (ev.button.button == keyCfg_.mouseSelect) {
+            int bcx = cx;
+            int bcy = cy;
+            if (br::buildingCenterAt(map_, cx, cy, &bcx, &bcy)) {
+                for (const br::BuildingState& b : sim_.buildings) {
+                    if (b.alive && b.cx == bcx && b.cy == bcy) {
+                        int started = 0;
+                        for (int id : gApp.selection)
+                            if (br::orderRepair(sim_, content_, id, b.id))
+                                ++started;
+                        std::printf(started > 0
+                                        ? "ремонт: приказ отдан\n"
+                                        : "ремонт: нельзя чинить это здание\n");
+                        break;
+                    }
+                }
+            }
+            gApp.pendingRepair = false;
+            return;
+        }
+    }
+
     // Отладка: ставим юнита или здание в выбранную клетку.
     if (gApp.debugPlace != 0) {
         if (ev.button.button == keyCfg_.mouseOrder) {
@@ -335,7 +364,10 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             } else if (cb.kind == CmdKind::Move) {
                 std::printf("идти: правой кнопкой по месту\n");
             } else if (cb.kind == CmdKind::Repair) {
-                std::printf("ремонт: пока не реализован\n");
+                gApp.pendingRepair = true;
+                gApp.pendingSpell = -1;
+                buildPreview_ = BuildPreview{};
+                std::printf("ремонт: выберите своё повреждённое здание\n");
             } else if (cb.kind == CmdKind::Attack) {
                 std::printf("атака: правой кнопкой по цели\n");
             } else if (cb.kind == CmdKind::Stop) {
@@ -415,6 +447,26 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         int bcy = cy;
         const bool centerHit = br::buildingCenterAt(map_, cx, cy, &bcx, &bcy);
         const bool mineHit = centerHit && br::isMineTile(content_, map_, bcx, bcy);
+        // ПКМ рабочим по своему повреждённому зданию — ремонт.
+        if (centerHit && !mineHit) {
+            const br::BuildingState* own = nullptr;
+            for (const br::BuildingState& b : sim_.buildings)
+                if (b.alive && b.cx == bcx && b.cy == bcy) own = &b;
+            if (own && own->owner == playerSide_) {
+                const br::BuildingInfo* bi = rules_.building(own->type);
+                if (bi && own->hp < bi->health) {
+                    int started = 0;
+                    for (int id : gApp.selection)
+                        if (br::orderRepair(sim_, content_, id, own->id))
+                            ++started;
+                    if (started > 0) {
+                        std::printf("ремонт: %d рабочий(их) чинят %s\n",
+                                    started, bi->name.c_str());
+                        return;
+                    }
+                }
+            }
+        }
         if (forest || mineHit) {
             int started = 0;
             for (int id : gApp.selection)

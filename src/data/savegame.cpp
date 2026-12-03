@@ -112,6 +112,10 @@ json::Value unitJson(const UnitState& u) {
     put(o, "buildType", jnum(u.buildType));
     put(o, "buildTicks", jnum(u.buildTicksLeft));
     put(o, "buildId", jnum(u.buildId));
+    put(o, "repairBuilding", jnum(u.repairBuildingId));
+    put(o, "aiRole", jnum(int(u.aiRole)));
+    put(o, "homeX", jnum(u.homeX));
+    put(o, "homeY", jnum(u.homeY));
     put(o, "invuln", jnum(u.invulnTicks));
     put(o, "aura", jnum(u.auraTicks));
     put(o, "auraOwner", jnum(u.auraOwner));
@@ -165,6 +169,16 @@ std::string saveGame(const SimState& state, const Content& content,
     put(payload, "aiWaveTimer", jnum(state.aiWaveTimer));
     put(payload, "aiWaveSize", jnum(state.aiWaveSize));
     put(payload, "aiAlert", jnum(state.aiAlert));
+    put(payload, "waveActivated", jbool(state.waveActivated));
+    put(payload, "timedAssault", jbool(state.timedAssault));
+    put(payload, "bossPatched", jbool(state.bossPatched));
+    put(payload, "caveHeroSeen", jbool(state.caveHeroSeen));
+    put(payload, "aiRallyX", jnum(state.aiRallyX));
+    put(payload, "aiRallyY", jnum(state.aiRallyY));
+    put(payload, "aiWaveRemaining", jnum(state.aiWaveRemaining));
+    put(payload, "aiWaveUnitType", jnum(state.aiWaveUnitType));
+    put(payload, "aiTargetUnit", jnum(state.aiTargetUnitId));
+    put(payload, "aiTargetBuilding", jnum(state.aiTargetBuildingId));
     put(payload, "enemiesAtStart", jnum(state.enemiesAtStart));
     put(payload, "endCondition", jnum(int(state.endCondition)));
     put(payload, "revealX", jnum(state.revealX));
@@ -249,6 +263,9 @@ std::string saveGame(const SimState& state, const Content& content,
         put(o, "ticks", jnum(f.ticks));
         put(o, "owner", jnum(f.owner));
         put(o, "spell", jnum(f.spell));
+        put(o, "drops", jnum(f.drops));
+        put(o, "vx", jnum(f.vx));
+        put(o, "vy", jnum(f.vy));
         fields.arr.push_back(std::move(o));
     }
     put(payload, "spellFields", std::move(fields));
@@ -320,6 +337,16 @@ std::string loadGame(SimState& state, Content& content,
     state.aiWaveTimer = getInt(*payload, "aiWaveTimer");
     state.aiWaveSize = getInt(*payload, "aiWaveSize");
     state.aiAlert = getInt(*payload, "aiAlert");
+    state.waveActivated = getBool(*payload, "waveActivated", false);
+    state.timedAssault = getBool(*payload, "timedAssault", false);
+    state.bossPatched = getBool(*payload, "bossPatched", false);
+    state.caveHeroSeen = getBool(*payload, "caveHeroSeen", false);
+    state.aiRallyX = getInt(*payload, "aiRallyX", -1);
+    state.aiRallyY = getInt(*payload, "aiRallyY", -1);
+    state.aiWaveRemaining = getInt(*payload, "aiWaveRemaining", 0);
+    state.aiWaveUnitType = getInt(*payload, "aiWaveUnitType", -1);
+    state.aiTargetUnitId = getInt(*payload, "aiTargetUnit", -1);
+    state.aiTargetBuildingId = getInt(*payload, "aiTargetBuilding", -1);
     state.enemiesAtStart = getInt(*payload, "enemiesAtStart");
     state.endCondition = EndCondition(getInt(*payload, "endCondition", 0));
     state.revealX = getInt(*payload, "revealX", -1);
@@ -379,6 +406,10 @@ std::string loadGame(SimState& state, Content& content,
             u.buildType = getInt(o, "buildType", -1);
             u.buildTicksLeft = getInt(o, "buildTicks");
             u.buildId = getInt(o, "buildId", -1);
+            u.repairBuildingId = getInt(o, "repairBuilding", -1);
+            u.aiRole = AiRole(getInt(o, "aiRole", int(AiRole::Guard)));
+            u.homeX = getInt(o, "homeX", -1);
+            u.homeY = getInt(o, "homeY", -1);
             u.invulnTicks = getInt(o, "invuln");
             u.auraTicks = getInt(o, "aura");
             u.auraOwner = getInt(o, "auraOwner", -1);
@@ -407,6 +438,24 @@ std::string loadGame(SimState& state, Content& content,
             b.alive = getBool(o, "alive", true);
             state.buildings.push_back(b);
         }
+    }
+
+    // Клетки живых зданий блокируем явно: недостроенное здание могло ещё
+    // не иметь тайлов в карте, а после загрузки оно должно быть препятствием.
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive) continue;
+        const int lo = -1;
+        const int hi = (b.size >= 3) ? 1 : 0;
+        for (int dy = lo; dy <= hi; ++dy)
+            for (int dx = lo; dx <= hi; ++dx) {
+                const int gx = b.cx + dx;
+                const int gy = b.cy + dy;
+                if (gx >= 0 && gy >= 0 && gx < state.grid.width &&
+                    gy < state.grid.height)
+                    state.grid.blocked[std::size_t(gy) *
+                                           std::size_t(state.grid.width) +
+                                       std::size_t(gx)] = 1;
+            }
     }
 
     state.pools.clear();
@@ -460,6 +509,9 @@ std::string loadGame(SimState& state, Content& content,
             f.ticks = getInt(o, "ticks");
             f.owner = getInt(o, "owner");
             f.spell = getInt(o, "spell");
+            f.drops = getInt(o, "drops", 4);
+            f.vx = getInt(o, "vx", 0);
+            f.vy = getInt(o, "vy", 0);
             state.spellFields.push_back(f);
         }
     }

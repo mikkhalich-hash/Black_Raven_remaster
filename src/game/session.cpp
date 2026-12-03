@@ -219,6 +219,12 @@ void GameSession::render() {
     }
     drawBuildPreview(ren_, buildPreview_, cam_, map_);
 
+    if (gApp.pendingRepair && hudFontOk_) {
+        hudFont_.draw(ren_, 12.0f, 12.0f, 1,
+                      "Ремонт: ЛКМ по своему зданию, ПКМ отмена",
+                      SDL_Color{150, 255, 170, 255});
+    }
+
     // Отладка: рамка под курсором для установки юнита или здания.
     if (gApp.debugPlace != 0) {
         float mx = 0.0f;

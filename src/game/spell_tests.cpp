@@ -29,6 +29,9 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
     check("цены маны заданы", content.spells.maxMana == 240);
 
     SimState sim = initSim(content, simSeed);
+    // Тест проверяет сами эффекты; исследования открываем заранее.
+    sim.research[0].wizard = 3;
+    sim.research[0].cleric = 3;
     int casterId = -1;
     int allyId = -1;
     int foeId = -1;
@@ -43,6 +46,18 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
         return 1;
     }
     UnitState* caster = findUnit(sim, casterId);
+
+    // 0. Классы магов не пересекаются: 10..12 — волшебник, 13..15 — варлок.
+    {
+        std::string why;
+        caster->type = 6;
+        check("волшебник не кастует заклинание варлока",
+              !orderSpell(sim, content, casterId, 13, -1, 0, 0, &why));
+        caster->type = 15;
+        check("варлок не кастует заклинание волшебника",
+              !orderSpell(sim, content, casterId, 10, -1, 0, 0, &why));
+        caster->type = 6;
+    }
 
     // 1. Призыв скорпиона (10) — новый юнит типа 20.
     caster->type = 6;   // волшебник

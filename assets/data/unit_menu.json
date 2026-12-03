@@ -117,7 +117,7 @@
      {
       "kind": "build",
       "name": "Башня",
-      "icon": 30,
+      "icon": 32,
       "key": "tower",
       "branch": "development",
       "min_level": 2
@@ -246,7 +246,7 @@
      {
       "kind": "build",
       "name": "Башня",
-      "icon": 30,
+      "icon": 32,
       "key": "tower",
       "branch": "development",
       "min_level": 2
@@ -375,7 +375,7 @@
      {
       "kind": "build",
       "name": "Башня",
-      "icon": 30,
+      "icon": 32,
       "key": "tower",
       "branch": "development",
       "min_level": 2
@@ -461,21 +461,24 @@
     "name": "Лечить",
     "icon": 45,
     "branch": "cleric_spells",
-    "min_level": 1
+    "min_level": 1,
+    "arg": 16
    },
    {
     "kind": "spell",
     "name": "Видение",
     "icon": 46,
     "branch": "cleric_spells",
-    "min_level": 2
+    "min_level": 2,
+    "arg": 17
    },
    {
     "kind": "spell",
-    "name": "Защита",
+    "name": "Огн. пояс",
     "icon": 47,
     "branch": "cleric_spells",
-    "min_level": 3
+    "min_level": 3,
+    "arg": 18
    },
    {
     "kind": "shield",
@@ -501,21 +504,24 @@
     "name": "Скорпион",
     "icon": 58,
     "branch": "wizard_spells",
-    "min_level": 1
+    "min_level": 1,
+    "arg": 10
    },
    {
     "kind": "spell",
-    "name": "Молния",
+    "name": "Огн. дождь",
     "icon": 49,
     "branch": "wizard_spells",
-    "min_level": 2
+    "min_level": 2,
+    "arg": 11
    },
    {
     "kind": "spell",
     "name": "Стеногрыз",
     "icon": 59,
     "branch": "wizard_spells",
-    "min_level": 3
+    "min_level": 3,
+    "arg": 12
    },
    null
   ],
@@ -640,21 +646,21 @@
     "4": [
      {
       "kind": "build",
-      "name": "Изба",
-      "icon": 26,
-      "key": "hut"
+      "name": "Амбар",
+      "icon": 43,
+      "key": "shack"
      },
      {
       "kind": "build",
       "name": "Крепость",
-      "icon": 27,
-      "key": "fort"
+      "icon": 36,
+      "key": "fort_kungi"
      },
      {
       "kind": "build",
       "name": "Лесопилка",
-      "icon": 28,
-      "key": "sawmill"
+      "icon": 37,
+      "key": "sawmill_kungi"
      },
      null,
      null,
@@ -667,33 +673,33 @@
     "5": [
      {
       "kind": "build",
-      "name": "Церковь",
-      "icon": 29,
-      "key": "church",
+      "name": "Светлица",
+      "icon": 38,
+      "key": "shrine",
       "branch": "development",
       "min_level": 1
      },
      {
       "kind": "build",
-      "name": "Кузня",
+      "name": "Кузница",
       "icon": 39,
-      "key": "smith",
+      "key": "smith_kungi",
       "branch": "development",
       "min_level": 1
      },
      {
       "kind": "build",
-      "name": "Конюшня",
-      "icon": 31,
-      "key": "stable",
+      "name": "Столовая",
+      "icon": 40,
+      "key": "pen",
       "branch": "development",
       "min_level": 2
      },
      {
       "kind": "build",
-      "name": "Башня",
-      "icon": 30,
-      "key": "tower",
+      "name": "Башня Тьмы",
+      "icon": 41,
+      "key": "tower_kungi",
       "branch": "development",
       "min_level": 2
      },
@@ -769,21 +775,21 @@
     "4": [
      {
       "kind": "build",
-      "name": "Изба",
-      "icon": 26,
-      "key": "hut"
+      "name": "Амбар",
+      "icon": 43,
+      "key": "shack"
      },
      {
       "kind": "build",
       "name": "Крепость",
-      "icon": 27,
-      "key": "fort"
+      "icon": 36,
+      "key": "fort_kungi"
      },
      {
       "kind": "build",
       "name": "Лесопилка",
-      "icon": 28,
-      "key": "sawmill"
+      "icon": 37,
+      "key": "sawmill_kungi"
      },
      null,
      null,
@@ -796,33 +802,33 @@
     "5": [
      {
       "kind": "build",
-      "name": "Церковь",
-      "icon": 29,
-      "key": "church",
+      "name": "Светлица",
+      "icon": 38,
+      "key": "shrine",
       "branch": "development",
       "min_level": 1
      },
      {
       "kind": "build",
-      "name": "Кузня",
+      "name": "Кузница",
       "icon": 39,
-      "key": "smith",
+      "key": "smith_kungi",
       "branch": "development",
       "min_level": 1
      },
      {
       "kind": "build",
-      "name": "Конюшня",
-      "icon": 31,
-      "key": "stable",
+      "name": "Столовая",
+      "icon": 40,
+      "key": "pen",
       "branch": "development",
       "min_level": 2
      },
      {
       "kind": "build",
-      "name": "Башня",
-      "icon": 30,
-      "key": "tower",
+      "name": "Башня Тьмы",
+      "icon": 41,
+      "key": "tower_kungi",
       "branch": "development",
       "min_level": 2
      },
@@ -898,21 +904,21 @@
     "4": [
      {
       "kind": "build",
-      "name": "Изба",
-      "icon": 26,
-      "key": "hut"
+      "name": "Амбар",
+      "icon": 43,
+      "key": "shack"
      },
      {
       "kind": "build",
       "name": "Крепость",
-      "icon": 27,
-      "key": "fort"
+      "icon": 36,
+      "key": "fort_kungi"
      },
      {
       "kind": "build",
       "name": "Лесопилка",
-      "icon": 28,
-      "key": "sawmill"
+      "icon": 37,
+      "key": "sawmill_kungi"
      },
      null,
      null,
@@ -925,33 +931,33 @@
     "5": [
      {
       "kind": "build",
-      "name": "Церковь",
-      "icon": 29,
-      "key": "church",
+      "name": "Светлица",
+      "icon": 38,
+      "key": "shrine",
       "branch": "development",
       "min_level": 1
      },
      {
       "kind": "build",
-      "name": "Кузня",
+      "name": "Кузница",
       "icon": 39,
-      "key": "smith",
+      "key": "smith_kungi",
       "branch": "development",
       "min_level": 1
      },
      {
       "kind": "build",
-      "name": "Конюшня",
-      "icon": 31,
-      "key": "stable",
+      "name": "Столовая",
+      "icon": 40,
+      "key": "pen",
       "branch": "development",
       "min_level": 2
      },
      {
       "kind": "build",
-      "name": "Башня",
-      "icon": 30,
-      "key": "tower",
+      "name": "Башня Тьмы",
+      "icon": 41,
+      "key": "tower_kungi",
       "branch": "development",
       "min_level": 2
      },
@@ -1033,24 +1039,27 @@
    },
    {
     "kind": "spell",
-    "name": "Скорпион",
-    "icon": 58,
-    "branch": "wizard_spells",
-    "min_level": 1
+    "name": "Скелеты",
+    "icon": 45,
+    "branch": "cleric_spells",
+    "min_level": 1,
+    "arg": 19
    },
    {
     "kind": "spell",
-    "name": "Молния",
-    "icon": 49,
-    "branch": "wizard_spells",
-    "min_level": 2
+    "name": "Зрение",
+    "icon": 46,
+    "branch": "cleric_spells",
+    "min_level": 2,
+    "arg": 20
    },
    {
     "kind": "spell",
-    "name": "Стеногрыз",
-    "icon": 59,
-    "branch": "wizard_spells",
-    "min_level": 3
+    "name": "Сфера",
+    "icon": 47,
+    "branch": "cleric_spells",
+    "min_level": 3,
+    "arg": 21
    },
    null
   ],
@@ -1067,24 +1076,27 @@
    },
    {
     "kind": "spell",
-    "name": "Скорпион",
+    "name": "Паук",
     "icon": 58,
     "branch": "wizard_spells",
-    "min_level": 1
+    "min_level": 1,
+    "arg": 13
    },
    {
     "kind": "spell",
-    "name": "Молния",
+    "name": "Смерч",
     "icon": 49,
     "branch": "wizard_spells",
-    "min_level": 2
+    "min_level": 2,
+    "arg": 14
    },
    {
     "kind": "spell",
-    "name": "Стеногрыз",
+    "name": "Демон",
     "icon": 59,
     "branch": "wizard_spells",
-    "min_level": 3
+    "min_level": 3,
+    "arg": 15
    },
    null
   ],

@@ -230,7 +230,10 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     for (const json::Value& u : units->items()) {
         if (!u.isObject()) return path + ": элемент units не объект";
         UnitRecord rec;
-        rec.owner = std::uint8_t(intField(u, "side_raw", -1));
+        // side_raw — поле конвертера; side — имя из мастер-документа.
+        // Владелец абсолютный (раса), XOR с MASTER здесь не применяется.
+        rec.owner = std::uint8_t(
+            intField(u, "side_raw", intField(u, "side", -1)));
         rec.type = std::uint8_t(intField(u, "type", -1));
         rec.x = std::uint8_t(intField(u, "x", -1));
         rec.y = std::uint8_t(intField(u, "y", -1));

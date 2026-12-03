@@ -96,6 +96,10 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     // остаются «спокойными»: так работают тесты, редактор и отладка.
     sim.aiEnabled = content.levelFile.fromJson ? 1 : 0;
     sim.playerSide = content.mission.human;
+    sim.aiWaveTimer =
+        (content.limits.valid && content.limits.lev1st > 0)
+            ? content.limits.lev1st
+            : 0;
     sim.endCondition = sim.aiEnabled ? content.levelFile.end
                                      : EndCondition::Standard;
     // Сколько врагов было на старте: нужно, чтобы «стандартная» победа не
@@ -109,6 +113,8 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             if (info->owner != sim.playerSide && info->key != "mine")
                 ++sim.enemiesAtStart;
     }
+
+    // Точка сбора ИИ определяется ниже, после заполнения sim.buildings.
 
     // Стартовые уровни исследований из секции LEVEL (hARC, hBLADE, ...):
     // в оригинале это состояние на начало миссии, а не предел.
@@ -187,6 +193,22 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             u.hp = 1;
         }
 
+        // Роли ИИ: рабочие — добытчики, военные — охрана у домашней точки.
+        if (u.owner != sim.playerSide) {
+            u.homeX = u.x / kCellUnits;
+            u.homeY = u.y / kCellUnits;
+            const UnitSprite* sp = content.catalog.byId(rec.type);
+            const std::string role = sp ? sp->role : std::string();
+            if (role == "worker") {
+                u.aiRole = AiRole::Lumberjack;
+            } else if (rec.type == 5) {
+                u.aiRole = AiRole::ClericGuard;
+            } else if (rec.type == 6 || rec.type == 15) {
+                u.aiRole = AiRole::WizardGuard;
+            } else {
+                u.aiRole = AiRole::Guard;
+            }
+        }
         sim.units.push_back(u);
     }
 
@@ -221,6 +243,24 @@ SimState initSim(const Content& content, std::uint32_t seed) {
         sim.buildings.push_back(b);
     }
 
+    // Точка сбора ИИ: pntX/pntY из LEVEL, иначе центр главного здания.
+    // Важно: sim.buildings уже заполнен выше.
+    if (content.limits.valid && content.limits.pntX >= 0 &&
+        content.limits.pntY >= 0) {
+        sim.aiRallyX = content.limits.pntX;
+        sim.aiRallyY = content.limits.pntY;
+    } else {
+        for (const BuildingState& b : sim.buildings) {
+            if (!b.alive || b.owner == sim.playerSide) continue;
+            const BuildingInfo* info = content.rules.building(b.type);
+            if (info && (info->key == "main" || info->key == "main_kungi")) {
+                sim.aiRallyX = b.cx;
+                sim.aiRallyY = b.cy;
+                break;
+            }
+        }
+    }
+
     sim.valid = true;
     return sim;
 }
@@ -238,11 +278,32 @@ void orderStop(SimState& state, int unitId) {
         u.targetY = -1;
         u.targetId = -1;
         u.targetBuildingId = -1;
+        u.repairBuildingId = -1;
         u.retaliateId = -1;
         u.attackPhase = 0;
         u.attackTicksLeft = 0;
         u.stuckTicks = 0;
         if (u.action != UnitAction::Dead) u.action = UnitAction::Idle;
+    }
+}
+
+// Повреждённые здания горят: ниже 75% HP теряют 1 HP каждые 8 тиков.
+void updateBurningBuildings(SimState& state, const Content& content) {
+    if ((state.tick % 8) != 0) return;
+    for (BuildingState& b : state.buildings) {
+        if (!b.alive) continue;
+        const BuildingInfo* info = content.rules.building(b.type);
+        if (!info || info->health <= 0) continue;
+        if (info->key == "mine") continue;   // шахты не горят
+        if (b.buildProgress > 0) continue;
+        if (b.hp * 4 >= info->health * 3) continue;   // >= 75%
+        --b.hp;
+        if (b.hp <= 0) {
+            b.hp = 0;
+            b.alive = false;
+            state.razedBuildings.push_back(b);
+            state.events.push_back("здание сгорело");
+        }
     }
 }
 
@@ -269,6 +330,8 @@ void stepSim(SimState& state, const Content& content) {
 
     // 4.2. Удары по зданиям: подход и разрушение (ИИ и игрок).
     updateBuildingAttacks(state, content);
+    // 4.3. Повреждённые здания горят.
+    updateBurningBuildings(state, content);
 
     // 4.5. Магия: площадные поля, ауры, бессмертие, TTL призывов.
     updateSpells(state, content);
@@ -276,6 +339,7 @@ void stepSim(SimState& state, const Content& content) {
     // 5. Экономика: добыча рабочими и стройка.
     updateHarvest(state, content);
     updateBuild(state, content);
+    updateRepair(state, content);
     updateProduce(state, content);
     updateResearch(state);
 

@@ -21,10 +21,8 @@ namespace {
 // Кто может применять заклинание (по типу юнита, как в оригинале).
 bool casterAllows(int casterType, int spellId) {
     if (spellId >= 16 && spellId <= 18) return casterType == 5;   // священник
-    if (spellId >= 10 && spellId <= 12)
-        return casterType == 6 || casterType == 15;               // волшебник
-    if (spellId >= 13 && spellId <= 15)
-        return casterType == 14 || casterType == 15;              // варлок
+    if (spellId >= 10 && spellId <= 12) return casterType == 6;   // волшебник
+    if (spellId >= 13 && spellId <= 15) return casterType == 15;  // варлок
     if (spellId >= 19 && spellId <= 21) return casterType == 14;  // некромант
     return false;
 }
@@ -79,6 +77,26 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
     if (caster->mana < spell->minMana) return fail("мало маны");
     if (caster->mana < spell->mana) return fail("мало маны");
 
+    // Заклинание открывается по уровню ветки: 1..3 — это min_mana
+    // 60/120/239 в spells.json.
+    int need = 0;
+    int have = 0;
+    const SideResearch& rs = state.research[caster->owner & 1];
+    if (spellId >= 10 && spellId <= 12) {
+        need = spellId - 9;
+        have = rs.wizard;
+    } else if (spellId >= 13 && spellId <= 15) {
+        need = spellId - 12;
+        have = rs.wizard;   // варлок использует ветку волшебника
+    } else if (spellId >= 16 && spellId <= 18) {
+        need = spellId - 15;
+        have = rs.cleric;
+    } else if (spellId >= 19 && spellId <= 21) {
+        need = spellId - 18;
+        have = rs.cleric;   // некромант — ветка священника
+    }
+    if (need > 0 && have < need) return fail("заклинание не изучено");
+
     const int cx = caster->x / kCellUnits;
     const int cy = caster->y / kCellUnits;
 
@@ -132,6 +150,11 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             field.ticks = spell->ticks > 0 ? spell->ticks : 4;
             field.owner = caster->owner;
             field.spell = spell->id;
+            field.drops = spell->dropCount > 0 ? spell->dropCount : 4;
+            if (spell->id == 14) {
+                field.vx = randomBelow(state, 3) - 1;
+                field.vy = randomBelow(state, 3) - 1;
+            }
             state.spellFields.push_back(field);
             caster->mana -= spell->mana;
             state.events.push_back("заклинание: " + spell->name);
@@ -246,18 +269,50 @@ void updateSpells(SimState& state, const Content& content) {
             continue;
         }
         --f.ticks;
+        // Смерч дрейфует по карте (в оригинале ±2 px за 3 тика).
+        if (f.spell == 14 && (state.tick % 6) == 0) {
+            f.x += f.vx;
+            f.y += f.vy;
+            if (f.x < 0) f.x = 0;
+            if (f.y < 0) f.y = 0;
+            if (state.grid.width > 0 && f.x >= state.grid.width)
+                f.x = state.grid.width - 1;
+            if (state.grid.height > 0 && f.y >= state.grid.height)
+                f.y = state.grid.height - 1;
+        }
         if ((f.ticks % (f.period > 0 ? f.period : 1)) == 0) {
-            for (UnitState& u : state.units) {
-                if (!u.alive || u.owner == f.owner) continue;
-                const int ux = u.x / kCellUnits;
-                const int uy = u.y / kCellUnits;
-                const int dx = ux > f.x ? ux - f.x : f.x - ux;
-                const int dy = uy > f.y ? uy - f.y : f.y - uy;
-                if ((dx > dy ? dx : dy) > f.radius) continue;
-                int force = f.damage;
-                if (f.damageRandom > 0)
-                    force += randomBelow(state, f.damageRandom + 1);
-                damageUnit(state, u, force, -1, true);
+            if (f.spell == 11) {
+                // Огненный дождь: 4 капли со случайным смещением.
+                const int drops = f.drops > 0 ? f.drops : 4;
+                for (int d = 0; d < drops; ++d) {
+                    const int ox = randomBelow(state, f.radius * 2 + 1) - f.radius;
+                    const int oy = randomBelow(state, f.radius * 2 + 1) - f.radius;
+                    for (UnitState& u : state.units) {
+                        if (!u.alive || u.owner == f.owner) continue;
+                        const int dx =
+                            std::abs(u.x / kCellUnits - (f.x + ox));
+                        const int dy =
+                            std::abs(u.y / kCellUnits - (f.y + oy));
+                        if (dx > 1 || dy > 1) continue;
+                        int force = f.damage;
+                        if (f.damageRandom > 0)
+                            force += randomBelow(state, f.damageRandom + 1);
+                        damageUnit(state, u, force, -1, true);
+                    }
+                }
+            } else {
+                for (UnitState& u : state.units) {
+                    if (!u.alive || u.owner == f.owner) continue;
+                    const int ux = u.x / kCellUnits;
+                    const int uy = u.y / kCellUnits;
+                    const int dx = ux > f.x ? ux - f.x : f.x - ux;
+                    const int dy = uy > f.y ? uy - f.y : f.y - uy;
+                    if ((dx > dy ? dx : dy) > f.radius) continue;
+                    int force = f.damage;
+                    if (f.damageRandom > 0)
+                        force += randomBelow(state, f.damageRandom + 1);
+                    damageUnit(state, u, force, -1, true);
+                }
             }
         }
         ++i;

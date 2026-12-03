@@ -276,16 +276,7 @@ bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
     }
     if (b->produceType < 0) return fail("очередь пуста");
 
-    // Возврат денег за отменённый текущий заказ.
-    if (const UnitStats* st = content.rules.unit(b->produceType); st) {
-        const int side = b->owner & 1;
-        if (st->hireCost > 0)
-            state.pools[std::size_t(side)].add(side, content.resources.moneyIndex,
-                                               st->hireCost);
-        if (st->hireWood > 0)
-            state.pools[std::size_t(side)].add(side, content.resources.woodIndex,
-                                               st->hireWood);
-    }
+    // prcBLT код 2: отмена текущего производства не возвращает деньги/лес.
     b->produceType = -1;
     b->produceTicksLeft = 0;
     return true;
@@ -334,6 +325,14 @@ void updateProduce(SimState& state, const Content& content) {
         u.hp = st && st->health > 0 ? st->health : 50;
         u.action = UnitAction::Idle;
         u.inside = false;
+        if (u.owner != state.playerSide) {
+            u.homeX = sx;
+            u.homeY = sy;
+            const UnitSprite* sp = content.catalog.byId(u.type);
+            const std::string role = sp ? sp->role : std::string();
+            u.aiRole = (role == "worker") ? AiRole::Lumberjack
+                                          : AiRole::WaveRecruit;
+        }
         state.units.push_back(u);
         state.events.push_back("готов юнит " + std::to_string(u.id));
 
@@ -416,6 +415,7 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
 
     u->buildType = buildType;
     u->buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
+    u->repairBuildingId = -1;
     u->targetId = -1;
     u->harvestX = -1;
     u->retaliateId = -1;
@@ -567,6 +567,112 @@ void updateBuild(SimState& state, const Content& content) {
         u.buildTicksLeft = 0;
         u.targetX = -1;
         u.targetY = -1;
+    }
+}
+
+bool orderRepair(SimState& state, const Content& content, int unitId,
+                 int buildingId, std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    UnitState* u = nullptr;
+    for (UnitState& x : state.units)
+        if (x.id == unitId) u = &x;
+    if (!u || !u->alive) return fail("рабочий не найден");
+
+    const UnitSprite* sp = content.catalog.byId(u->type);
+    if (!sp || sp->role != "worker") return fail("чинить может только рабочий");
+
+    BuildingState* b = nullptr;
+    for (BuildingState& x : state.buildings)
+        if (x.id == buildingId) b = &x;
+    if (!b || !b->alive) return fail("здание не найдено");
+    if (b->owner != u->owner) return fail("чужое здание");
+    if (b->buildProgress > 0) return fail("здание ещё строится");
+
+    const BuildingInfo* info = content.rules.building(b->type);
+    if (!info || info->key == "mine" || info->health <= 0)
+        return fail("это здание нельзя чинить");
+    if (b->hp >= info->health) return fail("здание не повреждено");
+
+    if (u->harvestX >= 0) cancelHarvest(state, unitId);
+    u->targetId = -1;
+    u->targetBuildingId = -1;
+    u->buildType = -1;
+    u->buildId = -1;
+    u->repairBuildingId = buildingId;
+    u->action = UnitAction::Repair;
+
+    moveOrderInternal(state, unitId, b->cx, b->cy, false);
+    u->action = UnitAction::Repair;
+    u->repairBuildingId = buildingId;
+    return true;
+}
+
+void updateRepair(SimState& state, const Content& content) {
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.repairBuildingId < 0) continue;
+
+        BuildingState* target = nullptr;
+        for (BuildingState& b : state.buildings)
+            if (b.id == u.repairBuildingId) target = &b;
+
+        const BuildingInfo* info =
+            target ? content.rules.building(target->type) : nullptr;
+        if (!target || !target->alive || !info ||
+            target->hp >= info->health || target->buildProgress > 0) {
+            u.repairBuildingId = -1;
+            if (u.action == UnitAction::Repair) u.action = UnitAction::Idle;
+            continue;
+        }
+
+        const int ux = u.x / kCellUnits;
+        const int uy = u.y / kCellUnits;
+        const int dx = std::abs(ux - target->cx);
+        const int dy = std::abs(uy - target->cy);
+        const int need = target->size / 2 + 1;
+        if (dx > need || dy > need) {
+            if (u.action != UnitAction::Move) {
+                moveOrderInternal(state, u.id, target->cx, target->cy, false);
+                u.repairBuildingId = target->id;
+            }
+            continue;
+        }
+
+        u.action = UnitAction::Repair;
+        u.direction = dirBetween(target->cx * kCellUnits - u.x,
+                                 target->cy * kCellUnits - u.y);
+
+        if (u.owner == state.playerSide) {
+            const int side = u.owner & 1;
+            if (content.resources.moneyIndex < 0 ||
+                content.resources.woodIndex < 0) {
+                u.repairBuildingId = -1;
+                u.action = UnitAction::Idle;
+                continue;
+            }
+            const std::pair<int, int> costs[2] = {
+                {content.resources.moneyIndex, 2},
+                {content.resources.woodIndex, 3}};
+            if (state.pools[std::size_t(side)].spend(side, costs) !=
+                SpendResult::Ok) {
+                state.events.push_back("не хватает ресурсов для ремонта");
+                u.repairBuildingId = -1;
+                u.action = UnitAction::Idle;
+                continue;
+            }
+        }
+
+        ++target->hp;
+        u.attackPhase = ((state.tick) % 8) < 3 ? 1 : 0;
+        if (target->hp >= info->health) {
+            target->hp = info->health;
+            u.attackPhase = 0;
+            u.repairBuildingId = -1;
+            u.action = UnitAction::Idle;
+            state.events.push_back("здание отремонтировано: " + info->name);
+        }
     }
 }
 

@@ -85,14 +85,14 @@
     "kind": "hire",
     "name": "Воин",
     "icon": 7,
-    "arg": 3,
-    "requires": "sawmill"
+    "arg": 4
    },
    {
     "kind": "hire",
     "name": "Лучник",
     "icon": 10,
-    "arg": 4
+    "arg": 3,
+    "requires": "sawmill"
    },
    {
     "kind": "hire",
@@ -202,15 +202,15 @@
   "fort_kungi": [
    {
     "kind": "hire",
-    "name": "Лангольер",
-    "icon": 7,
-    "arg": 12
-   },
-   {
-    "kind": "hire",
     "name": "Кунг",
     "icon": 7,
     "arg": 13
+   },
+   {
+    "kind": "hire",
+    "name": "Лангольер",
+    "icon": 7,
+    "arg": 12
    },
    {
     "kind": "hire",

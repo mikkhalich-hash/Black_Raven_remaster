@@ -23,4 +23,9 @@ namespace br {
 // Работает только при state.aiEnabled != 0 и пока миссия идёт.
 void updateAI(SimState& state, const Content& content);
 
+// Тревога HELPme: свободные боевые юниты ИИ в радиусе слышат удар и
+// отвечают обидчику. Рабочие/маги только останавливаются.
+void triggerHelpMe(SimState& state, int side, int cx, int cy, int byId,
+                   int radius = 6);
+
 }  // namespace br

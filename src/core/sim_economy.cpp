@@ -311,10 +311,12 @@ void updateHarvest(SimState& state, const Content& content) {
                             u.carryAmount, u.carryKind, u.type, u.harvestX, u.harvestY);
             if (u.harvestMine) {
                 // Запас шахты: каждая ходка списывает единицу (datMIN).
+                bool mineEmpty = false;
                 for (BuildingState& b : state.buildings) {
                     if (b.cx != u.harvestX || b.cy != u.harvestY) continue;
                     if (b.stock <= 0) {
                         u.carryAmount = 0;   // золота нет
+                        mineEmpty = true;
                         break;
                     }
                     if (trace)
@@ -323,9 +325,24 @@ void updateHarvest(SimState& state, const Content& content) {
                     --b.stock;
                     if (b.stock <= 0) {
                         b.alive = false;     // шахта выработана
+                        state.razedBuildings.push_back(b);
+                        state.soundEvents.push_back(2); // DESTRY
                         state.events.push_back("шахта выработана");
                     }
                     break;
+                }
+                if (mineEmpty) {
+                    // Пустая шахта: рабочий теряет цель и останавливается,
+                    // а не бегает к ней вхолостую.
+                    u.carryAmount = 0;
+                    u.harvestX = -1;
+                    u.harvestY = -1;
+                    u.harvestPhase = 0;
+                    u.harvestTimer = 0;
+                    u.action = UnitAction::Idle;
+                    u.inside = false;
+                    u.path.clear();
+                    continue;
                 }
                 // Выходим из шахты на свободную клетку рядом.
                 int ex = u.harvestX;
