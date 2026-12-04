@@ -243,7 +243,7 @@ std::string saveGame(const SimState& state, const Content& content,
     for (int side = 0; side < 2; ++side) {
         json::Value s = jarr();
         const SideResearch& r = state.research[side];
-        for (int v : {r.blade, r.shield, r.archer, r.horse, r.cleric, r.wizard,
+        for (int v : {r.archer, r.blade, r.shield, r.horse, r.cleric, r.wizard,
                       r.development})
             s.arr.push_back(jnum(v));
         research.arr.push_back(std::move(s));
@@ -506,7 +506,7 @@ std::string loadGame(SimState& state, Content& content,
                 s.items().size() > 4 ? s.items()[4].asInt() : 0,
                 s.items().size() > 5 ? s.items()[5].asInt() : 0,
                 s.items().size() > 6 ? s.items()[6].asInt() : 0};
-            state.research[side] = SideResearch{v[0], v[1], v[2], v[3], v[4],
+            state.research[side] = SideResearch{v[1], v[2], v[0], v[3], v[4],
                                                v[5], v[6]};
         }
     }

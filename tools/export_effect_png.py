@@ -51,7 +51,13 @@ def load_json(*parts: str) -> object:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
+
+    if not args.check and not args.force:
+        print("УСТАРЕЛО: актуальные PNG эффектов собирает tools/gen_wmisc_sprites.py. "
+              "Для принудительного запуска укажите --force")
+        return 1
 
     data = load_json("data", "effects.json")
     os.makedirs(OUT, exist_ok=True)

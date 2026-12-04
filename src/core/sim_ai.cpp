@@ -25,12 +25,6 @@ bool isMilitary(const Content& content, const UnitState& u) {
     return st && (st->attack > 0 || st->attackType != "none");
 }
 
-bool isMage(int type) {
-    return type == 5 || type == 6 || type == 14 || type == 15;
-}
-
-bool isSiege(int type) { return type == 7 || type == 16; }
-
 int chebyshev(int x0, int y0, int x1, int y1) {
     const int dx = std::abs(x0 - x1);
     const int dy = std::abs(y0 - y1);
@@ -40,15 +34,23 @@ int chebyshev(int x0, int y0, int x1, int y1) {
 int nearestEnemyUnit(const SimState& state, int side, int cx, int cy,
                      int maxDist) {
     int best = -1;
-    int bestDist = maxDist + 1;
-    for (const UnitState& u : state.units) {
-        if (!u.alive || u.owner == side) continue;
-        const int dist =
-            chebyshev(u.x / kCellUnits, u.y / kCellUnits, cx, cy);
-        if (dist < bestDist) {
-            bestDist = dist;
-            best = u.id;
+    for (int r = 0; r <= maxDist; ++r) {
+        for (int dy = -r; dy <= r; ++dy) {
+            for (int dx = -r; dx <= r; ++dx) {
+                if (r > 0 && std::abs(dx) != r && std::abs(dy) != r) continue;
+                const int nx = cx + dx;
+                const int ny = cy + dy;
+                for (int idx = state.firstUnitAtCell(nx, ny); idx >= 0;
+                     idx = state.nextUnitInCell(idx)) {
+                    const UnitState& u = state.units[std::size_t(idx)];
+                    if (!u.alive || u.owner == side) continue;
+                    if (u.x / kCellUnits != nx || u.y / kCellUnits != ny)
+                        continue;
+                    if (best < 0 || u.id < best) best = u.id;
+                }
+            }
         }
+        if (best >= 0) return best;
     }
     return best;
 }
@@ -61,16 +63,12 @@ int nearestEnemyUnit(const SimState& state, int side, int cx, int cy,
 // когда их не осталось — здания. Это не даёт ИИ игнорировать армию.
 void selectGlobalTarget(SimState& state, const Content& content, int aiSide) {
     if (state.aiTargetUnitId >= 0) {
-        bool ok = false;
-        for (const UnitState& u : state.units)
-            if (u.id == state.aiTargetUnitId && u.alive) ok = true;
-        if (!ok) state.aiTargetUnitId = -1;
+        const UnitState* u = state.findUnit(state.aiTargetUnitId);
+        if (!u || !u->alive) state.aiTargetUnitId = -1;
     }
     if (state.aiTargetBuildingId >= 0) {
-        bool ok = false;
-        for (const BuildingState& b : state.buildings)
-            if (b.id == state.aiTargetBuildingId && b.alive) ok = true;
-        if (!ok) state.aiTargetBuildingId = -1;
+        const BuildingState* b = state.findBuilding(state.aiTargetBuildingId);
+        if (!b || !b->alive) state.aiTargetBuildingId = -1;
     }
     if (state.aiTargetUnitId >= 0 || state.aiTargetBuildingId >= 0) return;
 
@@ -114,7 +112,7 @@ bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
         }
     }
 
-    if (u.type == 5 || u.type == 14) {
+    if (isPriestUnit(content, u.type)) {
         if (int(u.aiRole) >= 14 && lim.maxCleric >= 3 && u.mana >= 239) {
             if (u.type == 5) {
                 for (const UnitState& ally : state.units) {
@@ -150,16 +148,15 @@ bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
         return false;
     }
 
-    if (u.type == 6 || u.type == 15) {
+    if (isWizardUnit(content, u.type)) {
         const int foeId = nearestEnemyUnit(state, u.owner, ux, uy, 8);
         int fx = ux;
         int fy = uy;
         if (foeId >= 0) {
-            for (const UnitState& f : state.units)
-                if (f.id == foeId) {
-                    fx = f.x / kCellUnits;
-                    fy = f.y / kCellUnits;
-                }
+            if (const UnitState* f = state.findUnit(foeId)) {
+                fx = f->x / kCellUnits;
+                fy = f->y / kCellUnits;
+            }
         }
 
         if ((u.aiRole == AiRole::WizardGuard || int(u.aiRole) >= 17) &&
@@ -304,7 +301,7 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
                                     ? state.aiWaveUnitType
                                     : rollWaveUnitType(state, side);
         bool recruited = false;
-        if (isMage(desiredType)) {
+        if (isMageUnit(content, desiredType)) {
             for (UnitState& u : state.units) {
                 if (u.alive && u.owner == side && u.type == desiredType &&
                     (u.aiRole == AiRole::ClericGuard ||
@@ -344,12 +341,13 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
             int waveCount = 0;
             for (UnitState& u : state.units) {
                 if (!u.alive || u.owner != side) continue;
-                if (u.aiRole == AiRole::WaveRecruit || isSiege(u.type)) {
-                    if (u.type == 5 || u.type == 14) {
+                if (u.aiRole == AiRole::WaveRecruit ||
+                    isSiegeUnit(content, u.type)) {
+                    if (isPriestUnit(content, u.type)) {
                         const int r = randomBelow(state, 4);
                         u.aiRole = (r == 0) ? AiRole::ClericAttack
                                             : AiRole(12 + (r % 3));
-                    } else if (u.type == 6 || u.type == 15) {
+                    } else if (isWizardUnit(content, u.type)) {
                         const int r = randomBelow(state, 4);
                         u.aiRole = (r == 0) ? AiRole::WizardAttack
                                             : AiRole(15 + (r % 3));

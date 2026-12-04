@@ -138,10 +138,10 @@ int debugBuildBuilding(SimState& sim, const Content& content, int side,
     b.alive = true;
     sim.buildings.push_back(b);
     // Блокируем клетки здания, иначе юниты ходят сквозь него.
-    const int half = bi->size >= 3 ? 1 : 1;
-    for (int dy = -half; dy <= half; ++dy)
-        for (int dx = -half; dx <= half; ++dx) {
-            if (bi->size < 3 && (dx > 0 || dy > 0)) continue;
+    const int lo = -1;
+    const int hi = (bi->size >= 3) ? 1 : 0;
+    for (int dy = lo; dy <= hi; ++dy)
+        for (int dx = lo; dx <= hi; ++dx) {
             const int x = cx + dx;
             const int y = cy + dy;
             if (x < 0 || y < 0 || x >= sim.grid.width || y >= sim.grid.height)

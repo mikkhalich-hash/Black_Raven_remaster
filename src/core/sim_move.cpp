@@ -66,7 +66,9 @@ void moveToward(UnitState& u, int nx, int ny, int speedPixels, const PathGrid& g
 // враги блокируют клетку. Спрятанные в шахте рабочие не занимают карту.
 bool blockingUnitAt(const SimState& state, int x, int y, int owner,
                     int ignoreId) {
-    for (const UnitState& u : state.units) {
+    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+         idx = state.nextUnitInCell(idx)) {
+        const UnitState& u = state.units[std::size_t(idx)];
         if (!u.alive || u.inside || u.id == ignoreId) continue;
         if (u.owner == owner && u.action == UnitAction::Move) continue;
         if (u.x / kCellUnits == x && u.y / kCellUnits == y) return true;
@@ -76,7 +78,9 @@ bool blockingUnitAt(const SimState& state, int x, int y, int owner,
 
 // Занята ли клетка любым живым юнитом (для проверки остановки).
 bool unitAtCell(const SimState& state, int x, int y, int ignoreId) {
-    for (const UnitState& u : state.units) {
+    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+         idx = state.nextUnitInCell(idx)) {
+        const UnitState& u = state.units[std::size_t(idx)];
         if (!u.alive || u.id == ignoreId) continue;
         if (u.x / kCellUnits == x && u.y / kCellUnits == y) return true;
     }
@@ -98,89 +102,86 @@ constexpr int kIdlePauseMax = 450;   // ~9 с
 // источнику или складу не должен отменять сам приказ добычи.
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest) {
-    for (UnitState& u : state.units) {
-        if (u.id != unitId) continue;
-        if (!u.alive) return false;
-        // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
-        // указанной клетки и сам вернётся к лесу или к шахте.
-        if (!keepHarvest) {
-            if (u.harvestX >= 0) cancelHarvest(state, unitId);
-            // Ручной приказ движения/атаки снимает ремонт, стройку и
-            // приказ по зданию, иначе updateRepair снова «приклеит» юнита.
-            u.repairBuildingId = -1;
-            u.buildType = -1;
-            u.buildId = -1;
-            u.buildTicksLeft = 0;
-            u.targetBuildingId = -1;
-            u.attackPhase = 0;
-            u.attackTicksLeft = 0;
-        }
+    UnitState* u = state.findUnit(unitId);
+    if (!u || !u->alive) return false;
+    // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
+    // указанной клетки и сам вернётся к лесу или к шахте.
+    if (!keepHarvest) {
+        if (u->harvestX >= 0) cancelHarvest(state, unitId);
+        // Ручной приказ движения/атаки снимает ремонт, стройку и
+        // приказ по зданию, иначе updateRepair снова «приклеит» юнита.
+        u->repairBuildingId = -1;
+        u->buildType = -1;
+        u->buildId = -1;
+        u->buildTicksLeft = 0;
+        u->targetBuildingId = -1;
+        u->attackPhase = 0;
+        u->attackTicksLeft = 0;
+    }
 
-        const int sx = cellOf(u.x);
-        const int sy = cellOf(u.y);
+    const int sx = cellOf(u->x);
+    const int sy = cellOf(u->y);
 
-        // Маршрут считается по сетке, где клетки врагов закрыты. Свои
-        // клетки не закрываем: сквозь своих проходить разрешено.
-        PathGrid grid = state.grid;
-        for (const UnitState& other : state.units) {
-            if (!other.alive || other.inside || other.id == u.id) continue;
-            // Своих пропускаем только на ходу: стоящий/работающий занимает
-            // клетку и должен обходиться.
-            if (other.owner == u.owner && other.action == UnitAction::Move)
-                continue;
-            const int ox = cellOf(other.x);
-            const int oy = cellOf(other.y);
-            if (ox < 0 || oy < 0 || ox >= grid.width || oy >= grid.height) continue;
-            grid.blocked[std::size_t(oy) * std::size_t(grid.width) +
-                         std::size_t(ox)] = 1;
-        }
+    // Маршрут считается по сетке, где клетки врагов закрыты. Свои
+    // клетки не закрываем: сквозь своих проходить разрешено.
+    PathGrid grid = state.grid;
+    for (const UnitState& other : state.units) {
+        if (!other.alive || other.inside || other.id == u->id) continue;
+        // Своих пропускаем только на ходу: стоящий/работающий занимает
+        // клетку и должен обходиться.
+        if (other.owner == u->owner && other.action == UnitAction::Move)
+            continue;
+        const int ox = cellOf(other.x);
+        const int oy = cellOf(other.y);
+        if (ox < 0 || oy < 0 || ox >= grid.width || oy >= grid.height) continue;
+        grid.blocked[std::size_t(oy) * std::size_t(grid.width) +
+                     std::size_t(ox)] = 1;
+    }
 
-        // Своя клетка всегда свободна для выхода: юнит должен покинуть её,
-        // даже если там же стоит другой юнит той же стороны. Иначе двое,
-        // вставшие на одну клетку (например, у одного дерева), блокируют
-        // друг другу точку отправления, и findPath сразу возвращает пустой
-        // маршрут — отряд «замирает» на месте.
-        grid.blocked[std::size_t(sy) * std::size_t(grid.width) +
-                     std::size_t(sx)] = 0;
+    // Своя клетка всегда свободна для выхода: юнит должен покинуть её,
+    // даже если там же стоит другой юнит той же стороны. Иначе двое,
+    // вставшие на одну клетку (например, у одного дерева), блокируют
+    // друг другу точку отправления, и findPath сразу возвращает пустой
+    // маршрут — отряд «замирает» на месте.
+    grid.blocked[std::size_t(sy) * std::size_t(grid.width) +
+                 std::size_t(sx)] = 0;
 
-        std::vector<int> path = findPath(grid, sx, sy, x, y);
+    std::vector<int> path = findPath(grid, sx, sy, x, y);
 
-        // Пути нет: как в оригинале, идём к ближайшей доступной клетке
-        // вокруг цели. Перебираем кольцами от радиуса 1 до 6.
-        if (path.empty()) {
-            int bestX = -1;
-            int bestY = -1;
-            for (int r = 1; r <= 6 && bestX < 0; ++r) {
-                for (int dy = -r; dy <= r && bestX < 0; ++dy) {
-                    for (int dx = -r; dx <= r; ++dx) {
-                        if (std::abs(dx) != r && std::abs(dy) != r) continue;
-                        const int nx = x + dx;
-                        const int ny = y + dy;
-                        if (!grid.free(nx, ny)) continue;
-                        std::vector<int> alt = findPath(grid, sx, sy, nx, ny);
-                        if (alt.empty()) continue;
-                        bestX = nx;
-                        bestY = ny;
-                        path = std::move(alt);
-                        break;
-                    }
+    // Пути нет: как в оригинале, идём к ближайшей доступной клетке
+    // вокруг цели. Перебираем кольцами от радиуса 1 до 6.
+    if (path.empty()) {
+        int bestX = -1;
+        int bestY = -1;
+        for (int r = 1; r <= 6 && bestX < 0; ++r) {
+            for (int dy = -r; dy <= r && bestX < 0; ++dy) {
+                for (int dx = -r; dx <= r; ++dx) {
+                    if (std::abs(dx) != r && std::abs(dy) != r) continue;
+                    const int nx = x + dx;
+                    const int ny = y + dy;
+                    if (!grid.free(nx, ny)) continue;
+                    std::vector<int> alt = findPath(grid, sx, sy, nx, ny);
+                    if (alt.empty()) continue;
+                    bestX = nx;
+                    bestY = ny;
+                    path = std::move(alt);
+                    break;
                 }
             }
-            if (bestX < 0) return false;   // рядом тоже некуда
-            u.targetX = bestX;
-            u.targetY = bestY;
-        } else {
-            u.targetX = x;
-            u.targetY = y;
         }
-
-        u.path = std::move(path);
-        u.pathIndex = 0;
-        u.action = UnitAction::Move;
-        u.stuckTicks = 0;
-        return true;
+        if (bestX < 0) return false;   // рядом тоже некуда
+        u->targetX = bestX;
+        u->targetY = bestY;
+    } else {
+        u->targetX = x;
+        u->targetY = y;
     }
-    return false;
+
+    u->path = std::move(path);
+    u->pathIndex = 0;
+    u->action = UnitAction::Move;
+    u->stuckTicks = 0;
+    return true;
 }
 
 // Публичный приказ движения: отменяет добычу (см. moveOrderInternal).
@@ -323,6 +324,9 @@ void updateMovement(SimState& state, const Content& content) {
 
         const int before = u.x + u.y;
         moveToward(u, nx, ny, effectiveSpeed(state, content, u), state.grid);
+        if (cellOf(u.x) != cx || cellOf(u.y) != cy) {
+            state.rebuildOccupancy();
+        }
         if (u.x + u.y == before) {
             // Не сдвинулись: считаем залипание и через 50 тиков бросаем.
             if (++u.stuckTicks > 50) {

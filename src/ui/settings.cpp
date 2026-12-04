@@ -5,6 +5,7 @@
 
 #include <cstdio>
 
+#include "core/file_io.h"
 #include "core/json.h"
 #include "game/camera.h"
 
@@ -119,7 +120,7 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
 }
 
 bool saveSettings(const std::string& path, const GameSettings& settings) {
-    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::FILE* f = openFileUtf8(path, "wb");
     if (!f) return false;
     const std::string text =
         "{\n \"version\": 1,\n \"music_volume\": " +
@@ -139,19 +140,19 @@ void loadProgress(const std::string& path, CampaignProgress& out) {
     std::string err;
     if (!json::parseFile(path, root, err) || !root.isObject()) return;
     if (const json::Value* v = root.find("human_unlocked"))
-        out.humanUnlocked = SDL_clamp(v->asInt(1), 1, 16);
+        out.humanUnlocked = SDL_clamp(v->asInt(1), 1, 99);
     if (const json::Value* v = root.find("kung_unlocked"))
-        out.kungUnlocked = SDL_clamp(v->asInt(1), 1, 16);
+        out.kungUnlocked = SDL_clamp(v->asInt(1), 1, 99);
     if (const json::Value* v = root.find("last_campaign")) {
         const std::string c = v->asString();
         if (c == "human" || c == "kung") out.lastCampaign = c;
     }
     if (const json::Value* v = root.find("last_level"))
-        out.lastLevel = SDL_clamp(v->asInt(1), 1, 16);
+        out.lastLevel = SDL_clamp(v->asInt(1), 1, 99);
 }
 
 bool saveProgress(const std::string& path, const CampaignProgress& p) {
-    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::FILE* f = openFileUtf8(path, "wb");
     if (!f) return false;
     const std::string text =
         "{\n"

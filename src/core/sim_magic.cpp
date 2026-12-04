@@ -18,12 +18,11 @@ namespace br {
 
 namespace {
 
-// Кто может применять заклинание (по типу юнита, как в оригинале).
-bool casterAllows(int casterType, int spellId) {
-    if (spellId >= 16 && spellId <= 18) return casterType == 5;   // священник
-    if (spellId >= 10 && spellId <= 12) return casterType == 6;   // волшебник
-    if (spellId >= 13 && spellId <= 15) return casterType == 15;  // варлок
-    if (spellId >= 19 && spellId <= 21) return casterType == 14;  // некромант
+// Кто может применять заклинание (по роли юнита).
+bool casterAllows(const Content& content, int casterType, int spellId) {
+    const std::string role = unitRole(content, casterType);
+    if (spellId >= 16 && spellId <= 21) return role == "priest";
+    if (spellId >= 10 && spellId <= 15) return role == "wizard";
     return false;
 }
 
@@ -66,11 +65,9 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
         if (reason) *reason = why;
         return false;
     };
-    UnitState* caster = nullptr;
-    for (UnitState& u : state.units)
-        if (u.id == casterId) caster = &u;
+    UnitState* caster = state.findUnit(casterId);
     if (!caster || !caster->alive) return fail("маг не найден");
-    if (!casterAllows(caster->type, spellId)) return fail("этот маг так не умеет");
+    if (!casterAllows(content, caster->type, spellId)) return fail("этот маг так не умеет");
 
     const SpellDef* spell = content.spells.find(spellId);
     if (!spell) return fail("заклинание не найдено");
@@ -100,10 +97,8 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
     const int cx = caster->x / kCellUnits;
     const int cy = caster->y / kCellUnits;
 
-    UnitState* target = nullptr;
-    if (targetUnitId >= 0)
-        for (UnitState& u : state.units)
-            if (u.id == targetUnitId) target = &u;
+    UnitState* target =
+        (targetUnitId >= 0) ? state.findUnit(targetUnitId) : nullptr;
 
     // Дальность проверяем для point/unit-целей.
     if (spell->target != "self") {
@@ -294,8 +289,7 @@ void updateSpells(SimState& state, const Content& content) {
     if ((state.tick % period) == 0) {
         for (UnitState& u : state.units) {
             if (!u.alive || u.summoned) continue;
-            if (u.type != 5 && u.type != 6 && u.type != 14 && u.type != 15)
-                continue;
+            if (!isMageUnit(content, u.type)) continue;
             if (u.mana < content.spells.maxMana) ++u.mana;
         }
     }

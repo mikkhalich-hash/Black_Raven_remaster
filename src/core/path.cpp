@@ -6,6 +6,7 @@
 #include "core/path.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace br {
@@ -92,35 +93,66 @@ PathGrid makePathGrid(const MapData& map, const TerrainData& terrain) {
     return grid;
 }
 
+// Проверяет, что весь «толстый» отрезок между клетками свободен.
+//
+// Обычный Bresenham проверяет только клетки, в которых оказывается центр
+// линии, но moveToward ведёт юнита по обеим осям одновременно, и его
+// ступенька может задеть соседнюю клетку (например, при пологой диагонали).
+// Поэтому проверяем supercover: в каждой точке линии — floor/ceil по X и Y.
 bool lineClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
-    int x = x0;
-    int y = y0;
     const int dx = std::abs(x1 - x0);
     const int dy = std::abs(y1 - y0);
-    const int sx = (x0 < x1) ? 1 : -1;
-    const int sy = (y0 < y1) ? 1 : -1;
-    int err = dx - dy;
-
-    while (true) {
-        if (!grid.free(x, y)) return false;
-        if (x == x1 && y == y1) return true;
-
-        const int e2 = 2 * err;
-        int nx = x;
-        int ny = y;
-        if (e2 > -dy) { err -= dy; nx += sx; }
-        if (e2 < dx) { err += dx; ny += sy; }
-
-        if (nx != x && ny != y) {
-            if (!grid.free(nx, y) || !grid.free(x, ny)) return false;
-        }
-        x = nx;
-        y = ny;
+    const int steps = std::max(dx, dy);
+    for (int i = 0; i <= steps; ++i) {
+        const double t = steps > 0 ? double(i) / double(steps) : 0.0;
+        const double fx = double(x0) + double(x1 - x0) * t;
+        const double fy = double(y0) + double(y1 - y0) * t;
+        const int xa = int(std::floor(fx));
+        const int xb = int(std::ceil(fx));
+        const int ya = int(std::floor(fy));
+        const int yb = int(std::ceil(fy));
+        if (!grid.free(xa, ya) || !grid.free(xa, yb) ||
+            !grid.free(xb, ya) || !grid.free(xb, yb))
+            return false;
     }
+    return true;
 }
 
-std::vector<int> findPath(const PathGrid& grid, int sx, int sy, int tx, int ty) {
-    std::vector<int> result;
+namespace {
+
+// Удаляет лишние промежуточные точки маршрута, если между опорными
+// клетками есть прямой свободный проход (string pulling).
+std::vector<int> smoothPath(const PathGrid& grid, int sx, int sy,
+                            const std::vector<int>& raw) {
+    if (raw.size() <= 2) return raw;
+
+    std::vector<int> out;
+    out.reserve(raw.size());
+
+    int anchorX = sx;
+    int anchorY = sy;
+    std::size_t i = 0;
+
+    while (i < raw.size()) {
+        std::size_t furthest = i;
+        for (std::size_t j = i + 1; j < raw.size(); ++j) {
+            const int tx = grid.unpackX(raw[j]);
+            const int ty = grid.unpackY(raw[j]);
+            if (lineClear(grid, anchorX, anchorY, tx, ty)) {
+                furthest = j;
+            }
+        }
+        out.push_back(raw[furthest]);
+        anchorX = grid.unpackX(raw[furthest]);
+        anchorY = grid.unpackY(raw[furthest]);
+        i = furthest + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<int> findPath(const PathGrid& grid, int sx, int sy, int tx, int ty) {    std::vector<int> result;
     if (grid.width <= 0 || grid.height <= 0) return result;
     if (!grid.free(sx, sy)) return result;
 
@@ -207,7 +239,7 @@ std::vector<int> findPath(const PathGrid& grid, int sx, int sy, int tx, int ty) 
         result.push_back(cell);
     }
     std::reverse(result.begin(), result.end());
-    return result;
+    return smoothPath(grid, sx, sy, result);
 }
 
 }  // namespace br

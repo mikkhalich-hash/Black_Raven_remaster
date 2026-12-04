@@ -18,6 +18,9 @@
 
 import json
 import os
+import sys
+
+from gen_unit_params import apply_unit_params
 
 
 import os as _os
@@ -233,6 +236,17 @@ def load_custom_units(path):
     return [u for u in doc.get("units", []) if u.get("id", 0) >= CUSTOM_KEEP]
 
 
+def load_existing_units_by_id(path):
+    """Читает существующие записи units.json для сохранения ручных полей баланса."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        doc = json.load(open(path, encoding="utf-8"))
+        return {int(u["id"]): u for u in doc.get("units", []) if "id" in u}
+    except Exception:
+        return {}
+
+
 def main():
     # --- tech.json ---
     tech = {
@@ -277,8 +291,12 @@ def main():
             "восстанавливается в M7",
         ],
     }
-    with open(os.path.join(DATA, "tech.json"), "w", encoding="utf-8") as fh:
-        json.dump(tech, fh, ensure_ascii=False, indent=1)
+    if "--write-legacy-tech" in sys.argv:
+        with open(os.path.join(DATA, "tech.json"), "w", encoding="utf-8") as fh:
+            json.dump(tech, fh, ensure_ascii=False, indent=1)
+    else:
+        print("tech.json: пропущен (используется актуальная схема research[]; "
+              "для старой схемы укажите --write-legacy-tech)")
 
     # --- buildings.json ---
     blds = []
@@ -319,6 +337,8 @@ def main():
         json.dump(buildings, fh, ensure_ascii=False, indent=1)
 
     # --- units.json ---
+    out_path = os.path.join(DATA, "units.json")
+    existing = load_existing_units_by_id(out_path)
     units = []
     for t in range(27):
         word = HEALTH_WORDS[t]
@@ -350,12 +370,13 @@ def main():
             "attack_projectile": ATTACK[t][1],
             "shot_damage": SHOT_FORCE.get(ATTACK[t][1]),
             "attack_reload": ATTACK[t][2],
-            "cost": None,
-            "hire_ticks": None,
-            "requires": [],
+            "cost": existing.get(t, {}).get("cost"),
+            "hire_ticks": existing.get(t, {}).get("hire_ticks"),
+            "requires": existing.get(t, {}).get("requires", []),
             "note": "цена найма в оригинале задаётся кнопками меню, "
                     "не таблицей по типам",
         })
+    apply_unit_params(units)
     units_doc = {
         "version": 1,
         "source": "WLIE.A80 (HEALTH), W~VAR.A80 (FORCE, DEFENC, sRANGE, sSCAN, ksSCAN)",
@@ -367,7 +388,6 @@ def main():
 
     # Свои юниты (id >= 27) заводятся вручную и не выводятся из таблиц
     # оригинала. Без этого они пропадали при каждой перегенерации.
-    out_path = os.path.join(DATA, "units.json")
     if os.path.exists(out_path):
         try:
             old = json.load(open(out_path, encoding="utf-8"))

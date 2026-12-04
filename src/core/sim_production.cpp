@@ -203,11 +203,14 @@ bool requestResearch(SimState& state, const Content& content, int side,
     if (step.level <= level || step.time <= 0)
         return fail("ветка изучена полностью");
 
-    const std::pair<int, int> costs[1] = {{content.resources.moneyIndex, step.cost}};
-    int missing = -1;
-    if (content.rules.unit(0) &&
-        state.pools[std::size_t(side)].spend(side, costs, &missing) != SpendResult::Ok)
-        return fail("не хватает денег");
+    const int moneyIdx = content.resources.moneyIndex;
+    if (moneyIdx >= 0 && step.cost > 0) {
+        const std::pair<int, int> costs[1] = {{moneyIdx, step.cost}};
+        int missing = -1;
+        if (state.pools[std::size_t(side)].spend(side, costs, &missing) !=
+            SpendResult::Ok)
+            return fail("не хватает денег");
+    }
 
     state.researchTicks[std::size_t(side * 7 + branch)] = step.time;
     return true;
@@ -313,9 +316,7 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
         return false;
     };
 
-    BuildingState* b = nullptr;
-    for (BuildingState& x : state.buildings)
-        if (x.id == buildingId) b = &x;
+    BuildingState* b = state.findBuilding(buildingId);
     if (!b || !b->alive) return fail("здание не найдено");
     if (b->buildProgress > 0) return fail("здание ещё строится");
 
@@ -375,9 +376,7 @@ bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
         if (reason) *reason = why;
         return false;
     };
-    BuildingState* b = nullptr;
-    for (BuildingState& x : state.buildings)
-        if (x.id == buildingId) b = &x;
+    BuildingState* b = state.findBuilding(buildingId);
     if (!b || !b->alive) return fail("здание не найдено");
     if (!b->queue.empty()) {
         b->queue.pop_back();
@@ -497,9 +496,7 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
         return false;
     };
 
-    UnitState* u = nullptr;
-    for (UnitState& x : state.units)
-        if (x.id == unitId) u = &x;
+    UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
 
     const UnitSprite* sp = content.catalog.byId(u->type);
@@ -555,11 +552,10 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     u->action = UnitAction::Build;
     moveOrderInternal(state, unitId, cx, cy, false);
     // moveOrderInternal сбрасывает действие — возвращаем стройку.
-    for (UnitState& x : state.units) {
-        if (x.id != unitId) continue;
-        x.action = UnitAction::Build;
-        x.buildType = buildType;
-        x.buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
+    if (UnitState* x = state.findUnit(unitId)) {
+        x->action = UnitAction::Build;
+        x->buildType = buildType;
+        x->buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
     }
     return true;
 }
@@ -748,9 +744,7 @@ void updateBuild(SimState& state, const Content& content) {
             state.newBuildings.push_back(nb);
         }
 
-        BuildingState* site = nullptr;
-        for (BuildingState& b : state.buildings)
-            if (b.id == u.buildId) site = &b;
+        BuildingState* site = state.findBuilding(u.buildId);
         if (!site) {
             u.action = UnitAction::Idle;
             u.buildType = -1;
@@ -812,17 +806,13 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
         if (reason) *reason = why;
         return false;
     };
-    UnitState* u = nullptr;
-    for (UnitState& x : state.units)
-        if (x.id == unitId) u = &x;
+    UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return fail("рабочий не найден");
 
     const UnitSprite* sp = content.catalog.byId(u->type);
     if (!sp || sp->role != "worker") return fail("чинить может только рабочий");
 
-    BuildingState* b = nullptr;
-    for (BuildingState& x : state.buildings)
-        if (x.id == buildingId) b = &x;
+    BuildingState* b = state.findBuilding(buildingId);
     if (!b || !b->alive) return fail("здание не найдено");
     if (b->owner != u->owner) return fail("чужое здание");
     if (b->buildProgress > 0) return fail("здание ещё строится");
@@ -850,9 +840,7 @@ void updateRepair(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.repairBuildingId < 0) continue;
 
-        BuildingState* target = nullptr;
-        for (BuildingState& b : state.buildings)
-            if (b.id == u.repairBuildingId) target = &b;
+        BuildingState* target = state.findBuilding(u.repairBuildingId);
 
         const BuildingInfo* info =
             target ? content.rules.building(target->type) : nullptr;

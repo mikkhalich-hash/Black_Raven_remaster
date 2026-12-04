@@ -93,6 +93,47 @@ std::vector<int> selectGroup(int index, const br::SimState& sim) {
     return out;
 }
 
+int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
+                           const Camera& cam, const br::MapData& map, int side,
+                           int anchorId, float viewRight, float viewBottom,
+                           std::vector<int>& selection) {
+    int targetType = -1;
+    for (const br::UnitState& u : sim.units) {
+        if (u.id == anchorId && u.alive && u.owner == side) {
+            targetType = u.type;
+            break;
+        }
+    }
+    if (targetType < 0) return 0;
+
+    auto isWorker = [&](int type) {
+        const br::UnitSprite* sp = content.catalog.byId(type);
+        return sp && sp->role == "worker";
+    };
+    const bool anchorIsWorker = isWorker(targetType);
+
+    selection.clear();
+    selection.push_back(anchorId);
+
+    for (const br::UnitState& u : sim.units) {
+        if (selection.size() >= 12) break;
+        if (!u.alive || u.inside || u.owner != side || u.id == anchorId)
+            continue;
+        const bool sameKind = (u.type == targetType) ||
+                              (anchorIsWorker && isWorker(u.type));
+        if (!sameKind) continue;
+
+        const float sx =
+            cam.worldToScreenX(float(u.x) / float(br::kSubPixel), map);
+        const float sy =
+            cam.worldToScreenY(float(u.y) / float(br::kSubPixel), map);
+        if (sx >= 0.0f && sx <= viewRight && sy >= 0.0f && sy <= viewBottom) {
+            selection.push_back(u.id);
+        }
+    }
+    return int(selection.size());
+}
+
 int groupOfUnit(int id) {
     for (int g = 0; g < 10; ++g)
         for (int member : gApp.groups[std::size_t(g)])

@@ -76,10 +76,8 @@ def rot_ticks(view):
         cur = nxt
 
 
-def main():
-    doc = json.load(open(DATA, encoding="utf-8"))
-    units = doc["units"] if isinstance(doc, dict) else doc
-
+def apply_unit_params(units):
+    """Заполняет в списке юнитов дальность атаки, обзор, скан и параметры трупа."""
     for item in units:
         uid = int(item["id"])
         item["attack_range"] = ATTACK_RANGE.get(uid, DEFAULT_ATTACK_RANGE)
@@ -94,6 +92,13 @@ def main():
         # Труп оставляют все: у катапульты свой спрайт, у созданий — тоже.
         item["leaves_corpse"] = True
         item["corpse_rot_ticks"] = rot_ticks(view)
+
+
+def main():
+    doc = json.load(open(DATA, encoding="utf-8"))
+    units = doc["units"] if isinstance(doc, dict) else doc
+
+    apply_unit_params(units)
 
     with open(DATA, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, ensure_ascii=False, indent=1)

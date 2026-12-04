@@ -2,11 +2,17 @@
 #include "game/input_tests.h"
 
 #include <cstdio>
+#include <cstdlib>
+
+#include <SDL3/SDL.h>
 
 #include "core/sim.h"
 #include "core/units.h"
 #include "game/camera.h"
 #include "game/selection.h"
+#include "game/session.h"
+#include "ui/settings.h"
+#include "ui/ui_config.h"
 
 namespace br {
 
@@ -63,6 +69,253 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             check("рабочий сдвинулся",
                   u.x / kCellUnits != sx0 || u.y / kCellUnits != sy0);
         }
+
+    // 3. Двойной клик: выделяет всех рабочих на экране (включая с грузом),
+    // но не трогает воинов и юнитов за пределами экрана.
+    {
+        SimState dsim = initSim(content, simSeed);
+        dsim.units.clear();
+
+        UnitState w1;
+        w1.id = dsim.nextUnitId++;
+        w1.type = 0;   // обычный рабочий
+        w1.owner = side;
+        w1.x = 10 * kCellUnits + kCellUnits / 2;
+        w1.y = 10 * kCellUnits + kCellUnits / 2;
+        w1.hp = 50;
+        w1.alive = true;
+        dsim.units.push_back(w1);
+
+        UnitState w2 = w1;
+        w2.id = dsim.nextUnitId++;
+        w2.type = 1;   // рабочий с деревом (тоже role == "worker")
+        w2.x = 12 * kCellUnits + kCellUnits / 2;
+        dsim.units.push_back(w2);
+
+        UnitState warrior = w1;
+        warrior.id = dsim.nextUnitId++;
+        warrior.type = 4;   // мечник (не должен попасть в выборку)
+        warrior.x = 11 * kCellUnits + kCellUnits / 2;
+        dsim.units.push_back(warrior);
+
+        UnitState farWorker = w1;
+        farWorker.id = dsim.nextUnitId++;
+        farWorker.x = 55 * kCellUnits + kCellUnits / 2;   // за пределами экрана
+        farWorker.y = 55 * kCellUnits + kCellUnits / 2;
+        dsim.units.push_back(farWorker);
+
+        Camera dcam;
+        dcam.zoom = 4;
+        centerCameraOnPlayer(dcam, content.map, dsim, side);
+        clampCamera(dcam, content.map);
+
+        std::vector<int> sel;
+        const int picked = selectSameTypeOnScreen(
+            dsim, content, dcam, content.map, side, w1.id, 1000.0f, 650.0f,
+            sel);
+        check("двойной клик: выбраны оба видимых рабочих (включая с грузом)",
+              picked == 2 && sel.size() == 2 && sel[0] == w1.id &&
+                  sel[1] == w2.id);
+    }
+
+    // 4. Сквозной тест двойного клика через очередь событий SDL (clicks = 1 -> clicks = 2).
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        SDL_Window* win =
+            SDL_CreateWindow("input-test", kWidth, kHeight, SDL_WINDOW_HIDDEN);
+        SDL_Renderer* ren = win ? SDL_CreateRenderer(win, nullptr) : nullptr;
+        if (ren) {
+            SimState esim = initSim(content, simSeed);
+            esim.units.clear();
+
+            UnitState w1;
+            w1.id = esim.nextUnitId++;
+            w1.type = 0;
+            w1.owner = side;
+            w1.x = 10 * kCellUnits + kCellUnits / 2;
+            w1.y = 10 * kCellUnits + kCellUnits / 2;
+            w1.hp = 50;
+            w1.alive = true;
+            esim.units.push_back(w1);
+
+            UnitState w2 = w1;
+            w2.id = esim.nextUnitId++;
+            w2.type = 1;   // рабочий с деревом (тоже role == "worker")
+            w2.x = 13 * kCellUnits + kCellUnits / 2;
+            esim.units.push_back(w2);
+
+            UnitState warrior = w1;
+            warrior.id = esim.nextUnitId++;
+            warrior.type = 4;   // мечник (не должен попасть в выделение)
+            warrior.x = 11 * kCellUnits + kCellUnits / 2;
+            esim.units.push_back(warrior);
+
+            Camera ecam;
+            ecam.zoom = 4;
+            centerCameraOnPlayer(ecam, content.map, esim, side);
+            clampCamera(ecam, content.map);
+
+            FogState efog;
+            initFog(efog, content.map.width, content.map.height);
+            updateFog(efog, esim, content.rules, side);
+
+            br::TileAtlas tileAtlas;
+            br::UnitAtlas unitAtlas;
+            br::CorpseAtlas corpseAtlas;
+            br::EffectAtlas effectAtlas;
+            br::FontAtlas fontAtlas;
+            BuildPreview preview;
+            br::MusicPlayer music;
+            std::vector<std::string> tracks;
+            std::vector<br::MusicTrackInfo> catalogTracks;
+            int trackIdx = -1;
+            br::GameSettings settings;
+            LaunchOptions opts;
+            opts.noFog = true;
+
+            GameSession session(ren, tileAtlas, unitAtlas, corpseAtlas, false,
+                                effectAtlas, fontAtlas, false, esim, content,
+                                content.map, content.rules, content.catalog,
+                                ecam, efog, preview, music, tracks, trackIdx,
+                                catalogTracks, side, side == 0 ? 1 : 0,
+                                settings, opts);
+
+            const float sx = ecam.worldToScreenX(
+                float(w1.x) / float(kSubPixel), content.map);
+            const float sy = ecam.worldToScreenY(
+                float(w1.y) / float(kSubPixel), content.map);
+
+            auto pushClick = [&](Uint8 clicks) {
+                SDL_Event down{};
+                down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                down.button.button = SDL_BUTTON_LEFT;
+                down.button.clicks = clicks;
+                down.button.x = sx;
+                down.button.y = sy;
+                SDL_PushEvent(&down);
+
+                SDL_Event up{};
+                up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                up.button.button = SDL_BUTTON_LEFT;
+                up.button.clicks = clicks;
+                up.button.x = sx;
+                up.button.y = sy;
+                SDL_PushEvent(&up);
+            };
+
+            gApp = AppState{};
+            bool running = true;
+
+            // Первый клик (clicks = 1): выделяется только w1.
+            pushClick(1);
+            SDL_Event ev;
+            while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+            check("SDL-событие: одиночный клик выделил 1 юнита",
+                  gApp.selection.size() == 1 && gApp.selection[0] == w1.id);
+
+            // Второй клик (clicks = 2): выделяются w1 и w2, рамка не залипла.
+            pushClick(2);
+            while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+            check("SDL-событие: двойной клик выделил обоих рабочих",
+                  gApp.selection.size() == 2 && gApp.selection[0] == w1.id &&
+                      gApp.selection[1] == w2.id && !gApp.boxActive);
+
+            // 5. Двойное нажатие клавиши группы '1': первое выбирает отряд,
+            // второе переносит камеру в центр отряда.
+            {
+                // Перемещаем w1 и w2 в (45, 45) и записываем их в группу 1 (индекс 0).
+                for (UnitState& u : esim.units) {
+                    if (u.id == w1.id) {
+                        u.x = 44 * kCellUnits + kCellUnits / 2;
+                        u.y = 45 * kCellUnits + kCellUnits / 2;
+                    } else if (u.id == w2.id) {
+                        u.x = 46 * kCellUnits + kCellUnits / 2;
+                        u.y = 45 * kCellUnits + kCellUnits / 2;
+                    }
+                }
+                assignGroup(0, esim, {w1.id, w2.id});
+                gApp.selection.clear();
+
+                // Уводим камеру в левый верхний угол (0, 0), далеко от отряда.
+                ecam.x = 0.0f;
+                ecam.y = 0.0f;
+
+                auto pushKey1 = [&]() {
+                    SDL_Event kd{};
+                    kd.type = SDL_EVENT_KEY_DOWN;
+                    kd.key.scancode = SDL_SCANCODE_1;
+                    kd.key.key = SDLK_1;
+                    kd.key.mod = SDL_KMOD_NONE;
+                    SDL_PushEvent(&kd);
+                };
+
+                // Первое нажатие: отряд выделен, камера ещё на месте.
+                pushKey1();
+                while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+                check("SDL-клавиша '1' (1-е нажатие): отряд выбран",
+                      gApp.selection.size() == 2 && ecam.x == 0.0f &&
+                          ecam.y == 0.0f);
+
+                // Второе нажатие сразу следом (< 350 мс): камера центрируется на (45, 45).
+                pushKey1();
+                while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+
+                const int camCenterX = int(
+                    ecam.screenToWorldX(float(kWidth) * 0.4f, content.map) /
+                    float(Tileset::kTileSide));
+                const int camCenterY = int(
+                    ecam.screenToWorldY(float(kHeight) * 0.45f, content.map) /
+                    float(Tileset::kTileSide));
+
+                check("SDL-клавиша '1' (2-е нажатие): камера перенесена к отряду",
+                      std::abs(camCenterX - 45) <= 3 &&
+                          std::abs(camCenterY - 45) <= 3);
+
+                // 6. HiDPI / масштабирование рендерера: логические координаты
+                // предпросмотра стройки совпадают с конвертацией событий мыши.
+                if (SDL_SetRenderLogicalPresentation(
+                        ren, kWidth, kHeight,
+                        SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
+                    int hutId = -1;
+                    for (const BuildingInfo& bi : content.rules.buildings)
+                        if (bi.key == "hut") hutId = bi.id;
+                    if (hutId >= 0) {
+                        preview.type = hutId;
+                        preview.size = 2;
+                        // Клик ЛКМ в точку (400, 300) окна.
+                        SDL_Event click{};
+                        click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                        click.button.button = SDL_BUTTON_LEFT;
+                        click.button.x = 400.0f;
+                        click.button.y = 300.0f;
+
+                        SDL_Event converted = click;
+                        SDL_ConvertEventToRenderCoordinates(ren, &converted);
+                        int evCx = 0;
+                        int evCy = 0;
+                        screenToCell(converted.button.x, converted.button.y,
+                                     ecam, content.map, evCx, evCy);
+
+                        float rx = 0.0f;
+                        float ry = 0.0f;
+                        SDL_RenderCoordinatesFromWindow(
+                            ren, click.button.x, click.button.y, &rx, &ry);
+                        int renCx = 0;
+                        int renCy = 0;
+                        screenToCell(rx, ry, ecam, content.map, renCx, renCy);
+
+                        check("HiDPI: координаты рендера и события совпали",
+                              evCx == renCx && evCy == renCy);
+                        preview = BuildPreview{};
+                    }
+                    SDL_SetRenderLogicalPresentation(
+                        ren, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+                }
+            }
+        }
+        if (ren) SDL_DestroyRenderer(ren);
+        if (win) SDL_DestroyWindow(win);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    }
 
     std::printf("итог: %s\n", fails == 0 ? "ввод и движение работают"
                                          : "ЕСТЬ ОШИБКИ");

@@ -50,14 +50,14 @@ void applyFelledTrees(br::SimState& sim, br::Content& content) {
     };
 
     // Верх/середина/низ леса определяются соседями по вертикали:
-    // 63 — макушка (сверху нет леса), 62 — середина, 61 — низ (снизу нет леса).
+    // 61 — макушка (сверху нет леса), 62 — середина, 63 — низ (снизу нет леса).
     auto refreshTreeEdge = [&](int x, int y) {
         if (!isTreeTile(x, y)) return;
         const bool up = isTreeTile(x, y - 1);
         const bool down = isTreeTile(x, y + 1);
-        std::uint8_t nextTile = 63;
+        std::uint8_t nextTile = 61;
         if (up && down) nextTile = 62;
-        else if (up && !down) nextTile = 61;
+        else if (up && !down) nextTile = 63;
         content.map.tiles[std::size_t(y) * w + x] = nextTile;
     };
 
@@ -203,19 +203,15 @@ void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
                         const br::MapData& map, int cx, int cy, int size,
                         bool ok) {
     const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
-    const float worldW = float(map.width) * scale;
-    const float worldH = float(map.height) * scale;
-    const float offX = worldW < kWidth ? (kWidth - worldW) / 2.0f : 0.0f;
-    const float offY = worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
     const int half = size >= 2 ? 1 : 0;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     for (int dy = -half; dy <= half; ++dy)
         for (int dx = -half; dx <= half; ++dx) {
             if (size == 2 && (dx > 0 || dy > 0)) continue;
-            const int x = cx + dx;
-            const int y = cy + dy;
-            const SDL_FRect cell{float(x) * scale - cam.x + offX,
-                                 float(y) * scale - cam.y + offY, scale, scale};
+            const float wx = float((cx + dx) * br::Tileset::kTileSide);
+            const float wy = float((cy + dy) * br::Tileset::kTileSide);
+            const SDL_FRect cell{cam.worldToScreenX(wx, map),
+                                 cam.worldToScreenY(wy, map), scale, scale};
             if (ok) {
                 SDL_SetRenderDrawColor(ren, 80, 220, 110, 110);
                 SDL_RenderFillRect(ren, &cell);
@@ -234,6 +230,58 @@ void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
+void drawTargetOutline(SDL_Renderer* ren, const Camera& cam,
+                       const br::MapData& map, int cx, int cy, int size,
+                       bool hostile) {
+    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+
+    // Для 1x1 — сама клетка (cx, cy); для 2x2 и 3x3 верхний левый угол — (cx-1, cy-1).
+    const int x0 = (size >= 2) ? (cx - 1) : cx;
+    const int y0 = (size >= 2) ? (cy - 1) : cy;
+    const float bw = float(size) * scale;
+    const float bh = float(size) * scale;
+
+    const SDL_FRect box{cam.worldToScreenX(float(x0 * br::Tileset::kTileSide), map),
+                        cam.worldToScreenY(float(y0 * br::Tileset::kTileSide), map), bw, bh};
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    if (hostile) {
+        SDL_SetRenderDrawColor(ren, 230, 60, 60, 45);
+        SDL_RenderFillRect(ren, &box);
+        SDL_SetRenderDrawColor(ren, 255, 95, 95, 255);
+    } else {
+        SDL_SetRenderDrawColor(ren, 80, 230, 110, 45);
+        SDL_RenderFillRect(ren, &box);
+        SDL_SetRenderDrawColor(ren, 130, 255, 150, 255);
+    }
+
+    // Единый внешний и внутренний контур (толщина 2 пикселя).
+    SDL_RenderRect(ren, &box);
+    const SDL_FRect inner{box.x + 1.0f, box.y + 1.0f, box.w - 2.0f,
+                          box.h - 2.0f};
+    SDL_RenderRect(ren, &inner);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
+void drawHoverOutline(SDL_Renderer* ren, const Camera& cam,
+                      const br::MapData& map, int cx, int cy, int size,
+                      SDL_Color color) {
+    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+
+    const int x0 = (size >= 2) ? (cx - 1) : cx;
+    const int y0 = (size >= 2) ? (cy - 1) : cy;
+    const float bw = float(size) * scale;
+    const float bh = float(size) * scale;
+
+    const SDL_FRect box{cam.worldToScreenX(float(x0 * br::Tileset::kTileSide), map),
+                        cam.worldToScreenY(float(y0 * br::Tileset::kTileSide), map), bw, bh};
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, color.a);
+    SDL_RenderRect(ren, &box);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
 // Рисует предпросмотр стройки: полупрозрачные клетки будущего здания —
 // бледно-зелёные, где строить можно, и бледно-красные, где нельзя, плюс
 // рамку (сплошную или пунктирную).
@@ -244,10 +292,6 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
                       const Camera& cam, const br::MapData& map) {
     if (preview.type < 0) return;
     const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
-    const float worldW = float(map.width) * scale;
-    const float worldH = float(map.height) * scale;
-    const float offX = worldW < kWidth ? (kWidth - worldW) / 2.0f : 0.0f;
-    const float offY = worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
 
     const int half = preview.size / 2;
     for (int dy = -half; dy <= half; ++dy)
@@ -257,8 +301,8 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
             const int cx = preview.cx + dx;
             const int cy = preview.cy + dy;
             if (cx < 0 || cy < 0 || cx >= map.width || cy >= map.height) continue;
-            const float px = float(cx) * scale - cam.x + offX;
-            const float py = float(cy) * scale - cam.y + offY;
+            const float px = cam.worldToScreenX(float(cx * br::Tileset::kTileSide), map);
+            const float py = cam.worldToScreenY(float(cy * br::Tileset::kTileSide), map);
             SDL_FRect cell{px, py, scale, scale};
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
             if (preview.ok)
@@ -269,8 +313,8 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
         }
 
-    const float bx = float(preview.cx - 1) * scale - cam.x + offX;
-    const float by = float(preview.cy - 1) * scale - cam.y + offY;
+    const float bx = cam.worldToScreenX(float((preview.cx - 1) * br::Tileset::kTileSide), map);
+    const float by = cam.worldToScreenY(float((preview.cy - 1) * br::Tileset::kTileSide), map);
     const float bw = (preview.size == 2 ? 2.0f : 3.0f) * scale;
     const SDL_FRect box{bx, by, bw, bw};
     if (preview.ok) {
@@ -305,7 +349,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::BuildingFrames& buildingFrames,
                br::FontAtlas* hudFont, br::EffectAtlas* effectAtlas,
                const br::EffectsData* effects,
-               const std::vector<int>* unitGroups) {
+               const std::vector<int>* unitGroups,
+               int selectedBuilding) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
@@ -342,47 +387,111 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         }
     }
 
-    // Слой 2: объекты — здания и юниты вместе, снизу вверх по нижней
-    // границе. Так юнит, стоящий ниже здания, перекрывает его низ, а
-    // стоящий выше — уходит за него.
-    items.clear();
-    items.reserve(blocks.size() + sim.units.size());
-    for (std::size_t i = 0; i < blocks.size(); ++i)
-        items.push_back({float(blocks[i].cy + 1) * scale, 0, i});
-    for (std::size_t i = 0; i < sim.units.size(); ++i) {
-        // Мёртвых тоже рисуем: труп лежит 60 тиков, иначе юнит исчезает
-        // мгновенно и кажется, что он «ушёл под землю».
-        // Нижняя граница — центр юнита в пикселях мира.
-        float bottom = float(sim.units[i].y) / float(br::kSubPixel) *
-                       float(cam.zoom);
+    // Слой 2: сначала здания, затем юниты (отсортированные по Y),
+    // чтобы юниты всегда выводились поверх крыш зданий (у 3x3 конёк
+    // выступает на 4 px вверх за пределы блока).
+    const br::View view{cam.x, cam.y, cam.zoom, offX, offY};
+    for (const br::BuildingBlock& b : blocks) {
+        br::drawBuilding(ren, map, atlas, buildingFrames, b, view, waterPhase);
+    }
 
-        // Юнит внутри блока здания должен быть виден: иначе дом рисуется
-        // после него и закрывает. Сдвигаем такой юнит в конец очереди.
-        for (const br::BuildingBlock& b : blocks) {
-            const int ux = sim.units[i].x / br::kCellUnits;
-            const int uy = sim.units[i].y / br::kCellUnits;
-            const int hi = (b.size == 3) ? 1 : 0;
-            if (ux >= b.cx - 1 && ux <= b.cx + hi &&
-                uy >= b.cy - 1 && uy <= b.cy + hi) {
-                bottom += 100000.0f;
-                break;
+    // Выделенное здание: золотистая рамка вокруг блока и полоска прочности.
+    if (selectedBuilding >= 0) {
+        for (const br::BuildingState& b : sim.buildings) {
+            if (!b.alive || b.id != selectedBuilding) continue;
+            if (fog && fogEnabled && !br::fogSeen(*fog, b.cx, b.cy)) break;
+
+            const float bx = float(b.cx - 1) * scale - cam.x + offX;
+            const float by = float(b.cy - 1) * scale - cam.y + offY;
+            const float bw = (b.size == 2 ? 2.0f : 3.0f) * scale;
+            const float bh = bw;
+
+            if (bx + bw >= 0 && by + bh >= 0 && bx <= kWidth && by <= kHeight) {
+                const SDL_FRect mark{bx - 1.0f, by - 1.0f, bw + 2.0f, bh + 2.0f};
+                SDL_SetRenderDrawColor(ren, 255, 230, 60, 255);
+                SDL_RenderRect(ren, &mark);
+                const SDL_FRect inner{bx, by, bw, bh};
+                SDL_RenderRect(ren, &inner);
+
+                const br::BuildingInfo* bi = rules.building(b.type);
+                const int maxHp = (bi && bi->health > 0) ? bi->health : 0;
+                const float barW = bw * 0.9f;
+                const float barX = bx + bw * 0.05f;
+                float curBarY = by - 7.0f;
+
+                // Полоска прогресса стройки или найма (если активны) — прямо над рамкой.
+                float progRatio = -1.0f;
+                SDL_Color progColor{80, 190, 255, 255};
+                if (b.buildProgress > 0) {
+                    const int totalBuild =
+                        (bi && bi->buildTicks > 0) ? bi->buildTicks : 100;
+                    progRatio = std::clamp(
+                        1.0f - float(b.buildProgress) / float(totalBuild),
+                        0.0f, 1.0f);
+                    progColor = SDL_Color{240, 180, 50, 255};
+                } else if (b.produceType >= 0) {
+                    const br::UnitStats* ust = rules.unit(b.produceType);
+                    const int totalHire =
+                        (ust && ust->hireTicks > 0) ? ust->hireTicks : 100;
+                    progRatio = std::clamp(
+                        1.0f - float(b.produceTicksLeft) / float(totalHire),
+                        0.0f, 1.0f);
+                    progColor = SDL_Color{80, 190, 255, 255};
+                }
+
+                if (progRatio >= 0.0f) {
+                    const SDL_FRect pBack{barX, curBarY, barW, 4.0f};
+                    SDL_SetRenderDrawColor(ren, 20, 20, 20, 230);
+                    SDL_RenderFillRect(ren, &pBack);
+
+                    float pFillW = barW * progRatio;
+                    if (pFillW < 1.0f && progRatio > 0.0f) pFillW = 1.0f;
+                    const SDL_FRect pFill{barX, curBarY, pFillW, 4.0f};
+                    SDL_SetRenderDrawColor(ren, progColor.r, progColor.g,
+                                           progColor.b, 255);
+                    SDL_RenderFillRect(ren, &pFill);
+                    curBarY -= 6.0f;
+                }
+
+                if (maxHp > 0) {
+                    const float ratio =
+                        std::clamp(float(b.hp) / float(maxHp), 0.0f, 1.0f);
+                    const SDL_FRect back{barX, curBarY, barW, 5.0f};
+                    SDL_SetRenderDrawColor(ren, 20, 20, 20, 230);
+                    SDL_RenderFillRect(ren, &back);
+
+                    float fillW = barW * ratio;
+                    if (fillW < 1.0f && b.hp > 0) fillW = 1.0f;
+                    const SDL_FRect fill{barX, curBarY, fillW, 5.0f};
+                    Uint8 r = 60, g = 200, bl = 60;
+                    if (ratio < 0.35f) {
+                        r = 220;
+                        g = 60;
+                        bl = 60;
+                    } else if (ratio < 0.7f) {
+                        r = 230;
+                        g = 200;
+                        bl = 40;
+                    }
+                    SDL_SetRenderDrawColor(ren, r, g, bl, 255);
+                    SDL_RenderFillRect(ren, &fill);
+                }
             }
+            break;
         }
+    }
+
+    items.clear();
+    items.reserve(sim.units.size());
+    for (std::size_t i = 0; i < sim.units.size(); ++i) {
+        const float bottom = float(sim.units[i].y) / float(br::kSubPixel) *
+                             float(cam.zoom);
         items.push_back({bottom, 1, i});
     }
     std::sort(items.begin(), items.end(),
-              [](const Item& a, const Item& b) {
-                  if (a.bottom != b.bottom) return a.bottom < b.bottom;
-                  return a.kind < b.kind;   // при равенстве здание ниже юнита
-              });
+              [](const Item& a, const Item& b) { return a.bottom < b.bottom; });
 
-    const br::View view{cam.x, cam.y, cam.zoom, offX, offY};
     for (const Item& it : items) {
-        if (it.kind == 0) {
-            br::drawBuilding(ren, map, atlas, buildingFrames, blocks[it.index],
-                             view, waterPhase);
-            continue;
-        }
         const br::UnitState& u = sim.units[it.index];
         // Враг в неразведанной/невидимой клетке не рисуется.
         if (fog && fogEnabled && u.alive && u.owner != sim.playerSide &&
@@ -641,15 +750,17 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
     // Ключ --no-fog отключает слой для отладки.
     if (fog && fogEnabled) {
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-        for (int cy = 0; cy < map.height; ++cy) {
-            for (int cx = 0; cx < map.width; ++cx) {
-                if (br::fogVisible(*fog, cx, cy)) continue;
-                const SDL_FRect cell{cx * scale - cam.x + offX,
-                                     cy * scale - cam.y + offY, scale, scale};
+        const float subScale = scale / float(br::kFogSubDiv);
+        for (int sy = 0; sy < fog->subHeight; ++sy) {
+            for (int sx = 0; sx < fog->subWidth; ++sx) {
+                if (br::fogSubVisible(*fog, sx, sy)) continue;
+                const SDL_FRect cell{float(sx) * subScale - cam.x + offX,
+                                     float(sy) * subScale - cam.y + offY,
+                                     subScale, subScale};
                 if (cell.x + cell.w < 0 || cell.y + cell.h < 0 ||
                     cell.x > kWidth || cell.y > kHeight)
                     continue;
-                const bool remember = br::fogSeen(*fog, cx, cy);
+                const bool remember = br::fogSubSeen(*fog, sx, sy);
                 SDL_SetRenderDrawColor(ren, 0, 0, 0, remember ? 130 : 255);
                 SDL_RenderFillRect(ren, &cell);
             }

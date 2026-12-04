@@ -22,10 +22,15 @@
 
 namespace br {
 
+// Делитель клетки для тумана: 2x2 подклетки (8x8 px) на один тайл (16x16 px).
+constexpr int kFogSubDiv = 2;
+
 // Состояние видимости карты.
 struct FogState {
     int width = 0;                      // ширина карты в клетках
     int height = 0;                     // высота
+    int subWidth = 0;                   // ширина сетки тумана (width * kFogSubDiv)
+    int subHeight = 0;                  // высота сетки тумана (height * kFogSubDiv)
     std::vector<std::uint8_t> visible;  // 1 — видно прямо сейчас
     std::vector<std::uint8_t> seen;     // 1 — видели хотя бы раз
 };
@@ -45,17 +50,21 @@ void initFog(FogState& fog, int width, int height);
 // Вход: fog; state — симуляция; rules; side — чья сторона.
 void updateFog(FogState& fog, const SimState& state, const Rules& rules, int side);
 
-// Видно ли клетку прямо сейчас.
+// Видно ли клетку карты прямо сейчас (хотя бы одна из 4 подклеток).
 //
 // Вход: fog; x, y — клетка.
 // Выход: true, если клетка в поле зрения своих юнитов; вне карты — false.
 bool fogVisible(const FogState& fog, int x, int y);
 
-// Видели ли клетку хотя бы раз.
+// Видели ли клетку карты хотя бы раз (хотя бы одна из 4 подклеток).
 //
 // Вход: fog; x, y — клетка.
 // Выход: true, если клетка уже открыта; вне карты — false.
 bool fogSeen(const FogState& fog, int x, int y);
+
+// Видимость и разведанность конкретной подклетки (sx: 0..subWidth-1, sy: 0..subHeight-1).
+bool fogSubVisible(const FogState& fog, int sx, int sy);
+bool fogSubSeen(const FogState& fog, int sx, int sy);
 
 // Раскрывает область (дальнее/чёрное зрение): помечает «видно» и «видели».
 //

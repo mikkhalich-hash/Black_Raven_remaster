@@ -104,10 +104,7 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
 
     // От заклинания в половине случаев убегают (WLIH.A80, IMPACT: RRCA).
     if (bySpell && randomBelow(state, 2) == 0) {
-        UnitState* attacker = nullptr;
-        for (UnitState& a : state.units)
-            if (a.id == byId) attacker = &a;
-        if (attacker) {
+        if (const UnitState* attacker = state.findUnit(byId)) {
             // Бежим в сторону от обидчика на 4 клетки.
             const int ax = attacker->x / kCellUnits;
             const int ay = attacker->y / kCellUnits;
@@ -234,17 +231,12 @@ void damageArea(SimState& state, int owner, int cx, int cy, int force,
 //
 // Вход: state; unitId — юнит.
 void cancelRaise(SimState& state, int unitId) {
-    for (UnitState& u : state.units)
-        if (u.id == unitId) u.raiseTargetId = -1;
+    if (UnitState* u = state.findUnit(unitId)) u->raiseTargetId = -1;
 }
 
 bool orderRaise(SimState& state, int casterId, int corpseId) {
-    UnitState* caster = nullptr;
-    UnitState* corpse = nullptr;
-    for (UnitState& u : state.units) {
-        if (u.id == casterId) caster = &u;
-        if (u.id == corpseId) corpse = &u;
-    }
+    UnitState* caster = state.findUnit(casterId);
+    UnitState* corpse = state.findUnit(corpseId);
     if (!caster || !corpse) return false;
     if (!caster->alive || corpse->alive) return false;
     if (corpse->corpseView < 0 || corpse->corpseView >= 8) return false;
@@ -277,8 +269,9 @@ int effectiveForce(const SimState& state, const Content& content,
     if (!st) return 0;
     const SideResearch& rs = state.research[u.owner & 1];
     const TechStep blade = techLevelFor(content.tech, "blade", rs.blade);
-    if (u.type == 4 || u.type == 13) return blade.warriorForce;
-    if (u.type == 8 || u.type == 17) return blade.horsemanForce;
+    const std::string role = unitRole(content, u.type);
+    if (role == "warrior") return blade.warriorForce;
+    if (role == "cavalry") return blade.horsemanForce;
     return st->attack;
 }
 
@@ -292,7 +285,7 @@ int effectiveShot(const SimState& state, const Content& content,
     // Штатный огонь варлока — 2 (BFORCE[4]); в данных shot_damage не задан.
     if (u.type == 15) return 2;
     const SideResearch& rs = state.research[u.owner & 1];
-    if (u.type == 3 || u.type == 12) {
+    if (unitRole(content, u.type) == "archer") {
         const TechStep arc = techLevelFor(content.tech, "archer", rs.archer);
         return arc.shotDamage;
     }
@@ -306,9 +299,10 @@ int effectiveDefense(const SimState& state, const Content& content,
     const UnitStats* st = content.rules.unit(u.type);
     if (!st) return 0;
     const SideResearch& rs = state.research[u.owner & 1];
-    // DEFENC[3/4/8/12/13/17] — все, кого усиливает cSHILD.
-    const bool shielded = (u.type == 3 || u.type == 4 || u.type == 8 ||
-                           u.type == 12 || u.type == 13 || u.type == 17);
+    // DEFENC: все, кого усиливает cSHILD.
+    const std::string role = unitRole(content, u.type);
+    const bool shielded =
+        (role == "archer" || role == "warrior" || role == "cavalry");
     if (!shielded) return st->defense;
     const TechStep sh = techLevelFor(content.tech, "shield", rs.shield);
     return sh.defense > st->defense ? sh.defense : st->defense;
@@ -326,7 +320,7 @@ int effectiveDefense(const SimState& state, const Content& content,
 int effectiveSpeed(const SimState& state, const Content& content,
                    const UnitState& u) {
     const int base = unitSpeedPixels(content, u.type);
-    const bool rider = (u.type == 8 || u.type == 17);   // всадник, грюнвер
+    const bool rider = (unitRole(content, u.type) == "cavalry");
     if (!rider) return base;
 
     const SideResearch& rs = state.research[u.owner & 1];
@@ -341,12 +335,8 @@ int effectiveSpeed(const SimState& state, const Content& content,
 }
 
 bool orderAttack(SimState& state, int attackerId, int targetId, bool force) {
-    UnitState* attacker = nullptr;
-    UnitState* target = nullptr;
-    for (UnitState& u : state.units) {
-        if (u.id == attackerId) attacker = &u;
-        if (u.id == targetId) target = &u;
-    }
+    UnitState* attacker = state.findUnit(attackerId);
+    UnitState* target = state.findUnit(targetId);
     if (!attacker || !target) return false;
     if (!attacker->alive || !target->alive) return false;
     if (attacker->id == target->id) return false;
@@ -367,12 +357,8 @@ bool orderAttack(SimState& state, int attackerId, int targetId, bool force) {
 
 // Приказ атаковать здание. Описание — в sim.h.
 bool orderAttackBuilding(SimState& state, int attackerId, int buildingId) {
-    UnitState* attacker = nullptr;
-    BuildingState* target = nullptr;
-    for (UnitState& u : state.units)
-        if (u.id == attackerId) attacker = &u;
-    for (BuildingState& b : state.buildings)
-        if (b.id == buildingId) target = &b;
+    UnitState* attacker = state.findUnit(attackerId);
+    BuildingState* target = state.findBuilding(buildingId);
     if (!attacker || !target) return false;
     if (!attacker->alive || !target->alive) return false;
     // Шахту нельзя разрушить; свои здания атаковать разрешено (как в оригинале).
@@ -421,9 +407,7 @@ void spawnBuildingExplosion(SimState& state, const Content& content,
 void updateBuildingAttacks(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.targetBuildingId < 0) continue;
-        BuildingState* target = nullptr;
-        for (BuildingState& b : state.buildings)
-            if (b.id == u.targetBuildingId) target = &b;
+        BuildingState* target = state.findBuilding(u.targetBuildingId);
         if (!target || !target->alive) {
             u.targetBuildingId = -1;
             u.attackPhase = 0;
@@ -445,7 +429,7 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
         const int dist = std::max(dx, dy);
 
         // Катапульта не бьёт в мёртвой зоне 0..2.
-        if ((u.type == 7 || u.type == 16) && dist <= 2) {
+        if (isSiegeUnit(content, u.type) && dist <= 2) {
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
             if (u.owner != state.playerSide && u.action != UnitAction::Move) {
@@ -606,9 +590,7 @@ void updateRaise(SimState& state, const Content& content) {
             continue;
         }
 
-        UnitState* corpse = nullptr;
-        for (UnitState& c : state.units)
-            if (c.id == u.raiseTargetId) corpse = &c;
+        UnitState* corpse = state.findUnit(u.raiseTargetId);
         if (!corpse || corpse->alive || corpse->corpseView < 0 ||
             corpse->corpseView >= 8) {
             u.action = UnitAction::Idle;
@@ -690,11 +672,9 @@ bool orderAttackArea(SimState& state, const Content& content, int attackerId,
     if (cx < 0 || cy < 0 || cx >= content.map.width ||
         cy >= content.map.height)
         return false;
-    UnitState* attacker = nullptr;
-    for (UnitState& u : state.units)
-        if (u.id == attackerId) attacker = &u;
+    UnitState* attacker = state.findUnit(attackerId);
     if (!attacker || !attacker->alive) return false;
-    if (attacker->type != 7 && attacker->type != 16) return false;
+    if (!isSiegeUnit(content, attacker->type)) return false;
 
     if (attacker->harvestX >= 0) cancelHarvest(state, attackerId);
     attacker->raiseTargetId = -1;
@@ -725,7 +705,7 @@ void strikeArea(SimState& state, const Content& content, int owner, int cx,
 void updateAreaAttacks(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.attackCellX < 0 || u.attackCellY < 0) continue;
-        if (u.type != 7 && u.type != 16) {
+        if (!isSiegeUnit(content, u.type)) {
             u.attackCellX = -1;
             u.attackCellY = -1;
             continue;
@@ -906,9 +886,7 @@ void updateCombat(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.targetId < 0) continue;
 
-        UnitState* target = nullptr;
-        for (UnitState& t : state.units)
-            if (t.id == u.targetId) target = &t;
+        UnitState* target = state.findUnit(u.targetId);
         if (!target || !target->alive) {
             u.targetId = -1;
             if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
@@ -920,13 +898,13 @@ void updateCombat(SimState& state, const Content& content) {
         int range = attackRangeCells(content, u.type);
         // KATrng (Глава 08 §7): на высокой сложности дальность катапульты ИИ = 6.
         if (u.owner != state.playerSide && state.aiDifficult &&
-            (u.type == 7 || u.type == 16) && range > 6) {
+            isSiegeUnit(content, u.type) && range > 6) {
             range = 6;
         }
         const int dist = cellChebyshev(u, *target);
 
         // Катапульта (7, 16): мёртвая зона 0..2 клетки.
-        if ((u.type == 7 || u.type == 16) && dist <= 2) {
+        if (isSiegeUnit(content, u.type) && dist <= 2) {
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
             if (u.owner != state.playerSide && u.action != UnitAction::Move) {
@@ -988,8 +966,7 @@ void updateCombat(SimState& state, const Content& content) {
 
             // Маги (священник, волшебник, некромант, варлок) тратят 3 маны
             // за каждый обычный выстрел.
-            const bool isMagicShot =
-                (u.type == 5 || u.type == 6 || u.type == 14 || u.type == 15);
+            const bool isMagicShot = isMageUnit(content, u.type);
             if (isMagicShot) {
                 if (u.mana < 3) {
                     u.attackPhase = 0;
@@ -1170,13 +1147,11 @@ void updateEffects(SimState& state, const Content& content) {
 
         // Самонаведение: пока цель жива и не спряталась, летим к ней.
         if (e.impactUnit && e.targetUnitId >= 0) {
-            for (const UnitState& t : state.units) {
-                if (t.id != e.targetUnitId) continue;
-                if (t.alive && !t.inside) {
-                    e.x1 = t.x;
-                    e.y1 = t.y;
+            if (const UnitState* t = state.findUnit(e.targetUnitId)) {
+                if (t->alive && !t->inside) {
+                    e.x1 = t->x;
+                    e.y1 = t->y;
                 }
-                break;
             }
         }
         // Взрыв здания: 10 шагов анимации на 3 кадра.
@@ -1202,32 +1177,30 @@ void updateEffects(SimState& state, const Content& content) {
             }
             // Одиночный снаряд: урон в момент прилёта.
             if (e.impactUnit && e.targetUnitId >= 0) {
-                for (UnitState& t : state.units) {
-                    if (t.id != e.targetUnitId) continue;
-                    if (t.alive && !t.inside) {
-                        hitUnit(state, t, e.impactForce, e.impactBy,
+                if (UnitState* t = state.findUnit(e.targetUnitId)) {
+                    if (t->alive && !t->inside) {
+                        hitUnit(state, *t, e.impactForce, e.impactBy,
                                 e.impactSpell);
                         if (e.impactSound >= 0)
                             state.soundEvents.push_back(e.impactSound);
                     }
-                    break;
                 }
             }
             // Ядро катапульты: урон по зданию только по прилёте.
             if (e.impactBuilding) {
-                for (BuildingState& b : state.buildings) {
-                    if (b.id != e.impactBuildingId || !b.alive) continue;
-                    b.hp -= e.impactBuildingDamage;
-                    if (b.hp <= 0) {
-                        b.hp = 0;
-                        b.alive = false;
-                        state.razedBuildings.push_back(b);
-                        spawnBuildingExplosion(state, content, b);
+                if (BuildingState* b = state.findBuilding(e.impactBuildingId);
+                    b && b->alive) {
+                    b->hp -= e.impactBuildingDamage;
+                    if (b->hp <= 0) {
+                        b->hp = 0;
+                        b->alive = false;
+                        state.razedBuildings.push_back(*b);
+                        spawnBuildingExplosion(state, content, *b);
                         state.events.push_back("здание " +
-                                               std::to_string(b.id) +
+                                               std::to_string(b->id) +
                                                " разрушено");
                         for (UnitState& other : state.units)
-                            if (other.targetBuildingId == b.id) {
+                            if (other.targetBuildingId == b->id) {
                                 other.targetBuildingId = -1;
                                 if (other.action == UnitAction::Attack)
                                     other.action = UnitAction::Idle;
@@ -1235,7 +1208,6 @@ void updateEffects(SimState& state, const Content& content) {
                                 other.attackTicksLeft = 0;
                             }
                     }
-                    break;
                 }
                 state.soundEvents.push_back(2);
             }

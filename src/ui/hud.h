@@ -20,8 +20,10 @@
 #include <vector>
 
 #include "core/content.h"
+#include "core/fog.h"
 #include "core/rules.h"
 #include "core/sim.h"
+#include "game/keys.h"
 #include "render/atlas.h"
 #include "render/font.h"
 #include "game/state.h"
@@ -71,6 +73,7 @@ struct CmdButton {
     int queued = 0;         // для найма: сколько заказано (0..9)
     bool enabled = true;
     std::string name;
+    std::string disabledReason;
 };
 
 // Ждёт ли кнопка клика по карте: её режим приказа уже выбран.
@@ -101,16 +104,19 @@ void destroyHudTextures();
 // главного юнита (-1 — нет); playerSide.
 void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
              const std::vector<int>& selection, const br::UnitCatalog& catalog,
-             const br::Rules& rules, int groupIndex, int playerSide);
+             const br::Rules& rules, int groupIndex, int playerSide,
+             const std::string& hoverText = std::string());
 
 // Собирает кнопки команд для текущего выделения.
 //
-// Вход: sim; content; selection; selectedBuilding; side — сторона игрока.
+// Вход: sim; content; selection; selectedBuilding; side — сторона игрока;
+// fog — текущий туман (nullptr — считать все источники разведанными).
 // Выход: до 6 кнопок в порядке показа.
 std::vector<CmdButton> buildCommands(const br::SimState& sim,
                                      const br::Content& content,
                                      const std::vector<int>& selection,
-                                     int selectedBuilding, int side);
+                                     int selectedBuilding, int side,
+                                     const br::FogState* fog = nullptr);
 
 // Рисует сетку кнопок поверх спрайта панели и возвращает их прямоугольники.
 //
@@ -135,12 +141,12 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
 //
 // Вход: ren; font; sim; selection; catalog; rules; units; selectedBuilding;
 // contentRef — данные (здания, правила); tileAtlasRef — атлас тайлов для
-// иконок кнопок; playerSide.
+// иконок кнопок; playerSide; fog — туман для блокировки неизвестных источников.
 void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             const std::vector<int>& selection, const br::UnitCatalog& catalog,
             const br::Rules& rules, br::UnitAtlas& units, int selectedBuilding,
             const br::Content* contentRef, br::TileAtlas* tileAtlasRef,
-            int playerSide);
+            int playerSide, const br::FogState* fog = nullptr);
 
 // Рисует баннер конца миссии (победа или поражение).
 //
@@ -161,4 +167,5 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::string& title);
 
 // Рисует оверлей справки по горячим клавишам (F1, без паузы симуляции).
-void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font);
+void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,
+                     const br::KeyConfig& keys);

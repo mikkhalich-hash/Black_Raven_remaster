@@ -14,7 +14,9 @@ namespace {
 
 // Клетка занята живым юнитом? ignore — кого не считать.
 const UnitState* unitAt(const SimState& state, int x, int y, int ignore) {
-    for (const UnitState& u : state.units) {
+    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+         idx = state.nextUnitInCell(idx)) {
+        const UnitState& u = state.units[std::size_t(idx)];
         if (!u.alive || u.id == ignore) continue;
         if (u.x / kCellUnits == x && u.y / kCellUnits == y) return &u;
     }
@@ -38,6 +40,7 @@ std::vector<int> formationCells(const SimState& state, int x, int y, int owner,
                                 const std::vector<int>* members) {
     std::vector<int> cells;
     if (count <= 0) return cells;
+    state.rebuildOccupancy();
 
     auto isMember = [&](int id) {
         if (!members) return false;

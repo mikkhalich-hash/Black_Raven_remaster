@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 
+#include "core/file_io.h"
 #include "core/sim.h"
 #include "data/savegame.h"
 
@@ -13,7 +14,7 @@ namespace br {
 namespace {
 
 std::string readFile(const std::string& path) {
-    std::FILE* f = std::fopen(path.c_str(), "rb");
+    std::FILE* f = openFileUtf8(path, "rb");
     if (!f) return {};
     std::string text;
     char buf[4096];
@@ -24,7 +25,7 @@ std::string readFile(const std::string& path) {
 }
 
 bool writeFile(const std::string& path, const std::string& text) {
-    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::FILE* f = openFileUtf8(path, "wb");
     if (!f) return false;
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);

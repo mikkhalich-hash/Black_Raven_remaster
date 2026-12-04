@@ -15,6 +15,7 @@
 
 import json
 import os
+import sys
 
 
 import os as _os
@@ -44,6 +45,11 @@ TICKS = [50, 60, 60, 70, 50, 60, 60, 70, 1, 1, 1, 50, 40, 50, 50, 50, 1, 80]
 
 
 def main():
+    if "--force" not in sys.argv:
+        raise SystemExit(
+            "УСТАРЕЛО: количество кадров трупов не совпадает с текущим "
+            "атласом; используйте gen_wmisc_sprites.py; запуск без "
+            "--force запрещён")
     views = []
     for i in range(18):
         nxt = NEXT[i]

@@ -87,6 +87,16 @@ void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
                         const br::MapData& map, int cx, int cy, int size,
                         bool ok);
 
+// Рисует единую двойную рамку-контур вокруг цели (юнита, клетки или здания 2x2/3x3).
+void drawTargetOutline(SDL_Renderer* ren, const Camera& cam,
+                       const br::MapData& map, int cx, int cy, int size,
+                       bool hostile);
+
+// Рисует тонкую рамку в 1 пиксель при обычном наведении курсора на юнита или здание.
+void drawHoverOutline(SDL_Renderer* ren, const Camera& cam,
+                      const br::MapData& map, int cx, int cy, int size,
+                      SDL_Color color);
+
 void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
                       const Camera& cam, const br::MapData& map);
 
@@ -108,4 +118,5 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::BuildingFrames& buildingFrames, br::FontAtlas* hudFont,
                br::EffectAtlas* effectAtlas = nullptr,
                const br::EffectsData* effects = nullptr,
-               const std::vector<int>* unitGroups = nullptr);
+               const std::vector<int>* unitGroups = nullptr,
+               int selectedBuilding = -1);

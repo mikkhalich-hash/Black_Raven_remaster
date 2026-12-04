@@ -102,38 +102,8 @@ def main():
     open(OUT, "w", encoding="utf-8").write("\n".join(lines))
     print(f"записано {OUT}: {len(data['ranges'])} диапазонов")
 
-    # --- terrain.json: проходимость ---
-    # Правило из WLIB1A.A80, setMAP: тайл 0 — граница, тайлы меньше
-    # go_Max (52) — свободны, остальные непроходимы.
-    GO_MAX = 52
-    passable_ranges = []
-    for r in data["ranges"]:
-        lo, hi = r["from"], r["to"]
-        if lo == 0:
-            passable_ranges.append({"from": 0, "to": 0, "passable": False,
-                                    "kind": r["kind"]})
-            if hi == 0:
-                continue
-            lo = 1
-        if lo < GO_MAX:
-            passable_ranges.append({"from": lo, "to": min(hi, GO_MAX - 1),
-                                    "passable": True, "kind": r["kind"]})
-        if hi >= GO_MAX:
-            passable_ranges.append({"from": max(lo, GO_MAX), "to": hi,
-                                    "passable": False, "kind": r["kind"]})
-
-    terrain = {
-        "version": 1,
-        "source": "WLIB1A.A80, setMAP; go_Max = 52",
-        "rule": "тайл 0 — граница; тайлы 1..51 проходимы; 52 и выше — нет",
-        "go_max": GO_MAX,
-        "cost": {"uniform": True,
-                 "note": "стоимость пути по типам в оригинале не найдена — все клетки равны"},
-        "ranges": passable_ranges,
-    }
-    with open(os.path.join(DATA, "terrain.json"), "w", encoding="utf-8") as fh:
-        json.dump(terrain, fh, ensure_ascii=False, indent=1)
-    print(f"записано terrain.json: {len(passable_ranges)} диапазонов проходимости")
+    # Полный terrain.json (с цветами ink/paper) генерируется в gen_terrain_json.py.
+    print("подсказка: для обновления terrain.json запустите gen_terrain_json.py")
 
 
 if __name__ == "__main__":

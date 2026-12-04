@@ -10,27 +10,24 @@ namespace br {
 
 namespace {
 
-bool inside(const FogState& fog, int x, int y) {
-    return x >= 0 && y >= 0 && x < fog.width && y < fog.height;
+bool insideSub(const FogState& fog, int sx, int sy) {
+    return sx >= 0 && sy >= 0 && sx < fog.subWidth && sy < fog.subHeight;
 }
 
-// Открывает область вокруг точки по маске оригинала (ONSEE):
-// круг со срезанными углами.
-void revealMask(FogState& fog, int cx, int cy, int radius) {
-    if (radius < 0) radius = 0;
-    for (int dy = -radius; dy <= radius; ++dy) {
-        for (int dx = -radius; dx <= radius; ++dx) {
-            if (radius >= 3 &&
-                std::abs(dx) + std::abs(dy) > 2 * radius - 2)
+// Открывает область вокруг точки в полуклетках (8x8 px) по круговой маске.
+void revealSubMask(FogState& fog, int scx, int scy, int cellRadius) {
+    if (cellRadius < 0) cellRadius = 0;
+    const int r = cellRadius * kFogSubDiv + (kFogSubDiv - 1);
+    const int r2 = r * r + r;
+    for (int dy = -r; dy <= r; ++dy) {
+        for (int dx = -r; dx <= r; ++dx) {
+            if (dx * dx + dy * dy > r2)
                 continue;
-            // Радиус 2 в оригинале — квадрат 5x5 без четырёх углов.
-            if (radius == 2 && std::abs(dx) == 2 && std::abs(dy) == 2)
-                continue;
-            const int x = cx + dx;
-            const int y = cy + dy;
-            if (!inside(fog, x, y)) continue;
-            const std::size_t i = std::size_t(y) * std::size_t(fog.width) +
-                                  std::size_t(x);
+            const int sx = scx + dx;
+            const int sy = scy + dy;
+            if (!insideSub(fog, sx, sy)) continue;
+            const std::size_t i = std::size_t(sy) * std::size_t(fog.subWidth) +
+                                  std::size_t(sx);
             fog.visible[i] = 1;
             fog.seen[i] = 1;
         }
@@ -38,13 +35,15 @@ void revealMask(FogState& fog, int cx, int cy, int radius) {
 }
 
 void revealBorder(FogState& fog) {
-    for (int y = 0; y < fog.height; ++y) {
-        for (int x = 0; x < fog.width; ++x) {
-            if (x != 0 && y != 0 && x != fog.width - 1 &&
-                y != fog.height - 1)
+    for (int sy = 0; sy < fog.subHeight; ++sy) {
+        for (int sx = 0; sx < fog.subWidth; ++sx) {
+            const int cx = sx / kFogSubDiv;
+            const int cy = sy / kFogSubDiv;
+            if (cx != 0 && cy != 0 && cx != fog.width - 1 &&
+                cy != fog.height - 1)
                 continue;
-            const std::size_t i = std::size_t(y) * std::size_t(fog.width) +
-                                  std::size_t(x);
+            const std::size_t i = std::size_t(sy) * std::size_t(fog.subWidth) +
+                                  std::size_t(sx);
             fog.visible[i] = 1;
             fog.seen[i] = 1;
         }
@@ -56,7 +55,9 @@ void revealBorder(FogState& fog) {
 void initFog(FogState& fog, int width, int height) {
     fog.width = width;
     fog.height = height;
-    const std::size_t count = std::size_t(width) * std::size_t(height);
+    fog.subWidth = width * kFogSubDiv;
+    fog.subHeight = height * kFogSubDiv;
+    const std::size_t count = std::size_t(fog.subWidth) * std::size_t(fog.subHeight);
     fog.visible.assign(count, 0);
     fog.seen.assign(count, 0);
     revealBorder(fog);
@@ -68,11 +69,12 @@ void updateFog(FogState& fog, const SimState& state, const Rules& rules,
     std::fill(fog.visible.begin(), fog.visible.end(), std::uint8_t(0));
     revealBorder(fog);
 
+    constexpr int kSubUnit = kCellUnits / kFogSubDiv;
     for (const UnitState& u : state.units) {
         if (!u.alive || u.owner != side || u.inside) continue;
         const UnitStats* st = rules.unit(u.type);
         const int radius = st ? st->vision : 2;
-        revealMask(fog, u.x / kCellUnits, u.y / kCellUnits, radius);
+        revealSubMask(fog, u.x / kSubUnit, u.y / kSubUnit, radius);
     }
 
     for (const BuildingState& b : state.buildings) {
@@ -80,25 +82,45 @@ void updateFog(FogState& fog, const SimState& state, const Rules& rules,
         if (b.buildProgress > 0) continue;
         const BuildingInfo* info = rules.building(b.type);
         const int radius = info ? info->vision : 3;
-        revealMask(fog, b.cx, b.cy, radius);
+        revealSubMask(fog, b.cx * kFogSubDiv + (kFogSubDiv / 2),
+                      b.cy * kFogSubDiv + (kFogSubDiv / 2), radius);
     }
 }
 
+bool fogSubVisible(const FogState& fog, int sx, int sy) {
+    if (!insideSub(fog, sx, sy)) return false;
+    return fog.visible[std::size_t(sy) * std::size_t(fog.subWidth) +
+                       std::size_t(sx)] != 0;
+}
+
+bool fogSubSeen(const FogState& fog, int sx, int sy) {
+    if (!insideSub(fog, sx, sy)) return false;
+    return fog.seen[std::size_t(sy) * std::size_t(fog.subWidth) +
+                    std::size_t(sx)] != 0;
+}
+
 bool fogVisible(const FogState& fog, int x, int y) {
-    if (!inside(fog, x, y)) return false;
-    return fog.visible[std::size_t(y) * std::size_t(fog.width) +
-                       std::size_t(x)] != 0;
+    if (x < 0 || y < 0 || x >= fog.width || y >= fog.height) return false;
+    for (int dy = 0; dy < kFogSubDiv; ++dy)
+        for (int dx = 0; dx < kFogSubDiv; ++dx)
+            if (fogSubVisible(fog, x * kFogSubDiv + dx, y * kFogSubDiv + dy))
+                return true;
+    return false;
 }
 
 bool fogSeen(const FogState& fog, int x, int y) {
-    if (!inside(fog, x, y)) return false;
-    return fog.seen[std::size_t(y) * std::size_t(fog.width) +
-                    std::size_t(x)] != 0;
+    if (x < 0 || y < 0 || x >= fog.width || y >= fog.height) return false;
+    for (int dy = 0; dy < kFogSubDiv; ++dy)
+        for (int dx = 0; dx < kFogSubDiv; ++dx)
+            if (fogSubSeen(fog, x * kFogSubDiv + dx, y * kFogSubDiv + dy))
+                return true;
+    return false;
 }
 
 void fogReveal(FogState& fog, int cx, int cy, int radius) {
     if (radius < 0) radius = 0;
-    revealMask(fog, cx, cy, radius);
+    revealSubMask(fog, cx * kFogSubDiv + (kFogSubDiv / 2),
+                  cy * kFogSubDiv + (kFogSubDiv / 2), radius);
 }
 
 }  // namespace br

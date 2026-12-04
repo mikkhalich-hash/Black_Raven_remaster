@@ -30,11 +30,16 @@ DATA = _repo("port", "assets", "data")
 OUT = os.path.join(DATA, "units_sprites.json")
 
 # Смещения блоков в листах (WMAPPER2.CPP, hshift)
+# Для типов 23..26 приведено в соответствие с gen_color_units.py (DAT):
+#   23 (гризольда) -> wgrizold.dat, offset 0, 16x16
+#   24 (костолом)  -> wscreat1.dat, offset 7168, 16x24
+#   25 (демон)     -> wscreat2.dat, offset 0, 16x24
+#   26 (стеногрыз) -> wscreat2.dat, offset 1440, 16x24
 HSHIFT = [
     0, 1536, 2560, 3584, 4608, 6144, 7680, 9216, 12672,      # люди
     0, 1536, 2560, 3584, 4608, 6144, 7680, 9216, 12672,      # кунги
-    0, 1536, 3072, 4608, 6144, 7168,                         # создания
-    0, 1440, 1440                                            # создания 2 (стеногрыз — запасной)
+    0, 1536, 3072, 4608, 6144, 0, 7168,                      # создания + гризольда + костолом
+    0, 1440                                                  # создания 2 (демон, стеногрыз)
 ]
 
 # Типы, у которых правая половина спрайтов не хранится, а получается
@@ -106,14 +111,15 @@ SHEETS = {
     "orc": {"file": "wsorc.dat", "size": 16128},
     "creat1": {"file": "wscreat1.dat", "size": 9760},
     "creat2": {"file": "wscreat2.dat", "size": 2880},
+    "grizold": {"file": "wgrizold.dat", "size": 1024},
 }
 
 # Размеры спрайта по типам: колонки байт и строки
 LAYOUT = [
     (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (3, 24), (3, 24),
     (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (3, 24), (3, 24),
-    (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (2, 16),
-    (2, 24), (2, 24),
+    (2, 16), (2, 16), (2, 16), (2, 16), (2, 16), (2, 16),
+    (2, 24), (2, 24), (2, 24),
 ]
 
 # Сколько направлений и шагов у типа (по формуле кадра)
@@ -127,6 +133,8 @@ def sheet_of(t):
         return "hum"
     if t <= 17:
         return "orc"
+    if t == 23:
+        return "grizold"
     if t <= 24:
         return "creat1"
     return "creat2"
@@ -143,6 +151,9 @@ def main():
         # Конец блока — следующее большее смещение в том же листе, иначе файл.
         offset = HSHIFT[t]
         end = SHEETS[sheet]["size"]
+        # В wscreat1.dat после 8608 лежат 8 кадров взрыва катапульты 24x24 (1152 байт).
+        if sheet == "creat1" and end > 8608:
+            end = 8608
         for other in range(27):
             if other == t or sheet_of(other) != sheet:
                 continue
@@ -205,6 +216,17 @@ def main():
                 for i, (h, d) in enumerate(HORSE_SPEED)
             ]
         units.append(unit)
+
+    # Сохраняем добавленные вручную типы (id >= 27), если файл уже существовал.
+    if os.path.exists(OUT):
+        try:
+            old_doc = json.load(open(OUT, encoding="utf-8"))
+            custom = [u for u in old_doc.get("units", []) if u.get("id", 0) >= 27]
+            if custom:
+                units.extend(custom)
+                print(f"  сохранены свои типы спрайтов: {len(custom)}")
+        except Exception:
+            pass
 
     doc = {
         "version": 1,

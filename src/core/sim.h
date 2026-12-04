@@ -370,6 +370,125 @@ struct SimState {
     int enemiesAtStart = 0;
 
     bool valid = false;                 // удалось ли собрать состояние
+
+    // Перестраивает пространственный индекс живых видимых юнитов по клеткам.
+    // Вызывается в начале stepSim и при необходимости вручную в тестах.
+    void rebuildOccupancy() const {
+        if (grid.width <= 0 || grid.height <= 0) {
+            cellHead_.clear();
+            unitNextInCell_.clear();
+            occupancyBuilt_ = true;
+            return;
+        }
+        const std::size_t totalCells =
+            std::size_t(grid.width) * std::size_t(grid.height);
+        cellHead_.assign(totalCells, -1);
+        unitNextInCell_.assign(units.size(), -1);
+        for (int i = int(units.size()) - 1; i >= 0; --i) {
+            const UnitState& u = units[std::size_t(i)];
+            if (!u.alive || u.inside) continue;
+            const int cx = u.x / kCellUnits;
+            const int cy = u.y / kCellUnits;
+            if (cx < 0 || cy < 0 || cx >= grid.width || cy >= grid.height)
+                continue;
+            const std::size_t cell =
+                std::size_t(cy) * std::size_t(grid.width) + std::size_t(cx);
+            unitNextInCell_[std::size_t(i)] = cellHead_[cell];
+            cellHead_[cell] = i;
+        }
+        occupancyBuilt_ = true;
+    }
+
+    // Возвращает индекс первого живого юнита в клетке (cx, cy) или -1.
+    // Дальше по цепочке можно идти через nextUnitInCell(idx).
+    int firstUnitAtCell(int cx, int cy) const {
+        if (cx < 0 || cy < 0 || cx >= grid.width || cy >= grid.height)
+            return -1;
+        const std::size_t totalCells =
+            std::size_t(grid.width) * std::size_t(grid.height);
+        if (!occupancyBuilt_ || unitNextInCell_.size() != units.size() ||
+            cellHead_.size() != totalCells)
+            rebuildOccupancy();
+        return cellHead_[std::size_t(cy) * std::size_t(grid.width) +
+                         std::size_t(cx)];
+    }
+
+    int nextUnitInCell(int unitIndex) const {
+        if (unitIndex < 0 || std::size_t(unitIndex) >= unitNextInCell_.size())
+            return -1;
+        return unitNextInCell_[std::size_t(unitIndex)];
+    }
+
+    UnitState* findUnit(int id) {
+        if (id < 0) return nullptr;
+        if (std::size_t(id) < unitIndexById_.size()) {
+            const int idx = unitIndexById_[std::size_t(id)];
+            if (idx >= 0 && std::size_t(idx) < units.size() &&
+                units[std::size_t(idx)].id == id)
+                return &units[std::size_t(idx)];
+        }
+        rebuildUnitIndex();
+        if (std::size_t(id) < unitIndexById_.size()) {
+            const int idx = unitIndexById_[std::size_t(id)];
+            if (idx >= 0 && std::size_t(idx) < units.size() &&
+                units[std::size_t(idx)].id == id)
+                return &units[std::size_t(idx)];
+        }
+        return nullptr;
+    }
+
+    const UnitState* findUnit(int id) const {
+        return const_cast<SimState*>(this)->findUnit(id);
+    }
+
+    BuildingState* findBuilding(int id) {
+        if (id < 0) return nullptr;
+        if (std::size_t(id) < buildingIndexById_.size()) {
+            const int idx = buildingIndexById_[std::size_t(id)];
+            if (idx >= 0 && std::size_t(idx) < buildings.size() &&
+                buildings[std::size_t(idx)].id == id)
+                return &buildings[std::size_t(idx)];
+        }
+        rebuildBuildingIndex();
+        if (std::size_t(id) < buildingIndexById_.size()) {
+            const int idx = buildingIndexById_[std::size_t(id)];
+            if (idx >= 0 && std::size_t(idx) < buildings.size() &&
+                buildings[std::size_t(idx)].id == id)
+                return &buildings[std::size_t(idx)];
+        }
+        return nullptr;
+    }
+
+    const BuildingState* findBuilding(int id) const {
+        return const_cast<SimState*>(this)->findBuilding(id);
+    }
+
+private:
+    mutable std::vector<int> unitIndexById_;
+    mutable std::vector<int> buildingIndexById_;
+    mutable std::vector<int> cellHead_;
+    mutable std::vector<int> unitNextInCell_;
+    mutable bool occupancyBuilt_ = false;
+
+    void rebuildUnitIndex() const {
+        int maxId = -1;
+        for (const UnitState& u : units)
+            if (u.id > maxId) maxId = u.id;
+        unitIndexById_.assign(std::size_t(maxId + 1), -1);
+        for (std::size_t i = 0; i < units.size(); ++i)
+            if (units[i].id >= 0)
+                unitIndexById_[std::size_t(units[i].id)] = int(i);
+    }
+
+    void rebuildBuildingIndex() const {
+        int maxId = -1;
+        for (const BuildingState& b : buildings)
+            if (b.id > maxId) maxId = b.id;
+        buildingIndexById_.assign(std::size_t(maxId + 1), -1);
+        for (std::size_t i = 0; i < buildings.size(); ++i)
+            if (buildings[i].id >= 0)
+                buildingIndexById_[std::size_t(buildings[i].id)] = int(i);
+    }
 };
 
 // Готовит состояние из загруженного содержания.
@@ -453,6 +572,12 @@ bool isForestTile(const Content& content, const MapData& map, int x, int y);
 // Выход: true, если в клетке центр рудника.
 bool isMineTile(const Content& content, const MapData& map, int x, int y);
 
+struct FogState;
+
+// Есть ли на карте хотя бы один разведанный источник (лес или шахта).
+bool hasKnownHarvestSource(const SimState& state, const Content& content,
+                           bool mine, const FogState* fog = nullptr);
+
 // Приказ рабочему добывать ресурс.
 //
 // Логика: ищется ближайший источник — лес (лесные клетки) или шахта
@@ -462,7 +587,8 @@ bool isMineTile(const Content& content, const MapData& map, int x, int y);
 // Вход: state; content — данные (темп добычи, типы юнитов); unitId;
 //       mine — true для шахты (деньги), false для леса.
 // Выход: true, если приказ принят (юнит — рабочий и источник найден).
-bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine);
+bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine,
+                  const FogState* fog = nullptr);
 
 // Приказ добывать конкретную клетку: клик по лесу или по шахте.
 //
@@ -472,16 +598,19 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
 // Вход: state; content; unitId; cellX/cellY; mine — шахта или лес.
 // Выход: true, если приказ принят (юнит рабочий и клетка подходит).
 bool orderHarvestAt(SimState& state, const Content& content, int unitId,
-                    int cellX, int cellY, bool mine);
+                    int cellX, int cellY, bool mine,
+                    const FogState* fog = nullptr);
 
 // Групповой приказ рабочим рубить лес в районе (cellX, cellY): распределяет
 // крестьян по разным доступным деревьям вокруг точки клика.
 int orderGroupHarvestAt(SimState& state, const Content& content,
-                        const std::vector<int>& ids, int cellX, int cellY);
+                        const std::vector<int>& ids, int cellX, int cellY,
+                        const FogState* fog = nullptr);
 
 // Групповой приказ добывать: лес ищется от первого рабочего и распределяется.
 int orderGroupHarvest(SimState& state, const Content& content,
-                      const std::vector<int>& ids, bool mine);
+                      const std::vector<int>& ids, bool mine,
+                      const FogState* fog = nullptr);
 
 // Прекращает добычу и возвращает обычный вид (снимает «с грузом»).
 void cancelHarvest(SimState& state, int unitId);
@@ -534,8 +663,8 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
 // Отменяет последний заказ найма: сначала из очереди, затем текущий.
 //
 // Логика: если очередь не пуста — убирается последний заказ; если пуста,
-// отменяется текущее производство с возвратом денег. Глубина очереди на
-// одну кнопку — до 9.
+// отменяется текущее производство (ресурсы не возвращаются, как в оригинале).
+// Глубина очереди на одну кнопку — до 9.
 //
 // Вход: state; content; buildingId; reason — причина отказа.
 // Выход: true, если заказ отменён.
@@ -632,7 +761,8 @@ void checkTriggers(SimState& state);
 //   9. Тик увеличивается, ГПСЧ прокручивается.
 //
 // Вход: state — состояние (меняется); content — данные (скорости юнитов).
-void stepSim(SimState& state, const Content& content);
+void stepSim(SimState& state, const Content& content,
+             const FogState* playerFog = nullptr);
 
 // Снапшот состояния в JSON — для сравнения прогонов и отладки.
 //

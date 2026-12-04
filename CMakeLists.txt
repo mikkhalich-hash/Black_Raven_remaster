@@ -194,3 +194,10 @@ add_test(NAME ai_target COMMAND blackraven --level 3 --campaign human --ai-targe
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(ai ai_hold ai_building ai_target PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+
+# Редактор карт: переключение биома (перезагрузка .dat, рамок и цветного атласа).
+add_test(NAME editor_cycle_tileset
+         COMMAND braeditor --map assets/data/maps/w101_s4.brmap --cycle-tileset --out ${CMAKE_BINARY_DIR}/ctest_biome.brmap --save
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(editor_cycle_tileset PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")

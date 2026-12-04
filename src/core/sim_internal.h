@@ -65,6 +65,31 @@ inline void snapToCellCenter(UnitState& u) {
     u.y = cellCenter(u.y / kCellUnits);
 }
 
+// Проверки ролей юнитов по каталогу/правилам (работают и для модов).
+inline std::string unitRole(const Content& content, int type) {
+    if (const UnitSprite* sp = content.catalog.byId(type))
+        if (!sp->role.empty()) return sp->role;
+    if (const UnitStats* st = content.rules.unit(type)) return st->role;
+    return {};
+}
+
+inline bool isSiegeUnit(const Content& content, int type) {
+    return unitRole(content, type) == "siege";
+}
+
+inline bool isPriestUnit(const Content& content, int type) {
+    return unitRole(content, type) == "priest";
+}
+
+inline bool isWizardUnit(const Content& content, int type) {
+    return unitRole(content, type) == "wizard";
+}
+
+inline bool isMageUnit(const Content& content, int type) {
+    const std::string r = unitRole(content, type);
+    return r == "priest" || r == "wizard";
+}
+
 // --- приказ движения, общий для move/economy/production ---
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest);
@@ -75,7 +100,8 @@ void updateMovement(SimState& state, const Content& content);
 void updateRaise(SimState& state, const Content& content);
 void updateCombat(SimState& state, const Content& content);
 void updateBuildingAttacks(SimState& state, const Content& content);
-void updateHarvest(SimState& state, const Content& content);
+void updateHarvest(SimState& state, const Content& content,
+                   const FogState* playerFog = nullptr);
 void updateBuild(SimState& state, const Content& content);
 void updateRepair(SimState& state, const Content& content);
 void updateProduce(SimState& state, const Content& content);

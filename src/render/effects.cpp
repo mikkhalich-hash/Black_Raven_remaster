@@ -3,6 +3,8 @@
 // Подробное описание — в render/effects.h.
 #include "render/effects.h"
 
+#include "core/file_io.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -78,7 +80,7 @@ bool EffectAtlas::build(SDL_Renderer* ren, const EffectsData& data) {
         if (done) continue;
 
         // 2. Иначе — из .dat: белое тело, прозрачный фон.
-        std::FILE* f = std::fopen(sp.file.c_str(), "rb");
+        std::FILE* f = openFileUtf8(sp.file, "rb");
         if (!f) continue;
         std::fseek(f, 0, SEEK_END);
         const long size = std::ftell(f);

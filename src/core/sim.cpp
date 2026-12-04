@@ -223,9 +223,9 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             const std::string role = sp ? sp->role : std::string();
             if (role == "worker") {
                 u.aiRole = AiRole::Lumberjack;
-            } else if (rec.type == 5) {
+            } else if (role == "priest") {
                 u.aiRole = AiRole::ClericGuard;
-            } else if (rec.type == 6 || rec.type == 15) {
+            } else if (role == "wizard") {
                 u.aiRole = AiRole::WizardGuard;
             } else {
                 u.aiRole = AiRole::Guard;
@@ -284,6 +284,7 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     }
 
     sim.valid = true;
+    sim.rebuildOccupancy();
     return sim;
 }
 
@@ -291,24 +292,23 @@ SimState initSim(const Content& content, std::uint32_t seed) {
 //
 // Вход: state; unitId. Выход: нет.
 void orderStop(SimState& state, int unitId) {
-    for (UnitState& u : state.units) {
-        if (u.id != unitId) continue;
-        if (u.harvestX >= 0) cancelHarvest(state, unitId);
-        u.path.clear();
-        u.pathIndex = 0;
-        u.targetX = -1;
-        u.targetY = -1;
-        u.targetId = -1;
-        u.targetBuildingId = -1;
-        u.attackCellX = -1;
-        u.attackCellY = -1;
-        u.repairBuildingId = -1;
-        u.retaliateId = -1;
-        u.attackPhase = 0;
-        u.attackTicksLeft = 0;
-        u.stuckTicks = 0;
-        if (u.action != UnitAction::Dead) u.action = UnitAction::Idle;
-    }
+    UnitState* u = state.findUnit(unitId);
+    if (!u) return;
+    if (u->harvestX >= 0) cancelHarvest(state, unitId);
+    u->path.clear();
+    u->pathIndex = 0;
+    u->targetX = -1;
+    u->targetY = -1;
+    u->targetId = -1;
+    u->targetBuildingId = -1;
+    u->attackCellX = -1;
+    u->attackCellY = -1;
+    u->repairBuildingId = -1;
+    u->retaliateId = -1;
+    u->attackPhase = 0;
+    u->attackTicksLeft = 0;
+    u->stuckTicks = 0;
+    if (u->action != UnitAction::Dead) u->action = UnitAction::Idle;
 }
 
 // Повреждённые здания горят: в оригинале (WLIH.A80, HomBrk, Глава 04 §9)
@@ -343,9 +343,11 @@ void updateBurningBuildings(SimState& state, const Content& content) {
     }
 }
 
-void stepSim(SimState& state, const Content& content) {
+void stepSim(SimState& state, const Content& content,
+             const FogState* playerFog) {
     state.events.clear();
     state.soundEvents.clear();
+    state.rebuildOccupancy();
     // 1. Таймеры действий.
     for (UnitState& u : state.units) {
         if (!u.alive) continue;
@@ -357,6 +359,7 @@ void stepSim(SimState& state, const Content& content) {
 
     // 2–3. Приказы и движение по запомненному маршруту.
     updateMovement(state, content);
+    state.rebuildOccupancy();
 
     // 3.5. Магия: оживление трупов.
     updateRaise(state, content);
@@ -373,7 +376,7 @@ void stepSim(SimState& state, const Content& content) {
     updateSpells(state, content);
 
     // 5. Экономика: добыча рабочими и стройка.
-    updateHarvest(state, content);
+    updateHarvest(state, content, playerFog);
     updateBuild(state, content);
     updateRepair(state, content);
     updateProduce(state, content);

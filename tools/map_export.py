@@ -216,7 +216,7 @@ def build(map_path, her_path, size=None):
     else:
         theme_id = "w1land"
     tileset = {"id": theme_id, "name": THEMES.get(theme_id),
-               "file": f"tilesets/{theme_id}.png", "tile_size": TILE,
+               "file": f"sprites/tiles/{theme_id}.png", "tile_size": TILE,
                "tiles": 384, "variant": None}
 
     music_body = json.dumps(music, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

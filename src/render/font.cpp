@@ -6,6 +6,8 @@
 // Потокобезопасность: не требуется.
 #include "render/font.h"
 
+#include "core/file_io.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -41,6 +43,7 @@ int utf8Len(unsigned char c) {
     if (c < 0x80) return 1;
     if ((c & 0xE0) == 0xC0) return 2;
     if ((c & 0xF0) == 0xE0) return 3;
+    if ((c & 0xF8) == 0xF0) return 4;
     return 1;
 }
 
@@ -69,7 +72,7 @@ bool FontAtlas::load(SDL_Renderer* ren, const std::string& path) {
     destroy();
     if (!ren) return false;
 
-    FILE* f = std::fopen(path.c_str(), "rb");
+    FILE* f = openFileUtf8(path, "rb");
     if (!f) return false;
     std::vector<std::uint8_t> raw;
     std::uint8_t chunk[1024];
@@ -127,7 +130,8 @@ void FontAtlas::draw(SDL_Renderer* ren, float x, float y, int scale,
 
     float cx = x;
     for (std::size_t i = 0; i < text.size();) {
-        const int len = utf8Len(static_cast<unsigned char>(text[i]));
+        int len = utf8Len(static_cast<unsigned char>(text[i]));
+        if (i + std::size_t(len) > text.size()) len = int(text.size() - i);
         const std::string ch = text.substr(i, std::size_t(len));
         i += std::size_t(len);
 
@@ -149,7 +153,9 @@ void FontAtlas::draw(SDL_Renderer* ren, float x, float y, int scale,
 int FontAtlas::textWidth(const std::string& text, int scale) const {
     int n = 0;
     for (std::size_t i = 0; i < text.size();) {
-        i += std::size_t(utf8Len(static_cast<unsigned char>(text[i])));
+        int len = utf8Len(static_cast<unsigned char>(text[i]));
+        if (i + std::size_t(len) > text.size()) len = int(text.size() - i);
+        i += std::size_t(len);
         ++n;
     }
     return n * kGlyph * scale;

@@ -51,10 +51,10 @@ public:
     // Запускает главный цикл. Выход: 0 (обычное завершение).
     int run();
 
-private:
     // Обрабатывает одно событие; при выходе ставит running = false.
     void handleEvent(const SDL_Event& rawEv, bool& running);
 
+private:
     // Разбор событий по типам.
     void handleMouseDown(const SDL_Event& ev);
     void handleMouseUp(const SDL_Event& ev);
@@ -70,6 +70,27 @@ private:
 
     // Отрисовка сцены, интерфейса, предпросмотра и рамки.
     void render();
+
+    // Объект под курсором мыши (для подсветки рамки и строки статуса).
+    struct HoverTarget {
+        bool valid = false;
+        int cellX = -1;          // клетка под курсором
+        int cellY = -1;
+        int targetCx = -1;       // центр объекта (для здания 2x2/3x3 или клетки юнита)
+        int targetCy = -1;
+        int size = 1;            // 1 для юнита/клетки, 2 или 3 для здания
+        int unitId = -1;         // id юнита или -1
+        int buildingId = -1;     // id здания или -1
+        int corpseId = -1;       // id трупа или -1
+        int owner = -1;          // владелец объекта (0, 1, 2)
+        bool isMine = false;     // true, если это рудник
+        std::string label;       // готовая строка для drawHud
+    };
+
+    // Определяет объект под курсором с учётом тумана войны и границ HUD.
+    HoverTarget findHoverTargetAt(float mx, float my) const;
+    HoverTarget findHoverTarget() const;
+    bool cursorRenderPos(float& mx, float& my) const;
 
     SDL_Renderer* ren_;
     br::TileAtlas& atlas_;
@@ -109,7 +130,7 @@ private:
     bool briefingVisible_ = false;
     // Оверлей справки по горячим клавишам (F1, не ставит игру на паузу).
     bool helpVisible_ = false;
-    br::KeyConfig keyCfg_;
+    br::KeyConfig keyCfg_ = br::defaultKeys();
     double accumulator_ = 0.0;
     std::uint64_t lastCounter_ = 0;
     double kFreq_ = 0.0;
@@ -125,6 +146,17 @@ private:
 
     // Туман войны: включается по умолчанию, переключается в отладке.
     bool fogEnabled_ = true;
+
+    // Системный курсор-прицел на время выбора цели.
+    SDL_Cursor* crosshairCursor_ = nullptr;
+    bool usingCrosshair_ = false;
+
+    // Отслеживание двойного клика ЛКМ по юниту.
+    int lastClickUnitId_ = -1;
+
+    // Двойное нажатие цифры группы (1..9, 0) для центрирования камеры.
+    std::uint64_t lastGroupKeyTimeMs_ = 0;
+    int lastGroupKeyIndex_ = -1;
 
     // Номер контрольной группы по id юнита (0 — не в группе). Считается
     // перед отрисовкой, чтобы слой render не зависел от game/selection.

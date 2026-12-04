@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "core/json.h"
+#include "core/file_io.h"
 #include "core/sim.h"
 #include "game/keys.h"
 #include "ui/ui_config.h"
@@ -158,7 +159,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
 
         if (!opts.dumpPath.empty()) {
             const std::string text = br::dumpSim(sim);
-            std::FILE* f = std::fopen(opts.dumpPath.c_str(), "wb");
+            std::FILE* f = br::openFileUtf8(opts.dumpPath, "wb");
             if (!f) {
                 std::printf("не записать %s\n", opts.dumpPath.c_str());
                 return 1;

@@ -82,6 +82,7 @@ def main() -> int:
 
     os.makedirs(OUT_DIR, exist_ok=True)
     mismatches = 0
+    saved = 0
     for u in units:
         name = u["sheet"]
         if not name:
@@ -106,10 +107,11 @@ def main() -> int:
                 mismatches += 1
         else:
             img.save(path)
+            saved += 1
     if args.check:
         print(f"расхождений: {mismatches}")
         return 1 if mismatches else 0
-    print(f"сохранено: {len(units)} PNG в {OUT_DIR}")
+    print(f"сохранено: {saved} PNG в {OUT_DIR}")
     return 0
 
 

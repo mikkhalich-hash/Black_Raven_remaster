@@ -43,8 +43,13 @@ def view_color(view: int, total: int) -> tuple[int, int, int]:
 
 
 def main() -> int:
+    if "--force" not in sys.argv:
+        raise SystemExit(
+            "УСТАРЕЛО: цветной атлас трупов собирает gen_wmisc_sprites.py; "
+            "для принудительного запуска укажите --force")
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
 
     table = load_json("data", "corpses.json")

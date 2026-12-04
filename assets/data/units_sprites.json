@@ -441,7 +441,7 @@
   {
    "id": 14,
    "name": "некромант",
-   "role": "wizard",
+   "role": "priest",
    "sheet": "orc",
    "offset": 6144,
    "cols": 2,

@@ -19,6 +19,7 @@
 #include <string>
 
 #include "core/json.h"
+#include "core/file_io.h"
 #include "core/map.h"
 #include "core/sprites.h"
 #include "core/content.h"
@@ -425,7 +426,7 @@ int main(int argc, char** argv) {
     if (!o.exportMission.empty()) {
         const std::string path =
             o.exportMission + "/" + content.mission.id + ".json";
-        std::FILE* f = std::fopen(path.c_str(), "wb");
+        std::FILE* f = br::openFileUtf8(path, "wb");
         if (!f) {
             std::printf("не записать %s\n", path.c_str());
             return 1;
@@ -679,7 +680,8 @@ int main(int argc, char** argv) {
                   content.buildings, content.buildingMask, content.buildingFrames,
                   hudFontOk ? &hudFont : nullptr,
                   effectOk ? &effectAtlas : nullptr, &content.effects,
-                  &groupBadges);
+                  &groupBadges,
+                  gApp.selectedBuilding);
         drawMinimap(ren, gUi.minimap, content, sim, fog, cam, playerSide, kWidth,
                     kHeight);
         if (hudFontOk)
@@ -687,7 +689,8 @@ int main(int argc, char** argv) {
                     groupOfSelection(), playerSide);
         if (hudFontOk)
             drawUi(ren, hudFont, sim, gApp.selection, catalog, rules, unitAtlas,
-                   gApp.selectedBuilding, &content, &atlas, playerSide);
+                   gApp.selectedBuilding, &content, &atlas, playerSide,
+                   (o.showFog && !o.noFog) ? &fog : nullptr);
         if (std::getenv("BR_UNIT_DUMP")) {
             for (const br::UnitState& u : sim.units)
                 std::printf("юнит %d тип %d клетка (%d,%d) напр %d действие %d кадр %d"
@@ -939,7 +942,7 @@ int main(int argc, char** argv) {
         if (sim.outcome == br::MissionOutcome::Win &&
             content.levelFile.fromJson) {
             const int nextNum =
-                std::min(16, std::max(1, content.levelFile.number + 1));
+                std::min(99, std::max(1, content.levelFile.number + 1));
             if (content.levelFile.campaign == "kung")
                 progress.kungUnlocked =
                     std::max(progress.kungUnlocked, nextNum);

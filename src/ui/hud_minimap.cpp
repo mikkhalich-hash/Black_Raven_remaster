@@ -75,23 +75,39 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     SDL_RenderFillRect(ren, &bg);
 
     // Ландшафт: 4096 клеток, для миникарты это дёшево.
+    const float subCw = cw / float(br::kFogSubDiv);
+    const float subCh = ch / float(br::kFogSubDiv);
     for (int y = 0; y < map.height; ++y) {
         for (int x = 0; x < map.width; ++x) {
             const int tile = int(map.tile(std::uint16_t(x), std::uint16_t(y)));
-            SDL_Color color = terrainColor(content, tile);
-            if (config.showFog) {
-                if (!br::fogSeen(fog, x, y)) {
-                    color = SDL_Color{14, 16, 20, 255};
-                } else if (!br::fogVisible(fog, x, y)) {
-                    color.r = std::uint8_t(float(color.r) * kSeenDim);
-                    color.g = std::uint8_t(float(color.g) * kSeenDim);
-                    color.b = std::uint8_t(float(color.b) * kSeenDim);
+            const SDL_Color base = terrainColor(content, tile);
+            if (!config.showFog) {
+                SDL_SetRenderDrawColor(ren, base.r, base.g, base.b, 255);
+                const SDL_FRect cell{rect.x + float(x) * cw, rect.y + float(y) * ch,
+                                     std::ceil(cw), std::ceil(ch)};
+                SDL_RenderFillRect(ren, &cell);
+                continue;
+            }
+            for (int dy = 0; dy < br::kFogSubDiv; ++dy) {
+                for (int dx = 0; dx < br::kFogSubDiv; ++dx) {
+                    const int sx = x * br::kFogSubDiv + dx;
+                    const int sy = y * br::kFogSubDiv + dy;
+                    SDL_Color color = base;
+                    if (!br::fogSubSeen(fog, sx, sy)) {
+                        color = SDL_Color{14, 16, 20, 255};
+                    } else if (!br::fogSubVisible(fog, sx, sy)) {
+                        color.r = std::uint8_t(float(color.r) * kSeenDim);
+                        color.g = std::uint8_t(float(color.g) * kSeenDim);
+                        color.b = std::uint8_t(float(color.b) * kSeenDim);
+                    }
+                    SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, 255);
+                    const SDL_FRect sub{
+                        rect.x + float(sx) * subCw,
+                        rect.y + float(sy) * subCh,
+                        std::ceil(subCw), std::ceil(subCh)};
+                    SDL_RenderFillRect(ren, &sub);
                 }
             }
-            SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, 255);
-            const SDL_FRect cell{rect.x + float(x) * cw, rect.y + float(y) * ch,
-                                 std::ceil(cw), std::ceil(ch)};
-            SDL_RenderFillRect(ren, &cell);
         }
     }
 

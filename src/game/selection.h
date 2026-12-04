@@ -42,6 +42,13 @@ int assignGroup(int index, const br::SimState& sim,
 // Вход: index; sim. Выход: список id.
 std::vector<int> selectGroup(int index, const br::SimState& sim);
 
+// Выделяет всех живых юнитов стороны того же типа (или роли рабочего),
+// видимых в игровой области экрана (до 12 штук, anchorId — первый).
+int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
+                           const Camera& cam, const br::MapData& map, int side,
+                           int anchorId, float viewRight, float viewBottom,
+                           std::vector<int>& selection);
+
 // Номер группы (0..8), в которой состоит юнит; -1 — ни в одной.
 int groupOfUnit(int id);
 

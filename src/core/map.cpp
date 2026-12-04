@@ -357,9 +357,11 @@ std::vector<BuildingBlock> collectBuildings(const MapData& map,
     return blocks;
 }
 
+namespace {
 // Направление от клетки каймы к центру (GSAT из оригинала).
-static const int kCenterDx[8] = {1, 1, 0, -1, -1, -1, 0, 1};
-static const int kCenterDy[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+constexpr int kCenterDx[8] = {1, 1, 0, -1, -1, -1, 0, 1};
+constexpr int kCenterDy[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+}  // namespace
 
 void placeBuildingTiles(MapData& map, int tile, int size, int cx, int cy) {
     auto put = [&](int x, int y, int v) {

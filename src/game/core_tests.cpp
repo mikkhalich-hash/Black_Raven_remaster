@@ -19,6 +19,8 @@
 #include "core/terrain.h"
 #include "core/tile_rects.h"
 #include "data/level_json.h"
+#include "data/savegame.h"
+#include "render/font.h"
 #include "game/state.h"
 #include "core/sim_ai.h"
 #include "render/world_view.h"
@@ -868,24 +870,24 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                   sim.grid.free(fx, fy));
         }
 
-        // Кромки: вырубка сверху даёт макушку 63, снизу — низ 61.
+        // Кромки: вырубка сверху даёт макушку 61, снизу — низ 63.
         if (content.map.width > 10 && content.map.height > 10) {
             const int w = int(content.map.width);
             content.map.tiles[std::size_t(3) * w + 5] = 1;
-            content.map.tiles[std::size_t(4) * w + 5] = 63;
+            content.map.tiles[std::size_t(4) * w + 5] = 61;
             content.map.tiles[std::size_t(5) * w + 5] = 62;
             content.map.tiles[std::size_t(6) * w + 5] = 62;
-            content.map.tiles[std::size_t(7) * w + 5] = 61;
+            content.map.tiles[std::size_t(7) * w + 5] = 63;
             content.map.tiles[std::size_t(8) * w + 5] = 1;
 
             SimState edgeSim = initSim(content, simSeed);
             edgeSim.felledTrees.push_back(FelledTree{5, 4});
             edgeSim.felledTrees.push_back(FelledTree{5, 7});
             applyFelledTrees(edgeSim, content);
-            check("лес: после вырубки сверху сосед стал макушкой (63)",
-                  (content.map.tile(5, 5) & 0x7F) == 63);
-            check("лес: после вырубки снизу сосед стал низом (61)",
-                  (content.map.tile(5, 6) & 0x7F) == 61);
+            check("лес: после вырубки сверху сосед стал макушкой (61)",
+                  (content.map.tile(5, 5) & 0x7F) == 61);
+            check("лес: после вырубки снизу сосед стал низом (63)",
+                  (content.map.tile(5, 6) & 0x7F) == 63);
         }
     }
 
@@ -1787,6 +1789,503 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                       u2->harvestMine && u2->harvestX == 12 &&
                       u2->harvestY == 5);
         }
+    }
+
+    // 29. Позиционирование лесоруба: поворот к дереву, смена цели и fallback.
+    {
+        Content hContent = content;
+        hContent.map.width = 16;
+        hContent.map.height = 16;
+        hContent.map.tiles.assign(16 * 16, 1);
+        // Два дерева рядом: (10,8) и (10,9).
+        hContent.map.tiles[8 * 16 + 10] = 61;
+        hContent.map.tiles[9 * 16 + 10] = 63;
+
+        SimState sim = initSim(hContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        // Два рабочих у дерева (10,8): у w1 задаём направление «вниз» (0),
+        // чтобы проверить разворот на восток (2 — вправо, к (10,8)).
+        UnitState w1;
+        w1.id = sim.nextUnitId++;
+        w1.type = 0;
+        w1.owner = 0;
+        w1.x = 9 * kCellUnits + kCellUnits / 2;
+        w1.y = 8 * kCellUnits + kCellUnits / 2;
+        w1.direction = 0;
+        w1.hp = 50;
+        w1.alive = true;
+        sim.units.push_back(w1);
+
+        UnitState w2;
+        w2.id = sim.nextUnitId++;
+        w2.type = 0;
+        w2.owner = 0;
+        w2.x = 9 * kCellUnits + kCellUnits / 2;
+        w2.y = 7 * kCellUnits + kCellUnits / 2;
+        w2.direction = 0;
+        w2.hp = 50;
+        w2.alive = true;
+        sim.units.push_back(w2);
+
+        orderHarvestAt(sim, hContent, w1.id, 10, 8, false);
+        orderHarvestAt(sim, hContent, w2.id, 10, 8, false);
+        for (int t = 0; t < 20; ++t) stepSim(sim, hContent);
+
+        const UnitState* u1 = nullptr;
+        for (const UnitState& u : sim.units)
+            if (u.id == w1.id) u1 = &u;
+        check("лес: рабочий повернулся лицом к дереву (направление восток)",
+              u1 && u1->action == UnitAction::Harvest && u1->direction == 2);
+
+        // Имитируем срубку (10,8): оба переходят на единственное оставшееся (10,9).
+        sim.felledTrees.push_back(FelledTree{10, 8});
+        applyFelledTrees(sim, hContent);
+
+        for (int t = 0; t < 5; ++t) stepSim(sim, hContent);
+        const UnitState* u2 = nullptr;
+        u1 = nullptr;
+        for (const UnitState& u : sim.units) {
+            if (u.id == w1.id) u1 = &u;
+            if (u.id == w2.id) u2 = &u;
+        }
+        check("лес: после срубки fallback на единственное занятое дерево",
+              u1 && u2 && u1->harvestX == 10 && u1->harvestY == 9 &&
+                  u2->harvestX == 10 && u2->harvestY == 9);
+
+        // Добавляем второе свободное дерево (11,9): третий рабочий w3 должен
+        // выбрать свободное (11,9), а не занятое (10,9).
+        hContent.map.tiles[9 * 16 + 11] = 63;
+        sim.grid.blocked[9 * 16 + 11] = 1;
+
+        UnitState w3;
+        w3.id = sim.nextUnitId++;
+        w3.type = 0;
+        w3.owner = 0;
+        w3.x = 11 * kCellUnits + kCellUnits / 2;
+        w3.y = 8 * kCellUnits + kCellUnits / 2;
+        w3.hp = 50;
+        w3.alive = true;
+        sim.units.push_back(w3);
+
+        orderHarvest(sim, hContent, w3.id, false);
+        const UnitState* u3 = nullptr;
+        for (const UnitState& u : sim.units)
+            if (u.id == w3.id) u3 = &u;
+        check("лес: при наличии свободного дерева оно выбрано вместо занятого",
+              u3 && u3->harvestX == 11 && u3->harvestY == 9);
+    }
+
+    // 30. Выход рабочего из плотно окружённой шахты.
+    {
+        Content mineContent = content;
+        mineContent.map.width = 20;
+        mineContent.map.height = 20;
+        mineContent.map.tiles.assign(20 * 20, 1);
+
+        int mineType = -1;
+        for (const BuildingInfo& bi : mineContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+
+        if (mineType >= 0) {
+            placeBuildingTiles(mineContent.map, 78, 3, 10, 10);
+
+            SimState sim = initSim(mineContent, simSeed);
+            sim.units.clear();
+            sim.buildings.clear();
+
+            BuildingState mineBld;
+            mineBld.id = sim.nextBuildingId++;
+            mineBld.type = mineType;
+            mineBld.owner = 2;
+            mineBld.cx = 10;
+            mineBld.cy = 10;
+            mineBld.size = 3;
+            mineBld.hp = 1000;
+            mineBld.stock = 10;
+            mineBld.alive = true;
+            sim.buildings.push_back(mineBld);
+
+            // Блокируем саму шахту 3x3 и кольцо препятствий до радиуса 5,
+            // оставляя свободный проход только на расстоянии 6 клеток.
+            for (int dy = -5; dy <= 5; ++dy) {
+                for (int dx = -5; dx <= 5; ++dx) {
+                    const int gx = 10 + dx;
+                    const int gy = 10 + dy;
+                    sim.grid.blocked[std::size_t(gy) * 20 + std::size_t(gx)] =
+                        1;
+                }
+            }
+
+            UnitState w;
+            w.id = sim.nextUnitId++;
+            w.type = 0;
+            w.owner = 0;
+            w.x = 10 * kCellUnits + kCellUnits / 2;
+            w.y = 10 * kCellUnits + kCellUnits / 2;
+            w.hp = 50;
+            w.alive = true;
+            w.harvestX = 10;
+            w.harvestY = 10;
+            w.harvestMine = true;
+            w.harvestPhase = 1;
+            w.harvestTimer = 1;
+            w.inside = true;
+            sim.units.push_back(w);
+
+            // 1. Завершение цикла в шахте: рабочий выходит за кольцо радиуса 5.
+            stepSim(sim, mineContent);
+            const UnitState* afterMine = nullptr;
+            for (const UnitState& u : sim.units)
+                if (u.id == w.id) afterMine = &u;
+            const int ax = afterMine ? afterMine->x / kCellUnits : 10;
+            const int ay = afterMine ? afterMine->y / kCellUnits : 10;
+            check("шахта: рабочий вышел за кольцо препятствий (R > 5)",
+                  afterMine && !afterMine->inside && sim.grid.free(ax, ay) &&
+                      (std::abs(ax - 10) > 5 || std::abs(ay - 10) > 5));
+
+            // 2. Отмена добычи (orderStop) внутри окружённой шахты.
+            for (UnitState& u : sim.units)
+                if (u.id == w.id) {
+                    u.x = 10 * kCellUnits + kCellUnits / 2;
+                    u.y = 10 * kCellUnits + kCellUnits / 2;
+                    u.harvestX = 10;
+                    u.harvestY = 10;
+                    u.harvestMine = true;
+                    u.harvestPhase = 1;
+                    u.inside = true;
+                }
+            orderStop(sim, w.id);
+            afterMine = nullptr;
+            for (const UnitState& u : sim.units)
+                if (u.id == w.id) afterMine = &u;
+            const int sx = afterMine ? afterMine->x / kCellUnits : 10;
+            const int sy = afterMine ? afterMine->y / kCellUnits : 10;
+            check("шахта: orderStop выводит рабочего за препятствия",
+                  afterMine && !afterMine->inside && sim.grid.free(sx, sy));
+        }
+    }
+
+    // 31. Сглаживание маршрута, отказ ремонта и блокировка стройплощадки.
+    {
+        Content bContent = content;
+        bContent.map.width = 20;
+        bContent.map.height = 20;
+        bContent.map.tiles.assign(20 * 20, 1);
+
+        SimState sim = initSim(bContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        // 1. Сглаживание маршрута на открытом поле: из (2,2) в (12,6)
+        // без препятствий должно остаться значительно меньше точек, чем 10.
+        const std::vector<int> path = findPath(sim.grid, 2, 2, 12, 6);
+        check("путь: маршрут сглажен (меньше опорных точек)",
+              !path.empty() && path.size() < 4);
+
+        // 2. Ремонт: отказ на чужом здании, недострое и остановка при нехватке ресурсов.
+        UnitState w;
+        w.id = sim.nextUnitId++;
+        w.type = 0;
+        w.owner = 0;
+        w.x = 5 * kCellUnits + kCellUnits / 2;
+        w.y = 5 * kCellUnits + kCellUnits / 2;
+        w.hp = 50;
+        w.alive = true;
+        sim.units.push_back(w);
+
+        BuildingState enemyBld;
+        enemyBld.id = sim.nextBuildingId++;
+        enemyBld.type = 0;
+        enemyBld.owner = 1;
+        enemyBld.cx = 8;
+        enemyBld.cy = 5;
+        enemyBld.size = 3;
+        enemyBld.hp = 50;
+        enemyBld.alive = true;
+        sim.buildings.push_back(enemyBld);
+
+        BuildingState unfinished;
+        unfinished.id = sim.nextBuildingId++;
+        unfinished.type = 0;
+        unfinished.owner = 0;
+        unfinished.cx = 8;
+        unfinished.cy = 10;
+        unfinished.size = 3;
+        unfinished.hp = 50;
+        unfinished.buildProgress = 40;
+        unfinished.alive = true;
+        sim.buildings.push_back(unfinished);
+
+        BuildingState ownDamaged;
+        ownDamaged.id = sim.nextBuildingId++;
+        ownDamaged.type = 0;
+        ownDamaged.owner = 0;
+        ownDamaged.cx = 6;
+        ownDamaged.cy = 5;
+        ownDamaged.size = 3;
+        ownDamaged.hp = 50;
+        ownDamaged.alive = true;
+        sim.buildings.push_back(ownDamaged);
+
+        std::string why;
+        check("ремонт: чужое здание отклонено",
+              !orderRepair(sim, bContent, w.id, enemyBld.id, &why));
+        check("ремонт: недостроенное здание отклонено",
+              !orderRepair(sim, bContent, w.id, unfinished.id, &why));
+
+        // Даём ресурсов ровно на 2 тика ремонта (2 золота и 3 леса за тик = 4 и 6).
+        const int moneyIdx = bContent.resources.moneyIndex;
+        const int woodIdx = bContent.resources.woodIndex;
+        const int curMoney = sim.pools[0].amount(0, moneyIdx);
+        const int curWood = sim.pools[0].amount(0, woodIdx);
+        if (curMoney > 0) {
+            const std::pair<int, int> s[1] = {{moneyIdx, curMoney}};
+            sim.pools[0].spend(0, s);
+        }
+        if (curWood > 0) {
+            const std::pair<int, int> s[1] = {{woodIdx, curWood}};
+            sim.pools[0].spend(0, s);
+        }
+        sim.pools[0].add(0, moneyIdx, 4);
+        sim.pools[0].add(0, woodIdx, 6);
+
+        check("ремонт: приказ на своё здание принят",
+              orderRepair(sim, bContent, w.id, ownDamaged.id, &why));
+        for (int t = 0; t < 15; ++t) stepSim(sim, bContent);
+
+        const UnitState* wAfter = nullptr;
+        for (const UnitState& u : sim.units)
+            if (u.id == w.id) wAfter = &u;
+        const BuildingState* bAfter = nullptr;
+        for (const BuildingState& b : sim.buildings)
+            if (b.id == ownDamaged.id) bAfter = &b;
+
+        check("ремонт: восстановил 2 HP и остановился без ресурсов",
+              bAfter && bAfter->hp == 52 && wAfter &&
+                  wAfter->action == UnitAction::Idle &&
+                  wAfter->repairBuildingId < 0);
+    }
+
+    // 32. Вместимость рудника: не более 2 крестьян внутри одновременно.
+    {
+        Content mineContent = content;
+        mineContent.map.width = 20;
+        mineContent.map.height = 20;
+        mineContent.map.tiles.assign(20 * 20, 1);
+
+        int mineType = -1;
+        for (const BuildingInfo& bi : mineContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+
+        if (mineType >= 0) {
+            placeBuildingTiles(mineContent.map, 78, 3, 10, 10);
+
+            SimState sim = initSim(mineContent, simSeed);
+            sim.units.clear();
+            sim.buildings.clear();
+
+            BuildingState mineBld;
+            mineBld.id = sim.nextBuildingId++;
+            mineBld.type = mineType;
+            mineBld.owner = 2;
+            mineBld.cx = 10;
+            mineBld.cy = 10;
+            mineBld.size = 3;
+            mineBld.hp = 1000;
+            mineBld.stock = 50;
+            mineBld.alive = true;
+            sim.buildings.push_back(mineBld);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    sim.grid.blocked[std::size_t(10 + dy) * 20 +
+                                     std::size_t(10 + dx)] = 1;
+
+            // Ставим трёх рабочих прямо у входа в шахту (в пределах 2 клеток от центра).
+            int ids[3] = {-1, -1, -1};
+            for (int i = 0; i < 3; ++i) {
+                UnitState w;
+                w.id = sim.nextUnitId++;
+                w.type = 0;
+                w.owner = 0;
+                w.x = (8 + i) * kCellUnits + kCellUnits / 2;
+                w.y = 8 * kCellUnits + kCellUnits / 2;
+                w.hp = 50;
+                w.alive = true;
+                ids[i] = w.id;
+                sim.units.push_back(w);
+            }
+
+            for (int id : ids) orderHarvestAt(sim, mineContent, id, 10, 10, true);
+            for (int t = 0; t < 5; ++t) stepSim(sim, mineContent);
+
+            int insideCount = 0;
+            int waitingCount = 0;
+            for (const UnitState& u : sim.units) {
+                if (u.inside) ++insideCount;
+                else if (u.harvestMine && u.harvestPhase == 0) ++waitingCount;
+            }
+            check("шахта: внутри ровно 2 крестьянина, 3-й ждёт снаружи",
+                  insideCount == 2 && waitingCount == 1);
+
+            // Прокручиваем до выхода первых двух — 3-й должен зайти внутрь.
+            for (int t = 0; t < mineContent.resources.mineTicks + 2; ++t)
+                stepSim(sim, mineContent);
+
+            bool thirdEntered = false;
+            for (const UnitState& u : sim.units)
+                if (u.id == ids[2] && u.inside) thirdEntered = true;
+            check("шахта: после выхода рабочего 3-й зашёл внутрь",
+                  thirdEntered);
+        }
+    }
+
+    // 33. Добыча по H/G не видит неразведанные ресурсы в тумане войны.
+    {
+        Content fogRes = content;
+        fogRes.map.width = 20;
+        fogRes.map.height = 20;
+        fogRes.map.tiles.assign(20 * 20, 1);
+        fogRes.map.tiles[15 * 20 + 15] = 63;   // дерево в глубине тумана
+
+        SimState sim = initSim(fogRes, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState w;
+        w.id = sim.nextUnitId++;
+        w.type = 0;
+        w.owner = 0;
+        w.x = 3 * kCellUnits + kCellUnits / 2;
+        w.y = 3 * kCellUnits + kCellUnits / 2;
+        w.hp = 50;
+        w.alive = true;
+        sim.units.push_back(w);
+
+        FogState fog;
+        initFog(fog, 20, 20);
+        updateFog(fog, sim, fogRes.rules, 0);
+
+        const std::vector<int> group{w.id};
+        check("туман: приказ H/G игнорирует неразведанный лес",
+              orderGroupHarvest(sim, fogRes, group, false, &fog) == 0 &&
+                  !orderHarvest(sim, fogRes, w.id, false, &fog) &&
+                  !orderHarvestAt(sim, fogRes, w.id, 15, 15, false, &fog));
+
+        fogReveal(fog, 15, 15, 2);
+        check("туман: после разведки приказ H/G принят",
+              orderGroupHarvest(sim, fogRes, group, false, &fog) == 1);
+    }
+
+    // 34. Регрессия: 4-байтовый UTF-8 в FontAtlas и O(1)-индекс SimState.
+    {
+        FontAtlas font;
+        // "А😀Б" = 3 символа (2 + 4 + 2 = 8 байт), при scale=1 ширина 3*8 = 24.
+        const int wEmoji = font.textWidth("А😀Б", 1);
+        // Обрезанный в конце 4-байтовый символ не должен выходить за границу.
+        const std::string truncated = std::string("А") + "\xF0\x9F";
+        const int wTrunc = font.textWidth(truncated, 1);
+        check("шрифт: 4-байтовый UTF-8 считается одним глифом",
+              wEmoji == 24 && wTrunc == 16);
+
+        SimState idxSim = initSim(content, simSeed);
+        idxSim.units.clear();
+        for (int i = 0; i < 5; ++i) {
+            UnitState u;
+            u.id = 100 + i * 3;
+            u.type = 4;
+            u.alive = true;
+            idxSim.units.push_back(u);
+        }
+        check("sim: O(1)-поиск findUnit находит по id",
+              idxSim.findUnit(106) != nullptr &&
+                  idxSim.findUnit(106)->id == 106);
+        // Удаляем элемент из середины и проверяем инвалидацию индекса.
+        idxSim.units.erase(idxSim.units.begin() + 1);
+        check("sim: findUnit перестраивается после erase",
+              idxSim.findUnit(103) == nullptr &&
+                  idxSim.findUnit(112) != nullptr &&
+                  idxSim.findUnit(112)->id == 112);
+    }
+
+    // 35. Регрессия: порядок веток исследований в saveGame соответствует tech.json.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.research[0].archer = 1;
+        sim.research[0].blade = 2;
+        sim.research[0].shield = 3;
+        sim.research[0].horse = 1;
+        sim.research[0].cleric = 2;
+        sim.research[0].wizard = 3;
+        sim.research[0].development = 4;
+
+        const std::string path = "core_test_research_order.json";
+        const std::string serr = data::saveGame(sim, content, path);
+        check("сейв: сохранение веток исследований", serr.empty());
+
+        json::Value root;
+        std::string perr;
+        const bool parsed = json::parseFile(path, root, perr);
+        const json::Value* payload = parsed ? root.find("payload") : nullptr;
+        const json::Value* res = payload ? payload->find("research") : nullptr;
+        const bool rawOrderOk =
+            res && res->isArray() && !res->items().empty() &&
+            res->items()[0].items().size() == 7 &&
+            res->items()[0].items()[0].asInt() == 1 &&   // archer
+            res->items()[0].items()[1].asInt() == 2 &&   // blade
+            res->items()[0].items()[2].asInt() == 3;     // shield
+        check("сейв: порядок веток в JSON [archer, blade, shield, ...]",
+              rawOrderOk);
+
+        Content copy = content;
+        SimState loaded;
+        const std::string lerr = data::loadGame(loaded, copy, path);
+        check("сейв: загрузка восстановила уровни веток",
+              lerr.empty() && loaded.research[0].archer == 1 &&
+                  loaded.research[0].blade == 2 &&
+                  loaded.research[0].shield == 3 &&
+                  loaded.research[0].development == 4);
+        std::filesystem::remove(std::filesystem::u8path(path));
+    }
+
+    // 36. Пространственный индекс клеток и смена биома.
+    {
+        SimState occSim = initSim(content, simSeed);
+        occSim.units.clear();
+
+        UnitState u1;
+        u1.id = 10;
+        u1.type = 4;
+        u1.owner = 0;
+        u1.x = 8 * kCellUnits + kCellUnits / 2;
+        u1.y = 9 * kCellUnits + kCellUnits / 2;
+        u1.alive = true;
+        occSim.units.push_back(u1);
+        occSim.rebuildOccupancy();
+
+        const int firstIdx = occSim.firstUnitAtCell(8, 9);
+        check("occupancy: юнит найден в клетке (8,9)",
+              firstIdx == 0 && occSim.units[std::size_t(firstIdx)].id == 10 &&
+                  occSim.firstUnitAtCell(9, 9) == -1);
+
+        // Перемещаем юнита и перестраиваем индекс.
+        occSim.units[0].x = 9 * kCellUnits + kCellUnits / 2;
+        occSim.rebuildOccupancy();
+        check("occupancy: после сдвига старая клетка пуста, новая занята",
+              occSim.firstUnitAtCell(8, 9) == -1 &&
+                  occSim.firstUnitAtCell(9, 9) == 0);
+
+        // Проверка загрузки рамок и координат для зимнего биома (w4land).
+        TileRects w4Rects;
+        BuildingFrames w4Frames;
+        const std::string rErr = loadTileRects(
+            "assets/data/tile_rects.json", "w4land", w4Rects);
+        const std::string fErr = loadBuildingFrames(
+            "assets/data/building_frames.json", "w4land", w4Frames);
+        check("биом: смена на w4land загружает tile_rects и building_frames",
+              rErr.empty() && fErr.empty() && !w4Rects.byTile.empty() &&
+                  !w4Frames.byTile.empty());
     }
 
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");

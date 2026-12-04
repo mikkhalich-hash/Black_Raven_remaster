@@ -288,6 +288,49 @@ std::string getString(const br::json::Value& obj, const char* key) {
     return v ? v->asString() : std::string();
 }
 
+// Переключает набор тайлов (биом): перечитывает .dat, таблицы координат,
+// цветные рамки зданий и пересобирает атлас.
+bool applyTilesetSwitch(SDL_Renderer* ren, br::TileAtlas& atlas,
+                        br::Content& content, const std::string& tilesetId) {
+    if (tilesetId.size() < 2) return false;
+    const std::string digit = tilesetId.substr(1, 1);
+    const std::string path = "assets/data/w" + digit + "spr.dat";
+    const std::string colorPng = "assets/sprites/tiles/w" + digit + "land.png";
+
+    br::Tileset newTiles;
+    const std::string terr = br::loadTileset(path, newTiles);
+    if (!terr.empty()) {
+        std::printf("набор: %s\n", terr.c_str());
+        return false;
+    }
+
+    br::TileRects newRects;
+    const std::string rErr = br::loadTileRects(
+        "assets/data/tile_rects.json", tilesetId, newRects);
+    br::BuildingFrames newFrames;
+    const std::string fErr = br::loadBuildingFrames(
+        "assets/data/building_frames.json", tilesetId, newFrames);
+    // В подземном наборе рамки могут отсутствовать; для редактора берём
+    // базовую геометрию w1land, чтобы предпросмотр зданий не пропадал.
+    if (fErr.empty() && newFrames.byTile.empty()) {
+        br::loadBuildingFrames("assets/data/building_frames.json", "w1land",
+                               newFrames);
+    }
+
+    atlas.destroy();
+    const bool ok = (rErr.empty() && atlas.buildColor(ren, colorPng, newRects)) ||
+                    atlas.build(ren, newTiles, content.terrain, true);
+    if (!ok) return false;
+
+    content.tiles = std::move(newTiles);
+    if (rErr.empty()) content.tileRects = std::move(newRects);
+    if (fErr.empty()) content.buildingFrames = std::move(newFrames);
+    content.tilesetId = tilesetId;
+    content.tilesetPath = path;
+    std::printf("набор тайлов: %s (%s)\n", tilesetId.c_str(), path.c_str());
+    return true;
+}
+
 // Ограничивает камеру пределами карты.
 void clampCamera(Camera& cam, const br::MapData& map) {
     const int area = kWidth - kPanel;
@@ -825,7 +868,19 @@ int main(int argc, char** argv) {
         setField(gTileset, "name", kTilesets[next].name);
         setField(gTileset, "file", std::string("tilesets/") + kTilesets[next].id + ".png");
         applySection(map, 5, gTileset);
-        std::printf("набор тайлов: %s -> %s\n", cur.c_str(), kTilesets[next].id);
+        if (!applyTilesetSwitch(ren, atlas, content, kTilesets[next].id)) {
+            std::printf("ошибка: не удалось переключить биом на %s\n",
+                        kTilesets[next].id);
+            gFont.destroy();
+            unitAtlas.destroy();
+            atlas.destroy();
+            SDL_DestroyRenderer(ren);
+            SDL_DestroyWindow(win);
+            SDL_Quit();
+            return 1;
+        }
+        std::printf("биом сменён: %s -> %s (тайлов: %d)\n", cur.c_str(),
+                    kTilesets[next].id, tiles.count);
     }
     if (toggleSide && gMetaOk) {
         const double h = getNumber(gMission, "human", 0);
@@ -841,6 +896,12 @@ int main(int argc, char** argv) {
                                  buildOps.size() > 0 ||
                                  cycleTileset || toggleSide)) {
             std::printf("готово, файл записан\n");
+            gFont.destroy();
+            unitAtlas.destroy();
+            atlas.destroy();
+            SDL_DestroyRenderer(ren);
+            SDL_DestroyWindow(win);
+            SDL_Quit();
             return 0;
         }
     }
@@ -850,6 +911,7 @@ int main(int argc, char** argv) {
         gCursorY = 6;
         drawScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map, gCam, 0, 0);
         const bool ok = saveShot(ren, shotPath.c_str());
+        gFont.destroy();
         unitAtlas.destroy();
         atlas.destroy();
         SDL_DestroyRenderer(ren);
@@ -866,6 +928,7 @@ int main(int argc, char** argv) {
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
             switch (ev.type) {
                 case SDL_EVENT_QUIT:
                     running = false;
@@ -919,7 +982,13 @@ int main(int argc, char** argv) {
                     break;
                 }
 
-                case SDL_EVENT_MOUSE_MOTION:
+                case SDL_EVENT_MOUSE_MOTION: {
+                    SDL_FRect pal;
+                    paletteRect(pal);
+                    gOverPalette = ev.motion.x >= pal.x &&
+                                   ev.motion.x < pal.x + pal.w &&
+                                   ev.motion.y >= pal.y &&
+                                   ev.motion.y < pal.y + pal.h;
                     mouseToCell(ev.motion.x, ev.motion.y, map);
                     if (painting && !gOverPalette) {
                         if (gEdit.mode == 1) placeUnit(map, gCursorX, gCursorY);
@@ -929,6 +998,7 @@ int main(int argc, char** argv) {
                         else paintCell(map, gCursorX, gCursorY);
                     }
                     break;
+                }
 
                 case SDL_EVENT_MOUSE_WHEEL: {
                     // В SDL3 у события колеса нет поля модификаторов —
@@ -1081,20 +1151,7 @@ int main(int argc, char** argv) {
 
         // Смена набора тайлов: перечитываем файл и пересобираем атлас.
         if (!gPendingTileset.empty()) {
-            const std::string path = "assets/data/w" +
-                gPendingTileset.substr(1, 1) + "spr.dat";
-            br::Tileset newTiles;
-            const std::string terr2 = br::loadTileset(path, newTiles);
-            if (terr2.empty()) {
-                // Пересобираем атлас на месте: копировать его нельзя.
-                atlas.destroy();
-                if (atlas.build(ren, newTiles, terrain, true)) {
-                    tiles = std::move(newTiles);
-                    std::printf("набор тайлов: %s\n", path.c_str());
-                }
-            } else {
-                std::printf("набор: %s\n", terr2.c_str());
-            }
+            applyTilesetSwitch(ren, atlas, content, gPendingTileset);
             gPendingTileset.clear();
         }
 
@@ -1107,6 +1164,7 @@ int main(int argc, char** argv) {
 
     if (gEdit.dirty) saveMapOrReport(map, outPath);
 
+    gFont.destroy();
     unitAtlas.destroy();
     atlas.destroy();
     SDL_DestroyRenderer(ren);

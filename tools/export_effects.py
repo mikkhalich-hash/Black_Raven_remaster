@@ -26,6 +26,7 @@ WMISC (см. docs/SPRITES_WMISC.md). Запуск перезапишет дан�
 
 import json
 import os
+import sys
 
 from PIL import Image
 
@@ -88,6 +89,11 @@ def sprite(raw, offset, w, h):
 
 
 def main():
+    if "--force" not in sys.argv:
+        raise SystemExit(
+            "УСТАРЕЛО: актуальный effects.json и цветные PNG собирает "
+            "tools/gen_wmisc_sprites.py. Для принудительного запуска "
+            "укажите --force")
     files = {
         "wmisc.dat": open(os.path.join(DATA, "wmisc.dat"), "rb").read(),
         "wscreat1.dat": open(os.path.join(DATA, "wscreat1.dat"), "rb").read(),

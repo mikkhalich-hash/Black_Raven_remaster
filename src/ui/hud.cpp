@@ -74,6 +74,10 @@ std::string commandTooltip(const CmdButton& b) {
     std::string title = b.name.empty() ? defaultCommandLabel(b) : b.name;
     if (title.empty()) return {};
 
+    if (!b.enabled && !b.disabledReason.empty()) {
+        return title + " (" + b.disabledReason + ")";
+    }
+
     std::string cost;
     if (b.money > 0) cost += "золото " + std::to_string(b.money);
     if (b.wood > 0) {
@@ -126,7 +130,8 @@ void destroyHudTextures() {
 // Вход: ren; font — шрифт игры; sim — состояние; selectedId; catalog, rules.
 void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
              const std::vector<int>& selection, const br::UnitCatalog& catalog,
-             const br::Rules& rules, int groupIndex, int playerSide) {
+             const br::Rules& rules, int groupIndex, int playerSide,
+             const std::string& hoverText) {
     // Сначала собираем строки, потом рисуем подложку: карта бывает и
     // светлой, и цветной, поэтому текст кладём на полупрозрачное тёмное
     // поле — иначе белые буквы пропадают на белой бумаге тайлов.
@@ -180,12 +185,13 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
     const int wHint = font.textWidth(hint, 1);
     const int wInfo = font.textWidth(info, 1);
     const int wRes = font.textWidth(res, 1);
-    int width = wHint > wInfo ? wHint : wInfo;
-    if (wRes > width) width = wRes;
-    width += 12;
+    const int wHover = hoverText.empty() ? 0 : font.textWidth(hoverText, 1);
+    int width = std::max({wHint, wInfo, wRes, wHover}) + 12;
+
+    const float panelH = hoverText.empty() ? 50.0f : 66.0f;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 150);
-    const SDL_FRect panel{4.0f, 6.0f, float(width), 50.0f};
+    const SDL_FRect panel{4.0f, 6.0f, float(width), panelH};
     SDL_RenderFillRect(ren, &panel);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 
@@ -193,9 +199,14 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
     font.draw(ren, 8.0f, 26.0f, 1, res, SDL_Color{140, 220, 255, 255});
     if (!u) {
         font.draw(ren, 8.0f, 42.0f, 1, info, SDL_Color{170, 170, 170, 255});
-        return;
+    } else {
+        font.draw(ren, 8.0f, 42.0f, 1, info, SDL_Color{255, 255, 96, 255});
     }
-    font.draw(ren, 8.0f, 42.0f, 1, info, SDL_Color{255, 255, 96, 255});
+
+    if (!hoverText.empty()) {
+        font.draw(ren, 8.0f, 58.0f, 1, hoverText,
+                  SDL_Color{210, 240, 200, 255});
+    }
 
     (void)rules;
 }
@@ -237,8 +248,25 @@ int branchIcon(const std::string& id) {
 std::vector<CmdButton> buildCommands(const br::SimState& sim,
                                      const br::Content& content,
                                      const std::vector<int>& selection,
-                                     int selectedBuilding, int side) {
+                                     int selectedBuilding, int side,
+                                     const br::FogState* fog) {
     std::vector<CmdButton> out;
+
+    auto checkCost = [&](CmdButton& b) {
+        if (!b.enabled) return;
+        if (b.money <= 0 && b.wood <= 0) return;
+        if (side < 0 || std::size_t(side) >= sim.pools.size()) return;
+        const br::ResourcePool& pool = sim.pools[std::size_t(side)];
+        if (b.money > 0 && pool.amount(side, pool.kindOfRole("money")) < b.money) {
+            b.enabled = false;
+            b.disabledReason = "не хватает золота";
+            return;
+        }
+        if (b.wood > 0 && pool.amount(side, pool.kindOfRole("wood")) < b.wood) {
+            b.enabled = false;
+            b.disabledReason = "не хватает леса";
+        }
+    };
 
     auto addAction = [&](const br::MenuAction& a) {
         CmdButton b;
@@ -269,6 +297,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         const bool techOk =
             a.minLevel <= 0 || (branch >= 0 && branchLevel >= a.minLevel);
         b.enabled = techOk;
+        if (!techOk) b.disabledReason = "не изучено";
 
         if (a.kind.empty()) {
             b.enabled = false;   // пустой слот
@@ -292,6 +321,11 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                         hasMana = true;
             }
             b.enabled = techOk && hasMana;
+            if (!techOk) {
+                b.disabledReason = "не изучено";
+            } else if (!hasMana) {
+                b.disabledReason = "мало маны";
+            }
             out.push_back(b);
             return;
         }
@@ -329,6 +363,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 b.wood = bi.costWood;
                 if (b.icon < 0) b.icon = bi.icon;
                 if (b.name.empty()) b.name = bi.name;
+                checkCost(b);
                 out.push_back(b);
                 return;
             }
@@ -348,6 +383,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             b.money = st->hireCost;
             b.wood = st->hireWood;
             if (b.name.empty()) b.name = st->name;
+            checkCost(b);
             out.push_back(b);
             return;
         }
@@ -365,12 +401,16 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             b.arg = branch;
             b.researchLevel = target;
             b.money = step.cost;
-            b.enabled = techOk && step.time > 0 && target == current + 1;
+            if (!techOk || step.time <= 0 || target != current + 1) {
+                b.enabled = false;
+                b.disabledReason = (current >= target) ? "изучено" : "не изучено";
+            }
             if (b.name.empty()) {
                 if (const br::Research* r = br::findResearch(content.tech, a.key))
                     b.name = r->name;
             }
             if (b.icon < 0) b.icon = branchIcon(a.key) + target;
+            checkCost(b);
             out.push_back(b);
             return;
         }
@@ -385,12 +425,29 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             out.push_back(b);
             return;
         }
+        if (b.kind == CmdKind::Path) {
+            b.money = 50;
+            checkCost(b);
+            out.push_back(b);
+            return;
+        }
         if (b.kind == CmdKind::Wall) {
             if (content.limits.valid && (side == 0 || side == 1) &&
                 content.limits.sides[side].wall == 0)
                 return;
             b.money = 100;
             b.wood = 75;
+            checkCost(b);
+            out.push_back(b);
+            return;
+        }
+        if (b.kind == CmdKind::Harvest) {
+            const bool mine = (a.arg != 0);
+            const bool known = br::hasKnownHarvestSource(sim, content, mine, fog);
+            if (!known) {
+                b.enabled = false;
+                b.disabledReason = "не разведано";
+            }
             out.push_back(b);
             return;
         }
@@ -431,6 +488,12 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 b.arg = t;
                 b.unitType = t;
                 b.owner = bstate.owner;
+                if (const br::UnitStats* st = content.rules.unit(t)) {
+                    b.money = st->hireCost;
+                    b.wood = st->hireWood;
+                    b.name = st->name;
+                }
+                checkCost(b);
                 out.push_back(b);
             }
             for (std::size_t i = 0;
@@ -498,7 +561,6 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         if (first) break;
     }
     if (!first || first->owner != side) return out;
-    if (!first) return out;
 
     const auto it = content.unitMenu.byType.find(first->type);
     if (it == content.unitMenu.byType.end()) return out;
@@ -576,7 +638,7 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
         const bool hovered = overButton && buttons[i].enabled;
         const bool active =
             buttons[i].enabled && commandAwaitsTarget(buttons[i]);
-        const bool pressed = (hovered && lmbDown) || active;
+        const bool pressed = (hovered && lmbDown && !gApp.boxActive) || active;
 
         // 1. Фон кнопки.
         if (!buttons[i].enabled) {
@@ -758,7 +820,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             const std::vector<int>& selection, const br::UnitCatalog& catalog,
             const br::Rules& rules, br::UnitAtlas& units, int selectedBuilding,
             const br::Content* contentRef, br::TileAtlas* tileAtlasRef,
-            int playerSide) {
+            int playerSide, const br::FogState* fog) {
     const UiBottom& bottom = gUi.bottom;
     const float panelY = float(kHeight - bottom.height);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
@@ -982,7 +1044,8 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             drawLevel(gUi.buttons.shield, shieldIdx);
     }
 
-    gCommands = buildCommands(sim, *contentRef, selection, selectedBuilding, side);
+    gCommands = buildCommands(sim, *contentRef, selection, selectedBuilding, side,
+                              fog);
     const UiButtonGrid& grid = (selectedBuilding >= 0)
                                    ? panel.buildingButtons
                                    : panel.unitButtons;
@@ -1056,14 +1119,121 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
 
 
 
-void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font) {
+namespace {
+
+std::string primaryKeyName(const br::KeyBinding& b, const char* fallback) {
+    if (b.keys.empty()) return fallback;
+    const char* name = SDL_GetScancodeName(b.keys.front());
+    return (name && *name) ? std::string(name) : std::string(fallback);
+}
+
+std::string modName(SDL_Keymod mod) {
+    if (mod & SDL_KMOD_CTRL) return "Ctrl";
+    if (mod & SDL_KMOD_SHIFT) return "Shift";
+    if (mod & SDL_KMOD_ALT) return "Alt";
+    return "";
+}
+
+// Рисует набор бейджей клавиш (каждая клавиша в отдельной рамке с заливкой)
+// и возвращает общую ширину в пикселях.
+float drawKeyBadges(SDL_Renderer* ren, br::FontAtlas& font, float x, float y,
+                    const std::vector<std::string>& keys) {
+    const float padX = 5.0f;
+    const float badgeH = 14.0f;
+    const float gap = 4.0f;
+    float curX = x;
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        const std::string& k = keys[i];
+        if (k.empty()) continue;
+        const int tw = font.textWidth(k, 1);
+        const float bw = float(tw) + padX * 2.0f;
+        const SDL_FRect box{curX, y - 3.0f, bw, badgeH};
+        SDL_SetRenderDrawColor(ren, 40, 44, 62, 255);
+        SDL_RenderFillRect(ren, &box);
+        SDL_SetRenderDrawColor(ren, 220, 185, 50, 255);
+        SDL_RenderRect(ren, &box);
+        font.draw(ren, curX + padX, y, 1, k, SDL_Color{255, 235, 130, 255});
+        curX += bw + gap;
+    }
+    return curX - x;
+}
+
+}  // namespace
+
+void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,
+                     const br::KeyConfig& keys) {
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 185);
     const SDL_FRect full{0.0f, 0.0f, float(kWidth), float(kHeight)};
     SDL_RenderFillRect(ren, &full);
 
-    const float pw = float(kWidth) * 0.72f;
-    const float ph = 370.0f;
+    struct Row {
+        std::vector<std::string> badges;
+        std::string desc;
+    };
+
+    const std::string mod = modName(keys.groupModifier);
+    std::vector<std::string> groupAssignBadges;
+    if (!mod.empty()) groupAssignBadges.push_back(mod);
+    groupAssignBadges.push_back("1..9, 0");
+
+    const std::vector<Row> left = {
+        {{"ЛКМ", "Рамка"}, "Выделить юнита / отряд"},
+        {{"Shift", "ЛКМ"}, "Добавить / убрать из отряда"},
+        {{"ПКМ"}, "Приказ (идти / бой / добыча)"},
+        {{"Shift", "ЛКМ"}, "Заказать сразу 5 юнитов"},
+        {{"ПКМ"}, "Отменить последний заказ найма"},
+        {{"СКМ"}, "Панорамирование камеры"},
+        {{"Колесо", primaryKeyName(keys.zoomIn, "+"),
+          primaryKeyName(keys.zoomOut, "-")}, "Масштаб (зум)"},
+        {{primaryKeyName(keys.camUp, "W"), primaryKeyName(keys.camLeft, "A"),
+          primaryKeyName(keys.camDown, "S"), primaryKeyName(keys.camRight, "D"),
+          "Стрелки"}, "Прокрутка карты"},
+    };
+    const std::vector<Row> right = {
+        {groupAssignBadges, "Записать отряд в группу"},
+        {{"1..9", "0"}, "Выбрать группу (1..3 найм)"},
+        {{primaryKeyName(keys.stop, "X")}, "Остановить выделенных"},
+        {{primaryKeyName(keys.harvestWood, "H"),
+          primaryKeyName(keys.harvestMine, "G")}, "Отправить в лес / на шахту"},
+        {{primaryKeyName(keys.build, "B")}, "Построить избу / амбар"},
+        {{primaryKeyName(keys.research, "R"),
+          primaryKeyName(keys.researchScreen, "Tab")}, "Изучить / исследования"},
+        {{primaryKeyName(keys.nextTrack, "M"),
+          primaryKeyName(keys.musicStop, "N")}, "Следующий трек / стоп"},
+        {{primaryKeyName(keys.saveGame, "F5"),
+          primaryKeyName(keys.loadGame, "F6")}, "Сохранение / загрузка"},
+        {{primaryKeyName(keys.quit, "Esc"),
+          primaryKeyName(keys.debugMenu, "`"),
+          primaryKeyName(keys.help, "F1")}, "Пауза / отладка / справка"},
+    };
+
+    auto calcColWidth = [&](const std::vector<Row>& rows, float& outBadgeColW) {
+        outBadgeColW = 0.0f;
+        float maxTotal = 0.0f;
+        for (const Row& r : rows) {
+            float bw = 0.0f;
+            for (const std::string& b : r.badges)
+                if (!b.empty()) bw += float(font.textWidth(b, 1)) + 14.0f;
+            if (bw > outBadgeColW) outBadgeColW = bw;
+        }
+        outBadgeColW += 6.0f;
+        for (const Row& r : rows) {
+            const float w = outBadgeColW + float(font.textWidth(r.desc, 1));
+            if (w > maxTotal) maxTotal = w;
+        }
+        return maxTotal;
+    };
+
+    float leftBadgeW = 0.0f;
+    float rightBadgeW = 0.0f;
+    const float leftW = calcColWidth(left, leftBadgeW);
+    const float rightW = calcColWidth(right, rightBadgeW);
+    const float colGap = 24.0f;
+    const float padSide = 18.0f;
+    const float pw = std::max(float(kWidth) * 0.72f,
+                              leftW + rightW + colGap + padSide * 2.0f);
+    const float ph = 376.0f;
     const float px = (float(kWidth) - pw) * 0.5f;
     const float py = (float(kHeight) - ph) * 0.5f;
     const SDL_FRect panel{px, py, pw, ph};
@@ -1078,56 +1248,32 @@ void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font) {
     font.draw(ren, px + (pw - float(tw)) * 0.5f, py + 12.0f, 2, title,
               SDL_Color{255, 230, 60, 255});
 
-    struct Row {
-        const char* key;
-        const char* desc;
-    };
-    static const Row kLeft[] = {
-        {"ЛКМ / рамка", "Выделить юнита / отряд"},
-        {"Shift + ЛКМ", "Добавить / убрать из отряда"},
-        {"ПКМ", "Приказ (идти / бой / добыча)"},
-        {"Shift + ЛКМ (найм)", "Заказать сразу 5 юнитов"},
-        {"ПКМ (кнопка найма)", "Отменить последний заказ"},
-        {"СКМ + движение", "Панорамирование камеры"},
-        {"Колесо / + / -", "Масштаб (зум)"},
-        {"WASD / стрелки", "Прокрутка карты"},
-    };
-    static const Row kRight[] = {
-        {"Ctrl + 1..9", "Записать отряд в группу"},
-        {"1..9", "Выбрать группу (1..3 найм в здании)"},
-        {"X", "Остановить выделенных"},
-        {"H / G", "Отправить в лес / на шахту"},
-        {"B", "Построить избу / амбар"},
-        {"R / Tab", "Изучить / экран исследований"},
-        {"M / N", "Следующий трек / стоп музыки"},
-        {"F5 / F6", "Быстрое сохранение / загрузка"},
-        {"Esc / ё / F1", "Пауза / отладка / эта справка"},
-    };
-
-    const float col1X = px + 16.0f;
-    const float col2X = px + pw * 0.51f;
+    const float col1X = px + padSide;
+    const float col2X = col1X + leftW + colGap;
     float y = py + 48.0f;
 
     font.draw(ren, col1X, y, 1, "Мышь и камера", SDL_Color{120, 200, 255, 255});
     font.draw(ren, col2X, y, 1, "Клавиатура", SDL_Color{120, 200, 255, 255});
-    y += 18.0f;
+    y += 20.0f;
 
-    for (const Row& r : kLeft) {
-        font.draw(ren, col1X, y, 1, r.key, SDL_Color{255, 230, 110, 255});
-        font.draw(ren, col1X + 155.0f, y, 1, r.desc,
+    for (const Row& r : left) {
+        drawKeyBadges(ren, font, col1X, y, r.badges);
+        font.draw(ren, col1X + leftBadgeW, y, 1, r.desc,
                   SDL_Color{230, 230, 230, 255});
-        y += 22.0f;
+        y += 24.0f;
     }
 
-    y = py + 66.0f;
-    for (const Row& r : kRight) {
-        font.draw(ren, col2X, y, 1, r.key, SDL_Color{255, 230, 110, 255});
-        font.draw(ren, col2X + 125.0f, y, 1, r.desc,
+    y = py + 68.0f;
+    for (const Row& r : right) {
+        drawKeyBadges(ren, font, col2X, y, r.badges);
+        font.draw(ren, col2X + rightBadgeW, y, 1, r.desc,
                   SDL_Color{230, 230, 230, 255});
-        y += 22.0f;
+        y += 24.0f;
     }
 
-    const std::string footer = "F1, Esc или клик — закрыть справку";
+    const std::string footer = primaryKeyName(keys.help, "F1") + ", " +
+                               primaryKeyName(keys.quit, "Esc") +
+                               " или клик — закрыть справку";
     const int fw = font.textWidth(footer, 1);
     font.draw(ren, px + (pw - float(fw)) * 0.5f, py + ph - 20.0f, 1, footer,
               SDL_Color{160, 160, 160, 255});

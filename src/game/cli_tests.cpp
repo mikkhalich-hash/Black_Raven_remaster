@@ -1988,20 +1988,20 @@ int run_stump(br::Content& content, std::uint32_t simSeed) {
     std::printf("пни: клетка (%d,%d) тайл %d\n", treeX, treeY, tile);
     if (tile != 6) ok = 0;
 
-    // Кромки леса: срубаем нижнее дерево из полосы 63/62/61.
+    // Кромки леса: срубаем нижнее дерево из полосы 61/62/63.
     const int w = int(content.map.width);
     const int h = int(content.map.height);
     if (w > 10 && h > 10) {
-        content.map.tiles[std::size_t(4) * w + 5] = 63;
+        content.map.tiles[std::size_t(4) * w + 5] = 61;
         content.map.tiles[std::size_t(5) * w + 5] = 62;
-        content.map.tiles[std::size_t(6) * w + 5] = 61;
+        content.map.tiles[std::size_t(6) * w + 5] = 63;
         sim.felledTrees.push_back(br::FelledTree{5, 6});
         applyFelledTrees(sim, content);
         const int above = content.map.tile(5, 5) & 0x7F;
         std::printf("пни: кромка над срубленным деревом -> тайл %d "
-                    "(ожидалось 61)\n",
+                    "(ожидалось 63)\n",
                     above);
-        if (above != 61) ok = 0;
+        if (above != 63) ok = 0;
     }
 
     return ok ? 0 : 1;

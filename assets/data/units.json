@@ -510,7 +510,7 @@
   {
    "id": 14,
    "name": "некромант",
-   "role": "wizard",
+   "role": "priest",
    "health": 60,
    "mana": 64,
    "attack": 0,

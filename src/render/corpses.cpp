@@ -3,6 +3,8 @@
 // Подробное описание — в render/corpses.h.
 #include "render/corpses.h"
 
+#include "core/file_io.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -20,7 +22,7 @@ constexpr int kCell = 16;
 // тело — нулевые биты. Возвращает nullptr, если файл не открылся.
 SDL_Surface* decodeDat(const std::string& file, int offset, int w, int h,
                        int frameBytes, int count) {
-    std::FILE* f = std::fopen(file.c_str(), "rb");
+    std::FILE* f = openFileUtf8(file, "rb");
     if (!f) return nullptr;
     std::fseek(f, 0, SEEK_END);
     const long size = std::ftell(f);
