@@ -73,6 +73,14 @@ struct CmdButton {
     std::string name;
 };
 
+// Ждёт ли кнопка клика по карте: её режим приказа уже выбран.
+//
+// Используется для подсветки «нажатой» кнопки, пока игрок выбирает цель
+// (идти, атака, ремонт, дорога, частокол) или заклинание.
+//
+// Вход: button. Выход: true, если gApp.pending* соответствует этой кнопке.
+bool commandAwaitsTarget(const CmdButton& button);
+
 // Кнопки текущего кадра и их прямоугольники на экране (для попадания мыши).
 extern std::vector<CmdButton> gCommands;
 extern std::vector<SDL_FRect> gCommandRects;
@@ -106,8 +114,16 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
 
 // Рисует сетку кнопок поверх спрайта панели и возвращает их прямоугольники.
 //
-// Вход: ren; font; units; atlas; buttons; px0 — левый край панели; s — масштаб
-// спрайта (kHeight / 192).
+// Учитывает обратную связь: наведение курсора (осветление фона и двойная
+// золотистая рамка), удержание ЛКМ или активный режим приказа (иконка
+// смещается вниз-вправо, подсвечивается тёплым оттенком, рамка ярче) и
+// недоступность (рамка тусклая, иконка затемнена). Позиция курсора берётся
+// из SDL_GetMouseState и переводится в координаты рендерера. Для кнопки под
+// курсором (включая заблокированную) рисуется всплывающая подсказка с
+// названием и ценой.
+//
+// Вход: ren; font; units; atlas; buttons; grid — сетка кнопок из ui.json;
+// px0 — левый край панели; s — масштаб спрайта (kHeight / 192).
 // Выход: прямоугольники кнопок (для попадания мыши).
 std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                     br::UnitAtlas& units, br::TileAtlas& atlas,
@@ -143,3 +159,6 @@ void drawSelectionBox(SDL_Renderer* ren);
 void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::vector<std::string>& lines,
                   const std::string& title);
+
+// Рисует оверлей справки по горячим клавишам (F1, без паузы симуляции).
+void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font);

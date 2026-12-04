@@ -27,7 +27,24 @@ namespace br {
 struct GameSettings {
     int musicVolume = 100;   // 0..100
     int soundVolume = 100;   // 0..100
-    int gameSpeed = 100;     // 50, 100, 200 (проценты)
+    int gameSpeed = 100;     // 25, 50, 100, 200 (проценты)
+    int difficult = 0;       // 0 — норма, 1 — сложно (DIFFIC)
+    int musicMode = 0;       // 0 — авто, 1 — вручную, 2 — выкл
+    int musicTrack = 0;      // индекс трека для ручного режима
+};
+
+// Описание трека для UI-плеера.
+struct MusicTrackInfo {
+    std::string title;
+    std::string path;
+};
+
+// Прогресс кампании: максимальный открытый номер миссии для каждой расы.
+struct CampaignProgress {
+    int humanUnlocked = 1;
+    int kungUnlocked = 1;
+    std::string lastCampaign = "human";
+    int lastLevel = 1;
 };
 
 // Прямоугольники строки настроек: сама строка, кнопки «<» и «>».
@@ -52,6 +69,10 @@ std::string loadSettings(const std::string& path, GameSettings& out);
 // Записывает settings.json.
 bool saveSettings(const std::string& path, const GameSettings& settings);
 
+// Прогресс кампании (progress.json).
+void loadProgress(const std::string& path, CampaignProgress& out);
+bool saveProgress(const std::string& path, const CampaignProgress& progress);
+
 // Применяет громкости к проигрывателям (nullptr допустим).
 void applySettings(const GameSettings& settings, MusicPlayer* music,
                    SoundPlayer* sound);
@@ -60,7 +81,8 @@ void applySettings(const GameSettings& settings, MusicPlayer* music,
 //
 // Вход: ren; font; settings; sel — выбранная строка.
 void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
-                  const GameSettings& settings, int sel);
+                  const GameSettings& settings, int sel,
+                  const std::vector<MusicTrackInfo>& tracks = {});
 
 // Экран настроек: цикл до «Готово»/Esc.
 //
@@ -68,6 +90,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 //   мгновенного применения громкости (nullptr допустим).
 // Выход: true, если пользователь что-то изменил.
 bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
-                 MusicPlayer* music, SoundPlayer* sound);
+                 MusicPlayer* music, SoundPlayer* sound,
+                 const std::vector<MusicTrackInfo>& tracks = {});
 
 }  // namespace br

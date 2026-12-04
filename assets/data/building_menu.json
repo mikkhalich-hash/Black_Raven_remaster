@@ -6,7 +6,7 @@
    {
     "kind": "hire",
     "name": "Священник",
-    "icon": 29,
+    "icon": 56,
     "arg": 5
    },
    {
@@ -37,7 +37,7 @@
    {
     "kind": "research",
     "name": "Лошадь",
-    "icon": 31,
+    "icon": 13,
     "key": "horse"
    }
   ],
@@ -53,19 +53,19 @@
    {
     "kind": "hire",
     "name": "Волшебник",
-    "icon": 30,
+    "icon": 57,
     "arg": 6
    },
    {
     "kind": "research",
     "name": "Скорпион",
-    "icon": 58,
+    "icon": 48,
     "key": "wizard_spells",
     "level": 1
    },
    {
     "kind": "research",
-    "name": "Молния",
+    "name": "Дождь",
     "icon": 49,
     "key": "wizard_spells",
     "level": 2
@@ -73,7 +73,7 @@
    {
     "kind": "research",
     "name": "Стеногрыз",
-    "icon": 59,
+    "icon": 50,
     "key": "wizard_spells",
     "level": 3
    },
@@ -84,27 +84,27 @@
    {
     "kind": "hire",
     "name": "Воин",
-    "icon": 7,
+    "icon": 52,
     "arg": 4
    },
    {
     "kind": "hire",
     "name": "Лучник",
-    "icon": 10,
+    "icon": 53,
     "arg": 3,
     "requires": "sawmill"
    },
    {
     "kind": "hire",
     "name": "Конник",
-    "icon": 13,
+    "icon": 54,
     "arg": 8,
     "requires": "stable"
    },
    {
     "kind": "hire",
     "name": "Катапульта",
-    "icon": 71,
+    "icon": 55,
     "arg": 7,
     "requires": "smith"
    },
@@ -129,7 +129,7 @@
    {
     "kind": "info",
     "name": "Пища",
-    "icon": 78,
+    "icon": 77,
     "key": "food"
    },
    {
@@ -141,13 +141,13 @@
    {
     "kind": "info",
     "name": "Люди",
-    "icon": 77,
+    "icon": 76,
     "key": "people"
    },
    {
     "kind": "info",
     "name": "Люди",
-    "icon": 77,
+    "icon": 78,
     "key": "people"
    }
   ],
@@ -155,18 +155,18 @@
    {
     "kind": "path",
     "name": "Дорожки",
-    "icon": 18
+    "icon": 16
    },
    {
     "kind": "hire",
     "name": "Крестьянин",
-    "icon": 1,
+    "icon": 51,
     "arg": 0
    },
    {
     "kind": "wall",
     "name": "Стена",
-    "icon": 16
+    "icon": 17
    },
    {
     "kind": "research",
@@ -179,18 +179,18 @@
    {
     "kind": "path",
     "name": "Дорожки",
-    "icon": 18
+    "icon": 16
    },
    {
     "kind": "hire",
     "name": "Пеон",
-    "icon": 1,
+    "icon": 61,
     "arg": 9
    },
    {
     "kind": "wall",
     "name": "Стена",
-    "icon": 16
+    "icon": 17
    },
    {
     "kind": "research",
@@ -203,25 +203,27 @@
    {
     "kind": "hire",
     "name": "Кунг",
-    "icon": 7,
+    "icon": 62,
     "arg": 13
    },
    {
     "kind": "hire",
     "name": "Лангольер",
-    "icon": 7,
-    "arg": 12
+    "icon": 63,
+    "arg": 12,
+    "requires": "sawmill_kungi"
    },
    {
     "kind": "hire",
     "name": "Грюнвер",
-    "icon": 7,
-    "arg": 17
+    "icon": 64,
+    "arg": 17,
+    "requires": "pen"
    },
    {
     "kind": "hire",
     "name": "Катапульта",
-    "icon": 71,
+    "icon": 65,
     "arg": 16,
     "requires": "smith_kungi"
    },
@@ -238,26 +240,34 @@
   ],
   "shrine": [
    {
+    "kind": "hire",
+    "name": "Некромант",
+    "icon": 66,
+    "arg": 14
+   },
+   {
     "kind": "research",
-    "name": "Лечение",
+    "name": "Скелеты",
     "icon": 45,
     "key": "cleric_spells",
     "level": 1
    },
    {
     "kind": "research",
-    "name": "Видение",
+    "name": "Чёрное зрение",
     "icon": 46,
     "key": "cleric_spells",
     "level": 2
    },
    {
     "kind": "research",
-    "name": "Защита",
+    "name": "Сфера",
     "icon": 47,
     "key": "cleric_spells",
     "level": 3
-   }
+   },
+   null,
+   null
   ],
   "smith_kungi": [
    {
@@ -277,35 +287,35 @@
    {
     "kind": "research",
     "name": "Лошадь",
-    "icon": 31,
+    "icon": 13,
     "key": "horse"
    }
   ],
   "tower_kungi": [
    {
     "kind": "hire",
-    "name": "Волшебник",
-    "icon": 30,
+    "name": "Варлок",
+    "icon": 67,
     "arg": 15
    },
    {
     "kind": "research",
-    "name": "Скорпион",
-    "icon": 58,
+    "name": "Паук",
+    "icon": 48,
     "key": "wizard_spells",
     "level": 1
    },
    {
     "kind": "research",
-    "name": "Молния",
+    "name": "Смерч",
     "icon": 49,
     "key": "wizard_spells",
     "level": 2
    },
    {
     "kind": "research",
-    "name": "Стеногрыз",
-    "icon": 59,
+    "name": "Демон",
+    "icon": 50,
     "key": "wizard_spells",
     "level": 3
    },
@@ -316,7 +326,7 @@
    {
     "kind": "info",
     "name": "Пища",
-    "icon": 78,
+    "icon": 77,
     "key": "food"
    },
    {
@@ -328,13 +338,13 @@
    {
     "kind": "info",
     "name": "Люди",
-    "icon": 77,
+    "icon": 76,
     "key": "people"
    },
    {
     "kind": "info",
     "name": "Люди",
-    "icon": 77,
+    "icon": 78,
     "key": "people"
    }
   ]

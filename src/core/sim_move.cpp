@@ -103,7 +103,18 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         if (!u.alive) return false;
         // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
         // указанной клетки и сам вернётся к лесу или к шахте.
-        if (!keepHarvest && u.harvestX >= 0) cancelHarvest(state, unitId);
+        if (!keepHarvest) {
+            if (u.harvestX >= 0) cancelHarvest(state, unitId);
+            // Ручной приказ движения/атаки снимает ремонт, стройку и
+            // приказ по зданию, иначе updateRepair снова «приклеит» юнита.
+            u.repairBuildingId = -1;
+            u.buildType = -1;
+            u.buildId = -1;
+            u.buildTicksLeft = 0;
+            u.targetBuildingId = -1;
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+        }
 
         const int sx = cellOf(u.x);
         const int sy = cellOf(u.y);
@@ -294,6 +305,7 @@ void updateMovement(SimState& state, const Content& content) {
                                        u.targetBuildingId >= 0);
                     if (!moveOrderInternal(state, u.id, u.targetX, u.targetY,
                                            keep)) {
+                        if (state.grid.free(cx, cy)) snapToCellCenter(u);
                         u.targetX = -1;
                         u.targetY = -1;
                         u.path.clear();
@@ -314,6 +326,7 @@ void updateMovement(SimState& state, const Content& content) {
         if (u.x + u.y == before) {
             // Не сдвинулись: считаем залипание и через 50 тиков бросаем.
             if (++u.stuckTicks > 50) {
+                if (state.grid.free(cx, cy)) snapToCellCenter(u);
                 u.targetX = -1;
                 u.targetY = -1;
                 u.path.clear();

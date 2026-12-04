@@ -81,6 +81,8 @@ json::Value unitJson(const UnitState& u) {
     put(o, "timer", jnum(u.timer));
     put(o, "target", jnum(u.targetId));
     put(o, "targetBuilding", jnum(u.targetBuildingId));
+    put(o, "attackCellX", jnum(u.attackCellX));
+    put(o, "attackCellY", jnum(u.attackCellY));
     put(o, "phase", jnum(u.attackPhase));
     put(o, "phaseTicks", jnum(u.attackTicksLeft));
     put(o, "retaliate", jnum(u.retaliateId));
@@ -103,6 +105,8 @@ json::Value unitJson(const UnitState& u) {
     put(o, "harvestPhase", jnum(u.harvestPhase));
     put(o, "harvestX", jnum(u.harvestX));
     put(o, "harvestY", jnum(u.harvestY));
+    put(o, "harvestOriginX", jnum(u.harvestOriginX));
+    put(o, "harvestOriginY", jnum(u.harvestOriginY));
     put(o, "harvestMine", jbool(u.harvestMine));
     put(o, "harvestTimer", jnum(u.harvestTimer));
     put(o, "carryKind", jnum(u.carryKind));
@@ -166,10 +170,13 @@ std::string saveGame(const SimState& state, const Content& content,
     put(payload, "outcome", jnum(int(state.outcome)));
     put(payload, "playerSide", jnum(state.playerSide));
     put(payload, "aiEnabled", jnum(state.aiEnabled));
+    put(payload, "aiDifficult", jnum(state.aiDifficult));
+    put(payload, "aiUpgradeCounter", jnum(state.aiUpgradeCounter));
     put(payload, "aiWaveTimer", jnum(state.aiWaveTimer));
     put(payload, "aiWaveSize", jnum(state.aiWaveSize));
     put(payload, "aiAlert", jnum(state.aiAlert));
     put(payload, "waveActivated", jbool(state.waveActivated));
+    put(payload, "waveActivationOffset", jnum(state.waveActivationOffset));
     put(payload, "timedAssault", jbool(state.timedAssault));
     put(payload, "bossPatched", jbool(state.bossPatched));
     put(payload, "caveHeroSeen", jbool(state.caveHeroSeen));
@@ -270,6 +277,15 @@ std::string saveGame(const SimState& state, const Content& content,
     }
     put(payload, "spellFields", std::move(fields));
 
+    json::Value wallHits = jarr();
+    for (const auto& kv : state.wallHits) {
+        json::Value item = jobj();
+        put(item, "cell", jnum(kv.first));
+        put(item, "hits", jnum(kv.second));
+        wallHits.arr.push_back(std::move(item));
+    }
+    put(payload, "wallHits", std::move(wallHits));
+
     const std::string body = json::dump(payload);
     json::Value root = jobj();
     put(root, "format", jstr("blackraven.save/1"));
@@ -334,10 +350,14 @@ std::string loadGame(SimState& state, Content& content,
     state.outcome = MissionOutcome(getInt(*payload, "outcome", 0));
     state.playerSide = getInt(*payload, "playerSide", content.mission.human);
     state.aiEnabled = getInt(*payload, "aiEnabled", 0);
+    state.aiDifficult = getInt(*payload, "aiDifficult", 0);
+    state.aiUpgradeCounter = getInt(*payload, "aiUpgradeCounter", 0);
     state.aiWaveTimer = getInt(*payload, "aiWaveTimer");
     state.aiWaveSize = getInt(*payload, "aiWaveSize");
     state.aiAlert = getInt(*payload, "aiAlert");
     state.waveActivated = getBool(*payload, "waveActivated", false);
+    state.waveActivationOffset =
+        getInt(*payload, "waveActivationOffset", 0);
     state.timedAssault = getBool(*payload, "timedAssault", false);
     state.bossPatched = getBool(*payload, "bossPatched", false);
     state.caveHeroSeen = getBool(*payload, "caveHeroSeen", false);
@@ -375,6 +395,8 @@ std::string loadGame(SimState& state, Content& content,
             u.timer = getInt(o, "timer");
             u.targetId = getInt(o, "target", -1);
             u.targetBuildingId = getInt(o, "targetBuilding", -1);
+            u.attackCellX = getInt(o, "attackCellX", -1);
+            u.attackCellY = getInt(o, "attackCellY", -1);
             u.attackPhase = getInt(o, "phase");
             u.attackTicksLeft = getInt(o, "phaseTicks");
             u.retaliateId = getInt(o, "retaliate", -1);
@@ -397,6 +419,8 @@ std::string loadGame(SimState& state, Content& content,
             u.harvestPhase = getInt(o, "harvestPhase");
             u.harvestX = getInt(o, "harvestX", -1);
             u.harvestY = getInt(o, "harvestY", -1);
+            u.harvestOriginX = getInt(o, "harvestOriginX", u.harvestX);
+            u.harvestOriginY = getInt(o, "harvestOriginY", u.harvestY);
             u.harvestMine = getBool(o, "harvestMine");
             u.harvestTimer = getInt(o, "harvestTimer");
             u.carryKind = getInt(o, "carryKind", -1);
@@ -514,6 +538,11 @@ std::string loadGame(SimState& state, Content& content,
             f.vy = getInt(o, "vy", 0);
             state.spellFields.push_back(f);
         }
+    }
+    if (const json::Value* wh = field(*payload, "wallHits")) {
+        for (const json::Value& item : wh->items())
+            state.wallHits.emplace_back(getInt(item, "cell"),
+                                        getInt(item, "hits"));
     }
     return {};
 }

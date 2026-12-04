@@ -15,6 +15,7 @@
 #include <windows.h>
 #endif
 #include <cstdlib>
+#include <algorithm>
 #include <string>
 
 #include "core/json.h"
@@ -391,6 +392,8 @@ int main(int argc, char** argv) {
         if (!sErr.empty())
             std::printf("настройки: %s (по умолчанию)\n", sErr.c_str());
     }
+    br::CampaignProgress progress;
+    br::loadProgress("progress.json", progress);
     Camera cam;
     cam.zoom = o.zoom;
     if (o.cameraGiven) { cam.x = o.camX; cam.y = o.camY; }
@@ -444,6 +447,7 @@ int main(int argc, char** argv) {
         std::printf("симуляция: не удалось собрать состояние\n");
         return 1;
     }
+    if (settings.difficult > 0) sim.aiDifficult = 1;
 
     // Сторона игрока и противника — один раз, чтобы не читать JSON
     // повторно и не привязываться к стороне 0 в отладочных режимах.
@@ -494,6 +498,8 @@ int main(int argc, char** argv) {
         applyNewBuildings(sim, content);
         applyDestroyedBuildings(sim, content);
         applyFelledTrees(sim, content);
+        applyBuiltTiles(sim, content);
+        applyRazedWalls(sim, content);
     }
     // Туман пересчитываем после прогрева: иначе на кадре (--shot) он
     // остаётся с нулевого тика, а юниты уже сдвинулись.
@@ -604,7 +610,8 @@ int main(int argc, char** argv) {
             buildPreview.size = 2;
             buildPreview.cx = o.placeX;
             buildPreview.cy = o.placeY;
-            buildPreview.ok = br::canPlaceBuilding(sim, content, hutId, o.placeX, o.placeY);
+            buildPreview.ok = br::canPlaceBuilding(sim, content, hutId, o.placeX, o.placeY,
+                                                   playerSide);
             std::printf("демо: предпросмотр избы в (%d,%d): %s\n", o.placeX, o.placeY,
                         buildPreview.ok ? "можно" : "нельзя");
         }
@@ -737,6 +744,7 @@ int main(int argc, char** argv) {
     // Музыка: список WAV из реестра, запуск первого трека.
     br::MusicPlayer music;
     std::vector<std::string> trackFiles;
+    std::vector<br::MusicTrackInfo> trackCatalog;
     int trackIndex = -1;
     if (!o.noMusic) {
         br::json::Value tracks;
@@ -745,18 +753,34 @@ int main(int argc, char** argv) {
             if (const br::json::Value* list = tracks.find("tracks")) {
                 for (const br::json::Value& t : list->items()) {
                     const br::json::Value* f = t.find("wav");
-                    if (f) trackFiles.push_back("assets/music/" + f->asString());
+                    if (!f) continue;
+                    br::MusicTrackInfo info;
+                    info.path = "assets/music/" + f->asString();
+                    const br::json::Value* title = t.find("title");
+                    const br::json::Value* name = t.find("name");
+                    info.title = title ? title->asString()
+                                 : (name ? name->asString() : f->asString());
+                    trackFiles.push_back(info.path);
+                    trackCatalog.push_back(std::move(info));
                 }
             }
         }
-        if (!trackFiles.empty() && music.init()) {
-            trackIndex = 0;
+        if (!trackFiles.empty() && settings.musicMode != 2 && music.init()) {
+            const int n = int(trackFiles.size());
+            int idx = 0;
+            if (settings.musicMode == 1)
+                idx = ((settings.musicTrack % n) + n) % n;
+            else
+                idx = ((content.levelFile.music % n) + n) % n;
+            trackIndex = idx;
             music.setVolume(settings.musicVolume);
             if (music.playWav(trackFiles[std::size_t(trackIndex)]))
                 std::printf("музыка: %s\n", music.currentTrack().c_str());
             else
                 std::printf("музыка: не удалось запустить %s\n",
-                            trackFiles[0].c_str());
+                            trackFiles[std::size_t(trackIndex)].c_str());
+        } else if (settings.musicMode == 2) {
+            std::printf("музыка: выключена в настройках\n");
         } else if (trackFiles.empty()) {
             std::printf("музыка: реестр пуст\n");
         } else {
@@ -781,14 +805,16 @@ int main(int argc, char** argv) {
         GameSession session(ren, atlas, unitAtlas, corpses, corpseOk,
                             effectAtlas, hudFont, hudFontOk, sim, content, map,
                             rules, catalog, cam, fog, buildPreview, music,
-                            trackFiles, trackIndex, playerSide, enemySide, settings, o);
+                            trackFiles, trackIndex, trackCatalog, playerSide, enemySide,
+                            settings, o);
         session.run();
         return 0;
     }
 
     // Перезагрузка под другую карту: содержание и атласы.
     auto reloadForMap = [&](const std::string& mapPath) -> bool {
-        if (mapPath == content.mapPath) return true;
+        // Всегда перечитываем с диска: content.map.tiles мог быть изменён
+        // пнями, руинами, дорогами и постройками прошлой партии.
         const std::string err = br::data::loadGameContent(
             "assets/manifest.json", mapPath, content, o.modsList);
         if (!err.empty()) {
@@ -806,34 +832,85 @@ int main(int argc, char** argv) {
         effectAtlas.build(ren, content.effects);
         unitAtlas.build(ren, content.catalog, content.sheets, o.flipUnits,
                         "assets/sprites/units");
+        // Авто-режим: тема следует за номером уровня (fsMUS).
+        if (settings.musicMode == 0 && !trackFiles.empty() && music.init()) {
+            const int n = int(trackFiles.size());
+            const int idx = ((content.levelFile.music % n) + n) % n;
+            trackIndex = idx;
+            music.playWav(trackFiles[std::size_t(idx)]);
+        }
         return true;
     };
 
     // Главное меню: «Новая игра» пересобирает состояние и запускает миссию,
     // «Миссии» — выбор карты, «Настройки» — громкость/скорость, «Выход».
     bool skipMenu = false;
+    bool needReload = false;
     for (;;) {
         if (!skipMenu) {
-            const std::vector<br::MenuItem> items = {
-                {"Новая игра"}, {"Миссии"}, {"Настройки"}, {"Выход"}};
+            const bool hasProgress =
+                (progress.humanUnlocked > 1 || progress.kungUnlocked > 1);
+            std::vector<br::MenuItem> items;
+            if (hasProgress) items.push_back({"Продолжить"});
+            items.push_back({"Новая игра"});
+            items.push_back({"Миссии"});
+            items.push_back({"Настройки"});
+            items.push_back({"Выход"});
+
             const int choice = br::runMenu(ren, hudFont, "ЧЕРНЫЙ ВОРОН",
                                            content.mission.name, items, true);
-            if (choice == 1) {
+            if (choice < 0) return 0;
+            const int idx = hasProgress ? 1 : 0;
+
+            if (hasProgress && choice == 0) {
+                const std::string resumePath = br::data::levelPath(
+                    "assets/levels", progress.lastCampaign,
+                    progress.lastLevel);
+                if (reloadForMap(resumePath)) {
+                    skipMenu = true;
+                    needReload = false;
+                }
+                continue;
+            }
+            if (choice == idx) {
+                // «Новая игра» всегда начинает людей с 1-й миссии.
+                const std::string firstPath =
+                    br::data::levelPath("assets/levels", "human", 1);
+                if (reloadForMap(firstPath)) {
+                    skipMenu = true;
+                    needReload = false;
+                }
+                continue;
+            }
+            if (choice == idx + 1) {
                 std::printf("меню: ветка «Миссии»\n");
                 const std::vector<br::MissionEntry> list = br::listMissions();
-                const int idx = br::runMissionSelect(ren, hudFont, list, -1);
-                if (idx >= 0 && reloadForMap(list[std::size_t(idx)].mapPath))
+                const int midx = br::runMissionSelect(ren, hudFont, list, -1);
+                if (midx >= 0 &&
+                    reloadForMap(list[std::size_t(midx)].mapPath)) {
                     skipMenu = true;
+                    needReload = false;
+                }
                 continue;
             }
-            if (choice == 2) {
-                br::runSettings(ren, hudFont, settings, &music, nullptr);
+            if (choice == idx + 2) {
+                const bool sc = br::runSettings(ren, hudFont, settings, &music,
+                                                nullptr, trackCatalog);
                 br::saveSettings("settings.json", settings);
+                if (sc && settings.musicMode == 0 && !trackFiles.empty()) {
+                    const int n = int(trackFiles.size());
+                    trackIndex =
+                        ((content.levelFile.music % n) + n) % n;
+                    music.playWav(trackFiles[std::size_t(trackIndex)]);
+                }
                 continue;
             }
-            if (choice != 0) return 0;
+            return 0;
         }
         skipMenu = false;
+
+        if (needReload && !reloadForMap(o.mapPath)) return 1;
+        needReload = true;
 
         // Стороны берём из выбранной миссии.
         playerSide = content.mission.human;
@@ -844,7 +921,11 @@ int main(int argc, char** argv) {
             std::printf("симуляция: не удалось собрать состояние\n");
             return 1;
         }
+        sim.playerSide = playerSide;
+        sim.aiEnabled = 1;
+        if (settings.difficult > 0) sim.aiDifficult = 1;
         gApp = AppState{};
+        buildPreview = BuildPreview{};
         if (!o.cameraGiven) centerCameraOnPlayer(cam, map, sim, playerSide);
         br::initFog(fog, map.width, map.height);
         br::updateFog(fog, sim, content.rules, playerSide);
@@ -852,10 +933,34 @@ int main(int argc, char** argv) {
         GameSession session(ren, atlas, unitAtlas, corpses, corpseOk,
                             effectAtlas, hudFont, hudFontOk, sim, content, map,
                             rules, catalog, cam, fog, buildPreview, music,
-                            trackFiles, trackIndex, playerSide, enemySide, settings, o);
+                            trackFiles, trackIndex, trackCatalog, playerSide, enemySide,
+                            settings, o);
         const int rc = session.run();
+        if (sim.outcome == br::MissionOutcome::Win &&
+            content.levelFile.fromJson) {
+            const int nextNum =
+                std::min(16, std::max(1, content.levelFile.number + 1));
+            if (content.levelFile.campaign == "kung")
+                progress.kungUnlocked =
+                    std::max(progress.kungUnlocked, nextNum);
+            else
+                progress.humanUnlocked =
+                    std::max(progress.humanUnlocked, nextNum);
+            progress.lastCampaign = content.levelFile.campaign;
+            progress.lastLevel = nextNum;
+            br::saveProgress("progress.json", progress);
+        }
         if (rc == 0) return 0;          // выход из игры
         if (rc == 2) skipMenu = true;   // «Заново» — сразу миссия
+        if (rc == 3) {
+            const std::string nextPath = br::data::levelPath(
+                "assets/levels", content.levelFile.campaign,
+                content.levelFile.number + 1);
+            if (reloadForMap(nextPath)) {
+                skipMenu = true;
+                needReload = false;
+            }
+        }
         // rc == 1 — «В главное меню»: цикл начнётся с меню.
     }
     return 0;

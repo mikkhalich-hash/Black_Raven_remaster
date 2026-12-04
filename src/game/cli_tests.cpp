@@ -238,11 +238,31 @@ int run_area(br::Content& content, std::uint32_t simSeed) {
             u.x = gunX + (3 + slot) * br::kCellUnits;
             u.y = gunY;
             u.hp = 70;
+            // Сцена проверяет только урон по площади: враги стоят на месте.
+            // Action=Attack без цели не даёт updateCombat автоматически
+            // перехватить цель и увести врага в мёртвую зону катапульты.
+            u.action = br::UnitAction::Attack;
+            u.targetId = -1;
+            u.targetBuildingId = -1;
+            u.targetX = -1;
+            u.targetY = -1;
+            u.path.clear();
+            u.pathIndex = 0;
             foeIds.push_back(u.id);
         }
         if (foeIds.size() < 2) {
             std::printf("площадь: мало врагов\n");
             return 1;
+        }
+
+        // Уводим остальных своих из зоны 3x3: иначе катапульта законно
+        // отказывается стрелять по своим (friendly fire).
+        for (br::UnitState& u : sim.units) {
+            if (!u.alive || u.owner != 0 || u.id == gunId) continue;
+            u.x = 1 * br::kCellUnits + br::kCellUnits / 2;
+            u.y = 1 * br::kCellUnits + br::kCellUnits / 2;
+            u.targetId = -1;
+            u.action = br::UnitAction::Idle;
         }
 
         int cx = 0;
@@ -1177,6 +1197,16 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
                 }
         std::printf("  площадка (%d,%d)\n", cx, cy);
 
+        // mayBLT: под площадкой должен быть грунт, а в периметре — своя дорога.
+        for (int oy = -1; oy <= 0; ++oy)
+            for (int ox = -1; ox <= 0; ++ox)
+                if (cx + ox >= 0 && cy + oy >= 0 &&
+                    cx + ox < map.width && cy + oy < map.height)
+                    map.tiles[std::size_t(cy + oy) * map.width +
+                              std::size_t(cx + ox)] = 1;
+        if (cx + 1 < map.width && cy >= 0 && cy < map.height)
+            map.tiles[std::size_t(cy) * map.width + std::size_t(cx + 1)] = 7;
+
         const int moneyBefore = s8.pools[0].amount(0, 0);
         const int woodBefore = s8.pools[0].amount(0, 1);
         const bool ordered = br::orderBuild(s8, content, workerId, hutId, cx, cy);
@@ -1241,6 +1271,7 @@ int run_hire(br::Content& content, std::uint32_t simSeed) {
             if (!ok) ++fails;
         };
         // Найм платный: выдаём денег, иначе приказ отклоняется.
+        const int hireMoneyBefore = s9.pools[0].amount(0, 0);
         s9.pools[0].add(0, 0, 1000);
         const std::size_t unitsBefore = s9.units.size();
         std::string why;
@@ -1254,7 +1285,8 @@ int run_hire(br::Content& content, std::uint32_t simSeed) {
         std::printf("  юнитов: было %zu, стало %zu, тиков %d\n", unitsBefore,
                     s9.units.size(), ticks);
         check("юнит появился", s9.units.size() == unitsBefore + 1);
-        check("деньги за найм списаны", s9.pools[0].amount(0, 0) < 1000);
+        check("деньги за найм списаны",
+              s9.pools[0].amount(0, 0) < hireMoneyBefore + 1000);
         bool freshOk = false;
         if (s9.units.size() > unitsBefore) {
             const br::UnitState& u = s9.units.back();
@@ -1553,6 +1585,8 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.musicVolume = 30;
     a.soundVolume = 70;
     a.gameSpeed = 200;
+    a.musicMode = 2;
+    a.musicTrack = 4;
     if (!br::saveSettings("build/settings_test.json", a)) return 1;
     br::GameSettings b;
     const std::string err = br::loadSettings("build/settings_test.json", b);
@@ -1560,7 +1594,8 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         std::printf("настройки: %s\n", err.c_str());
         return 1;
     }
-    if (b.musicVolume != 30 || b.soundVolume != 70 || b.gameSpeed != 200) {
+    if (b.musicVolume != 30 || b.soundVolume != 70 || b.gameSpeed != 200 ||
+        b.musicMode != 2 || b.musicTrack != 4) {
         std::printf("настройки: файл не совпал\n");
         return 1;
     }
@@ -1778,15 +1813,17 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             const float step = 24.0f + 2.0f;
             const float headerH = 20.0f;
             // Те же заголовки разделов, что и в экране: перед строками 0, 2,
-            // 8, 11 и 13.
+            // 8, 11, 13 и 14.
             auto yFor = [&](int row) {
                 float y = y0;
                 for (int i = 0; i < row; ++i) {
-                    if (i == 0 || i == 2 || i == 8 || i == 11 || i == 13)
+                    if (i == 0 || i == 2 || i == 8 || i == 11 || i == 13 ||
+                        i == 14)
                         y += headerH;
                     y += step;
                 }
-                if (row == 0 || row == 2 || row == 8 || row == 11 || row == 13)
+                if (row == 0 || row == 2 || row == 8 || row == 11 || row == 13 ||
+                    row == 14)
                     y += headerH;
                 return y;
             };
@@ -1809,11 +1846,12 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             pushClick(minusX, rowY);     // «−» золото
             pushClick(minusX, rowY);     // «−» ещё раз
             // Закрываем экран, иначе цикл не завершится.
-            pushClick(x0 + 30.0f, yFor(13) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(14) + 12.0f);
             Camera cam;
             br::DebugRequest req;
+            bool fogOn = true;
             bool ran = br::runDebugMenu(ren, font, sim, content, content.map,
-                                        cam, side, req);
+                                        cam, side, fogOn, req);
             (void)ran;
             const int moneyAfter = sim.pools[std::size_t(side)].amount(
                 side, sim.pools[std::size_t(side)].kindOfRole("money"));
@@ -1826,8 +1864,9 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             br::DebugRequest req2;
             pushClick(x0 + 30.0f, yFor(12) + 12.0f);
             const std::size_t bldBefore = sim.buildings.size();
+            bool fogOn2 = true;
             br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
-                             req2);
+                             fogOn2, req2);
             ++total;
             if (req2.buildType >= 0 && sim.buildings.size() == bldBefore) ++ok;
             std::printf("мышь: запрос здания %d, зданий %zu\n", req2.buildType,
@@ -1835,9 +1874,10 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
 
             // «Закрыть» закрывает экран (без запроса).
             br::DebugRequest req3;
-            pushClick(x0 + 30.0f, yFor(13) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(14) + 12.0f);
+            bool fogOn3 = true;
             br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
-                             req3);
+                             fogOn3, req3);
             ++total;
             if (req3.spawnType < 0 && req3.buildType < 0) ++ok;
             std::printf("мышь: закрытие %d/%d\n", req3.spawnType,
@@ -1934,7 +1974,7 @@ int run_stump(br::Content& content, std::uint32_t simSeed) {
             treeX = u.harvestX;
             treeY = u.harvestY;
         }
-    // Прокручиваем до срубки (рубка 60 тиков + дорога).
+    // Прокручиваем до срубки (рубка 240 тиков + дорога).
     for (int i = 0; i < 4000 && sim.felledTrees.empty(); ++i)
         br::stepSim(sim, content);
     int ok = 1;
@@ -1943,9 +1983,27 @@ int run_stump(br::Content& content, std::uint32_t simSeed) {
         return 1;
     }
     applyFelledTrees(sim, content);
-    const int tile = content.map.tile(std::uint16_t(treeX), std::uint16_t(treeY)) & 0x7F;
+    const int tile =
+        content.map.tile(std::uint16_t(treeX), std::uint16_t(treeY)) & 0x7F;
     std::printf("пни: клетка (%d,%d) тайл %d\n", treeX, treeY, tile);
     if (tile != 6) ok = 0;
+
+    // Кромки леса: срубаем нижнее дерево из полосы 63/62/61.
+    const int w = int(content.map.width);
+    const int h = int(content.map.height);
+    if (w > 10 && h > 10) {
+        content.map.tiles[std::size_t(4) * w + 5] = 63;
+        content.map.tiles[std::size_t(5) * w + 5] = 62;
+        content.map.tiles[std::size_t(6) * w + 5] = 61;
+        sim.felledTrees.push_back(br::FelledTree{5, 6});
+        applyFelledTrees(sim, content);
+        const int above = content.map.tile(5, 5) & 0x7F;
+        std::printf("пни: кромка над срубленным деревом -> тайл %d "
+                    "(ожидалось 61)\n",
+                    above);
+        if (above != 61) ok = 0;
+    }
+
     return ok ? 0 : 1;
 }
 

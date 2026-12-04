@@ -7,6 +7,7 @@
 #include "core/sim_internal.h"
 #include "core/sim_ai.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <vector>
@@ -73,6 +74,9 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
         // Труп: вид по типу юнита, время — первая фаза гниения.
         target.corpseView = corpseViewForType(state.corpses, target.type);
         target.corpseTicks = corpsePhaseTicks(state.corpses, target.corpseView);
+        if (target.owner != state.playerSide)
+            triggerAiRetreat(state, target.owner, target.x / kCellUnits,
+                             target.y / kCellUnits);
         state.events.push_back("юнит " + std::to_string(target.id) + " погиб");
         return damage;
     }
@@ -143,6 +147,45 @@ void hitArea(SimState& state, int owner, int cx, int cy, int force, int byId,
         const bool center = (dx == 0 && dy == 0);
         // Эпицентр получает три удара, соседние клетки — один.
         hitUnit(state, u, center ? force * 3 : force, byId, bySpell);
+    }
+}
+
+// Урон частоколу (тайл 66): два попадания разрушают секцию.
+void damageWallCell(SimState& state, const Content& content, int wx, int wy,
+                    int hits) {
+    if (wx < 0 || wy < 0 || wx >= content.map.width ||
+        wy >= content.map.height)
+        return;
+    const int tile =
+        content.map.tile(std::uint16_t(wx), std::uint16_t(wy)) & 0x7F;
+    if (tile != 66) return;
+
+    const int packed = wy * int(content.map.width) + wx;
+    int totalHits = hits;
+    bool found = false;
+    for (auto& kv : state.wallHits) {
+        if (kv.first == packed) {
+            kv.second += hits;
+            totalHits = kv.second;
+            found = true;
+            break;
+        }
+    }
+    if (!found) state.wallHits.emplace_back(packed, hits);
+
+    if (totalHits >= 2) {
+        for (std::size_t i = 0; i < state.wallHits.size(); ++i) {
+            if (state.wallHits[i].first == packed) {
+                state.wallHits.erase(state.wallHits.begin() +
+                                     std::ptrdiff_t(i));
+                break;
+            }
+        }
+        if (!state.grid.blocked.empty() &&
+            std::size_t(packed) < state.grid.blocked.size())
+            state.grid.blocked[std::size_t(packed)] = 0;
+        state.razedWalls.push_back(RazedWall{wx, wy});
+        state.events.push_back("частокол разрушен");
     }
 }
 
@@ -246,6 +289,8 @@ int effectiveShot(const SimState& state, const Content& content,
     if (!st) return 0;
     // Миссия 114 (W~114.A80): пока враг жив, огонь варлока-босса бьёт на 200.
     if (state.bossPatched && u.type == 15) return 200;
+    // Штатный огонь варлока — 2 (BFORCE[4]); в данных shot_damage не задан.
+    if (u.type == 15) return 2;
     const SideResearch& rs = state.research[u.owner & 1];
     if (u.type == 3 || u.type == 12) {
         const TechStep arc = techLevelFor(content.tech, "archer", rs.archer);
@@ -295,7 +340,7 @@ int effectiveSpeed(const SimState& state, const Content& content,
     return scaled > base ? scaled : base;
 }
 
-bool orderAttack(SimState& state, int attackerId, int targetId) {
+bool orderAttack(SimState& state, int attackerId, int targetId, bool force) {
     UnitState* attacker = nullptr;
     UnitState* target = nullptr;
     for (UnitState& u : state.units) {
@@ -304,11 +349,14 @@ bool orderAttack(SimState& state, int attackerId, int targetId) {
     }
     if (!attacker || !target) return false;
     if (!attacker->alive || !target->alive) return false;
-    if (attacker->owner == target->owner) return false;
+    if (attacker->id == target->id) return false;
+    if (!force && attacker->owner == target->owner) return false;
 
     attacker->raiseTargetId = -1;
     attacker->targetId = targetId;
     attacker->targetBuildingId = -1;
+    attacker->attackCellX = -1;
+    attacker->attackCellY = -1;
     attacker->attackPhase = 0;
     attacker->attackTicksLeft = 0;
     // Если цель далеко — сначала подход; систему боя это не ломает:
@@ -327,18 +375,19 @@ bool orderAttackBuilding(SimState& state, int attackerId, int buildingId) {
         if (b.id == buildingId) target = &b;
     if (!attacker || !target) return false;
     if (!attacker->alive || !target->alive) return false;
-    if (attacker->owner == target->owner) return false;
+    // Шахту нельзя разрушить; свои здания атаковать разрешено (как в оригинале).
+    if (target->type == 255) return false;
 
     attacker->targetId = -1;
     attacker->targetBuildingId = buildingId;
+    attacker->attackCellX = -1;
+    attacker->attackCellY = -1;
     attacker->raiseTargetId = -1;
+    attacker->repairBuildingId = -1;
     attacker->attackPhase = 0;
     attacker->attackTicksLeft = 0;
     attacker->timer = 0;
-    // Движение к зданию: центр блока непроходим, orderMove сам подберёт
-    // ближайшую достижимую клетку. Приказ на здание не сбрасывается.
-    moveOrderInternal(state, attackerId, target->cx, target->cy, false);
-    attacker->targetBuildingId = buildingId;
+    attacker->action = UnitAction::Attack;
     return true;
 }
 
@@ -348,6 +397,27 @@ bool orderAttackBuilding(SimState& state, int attackerId, int buildingId) {
 // attack_ticks юнита; после удара сбрасывается таймер. Уничтоженное здание
 // попадает в razedBuildings: игра уберёт его тайлы с карты, поэтому
 // рендер не покажет «мёртвый» дом.
+// Эффект и звук разрушения здания.
+void spawnBuildingExplosion(SimState& state, const Content& content,
+                            const BuildingState& b) {
+    state.soundEvents.push_back(2);
+    const int si = content.effects.spriteIndex("building_boom");
+    if (si < 0) return;
+    ShotEffect boom;
+    boom.sprite = si;
+    const int shift = (b.size == 2) ? 0 : (kCellUnits / 2);
+    boom.x0 = boom.x1 = b.cx * kCellUnits + shift;
+    boom.y0 = b.cy * kCellUnits + shift;
+    // Взрыв плавно поднимается на 18 пикселей и живёт 30 тиков.
+    boom.y1 = boom.y0 - 18 * kSubPixel;
+    boom.ticks = 0;
+    boom.duration = 30;
+    boom.frame = 0;
+    boom.directional = false;
+    boom.isImpact = true;
+    state.effects.push_back(boom);
+}
+
 void updateBuildingAttacks(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.targetBuildingId < 0) continue;
@@ -356,99 +426,170 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             if (b.id == u.targetBuildingId) target = &b;
         if (!target || !target->alive) {
             u.targetBuildingId = -1;
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
             if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
             continue;
         }
 
         const UnitStats* st = content.rules.unit(u.type);
-        const int range = attackRangeCells(content, u.type);
-        const int need = target->size / 2 + (range > 1 ? range : 1);
-        const int bx = target->cx * kCellUnits + kCellUnits / 2;
-        const int by = target->cy * kCellUnits + kCellUnits / 2;
-        const int dx = std::abs(u.x - bx) / kCellUnits;
-        const int dy = std::abs(u.y - by) / kCellUnits;
-        const int dist = dx > dy ? dx : dy;
+        const int range = std::max(1, attackRangeCells(content, u.type));
+        const int ux = u.x / kCellUnits;
+        const int uy = u.y / kCellUnits;
+        const int x0 = target->cx - 1;
+        const int y0 = target->cy - 1;
+        const int x1 = (target->size >= 3) ? (target->cx + 1) : target->cx;
+        const int y1 = (target->size >= 3) ? (target->cy + 1) : target->cy;
+        const int dx = (ux < x0) ? (x0 - ux) : (ux > x1 ? (ux - x1) : 0);
+        const int dy = (uy < y0) ? (y0 - uy) : (uy > y1 ? (uy - y1) : 0);
+        const int dist = std::max(dx, dy);
 
-        if (dist > need) {
-            // Подход: приказ отдаётся один раз, дальше ведёт движение.
-            if (u.action != UnitAction::Move) {
-                moveOrderInternal(state, u.id, target->cx, target->cy, false);
-                u.targetBuildingId = target->id;
+        // Катапульта не бьёт в мёртвой зоне 0..2.
+        if ((u.type == 7 || u.type == 16) && dist <= 2) {
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+            if (u.owner != state.playerSide && u.action != UnitAction::Move) {
+                const int ux = u.x / kCellUnits;
+                const int uy = u.y / kCellUnits;
+                const int tx = target->cx;
+                const int ty = target->cy;
+                const int dx = (ux >= tx) ? 1 : -1;
+                const int dy = (uy >= ty) ? 1 : -1;
+                const int w = content.map.width > 0 ? content.map.width : 64;
+                const int h = content.map.height > 0 ? content.map.height : 64;
+                const int rx = std::clamp(ux + dx * 3, 1, w - 2);
+                const int ry = std::clamp(uy + dy * 3, 1, h - 2);
+                const int saved = target->id;
+                if (orderMove(state, u.id, rx, ry)) u.targetBuildingId = saved;
+            }
+            continue;
+        }
+
+        if (dist > range || !alignedToCellCenter(u)) {
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+            if (u.action != UnitAction::Move && u.timer <= 0) {
+                const int savedBld = target->id;
+                if (!moveOrderInternal(state, u.id, target->cx,
+                                       target->cy, false)) {
+                    u.timer = 20;   // путь заблокирован — не спамим A*
+                }
+                u.targetBuildingId = savedBld;
             }
             continue;
         }
 
         if (u.action == UnitAction::Move) {
+            snapToCellCenter(u);
             u.path.clear();
             u.pathIndex = 0;
             u.targetX = -1;
             u.targetY = -1;
         }
         u.action = UnitAction::Attack;
+
+        const int bx = target->cx * kCellUnits + kCellUnits / 2;
+        const int by = target->cy * kCellUnits + kCellUnits / 2;
         u.direction = dirBetween(bx - u.x, by - u.y);
 
-        // Таймер атаки тикает в начале шага; 0 — можно бить.
-        if (u.timer > 0) continue;
-        int damage = 0;
-        bool delayed = false;
-        if (st && st->attackProjectile == 6) {
-            // Оригинал (WLIH.A80, cMPACT): по зданию катапульта бьёт в центр
-            // дважды силой снаряда (BFORCE = 73) без урона по площади 3x3.
-            const int shot = effectiveShot(state, content, u);
-            damage = ((shot + randomBelow(state, 8)) >> 3) +
-                     ((shot + randomBelow(state, 8)) >> 3);
+        const int strike = (st && st->strikeTicks > 0) ? st->strikeTicks : 1;
+        const int baseRecover =
+            (st && st->afterStrikeTicks > 0) ? st->afterStrikeTicks : 1;
+        const int recover = (st && st->attackType == "melee")
+                                ? std::max(baseRecover, 12)
+                                : baseRecover;
 
-            const EffectProjectile* ep = content.effects.projectile(6);
-            const int si = ep ? content.effects.spriteIndex(ep->sprite) : -1;
-            if (si >= 0) {
-                ShotEffect e;
-                e.sprite = si;
-                e.x0 = u.x;
-                e.y0 = u.y;
-                e.x1 = bx;
-                e.y1 = by;
-                e.duration = 2 * dist + 1;
-                e.direction = u.direction;
-                e.directional = true;
-                e.frame = e.direction & 7;
-                e.impactSprite = impactSpriteFor(content.effects, 6);
-                e.impactBuilding = true;
-                e.impactBuildingId = target->id;
-                e.impactBuildingDamage = damage;
-                state.effects.push_back(e);
-                delayed = true;
-            }
-        } else {
-            const bool ranged = st && st->attackType != "melee";
-            const int force = ranged ? effectiveShot(state, content, u)
-                                     : effectiveForce(state, content, u);
-            damage = (force + randomBelow(state, 8)) >> 3;
-            if (ranged && st && st->soundShot >= 0)
-                state.soundEvents.push_back(st->soundShot);
-            else if (!ranged && st && st->soundAttack >= 0)
-                state.soundEvents.push_back(st->soundAttack);
+        if (u.attackPhase == 0) {
+            u.attackPhase = 1;
+            u.attackTicksLeft = strike;
+            continue;
         }
 
-        if (damage < 1) damage = 1;
-        u.timer = (st && st->attackTicks > 0) ? st->attackTicks : 10;
-        if (delayed) continue;
+        if (u.attackPhase == 1) {
+            if (u.attackTicksLeft > 0) {
+                --u.attackTicksLeft;
+                continue;
+            }
 
-        target->hp -= damage;
-        if (st && st->attackProjectile == 6)
-            state.soundEvents.push_back(2);   // взрыв ядра
-        if (target->hp <= 0) {
-            target->hp = 0;
-            target->alive = false;
-            state.razedBuildings.push_back(*target);
-            state.events.push_back("здание " + std::to_string(target->id) +
-                                   " разрушено");
-            for (UnitState& other : state.units)
-                if (other.targetBuildingId == target->id)
-                    other.targetBuildingId = -1;
+            int damage = 0;
+            bool delayed = false;
+            if (st && st->attackProjectile == 6) {
+                const int shot = effectiveShot(state, content, u);
+                damage = ((shot + randomBelow(state, 8)) >> 3) +
+                         ((shot + randomBelow(state, 8)) >> 3);
+                const EffectProjectile* ep = content.effects.projectile(6);
+                const int si = ep ? content.effects.spriteIndex(ep->sprite) : -1;
+                if (si >= 0) {
+                    ShotEffect e;
+                    e.sprite = si;
+                    e.x0 = u.x;
+                    e.y0 = u.y;
+                    e.x1 = bx;
+                    e.y1 = by;
+                    e.duration = 2 * dist + 1;
+                    e.direction = u.direction;
+                    e.directional = true;
+                    e.frame = e.direction & 7;
+                    e.impactSprite = impactSpriteFor(content.effects, 6);
+                    e.impactBuilding = true;
+                    e.impactBuildingId = target->id;
+                    e.impactBuildingDamage = damage;
+                    state.effects.push_back(e);
+                    delayed = true;
+                }
+            } else {
+                const bool ranged = st && st->attackType != "melee";
+                const int force = ranged ? effectiveShot(state, content, u)
+                                         : effectiveForce(state, content, u);
+                damage = (force + randomBelow(state, 8)) >> 3;
+                if (ranged) {
+                    if (st && st->soundShot >= 0)
+                        state.soundEvents.push_back(st->soundShot);
+                } else {
+                    const UnitStats* swordSt = content.rules.unit(4);
+                    const int swordSnd =
+                        (swordSt && swordSt->soundAttack >= 0)
+                            ? swordSt->soundAttack
+                            : 0;
+                    state.soundEvents.push_back(swordSnd);
+                }
+            }
+
+            u.attackPhase = 2;
+            u.attackTicksLeft = recover;
+            if (damage <= 0 || delayed) continue;
+
+            target->hp -= damage;
+            if (st && st->attackProjectile == 6)
+                state.soundEvents.push_back(2);
+            if (target->hp <= 0) {
+                target->hp = 0;
+                target->alive = false;
+                state.razedBuildings.push_back(*target);
+                spawnBuildingExplosion(state, content, *target);
+                state.events.push_back("здание " +
+                                       std::to_string(target->id) +
+                                       " разрушено");
+                for (UnitState& other : state.units)
+                    if (other.targetBuildingId == target->id) {
+                        other.targetBuildingId = -1;
+                        if (other.action == UnitAction::Attack)
+                            other.action = UnitAction::Idle;
+                        other.attackPhase = 0;
+                        other.attackTicksLeft = 0;
+                    }
+            }
+            continue;
+        }
+
+        if (u.attackTicksLeft > 0)
+            --u.attackTicksLeft;
+        else {
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
         }
     }
 }
-
 // 3.5. Магия: оживление трупов.
 //
 // Логика оригинала (WLIH.A80, ZZ19): маг подходит к трупу, тратит
@@ -479,7 +620,7 @@ void updateRaise(SimState& state, const Content& content) {
         const int dy = std::abs(corpse->y / kCellUnits - u.y / kCellUnits);
         const int dist = dx > dy ? dx : dy;
 
-        if (dist > st->raiseRange) {
+        if (dist > st->raiseRange || !alignedToCellCenter(u)) {
             // Подходим к трупу. Действие должно остаться Move, иначе
             // система движения не тронет юнита.
             if (u.action != UnitAction::Move)
@@ -487,6 +628,7 @@ void updateRaise(SimState& state, const Content& content) {
                           corpse->y / kCellUnits);
             continue;
         }
+        snapToCellCenter(u);
 
         if (u.mana < st->raiseMana) {
             state.events.push_back("юнит " + std::to_string(u.id) +
@@ -542,6 +684,183 @@ void updateRaise(SimState& state, const Content& content) {
 // Охрана: свободный юнит сам нападает на врага, который подошёл ближе
 // радиуса охраны (ksSCAN). Без этого создания на карте стояли бы
 // неподвижно, даже когда к ним подходят вплотную.
+// Приказ катапульте бить по площади. Описание — в sim.h.
+bool orderAttackArea(SimState& state, const Content& content, int attackerId,
+                     int cx, int cy) {
+    if (cx < 0 || cy < 0 || cx >= content.map.width ||
+        cy >= content.map.height)
+        return false;
+    UnitState* attacker = nullptr;
+    for (UnitState& u : state.units)
+        if (u.id == attackerId) attacker = &u;
+    if (!attacker || !attacker->alive) return false;
+    if (attacker->type != 7 && attacker->type != 16) return false;
+
+    if (attacker->harvestX >= 0) cancelHarvest(state, attackerId);
+    attacker->raiseTargetId = -1;
+    attacker->targetId = -1;
+    attacker->targetBuildingId = -1;
+    attacker->attackCellX = cx;
+    attacker->attackCellY = cy;
+    attacker->attackPhase = 0;
+    attacker->attackTicksLeft = 0;
+    attacker->action = UnitAction::Attack;
+    return true;
+}
+
+namespace {
+
+// Урон по площади 3x3 в точке (cx, cy), включая частокол.
+void strikeArea(SimState& state, const Content& content, int owner, int cx,
+                int cy, int force, int byId) {
+    hitArea(state, owner, cx, cy, force, byId, false);
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            damageWallCell(state, content, cx + dx, cy + dy,
+                           (dx == 0 && dy == 0) ? 3 : 1);
+}
+
+}  // namespace
+
+void updateAreaAttacks(SimState& state, const Content& content) {
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.attackCellX < 0 || u.attackCellY < 0) continue;
+        if (u.type != 7 && u.type != 16) {
+            u.attackCellX = -1;
+            u.attackCellY = -1;
+            continue;
+        }
+
+        const UnitStats* st = content.rules.unit(u.type);
+        const int range = attackRangeCells(content, u.type);
+        const int ux = u.x / kCellUnits;
+        const int uy = u.y / kCellUnits;
+        const int dist = std::max(std::abs(ux - u.attackCellX),
+                                  std::abs(uy - u.attackCellY));
+
+        if (dist <= 2) {
+            if (u.action != UnitAction::Move) {
+                const int dx = (ux >= u.attackCellX) ? 1 : -1;
+                const int dy = (uy >= u.attackCellY) ? 1 : -1;
+                const int rx = std::clamp(ux + dx * 3, 0,
+                                          int(content.map.width) - 1);
+                const int ry = std::clamp(uy + dy * 3, 0,
+                                          int(content.map.height) - 1);
+                const int savedX = u.attackCellX;
+                const int savedY = u.attackCellY;
+                moveOrderInternal(state, u.id, rx, ry, false);
+                u.attackCellX = savedX;
+                u.attackCellY = savedY;
+            }
+            continue;
+        }
+
+        if (dist > range || !alignedToCellCenter(u)) {
+            if (u.action != UnitAction::Move) {
+                const int savedX = u.attackCellX;
+                const int savedY = u.attackCellY;
+                moveOrderInternal(state, u.id, savedX, savedY, false);
+                u.attackCellX = savedX;
+                u.attackCellY = savedY;
+            }
+            continue;
+        }
+
+        if (u.action == UnitAction::Move) {
+            snapToCellCenter(u);
+            u.path.clear();
+            u.pathIndex = 0;
+            u.targetX = -1;
+            u.targetY = -1;
+        }
+        u.action = UnitAction::Attack;
+
+        const int tx = u.attackCellX * kCellUnits + kCellUnits / 2;
+        const int ty = u.attackCellY * kCellUnits + kCellUnits / 2;
+        u.direction = dirBetween(tx - u.x, ty - u.y);
+
+        const int strike = (st && st->strikeTicks > 0) ? st->strikeTicks : 0;
+        const int baseRecover =
+            (st && st->afterStrikeTicks > 0) ? st->afterStrikeTicks : 1;
+        // Ближний бой: не чаще одного удара примерно в 0.3 с.
+        const int recover = (!st || st->attackType == "melee")
+                                ? std::max(baseRecover, 14)
+                                : baseRecover;
+
+        if (u.attackPhase == 0) {
+            u.attackPhase = 1;
+            u.attackTicksLeft = strike;
+            if (strike > 0) continue;
+        }
+
+        if (u.attackPhase == 1) {
+            if (u.attackTicksLeft > 0) {
+                --u.attackTicksLeft;
+                continue;
+            }
+
+            bool friendlyInBlast = false;
+            for (const UnitState& ally : state.units) {
+                if (!ally.alive || ally.owner != u.owner ||
+                    ally.id == u.id)
+                    continue;
+                const int ax = ally.x / kCellUnits;
+                const int ay = ally.y / kCellUnits;
+                if (std::abs(ax - u.attackCellX) <= 1 &&
+                    std::abs(ay - u.attackCellY) <= 1) {
+                    friendlyInBlast = true;
+                    break;
+                }
+            }
+            if (friendlyInBlast) {
+                u.attackPhase = 0;
+                u.attackTicksLeft = 0;
+                continue;
+            }
+
+            const int force = effectiveShot(state, content, u);
+            if (st && st->soundShot >= 0)
+                state.soundEvents.push_back(st->soundShot);
+
+            const EffectProjectile* ep = content.effects.projectile(6);
+            const int si = ep ? content.effects.spriteIndex(ep->sprite) : -1;
+            if (si >= 0) {
+                ShotEffect e;
+                e.sprite = si;
+                e.x0 = u.x;
+                e.y0 = u.y;
+                e.x1 = tx;
+                e.y1 = ty;
+                e.duration = 2 * dist + 1;
+                e.direction = u.direction;
+                e.directional = true;
+                e.frame = e.direction & 7;
+                e.impactSprite = impactSpriteFor(content.effects, 6);
+                e.impactArea = true;
+                e.impactForce = force;
+                e.impactOwner = u.owner;
+                e.impactBy = u.id;
+                state.effects.push_back(e);
+            } else {
+                strikeArea(state, content, u.owner, u.attackCellX,
+                           u.attackCellY, force, u.id);
+                state.soundEvents.push_back(2);
+            }
+
+            u.attackPhase = 2;
+            u.attackTicksLeft = recover;
+            continue;
+        }
+
+        if (u.attackTicksLeft > 0)
+            --u.attackTicksLeft;
+        else {
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+        }
+    }
+}
+
 void updateCombat(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.targetId >= 0) continue;
@@ -549,16 +868,19 @@ void updateCombat(SimState& state, const Content& content) {
         if (u.action != UnitAction::Idle) continue;
         const UnitStats* st = content.rules.unit(u.type);
         if (!st || st->attack <= 0) continue;
-        // Радиус — «заметность» (sSCAN), а не охрана поста (ksSCAN):
-        // иначе создания нападают с четырёх клеток и выкашивают отряд,
-        // который ещё не успел подойти.
-        const int reach = st->scan > 0 ? st->scan : 2;
+        // Радиус обнаружения: у ИИ — ksSCAN типа цели, у игрока — sSCAN.
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
         int best = -1;
         int bestD = 0;
         for (const UnitState& foe : state.units) {
             if (!foe.alive || foe.owner == u.owner) continue;
+            // У ИИ радиус обнаружения — ksSCAN типа цели, у игрока — sSCAN.
+            int reach = st->scan > 0 ? st->scan : 2;
+            if (u.owner != state.playerSide) {
+                const UnitStats* foeSt = content.rules.unit(foe.type);
+                if (foeSt && foeSt->guardScan > 0) reach = foeSt->guardScan;
+            }
             const int fx = foe.x / kCellUnits;
             const int fy = foe.y / kCellUnits;
             const int dx = ux > fx ? ux - fx : fx - ux;
@@ -587,7 +909,7 @@ void updateCombat(SimState& state, const Content& content) {
         UnitState* target = nullptr;
         for (UnitState& t : state.units)
             if (t.id == u.targetId) target = &t;
-        if (!target || !target->alive || target->owner == u.owner) {
+        if (!target || !target->alive) {
             u.targetId = -1;
             if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
             u.attackPhase = 0;
@@ -595,10 +917,36 @@ void updateCombat(SimState& state, const Content& content) {
         }
 
         const UnitStats* st = content.rules.unit(u.type);
-        const int range = attackRangeCells(content, u.type);
+        int range = attackRangeCells(content, u.type);
+        // KATrng (Глава 08 §7): на высокой сложности дальность катапульты ИИ = 6.
+        if (u.owner != state.playerSide && state.aiDifficult &&
+            (u.type == 7 || u.type == 16) && range > 6) {
+            range = 6;
+        }
         const int dist = cellChebyshev(u, *target);
 
-        if (dist > range) {
+        // Катапульта (7, 16): мёртвая зона 0..2 клетки.
+        if ((u.type == 7 || u.type == 16) && dist <= 2) {
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+            if (u.owner != state.playerSide && u.action != UnitAction::Move) {
+                const int ux = u.x / kCellUnits;
+                const int uy = u.y / kCellUnits;
+                const int tx = target->x / kCellUnits;
+                const int ty = target->y / kCellUnits;
+                const int dx = (ux >= tx) ? 1 : -1;
+                const int dy = (uy >= ty) ? 1 : -1;
+                const int w = content.map.width > 0 ? content.map.width : 64;
+                const int h = content.map.height > 0 ? content.map.height : 64;
+                const int rx = std::clamp(ux + dx * 3, 1, w - 2);
+                const int ry = std::clamp(uy + dy * 3, 1, h - 2);
+                const int saved = target->id;
+                if (orderMove(state, u.id, rx, ry)) u.targetId = saved;
+            }
+            continue;
+        }
+
+        if (dist > range || !alignedToCellCenter(u)) {
             // Подход: приказ отдаётся один раз.
             if (u.action != UnitAction::Move) {
                 const int tx = target->x / kCellUnits;
@@ -611,6 +959,7 @@ void updateCombat(SimState& state, const Content& content) {
 
         // В дистанции: если ещё шли — останавливаемся и начинаем бой.
         if (u.action == UnitAction::Move) {
+            snapToCellCenter(u);
             u.path.clear();
             u.pathIndex = 0;
             u.targetX = -1;
@@ -636,6 +985,45 @@ void updateCombat(SimState& state, const Content& content) {
                 --u.attackTicksLeft;
                 continue;
             }
+
+            // Маги (священник, волшебник, некромант, варлок) тратят 3 маны
+            // за каждый обычный выстрел.
+            const bool isMagicShot =
+                (u.type == 5 || u.type == 6 || u.type == 14 || u.type == 15);
+            if (isMagicShot) {
+                if (u.mana < 3) {
+                    u.attackPhase = 0;
+                    u.attackTicksLeft = 0;
+                    u.targetId = -1;
+                    u.action = UnitAction::Idle;
+                    continue;
+                }
+                u.mana -= 3;
+            }
+
+            // Катапульта не стреляет, если в 3x3 вокруг цели есть свои.
+            if (st && st->attackProjectile == 6) {
+                const int cx = target->x / kCellUnits;
+                const int cy = target->y / kCellUnits;
+                bool friendlyInBlast = false;
+                for (const UnitState& ally : state.units) {
+                    if (!ally.alive || ally.owner != u.owner ||
+                        ally.id == u.id)
+                        continue;
+                    const int ax = ally.x / kCellUnits;
+                    const int ay = ally.y / kCellUnits;
+                    if (std::abs(ax - cx) <= 1 && std::abs(ay - cy) <= 1) {
+                        friendlyInBlast = true;
+                        break;
+                    }
+                }
+                if (friendlyInBlast) {
+                    u.attackPhase = 0;
+                    u.attackTicksLeft = 0;
+                    continue;
+                }
+            }
+
             // Визуальный снаряд: летит от стрелка к цели.
             bool shotCreated = false;
             if (st && st->attackType != "melee") {
@@ -651,7 +1039,12 @@ void updateCombat(SimState& state, const Content& content) {
                     e.y0 = u.y;
                     e.x1 = target->x;
                     e.y1 = target->y;
-                    e.duration = 8;
+                    const bool slowProj =
+                        (st->attackProjectile == 3 ||
+                         st->attackProjectile == 5 ||
+                         st->attackProjectile == 6);
+                    e.duration =
+                        std::max(1, slowProj ? (2 * dist + 1) : (dist + 1));
                     e.direction = u.direction;
                     // Стрелы (4 направления) и камень (8) выбирают кадр
                     // по направлению полёта; остальные анимируются.
@@ -663,9 +1056,6 @@ void updateCombat(SimState& state, const Content& content) {
                     }
                     e.impactSprite = impactSpriteFor(content.effects,
                                                     st->attackProjectile);
-                    // Ядро катапульты летит 2*dist+1 тиков.
-                    if (st->attackProjectile == 6)
-                        e.duration = 2 * dist + 1;
                     state.effects.push_back(e);
                     shotCreated = true;
                 }
@@ -701,12 +1091,29 @@ void updateCombat(SimState& state, const Content& content) {
                     e.impactOwner = u.owner;
                     e.impactBy = u.id;
                 } else {
-                    hitArea(state, u.owner, target->x / kCellUnits,
-                            target->y / kCellUnits, forceBonus, u.id, false);
+                    const int cx = target->x / kCellUnits;
+                    const int cy = target->y / kCellUnits;
+                    hitArea(state, u.owner, cx, cy, forceBonus, u.id, false);
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx)
+                            damageWallCell(state, content, cx + dx, cy + dy,
+                                           (dx == 0 && dy == 0) ? 3 : 1);
                     state.soundEvents.push_back(2);   // взрыв катапульты
                 }
             } else {
-                hitUnit(state, *target, forceBonus, u.id, spell);
+                if (shotCreated) {
+                    // Стрелы, огонь магов и плевок: урон при прилёте.
+                    ShotEffect& e = state.effects.back();
+                    e.impactUnit = true;
+                    e.targetUnitId = target->id;
+                    e.impactForce = forceBonus;
+                    e.impactBy = u.id;
+                    e.impactSpell = spell;
+                    if (st && !st->soundImpact.empty())
+                        e.impactSound = st->soundImpact.front();
+                } else {
+                    hitUnit(state, *target, forceBonus, u.id, spell);
+                }
             }
             u.attackPhase = 2;
             u.attackTicksLeft = recover;
@@ -721,6 +1128,8 @@ void updateCombat(SimState& state, const Content& content) {
             u.attackTicksLeft = 0;
         }
     }
+
+    updateAreaAttacks(state, content);
 }
 
 // 6. Уборка: труп гниёт по фазам, последняя исчезает.
@@ -753,14 +1162,57 @@ void updateCorpses(SimState& state) {
 }
 
 // 6.5. Визуальные снаряды: тикают и исчезают, когда долетели.
-void updateEffects(SimState& state) {
+void updateEffects(SimState& state, const Content& content) {
     std::vector<ShotEffect> booms;
     for (std::size_t i = 0; i < state.effects.size();) {
         ShotEffect& e = state.effects[i];
         ++e.ticks;
-        // У направляемых снарядов кадр зафиксирован при выстреле.
-        if (!e.directional) e.frame = e.ticks / 3;
+
+        // Самонаведение: пока цель жива и не спряталась, летим к ней.
+        if (e.impactUnit && e.targetUnitId >= 0) {
+            for (const UnitState& t : state.units) {
+                if (t.id != e.targetUnitId) continue;
+                if (t.alive && !t.inside) {
+                    e.x1 = t.x;
+                    e.y1 = t.y;
+                }
+                break;
+            }
+        }
+        // Взрыв здания: 10 шагов анимации на 3 кадра.
+        if (e.isImpact && e.duration > 0) {
+            const int step = (e.ticks * 10) / e.duration;
+            static const int kBoomSeq[10] = {0, 1, 0, 1, 2, 1, 2, 2, 2, 2};
+            e.frame = kBoomSeq[std::clamp(step, 0, 9)];
+        } else if (!e.directional) {
+            e.frame = e.ticks / 3;
+        }
         if (e.ticks >= e.duration) {
+            // Капля огненного дождя: приземлилась в клетку (x1, y1).
+            if (e.impactRain) {
+                const int gx = e.x1 / kCellUnits;
+                const int gy = e.y1 / kCellUnits;
+                for (UnitState& t : state.units) {
+                    if (!t.alive || t.inside) continue;
+                    if (t.x / kCellUnits == gx && t.y / kCellUnits == gy)
+                        hitUnit(state, t, e.impactForce, e.impactBy, true);
+                }
+                if (e.impactSound >= 0)
+                    state.soundEvents.push_back(e.impactSound);
+            }
+            // Одиночный снаряд: урон в момент прилёта.
+            if (e.impactUnit && e.targetUnitId >= 0) {
+                for (UnitState& t : state.units) {
+                    if (t.id != e.targetUnitId) continue;
+                    if (t.alive && !t.inside) {
+                        hitUnit(state, t, e.impactForce, e.impactBy,
+                                e.impactSpell);
+                        if (e.impactSound >= 0)
+                            state.soundEvents.push_back(e.impactSound);
+                    }
+                    break;
+                }
+            }
             // Ядро катапульты: урон по зданию только по прилёте.
             if (e.impactBuilding) {
                 for (BuildingState& b : state.buildings) {
@@ -770,12 +1222,18 @@ void updateEffects(SimState& state) {
                         b.hp = 0;
                         b.alive = false;
                         state.razedBuildings.push_back(b);
+                        spawnBuildingExplosion(state, content, b);
                         state.events.push_back("здание " +
                                                std::to_string(b.id) +
                                                " разрушено");
                         for (UnitState& other : state.units)
-                            if (other.targetBuildingId == b.id)
+                            if (other.targetBuildingId == b.id) {
                                 other.targetBuildingId = -1;
+                                if (other.action == UnitAction::Attack)
+                                    other.action = UnitAction::Idle;
+                                other.attackPhase = 0;
+                                other.attackTicksLeft = 0;
+                            }
                     }
                     break;
                 }
@@ -783,8 +1241,14 @@ void updateEffects(SimState& state) {
             }
             // Ядро катапульты по юнитам: урон и звук взрыва только по прилёте.
             if (e.impactArea) {
-                hitArea(state, e.impactOwner, e.x1 / kCellUnits,
-                        e.y1 / kCellUnits, e.impactForce, e.impactBy, false);
+                const int cx = e.x1 / kCellUnits;
+                const int cy = e.y1 / kCellUnits;
+                hitArea(state, e.impactOwner, cx, cy, e.impactForce,
+                        e.impactBy, false);
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        damageWallCell(state, content, cx + dx, cy + dy,
+                                       (dx == 0 && dy == 0) ? 3 : 1);
                 state.soundEvents.push_back(2);
             }
             // На месте попадания — вспышка (если задана), но не цепочкой.

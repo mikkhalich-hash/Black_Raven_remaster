@@ -53,7 +53,12 @@ int nearestEnemyUnit(const SimState& state, int side, int cx, int cy,
     return best;
 }
 
-// Выбор новой общей цели волны (selTAR): сначала здания игрока, затем юниты.
+// Выбор новой общей цели волны (selTAR).
+//
+// Отступление от оригинала (решение ремастера, НЕ менять на обратное):
+// в оригинале сначала проверялись здания игрока, затем юниты. Здесь
+// приоритет сознательно обратный: сначала живые юниты игрока, и только
+// когда их не осталось — здания. Это не даёт ИИ игнорировать армию.
 void selectGlobalTarget(SimState& state, const Content& content, int aiSide) {
     if (state.aiTargetUnitId >= 0) {
         bool ok = false;
@@ -98,10 +103,15 @@ bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
     const int ux = u.x / kCellUnits;
     const int uy = u.y / kCellUnits;
 
-    const int threat = nearestEnemyUnit(state, u.owner, ux, uy, 4);
-    if (threat >= 0 && randomBelow(state, 8) == 0 && u.homeX >= 0) {
-        orderMove(state, u.id, u.homeX, u.homeY);
-        return true;
+    const int threat = nearestEnemyUnit(state, u.owner, ux, uy, 9);
+    const int fleeRoll = state.aiDifficult ? 2 : 8;
+    if (threat >= 0 && randomBelow(state, fleeRoll) == 0) {
+        const int rx = (u.homeX >= 0) ? u.homeX : state.aiRallyX;
+        const int ry = (u.homeY >= 0) ? u.homeY : state.aiRallyY;
+        if (rx >= 0 && ry >= 0) {
+            orderMove(state, u.id, rx, ry);
+            return true;
+        }
     }
 
     if (u.type == 5 || u.type == 14) {
@@ -273,12 +283,15 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
         const int levMax = (content.limits.valid && content.limits.levMax > 0)
                                ? content.limits.levMax
                                : 4;
+        // UP_DIF (Глава 08 §7): на высокой сложности размер волны +1.
+        int effectiveLevMax = levMax;
+        if (state.aiDifficult) ++effectiveLevMax;
         int waveSize = 1;
-        if (levMax >= 2) {
-            for (int i = 0; i < levMax - 1; ++i)
+        if (effectiveLevMax >= 2) {
+            for (int i = 0; i < effectiveLevMax - 1; ++i)
                 if (randomBelow(state, 2) == 0) ++waveSize;
         } else {
-            waveSize = levMax;
+            waveSize = effectiveLevMax;
         }
         state.aiWaveRemaining = waveSize;
         state.aiWaveUnitType =
@@ -346,11 +359,33 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
                     ++waveCount;
                 }
             }
+            // levTYP == 2: до 10 случайных попыток отправить в атаку
+            // дополнительных живых юнитов ИИ.
+            if (content.limits.valid && content.limits.levTyp == 2 &&
+                !state.units.empty()) {
+                for (int attempt = 0; attempt < 10; ++attempt) {
+                    const std::size_t idx =
+                        std::size_t(randomBelow(state, int(state.units.size())));
+                    UnitState& extra = state.units[idx];
+                    if (!extra.alive || extra.owner != side) continue;
+                    if (roleOf(content, extra.type) == "worker" ||
+                        roleOf(content, extra.type) == "hero")
+                        continue;
+                    if (extra.aiRole == AiRole::Guard) {
+                        extra.aiRole = AiRole::Attacker;
+                        ++waveCount;
+                    }
+                }
+            }
+
             const int baseDelay =
                 (content.limits.valid && content.limits.levDel > 0)
                     ? content.limits.levDel
                     : 150;
-            state.aiWaveTimer = baseDelay + randomBelow(state, 32);
+            // UP_DIF (Глава 08 §7): на высокой сложности пауза (x>>1)+(x>>2).
+            int delay = baseDelay;
+            if (state.aiDifficult) delay = (delay >> 1) + (delay >> 2);
+            state.aiWaveTimer = (delay + randomBelow(state, 32)) * 8;
             if (waveCount > 0) {
                 state.events.push_back(
                     "ИИ: волна из " + std::to_string(waveCount) +
@@ -447,20 +482,63 @@ void triggerHelpMe(SimState& state, int side, int cx, int cy, int byId,
     }
 }
 
+void updateAiUpgrades(SimState& state, const Content& content, int side) {
+    // TIMER / UP_TIM (Глава 08 §3): раз в 256 тиков при LEVEL + TIC_UP >= 53
+    // технологии ИИ растут до уровня 2.
+    ++state.aiUpgradeCounter;
+    const int levelNum = content.limits.valid ? content.limits.level : 1;
+    if (levelNum + state.aiUpgradeCounter < 53) return;
+    state.aiUpgradeCounter = 0;
+
+    SideResearch& rs = state.research[side & 1];
+    if (rs.archer < 2) ++rs.archer;
+    if (rs.blade < 2) ++rs.blade;
+    if (rs.shield < 2) ++rs.shield;
+    if (rs.horse < 2) ++rs.horse;
+}
+
+void triggerAiRetreat(SimState& state, int side, int cx, int cy) {
+    if (!state.aiEnabled || side == state.playerSide) return;
+    const int chance = state.aiDifficult ? 16 : 32;
+    if (randomBelow(state, chance) != 0) return;
+
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.owner != side) continue;
+        if (chebyshev(u.x / kCellUnits, u.y / kCellUnits, cx, cy) >= 9)
+            continue;
+        if (u.aiRole == AiRole::Guard && u.homeX >= 0) {
+            orderMove(state, u.id, u.homeX, u.homeY);
+        } else if (int(u.aiRole) < 6 && state.aiRallyX >= 0 &&
+                   state.aiRallyY >= 0) {
+            orderMove(state, u.id, state.aiRallyX, state.aiRallyY);
+        }
+    }
+}
+
 void updateAI(SimState& state, const Content& content) {
     if (!state.aiEnabled || state.outcome != MissionOutcome::None) return;
     if (state.aiWaveTimer > 0) --state.aiWaveTimer;
+
+    // UP_TIM: раз в 256 тиков (на тике 97, как в TIMER оригинала).
+    if ((state.tick & 255) == 97) {
+        for (int side = 0; side < 2; ++side)
+            if (side != state.playerSide)
+                updateAiUpgrades(state, content, side);
+    }
+
     if ((state.tick & 7) != 3) return;
 
     for (int side = 0; side < 2; ++side) {
         if (side == state.playerSide) continue;
 
-        // Охрана зданий реагирует на врага в радиусе 7 клеток.
+        // Радиус тревоги HELPme: 6 на обычной сложности, 10 на высокой.
+        const int alertRadius = state.aiDifficult ? 10 : 6;
         for (const BuildingState& b : state.buildings) {
             if (!b.alive || b.owner != side) continue;
-            const int foe = nearestEnemyUnit(state, side, b.cx, b.cy, 7);
+            const int foe = nearestEnemyUnit(state, side, b.cx, b.cy,
+                                              alertRadius);
             if (foe >= 0) {
-                triggerHelpMe(state, side, b.cx, b.cy, foe, 7);
+                triggerHelpMe(state, side, b.cx, b.cy, foe, alertRadius);
                 break;
             }
         }

@@ -43,7 +43,9 @@ public:
                 br::MapData& map, br::Rules& rules, br::UnitCatalog& catalog,
                 Camera& cam, br::FogState& fog, BuildPreview& buildPreview,
                 br::MusicPlayer& music, std::vector<std::string>& trackFiles,
-                int& trackIndex, int playerSide, int enemySide,
+                int& trackIndex,
+                const std::vector<br::MusicTrackInfo>& trackCatalog,
+                int playerSide, int enemySide,
                 br::GameSettings& settings, const LaunchOptions& opts);
 
     // Запускает главный цикл. Выход: 0 (обычное завершение).
@@ -51,7 +53,7 @@ public:
 
 private:
     // Обрабатывает одно событие; при выходе ставит running = false.
-    void handleEvent(const SDL_Event& ev, bool& running);
+    void handleEvent(const SDL_Event& rawEv, bool& running);
 
     // Разбор событий по типам.
     void handleMouseDown(const SDL_Event& ev);
@@ -89,6 +91,7 @@ private:
     br::SoundPlayer sound_;
     std::vector<std::string>& trackFiles_;
     int& trackIndex_;
+    std::vector<br::MusicTrackInfo> trackCatalog_;
     int playerSide_;
     int enemySide_;
     const LaunchOptions& opts_;
@@ -97,12 +100,15 @@ private:
     br::PauseMenu pauseMenu_;
     br::EndMenu endMenu_;        // экран конца миссии
     bool restartRequested_ = false;   // начать заново
+    bool nextMissionRequested_ = false; // перейти к следующей миссии
     bool endShown_ = false;           // экран итога уже показан
     br::GameSettings& settings_;   // громкости и скорость игры
     bool exitToMenu_ = false;   // выход в главное меню, а не из игры
 
     // Экран брифинга показывается до первого нажатия.
     bool briefingVisible_ = false;
+    // Оверлей справки по горячим клавишам (F1, не ставит игру на паузу).
+    bool helpVisible_ = false;
     br::KeyConfig keyCfg_;
     double accumulator_ = 0.0;
     std::uint64_t lastCounter_ = 0;
@@ -116,6 +122,9 @@ private:
 
     // Протяжка по миникарте: тянем камеру за собой.
     bool minimapDrag_ = false;
+
+    // Туман войны: включается по умолчанию, переключается в отладке.
+    bool fogEnabled_ = true;
 
     // Номер контрольной группы по id юнита (0 — не в группе). Считается
     // перед отрисовкой, чтобы слой render не зависел от game/selection.

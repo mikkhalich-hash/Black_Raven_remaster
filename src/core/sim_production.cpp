@@ -41,6 +41,115 @@ const char* const kBranchIds[7] = {"archer", "blade", "shield", "horse",
                                    "cleric_spells", "wizard_spells",
                                    "development"};
 
+// Допустимый грунт под застройку (Глава 04 §5: MAP ∈ 1..6 или 17..25).
+bool isBuildableGround(int tile) {
+    const int t = tile & 0x7F;
+    return (t >= 1 && t <= 6) || (t >= 17 && t <= 25);
+}
+
+// Дорога стороны в кольце периметра вокруг площадки.
+bool hasPerimeterRoad(const MapData& map, int cx, int cy, int size, int side) {
+    const int roadTile = (side == 1) ? 8 : 7;
+    const int x0 = (size >= 3) ? (cx - 2) : (cx - 2);
+    const int y0 = (size >= 3) ? (cy - 2) : (cy - 2);
+    const int x1 = (size >= 3) ? (cx + 2) : (cx + 1);
+    const int y1 = (size >= 3) ? (cy + 2) : (cy + 1);
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
+            const bool inside =
+                (size >= 3)
+                    ? (x >= cx - 1 && x <= cx + 1 && y >= cy - 1 && y <= cy + 1)
+                    : (x >= cx - 1 && x <= cx && y >= cy - 1 && y <= cy);
+            if (inside) continue;
+            if ((map.tile(std::uint16_t(x), std::uint16_t(y)) & 0x7F) ==
+                roadTile)
+                return true;
+        }
+    }
+    return false;
+}
+
+// Лимиты построек стороны (Глава 04 §5: ≤ 32 зданий, ≤ 9 изб).
+bool checkBuildingLimits(const SimState& state, const Content& content,
+                         const BuildingInfo& info, int side,
+                         std::string* reason) {
+    int total = 0;
+    int houses = 0;
+    const bool isHouse = (info.key == "hut" || info.key == "shack");
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side) continue;
+        ++total;
+        const BuildingInfo* bi = content.rules.building(b.type);
+        if (bi && (bi->key == "hut" || bi->key == "shack")) ++houses;
+    }
+    if (total >= 32) {
+        if (reason) *reason = "достигнут предел зданий (32)";
+        return false;
+    }
+    if (isHouse && houses >= 9) {
+        if (reason) *reason = "достигнут предел изб (9)";
+        return false;
+    }
+    return true;
+}
+
+// Рядом должна быть своя дорога или своё здание (для постройки дороги).
+bool nearOwnRoadOrBuilding(const SimState& state, const Content& content,
+                           int side, int cx, int cy) {
+    const int roadTile = (side == 1) ? 8 : 7;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            const int x = cx + dx;
+            const int y = cy + dy;
+            if (x < 0 || y < 0 || x >= content.map.width ||
+                y >= content.map.height)
+                continue;
+            if ((content.map.tile(std::uint16_t(x), std::uint16_t(y)) &
+                 0x7F) == roadTile)
+                return true;
+        }
+    }
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side) continue;
+        const int half = b.size >= 3 ? 1 : 1;
+        if (cx >= b.cx - half - 1 && cx <= b.cx + half + 1 &&
+            cy >= b.cy - half - 1 && cy <= b.cy + half + 1)
+            return true;
+    }
+    return false;
+}
+
+// Сбрасывает накопленные попадания при перестройке клетки.
+void clearWallHitsAt(SimState& state, int width, int cx, int cy) {
+    const int packed = cy * width + cx;
+    for (std::size_t i = 0; i < state.wallHits.size(); ++i) {
+        if (state.wallHits[i].first == packed) {
+            state.wallHits.erase(state.wallHits.begin() +
+                                 std::ptrdiff_t(i));
+            return;
+        }
+    }
+}
+
+// Клетка в пределах |dx| < 5 и |dy| < 5 от живого здания стороны.
+bool withinWallRangeOfBuilding(const SimState& state, int side, int cx,
+                               int cy) {
+    constexpr int kMaxWallDist = 4;
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side) continue;
+        const int x0 = b.cx - 1;
+        const int y0 = b.cy - 1;
+        const int x1 = (b.size >= 3) ? (b.cx + 1) : b.cx;
+        const int y1 = (b.size >= 3) ? (b.cy + 1) : b.cy;
+        const int dx = (cx < x0) ? (x0 - cx) : (cx > x1 ? (cx - x1) : 0);
+        const int dy = (cy < y0) ? (y0 - cy) : (cy > y1 ? (cy - y1) : 0);
+        if (dx <= kMaxWallDist && dy <= kMaxWallDist) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 // Сколько уровней изучено. Описание — в sim.h.
@@ -223,9 +332,9 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
         if (!allowed) return fail("этот юнит здесь не готовят");
     }
 
-    // Глубина очереди на одно здание — 9 (включая текущего).
+    // Глубина очереди на одно здание — до 99 (включая текущего).
     const int queued = (b->produceType >= 0 ? 1 : 0) + int(b->queue.size());
-    if (queued >= 9) return fail("очередь заполнена (9)");
+    if (queued >= 99) return fail("очередь заполнена (99)");
 
     // Свободные слоты юнитов стороны.
     if (unitCount(state, b->owner) + queued >= unitCapacity(b->owner))
@@ -351,7 +460,7 @@ void updateProduce(SimState& state, const Content& content) {
 
 // Проверка площадки. Описание — в sim.h.
 bool canPlaceBuilding(const SimState& state, const Content& content,
-                      int buildType, int cx, int cy) {
+                      int buildType, int cx, int cy, int side) {
     const BuildingInfo* info = content.rules.building(buildType);
     if (!info || info->tile <= 0) return false;
 
@@ -363,9 +472,19 @@ bool canPlaceBuilding(const SimState& state, const Content& content,
         if (x < 0 || y < 0 || x >= state.grid.width || y >= state.grid.height)
             return false;
         if (!state.grid.free(x, y)) return false;
+        if (!isBuildableGround(
+                content.map.tile(std::uint16_t(x), std::uint16_t(y))))
+            return false;
         for (const UnitState& u : state.units)
             if (u.alive && u.x / kCellUnits == x && u.y / kCellUnits == y)
                 return false;
+    }
+
+    if (side >= 0) {
+        if (!hasPerimeterRoad(content.map, cx, cy, info->size, side))
+            return false;
+        if (!checkBuildingLimits(state, content, *info, side, nullptr))
+            return false;
     }
     return true;
 }
@@ -389,24 +508,38 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     const BuildingInfo* info = content.rules.building(buildType);
     if (!info || info->tile <= 0) return fail("неизвестное здание");
 
-    // Площадка: все клетки блока должны быть проходимы и свободны от юнитов.
+    const int side = u->owner & 1;
+    if (!checkBuildingLimits(state, content, *info, side, reason))
+        return false;
+
+    // Площадка: проходима, свободна от юнитов и на допустимом грунте.
     int cells[9][2];
     const int n = buildingCells(info->size, cells);
     for (int i = 0; i < n; ++i) {
         const int x = cx + cells[i][0];
         const int y = cy + cells[i][1];
+        if (x < 0 || y < 0 || x >= state.grid.width ||
+            y >= state.grid.height)
+            return fail("площадка вне карты");
         if (!state.grid.free(x, y)) return fail("площадка занята");
+        if (!isBuildableGround(
+                content.map.tile(std::uint16_t(x), std::uint16_t(y))))
+            return fail("неподходящий грунт");
         for (const UnitState& other : state.units)
-            if (other.alive && other.x / kCellUnits == x && other.y / kCellUnits == y)
-                return false;
+            if (other.alive && other.x / kCellUnits == x &&
+                other.y / kCellUnits == y)
+                return fail("площадка занята юнитом");
     }
+
+    if (!hasPerimeterRoad(content.map, cx, cy, info->size, side))
+        return fail("нужна дорога рядом с площадкой");
 
     // Стоимость: деньги и лес из buildings.json. Нулевая позиция не вредит:
     // canAfford пропускает пары с количеством 0.
-    const std::pair<int, int> costs[2] = {{content.resources.moneyIndex, info->costMoney},
-                                          {content.resources.woodIndex, info->costWood}};
+    const std::pair<int, int> costs[2] = {
+        {content.resources.moneyIndex, info->costMoney},
+        {content.resources.woodIndex, info->costWood}};
     {
-        const int side = u->owner & 1;
         int missing = -1;
         if (state.pools[std::size_t(side)].spend(side, costs, &missing) !=
             SpendResult::Ok)
@@ -428,6 +561,108 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
         x.buildType = buildType;
         x.buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
     }
+    return true;
+}
+
+// Можно ли построить частокол. Описание — в sim.h.
+bool canPlaceWall(const SimState& state, const Content& content, int side,
+                  int cx, int cy) {
+    if (side < 0 || side > 1) return false;
+    if (content.limits.valid && content.limits.sides[side].wall == 0)
+        return false;
+    if (cx < 0 || cy < 0 || cx >= state.grid.width || cy >= state.grid.height)
+        return false;
+    if (!state.grid.free(cx, cy)) return false;
+    if (!isBuildableGround(
+            content.map.tile(std::uint16_t(cx), std::uint16_t(cy))))
+        return false;
+    for (const UnitState& u : state.units)
+        if (u.alive && u.x / kCellUnits == cx && u.y / kCellUnits == cy)
+            return false;
+    return withinWallRangeOfBuilding(state, side, cx, cy);
+}
+
+// Постройка частокола. Описание — в sim.h.
+bool orderBuildWall(SimState& state, const Content& content, int side,
+                    int cx, int cy, std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    if (side < 0 || side > 1) return fail("неверная сторона");
+    if (content.limits.valid && content.limits.sides[side].wall == 0)
+        return fail("частокол недоступен в этой миссии");
+    if (!canPlaceWall(state, content, side, cx, cy))
+        return fail("нельзя построить частокол здесь");
+
+    constexpr int kWallMoney = 100;
+    constexpr int kWallWood = 75;
+    const std::pair<int, int> costs[2] = {
+        {content.resources.moneyIndex, kWallMoney},
+        {content.resources.woodIndex, kWallWood}};
+    int missing = -1;
+    if (state.pools[std::size_t(side)].spend(side, costs, &missing) !=
+        SpendResult::Ok)
+        return fail("не хватает ресурсов");
+
+    const std::size_t idx =
+        std::size_t(cy) * std::size_t(state.grid.width) + std::size_t(cx);
+    if (idx < state.grid.blocked.size()) state.grid.blocked[idx] = 1;
+    clearWallHitsAt(state, int(content.map.width), cx, cy);
+    state.builtTiles.push_back(BuiltTile{cx, cy, 66, true});
+    state.events.push_back("построен частокол");
+    return true;
+}
+
+// Можно ли построить дорогу. Описание — в sim.h.
+bool canPlacePath(const SimState& state, const Content& content, int side,
+                  int cx, int cy) {
+    if (side < 0 || side > 1) return false;
+    if (cx < 0 || cy < 0 || cx >= state.grid.width || cy >= state.grid.height)
+        return false;
+    if (!state.grid.free(cx, cy)) return false;
+    if (!isBuildableGround(
+            content.map.tile(std::uint16_t(cx), std::uint16_t(cy))))
+        return false;
+    for (const UnitState& u : state.units)
+        if (u.alive && u.x / kCellUnits == cx && u.y / kCellUnits == cy)
+            return false;
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive) continue;
+        const int x0 = b.cx - 1;
+        const int y0 = b.cy - 1;
+        const int x1 = (b.size >= 3) ? (b.cx + 1) : b.cx;
+        const int y1 = (b.size >= 3) ? (b.cy + 1) : b.cy;
+        if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) return false;
+    }
+    return nearOwnRoadOrBuilding(state, content, side, cx, cy);
+}
+
+// Постройка дороги. Описание — в sim.h.
+bool orderBuildPath(SimState& state, const Content& content, int side,
+                    int cx, int cy, std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    if (side < 0 || side > 1) return fail("неверная сторона");
+    if (!canPlacePath(state, content, side, cx, cy))
+        return fail("нельзя проложить дорогу здесь");
+
+    constexpr int kRoadCost = 50;
+    const int moneyIdx = content.resources.moneyIndex;
+    if (moneyIdx >= 0) {
+        const std::pair<int, int> costs[1] = {{moneyIdx, kRoadCost}};
+        int missing = -1;
+        if (state.pools[std::size_t(side)].spend(side, costs, &missing) !=
+            SpendResult::Ok)
+            return fail("не хватает денег");
+    }
+
+    const int roadTile = (side == 1) ? 8 : 7;
+    clearWallHitsAt(state, int(content.map.width), cx, cy);
+    state.builtTiles.push_back(BuiltTile{cx, cy, roadTile, false});
+    state.events.push_back("построена дорога");
     return true;
 }
 
@@ -461,12 +696,13 @@ void updateBuild(SimState& state, const Content& content) {
         const int dx = ux > cx ? ux - cx : cx - ux;
         const int dy = uy > cy ? uy - cy : cy - uy;
         const int need = info->size / 2 + 1;
-        if (dx > need || dy > need) {
+        if (dx > need || dy > need || !alignedToCellCenter(u)) {
             // Ещё идём: приказ отдаём один раз, дальше ведёт движение.
             if (u.action != UnitAction::Move)
                 moveOrderInternal(state, u.id, cx, cy, true);
             continue;
         }
+        snapToCellCenter(u);
         if (u.action != UnitAction::Build) u.action = UnitAction::Build;
 
         // Сколько стадий показывает стройка: у 3x3 их шесть (тайлы 80..85
@@ -632,7 +868,7 @@ void updateRepair(SimState& state, const Content& content) {
         const int dx = std::abs(ux - target->cx);
         const int dy = std::abs(uy - target->cy);
         const int need = target->size / 2 + 1;
-        if (dx > need || dy > need) {
+        if (dx > need || dy > need || !alignedToCellCenter(u)) {
             if (u.action != UnitAction::Move) {
                 moveOrderInternal(state, u.id, target->cx, target->cy, false);
                 u.repairBuildingId = target->id;
@@ -640,10 +876,14 @@ void updateRepair(SimState& state, const Content& content) {
             continue;
         }
 
+        snapToCellCenter(u);
         u.action = UnitAction::Repair;
         u.direction = dirBetween(target->cx * kCellUnits - u.x,
                                  target->cy * kCellUnits - u.y);
+        u.attackPhase = (state.tick % 8) < 3 ? 1 : 0;
 
+        // Починка: +1 HP каждый тик; игрок платит 2 золота и 3 леса,
+        // ИИ ремонтирует бесплатно.
         if (u.owner == state.playerSide) {
             const int side = u.owner & 1;
             if (content.resources.moneyIndex < 0 ||
@@ -665,7 +905,6 @@ void updateRepair(SimState& state, const Content& content) {
         }
 
         ++target->hp;
-        u.attackPhase = ((state.tick) % 8) < 3 ? 1 : 0;
         if (target->hp >= info->health) {
             target->hp = info->health;
             u.attackPhase = 0;

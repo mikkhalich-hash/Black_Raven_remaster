@@ -78,6 +78,12 @@ void checkTriggers(SimState& state) {
 void checkLevelEnd(SimState& state, const Content& content) {
     if (!state.aiEnabled || state.outcome != MissionOutcome::None) return;
 
+    // На обычной .brmap с собственными триггерами не вмешиваемся.
+    if (!content.levelFile.fromJson &&
+        state.endCondition == EndCondition::Standard &&
+        !state.triggers.empty())
+        return;
+
     const int player = state.playerSide;
     int playerUnits = 0;
     int enemyUnits = 0;
@@ -89,12 +95,19 @@ void checkLevelEnd(SimState& state, const Content& content) {
     int playerBuildings = 0;
     int enemyBuildings = 0;
     int playerHouses = 0;
+    bool playerProducing = false;
+    bool hasWorkerProducer = false;
     for (const BuildingState& b : state.buildings) {
         if (!b.alive) continue;
         const BuildingInfo* info = content.rules.building(b.type);
         const bool mine = info && info->key == "mine";
         if (b.owner == player) {
             ++playerBuildings;
+            if (b.produceType >= 0 || !b.queue.empty())
+                playerProducing = true;
+            if (b.buildProgress <= 0 && info &&
+                (info->key == "main" || info->key == "main_kungi"))
+                hasWorkerProducer = true;
             if (b.buildProgress <= 0 && info &&
                 (info->key == "hut" || info->key == "shack"))
                 ++playerHouses;
@@ -103,38 +116,112 @@ void checkLevelEnd(SimState& state, const Content& content) {
         }
     }
 
+    const int workerType = (player == 0) ? 0 : 9;
+    const UnitStats* workerSt = content.rules.unit(workerType);
+    const int workerCost = workerSt ? workerSt->hireCost : 50;
+    const int moneyIdx = content.resources.moneyIndex;
+    const int playerMoney =
+        (moneyIdx >= 0 && std::size_t(player) < state.pools.size())
+            ? state.pools[std::size_t(player)].amount(player, moneyIdx)
+            : 0;
+    const bool softlocked =
+        (state.tick > 0 && playerUnits == 0 && !playerProducing &&
+         (!hasWorkerProducer || playerMoney < workerCost));
+    const bool playerDefeated =
+        (playerUnits == 0 && playerBuildings == 0) || softlocked;
+
+    auto checkStandardEnd = [&]() {
+        if (state.enemiesAtStart > 0 && enemyUnits == 0 &&
+            enemyBuildings == 0) {
+            state.outcome = MissionOutcome::Win;
+            state.events.push_back("миссия выполнена: враг уничтожен");
+        } else if (playerDefeated) {
+            state.outcome = MissionOutcome::Lose;
+            state.events.push_back(
+                softlocked
+                    ? "миссия провалена: не осталось войск и средств для найма"
+                    : "миссия провалена: армия и база потеряны");
+        }
+    };
+
     switch (state.endCondition) {
-        case EndCondition::WaveActivation:
-            // Миссия 113: порционная активация волн. Точный pntACT в
-            // текущем AI не восстановлен, но скрипт больше не попадает в
-            // default и включает наступление.
-            if (!state.waveActivated) {
+        case EndCondition::WaveActivation: {
+            // Миссия 113 (W~113.A80): при pntDEL == 5 (5 * 8 = 40 игровых
+            // тиков до волны) активируются следующие 16 юнитов ИИ.
+            if (state.waveActivationOffset < 48 && state.aiWaveTimer == 40) {
+                int aiIndex = 0;
+                int activated = 0;
+                for (UnitState& u : state.units) {
+                    if (u.owner == player) continue;
+                    if (aiIndex >= state.waveActivationOffset &&
+                        aiIndex < state.waveActivationOffset + 16) {
+                        if (u.alive) {
+                            if (u.harvestX >= 0) cancelHarvest(state, u.id);
+                            u.aiRole = (u.type == 7 || u.type == 16)
+                                           ? AiRole::Attacker
+                                           : AiRole::WaveRecruit;
+                            ++activated;
+                        }
+                    }
+                    ++aiIndex;
+                }
+                state.waveActivationOffset += 16;
                 state.waveActivated = true;
-                state.aiAlert = 1;
-                state.events.push_back("волны ИИ активированы");
+                if (activated > 0) {
+                    state.events.push_back(
+                        "ИИ: активирована группа из " +
+                        std::to_string(activated) + " юнитов");
+                }
             }
+            checkStandardEnd();
             break;
+        }
 
         case EndCondition::TimedAssault:
-            // Миссия 208: через 3000 тиков (01:00) все силы ИИ идут в атаку.
+            // Миссия 208 (W~208.A80): на 01:00 (3000 тиков) все силы ИИ
+            // принудительно переводятся в наступление.
             if (!state.timedAssault && state.tick >= 3000) {
                 state.timedAssault = true;
                 state.aiAlert = 1;
+                for (UnitState& u : state.units) {
+                    if (!u.alive || u.owner == player) continue;
+                    if (u.harvestX >= 0) cancelHarvest(state, u.id);
+                    if (u.type == 5 || u.type == 14)
+                        u.aiRole = AiRole::ClericAttack;
+                    else if (u.type == 6 || u.type == 15)
+                        u.aiRole = AiRole::WizardAttack;
+                    else
+                        u.aiRole = AiRole::Attacker;
+                }
                 state.events.push_back("ИИ: время штурма");
             }
+            checkStandardEnd();
             break;
 
         case EndCondition::BossPatch:
-            // Миссия 114: пока враг жив, огонь варлока бьёт на 200;
-            // после уничтожения врагов возвращается штатный урон.
+            // Миссия 114 (W~114.A80): пока враг жив, огонь варлока бьёт на 200;
+            // после уничтожения всех врагов патч снимается и миссия выиграна.
             if (enemyUnits > 0 || enemyBuildings > 0) {
                 if (!state.bossPatched) {
                     state.bossPatched = true;
                     state.events.push_back("патч босса активирован");
                 }
-            } else if (state.bossPatched) {
-                state.bossPatched = false;
-                state.events.push_back("патч босса снят");
+            } else {
+                if (state.bossPatched) {
+                    state.bossPatched = false;
+                    state.events.push_back("патч босса снят");
+                }
+                if (state.enemiesAtStart > 0) {
+                    state.outcome = MissionOutcome::Win;
+                    state.events.push_back("миссия выполнена: Талабрук повержен");
+                }
+            }
+            if (state.outcome == MissionOutcome::None && playerDefeated) {
+                state.outcome = MissionOutcome::Lose;
+                state.events.push_back(
+                    softlocked
+                        ? "миссия провалена: не осталось войск и средств для найма"
+                        : "миссия провалена: армия и база потеряны");
             }
             break;
 
@@ -142,16 +229,22 @@ void checkLevelEnd(SimState& state, const Content& content) {
             if (playerHouses >= 7) {
                 state.outcome = MissionOutcome::Win;
                 state.events.push_back("миссия выполнена: построено семь изб");
+            } else if (playerDefeated) {
+                state.outcome = MissionOutcome::Lose;
+                state.events.push_back(
+                    softlocked
+                        ? "миссия провалена: не осталось войск и средств для найма"
+                        : "миссия провалена: армия и база потеряны");
             }
             break;
 
         case EndCondition::CaveExit: {
-            // Поражение, если у игрока не осталось ни юнитов, ни зданий:
-            // END_1 == 2 в оригинале завершает миссию.
-            if (playerUnits == 0 && playerBuildings == 0) {
+            if (playerDefeated) {
                 state.outcome = MissionOutcome::Lose;
                 state.events.push_back(
-                    "миссия провалена: армия и база потеряны");
+                    softlocked
+                        ? "миссия провалена: не осталось войск и средств для найма"
+                        : "миссия провалена: армия и база потеряны");
                 break;
             }
             // Выход — клетка с тайлом 5; туда должен дойти князь или Гризольда.
@@ -162,7 +255,8 @@ void checkLevelEnd(SimState& state, const Content& content) {
                 heroAlive = true;
                 const int cx = u.x / kCellUnits;
                 const int cy = u.y / kCellUnits;
-                if (content.map.tile(std::uint16_t(cx), std::uint16_t(cy)) == 5) {
+                if ((content.map.tile(std::uint16_t(cx), std::uint16_t(cy)) &
+                     0x7F) == 5) {
                     state.outcome = MissionOutcome::Win;
                     state.events.push_back("миссия выполнена: выход найден");
                     break;
@@ -178,14 +272,7 @@ void checkLevelEnd(SimState& state, const Content& content) {
         }
 
         default:
-            if (state.enemiesAtStart > 0 && enemyUnits == 0 &&
-                enemyBuildings == 0) {
-                state.outcome = MissionOutcome::Win;
-                state.events.push_back("миссия выполнена: враг уничтожен");
-            } else if (playerUnits == 0 && playerBuildings == 0) {
-                state.outcome = MissionOutcome::Lose;
-                state.events.push_back("миссия провалена: армия и база потеряны");
-            }
+            checkStandardEnd();
             break;
     }
 }

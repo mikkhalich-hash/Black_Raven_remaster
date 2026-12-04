@@ -28,4 +28,8 @@ void updateAI(SimState& state, const Content& content);
 void triggerHelpMe(SimState& state, int side, int cx, int cy, int byId,
                    int radius = 6);
 
+// Отступление отряда ИИ (isRUN/OUTme): при гибели юнита с шансом 1/32
+// (1/16 при DIFFIC=1) соседние юниты ИИ отступают домой или к точке сбора.
+void triggerAiRetreat(SimState& state, int side, int cx, int cy);
+
 }  // namespace br

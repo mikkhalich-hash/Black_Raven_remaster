@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/content.h"
@@ -150,6 +151,9 @@ struct UnitState {
     int targetY = -1;
     // Приказ атаковать здание (AI и игрок): id здания или -1.
     int targetBuildingId = -1;
+    // Приказ катапульте бить по площади в клетку; -1 — нет цели.
+    int attackCellX = -1;
+    int attackCellY = -1;
 
     // Маршрут: упакованные клетки от текущей до цели. Считается один раз
     // при приказе и запоминается — у нас памяти хватает, в отличие от
@@ -164,6 +168,8 @@ struct UnitState {
     int harvestPhase = 0;
     int harvestX = -1;       // клетка источника (лес или шахта)
     int harvestY = -1;
+    int harvestOriginX = -1; // исходный район рубки, указанный игроком
+    int harvestOriginY = -1;
     bool harvestMine = false;   // true — шахта (деньги), false — лес
     int harvestTimer = 0;       // сколько тиков ещё работать
     int carryKind = -1;         // вид груза (номер ресурса) или -1
@@ -209,6 +215,20 @@ struct FelledTree {
     int y = 0;
 };
 
+// Построенная дорога: тайл 7 для людей, 8 для кунгов.
+struct BuiltTile {
+    int x = 0;
+    int y = 0;
+    int tile = 7;
+    bool block = false;   // true для частокола
+};
+
+// Разрушенная секция частокола/стены: игра возвращает проходимый грунт.
+struct RazedWall {
+    int x = 0;
+    int y = 0;
+};
+
 // Всё состояние игры.
 // Летящий снаряд: только для показа, на игру не влияет.
 struct ShotEffect {
@@ -225,6 +245,15 @@ struct ShotEffect {
     // (стрелы — 4, камень катапульты — 8). У остальных кадр идёт по времени.
     int direction = 0;
     bool directional = false;
+
+    // Отложенный урон одиночному юниту (стрелы, магия, плевок).
+    bool impactUnit = false;
+    int targetUnitId = -1;
+    bool impactSpell = false;
+    int impactSound = -1;
+
+    // Отложенный урон капли огненного дождя при приземлении.
+    bool impactRain = false;
 
     // Отложенный урон катапульты: применяется при прилёте, а не выстреле.
     bool impactArea = false;
@@ -284,6 +313,13 @@ struct SimState {
     // Срубленные деревья: игра ставит пень и убирает блокировку.
     std::vector<FelledTree> felledTrees;
 
+    // Построенные дороги: игра записывает тайл в карту.
+    std::vector<BuiltTile> builtTiles;
+
+    // Разрушенные секции частокола и накопленные попадания по клеткам.
+    std::vector<RazedWall> razedWalls;
+    std::vector<std::pair<int, int>> wallHits;   // клетка -> попадания
+
     // Летящие снаряды (визуальные, на игру не влияют).
     std::vector<ShotEffect> effects;
 
@@ -307,12 +343,15 @@ struct SimState {
     // playerSide — сторона игрока; остальные стороны ведёт ИИ.
     // aiEnabled == 0 сохраняет прежнее поведение «все стоят».
     int aiEnabled = 0;
+    int aiDifficult = 0;         // DIFFIC: 0 — норма, 1 — сложно
+    int aiUpgradeCounter = 0;    // TIC_UP для UP_TIM (авто-апгрейды ИИ)
     int playerSide = 0;
     int aiWaveTimer = 0;   // тиков до следующей волны
     int aiWaveSize = 0;    // размер последней волны (для отладки)
     int aiAlert = 0;       // 1 — враг обнаружен, можно наступать
     // Служебные флаги скриптовых миссий (WaveActivation/TimedAssault/BossPatch).
     bool waveActivated = false;
+    int waveActivationOffset = 0;   // смещение слота (0, 16, 32, 48) для миссии 113
     bool timedAssault = false;
     bool bossPatched = false;
     bool caveHeroSeen = false;
@@ -368,7 +407,8 @@ bool orderMove(SimState& state, int unitId, int x, int y);
 //
 // Вход: state; attackerId; targetId.
 // Выход: true, если оба юнита найдены и живы.
-bool orderAttack(SimState& state, int attackerId, int targetId);
+bool orderAttack(SimState& state, int attackerId, int targetId,
+                 bool force = false);
 
 // Приказ атаковать здание (дом, казарму, шахту).
 //
@@ -434,6 +474,15 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
 bool orderHarvestAt(SimState& state, const Content& content, int unitId,
                     int cellX, int cellY, bool mine);
 
+// Групповой приказ рабочим рубить лес в районе (cellX, cellY): распределяет
+// крестьян по разным доступным деревьям вокруг точки клика.
+int orderGroupHarvestAt(SimState& state, const Content& content,
+                        const std::vector<int>& ids, int cellX, int cellY);
+
+// Групповой приказ добывать: лес ищется от первого рабочего и распределяется.
+int orderGroupHarvest(SimState& state, const Content& content,
+                      const std::vector<int>& ids, bool mine);
+
 // Прекращает добычу и возвращает обычный вид (снимает «с грузом»).
 void cancelHarvest(SimState& state, int unitId);
 
@@ -495,13 +544,34 @@ bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
 
 // Можно ли ставить здание в этой клетке (без оплаты).
 //
+// Логика: проверяются те же условия, что и в orderBuild (площадка, грунт,
+// дорога своего цвета по периметру, лимиты), но без списания ресурсов.
+// side — сторона строителя (0 — люди, 1 — кунги; -1 — пропустить проверку
+// дороги и лимитов для совместимости со старыми тестами).
+//
 // Логика: проверяются те же условия, что и в orderBuild, но без списания
 // ресурсов и без приказа — нужно для подсветки места под курсором.
 //
 // Вход: state; content; buildType — id из buildings.json; cx/cy — центр.
 // Выход: true, если площадка свободна и проходима.
 bool canPlaceBuilding(const SimState& state, const Content& content,
-                      int buildType, int cx, int cy);
+                      int buildType, int cx, int cy, int side = -1);
+
+// Постройка дороги (тайл 7 для людей, 8 для кунгов) в клетке (cx, cy).
+bool canPlacePath(const SimState& state, const Content& content, int side,
+                  int cx, int cy);
+bool orderBuildPath(SimState& state, const Content& content, int side,
+                    int cx, int cy, std::string* reason = nullptr);
+
+// Частокол: тайл 66, 100 золота и 75 леса.
+bool canPlaceWall(const SimState& state, const Content& content, int side,
+                  int cx, int cy);
+bool orderBuildWall(SimState& state, const Content& content, int side,
+                    int cx, int cy, std::string* reason = nullptr);
+
+// Приказ катапульте (7, 16) вести огонь по площади в клетку.
+bool orderAttackArea(SimState& state, const Content& content, int attackerId,
+                     int cx, int cy);
 
 bool orderBuild(SimState& state, const Content& content, int unitId,
                 int buildType, int cx, int cy, std::string* reason = nullptr);

@@ -32,12 +32,12 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
     const int money = content.resources.indexOfRole("money");
     sim.pools[std::size_t(side)].add(side, money, 10000);
 
-    // Еды должно хватать на 9 юнитов: добавляем четыре избы (4*6+1=25 мест).
+    // Еды должно хватать на 11 юнитов: добавляем восемь изб.
     int hutId = -1;
     for (const BuildingInfo& bi : content.rules.buildings)
         if (bi.key == "hut" || bi.key == "shack") hutId = bi.id;
     if (hutId >= 0) {
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 8; ++i) {
             BuildingState hut;
             hut.id = sim.nextBuildingId++;
             hut.type = hutId;
@@ -69,9 +69,9 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
     int extra = 0;
     for (int i = 0; i < 6; ++i)
         if (orderProduce(sim, content, building, 0)) ++extra;
-    check("сверх предела принято 4", extra == 4);
-    check("всего заказов 9",
-          b && (b->queue.size() + (b->produceType >= 0 ? 1 : 0)) == 9);
+    check("принято ещё 6 заказов", extra == 6);
+    check("всего заказов 11",
+          b && (b->queue.size() + (b->produceType >= 0 ? 1 : 0)) == 11);
 
     // 3. Отмена: последний из очереди, затем текущий с возвратом.
     const std::size_t before = b ? b->queue.size() : 0;
@@ -97,11 +97,11 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
     for (const BuildingState& x : sim.buildings)
         if (x.id == building) b = &x;
     const std::size_t produced = sim.units.size() - unitsBefore;
-    check("выпущено 8 юнитов", produced == 8);
+    check("выпущено 10 юнитов", produced == 10);
     check("очередь пуста", b && b->produceType < 0 && b->queue.empty());
-    // Первый заказ оплачен до снимка moneyBefore; после него выпущено ещё 7.
-    check("деньги списаны за 7 следующих",
-          sim.pools[std::size_t(side)].amount(side, money) == moneyBefore - 7 * 50);
+    // Первый заказ оплачен до снимка moneyBefore; после него выпущено ещё 9.
+    check("деньги списаны за 9 следующих",
+          sim.pools[std::size_t(side)].amount(side, money) == moneyBefore - 9 * 50);
 
     std::printf("итог: %s\n", fails == 0 ? "очередь работает" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;

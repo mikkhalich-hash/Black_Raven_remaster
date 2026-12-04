@@ -43,6 +43,7 @@ GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
                          br::FogState& fog, BuildPreview& buildPreview,
                          br::MusicPlayer& music,
                          std::vector<std::string>& trackFiles, int& trackIndex,
+                         const std::vector<br::MusicTrackInfo>& trackCatalog,
                          int playerSide, int enemySide,
                          br::GameSettings& settings, const LaunchOptions& opts)
     : ren_(ren),
@@ -64,10 +65,12 @@ GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
       music_(music),
       trackFiles_(trackFiles),
       trackIndex_(trackIndex),
+      trackCatalog_(trackCatalog),
       playerSide_(playerSide),
       enemySide_(enemySide),
       opts_(opts),
-      settings_(settings) {}
+      settings_(settings),
+      fogEnabled_(opts.showFog && !opts.noFog) {}
 
 int GameSession::run() {
     // Клавиши: из assets/data/keys.json; при ошибке — встроенные значения.
@@ -116,7 +119,8 @@ int GameSession::run() {
     }
     std::printf("кадров отрисовано: %llu\n",
                 static_cast<unsigned long long>(frames_));
-    // 2 — начать заново, 1 — в главное меню, 0 — выйти из игры.
+    // 3 — следующая миссия, 2 — начать заново, 1 — в главное меню, 0 — выйти.
+    if (nextMissionRequested_) return 3;
     if (restartRequested_) return 2;
     return exitToMenu_ ? 1 : 0;
 }
@@ -164,6 +168,8 @@ void GameSession::update() {
         applyNewBuildings(sim_, content_);
         applyDestroyedBuildings(sim_, content_);
         applyFelledTrees(sim_, content_);
+        applyBuiltTiles(sim_, content_);
+        applyRazedWalls(sim_, content_);
         for (const std::string& ev : sim_.events) std::printf("%s\n", ev.c_str());
         sim_.events.clear();
         accumulator_ -= kStep;
@@ -181,7 +187,11 @@ void GameSession::update() {
     if (sim_.outcome != br::MissionOutcome::None && !endMenu_.visible() &&
         !endShown_) {
         endShown_ = true;
-        endMenu_.open(sim_.outcome == br::MissionOutcome::Win);
+        const bool win = (sim_.outcome == br::MissionOutcome::Win);
+        const bool hasNext = win && content_.levelFile.fromJson &&
+                             content_.levelFile.number >= 1 &&
+                             content_.levelFile.number < 16;
+        endMenu_.open(win, hasNext);
     }
 }
 
@@ -194,12 +204,14 @@ void GameSession::render() {
 
     drawScene(ren_, atlas_, unitAtlas_, catalog_, map_, sim_, gApp.selection, cam_,
               waterPhase, sim_.tick, rules_, corpseOk_ ? &corpses_ : nullptr,
-              content_.corpses, &fog_, opts_.showFog && !opts_.noFog,
+              content_.corpses, &fog_, fogEnabled_,
               content_.buildings, content_.buildingMask,
               content_.buildingFrames, hudFontOk_ ? &hudFont_ : nullptr,
               &effectAtlas_,
               &content_.effects, &groupBadges_);
-    drawMinimap(ren_, gUi.minimap, content_, sim_, fog_, cam_, playerSide_,
+    MinimapLayoutConfig mmCfg = gUi.minimap;
+    mmCfg.showFog = mmCfg.showFog && fogEnabled_;
+    drawMinimap(ren_, mmCfg, content_, sim_, fog_, cam_, playerSide_,
                 kWidth, kHeight);
     if (hudFontOk_)
         drawHud(ren_, hudFont_, sim_, gApp.selection, catalog_, rules_,
@@ -216,10 +228,41 @@ void GameSession::render() {
         SDL_GetMouseState(&mx, &my);
         screenToCell(mx, my, cam_, map_, buildPreview_.cx, buildPreview_.cy);
         buildPreview_.ok = br::canPlaceBuilding(sim_, content_, buildPreview_.type,
-                                                buildPreview_.cx, buildPreview_.cy);
+                                                buildPreview_.cx, buildPreview_.cy,
+                                                playerSide_);
     }
     drawBuildPreview(ren_, buildPreview_, cam_, map_);
 
+    if (gApp.pendingPath) {
+        float mx = 0.0f;
+        float my = 0.0f;
+        SDL_GetMouseState(&mx, &my);
+        int cx = 0;
+        int cy = 0;
+        screenToCell(mx, my, cam_, map_, cx, cy);
+        const bool ok = br::canPlacePath(sim_, content_, playerSide_, cx, cy);
+        drawPlacementFrame(ren_, cam_, map_, cx, cy, 1, ok);
+    }
+    if (gApp.pendingWall) {
+        float mx = 0.0f;
+        float my = 0.0f;
+        SDL_GetMouseState(&mx, &my);
+        int cx = 0;
+        int cy = 0;
+        screenToCell(mx, my, cam_, map_, cx, cy);
+        const bool ok = br::canPlaceWall(sim_, content_, playerSide_, cx, cy);
+        drawPlacementFrame(ren_, cam_, map_, cx, cy, 1, ok);
+    }
+    if (gApp.pendingPath && hudFontOk_) {
+        hudFont_.draw(ren_, 12.0f, 12.0f, 1,
+                      "Дорога (50): ЛКМ — строить, ПКМ/Esc — отмена",
+                      SDL_Color{150, 255, 170, 255});
+    }
+    if (gApp.pendingWall && hudFontOk_) {
+        hudFont_.draw(ren_, 12.0f, 12.0f, 1,
+                      "Частокол (100/75): ЛКМ — строить, ПКМ/Esc — отмена",
+                      SDL_Color{150, 255, 170, 255});
+    }
     if (gApp.pendingOrder > 0 && hudFontOk_) {
         const char* hint = gApp.pendingOrder == 1
                                ? "Идти: ЛКМ по точке, ПКМ отмена"
@@ -276,6 +319,8 @@ void GameSession::render() {
                       SDL_Color{150, 220, 255, 255});
     }
 
+    if (helpVisible_ && hudFontOk_)
+        drawHelpOverlay(ren_, hudFont_);
     if (pauseMenu_.visible())
         pauseMenu_.draw(ren_, hudFont_, content_.mission.name);
     if (endMenu_.visible())

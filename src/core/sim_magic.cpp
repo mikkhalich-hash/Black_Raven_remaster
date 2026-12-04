@@ -138,7 +138,54 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             return true;
         }
 
-        case SpellEffect::Rain:
+        case SpellEffect::Rain: {
+            const int drops = spell->dropCount > 0 ? spell->dropCount : 4;
+            const int rad = spell->radius > 0 ? spell->radius : 4;
+            const int rainSprite = content.effects.spriteIndex("rain");
+            const int boomSprite =
+                content.effects.spriteIndex("fire_boom_wizard");
+            const int w = state.grid.width > 0 ? state.grid.width : 64;
+            const int h = state.grid.height > 0 ? state.grid.height : 64;
+
+            for (int d = 0; d < drops; ++d) {
+                int ox = randomBelow(state, rad * 2 + 1) - rad;
+                int oy = randomBelow(state, rad * 2 + 1) - rad;
+                if (ox == 0 && oy == 0) ox = 1;
+                const int gx = tx + ox;
+                const int gy = ty + oy;
+                if (gx < 0 || gy < 0 || gx >= w || gy >= h) continue;
+
+                int force = spell->damage > 0 ? spell->damage : 30;
+                if (spell->damageRandom > 0)
+                    force += randomBelow(state, spell->damageRandom + 1);
+
+                if (rainSprite >= 0) {
+                    ShotEffect drop;
+                    drop.sprite = rainSprite;
+                    drop.x0 = drop.x1 = gx * kCellUnits + kCellUnits / 2;
+                    drop.y0 = gy * kCellUnits - 4 * kCellUnits;
+                    drop.y1 = gy * kCellUnits + kCellUnits / 2;
+                    drop.duration = 7;
+                    drop.impactRain = true;
+                    drop.impactForce = force;
+                    drop.impactBy = caster->id;
+                    drop.impactSprite = boomSprite;
+                    drop.impactSound = 8;
+                    state.effects.push_back(drop);
+                } else {
+                    for (UnitState& u : state.units) {
+                        if (!u.alive || u.inside) continue;
+                        if (u.x / kCellUnits == gx && u.y / kCellUnits == gy)
+                            damageUnit(state, u, force, caster->id, true);
+                    }
+                    state.soundEvents.push_back(8);
+                }
+            }
+            caster->mana -= spell->mana;
+            state.events.push_back("заклинание: " + spell->name);
+            return true;
+        }
+
         case SpellEffect::Tornado: {
             SpellField field;
             field.x = tx;
@@ -147,14 +194,12 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             field.damage = spell->damage;
             field.damageRandom = spell->damageRandom;
             field.period = spell->period > 0 ? spell->period : 1;
-            field.ticks = spell->ticks > 0 ? spell->ticks : 4;
+            field.ticks = 64 + randomBelow(state, 64);
             field.owner = caster->owner;
             field.spell = spell->id;
             field.drops = spell->dropCount > 0 ? spell->dropCount : 4;
-            if (spell->id == 14) {
-                field.vx = randomBelow(state, 3) - 1;
-                field.vy = randomBelow(state, 3) - 1;
-            }
+            field.vx = randomBelow(state, 3) - 1;
+            field.vy = randomBelow(state, 3) - 1;
             state.spellFields.push_back(field);
             caster->mana -= spell->mana;
             state.events.push_back("заклинание: " + spell->name);
@@ -162,7 +207,8 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
         }
 
         case SpellEffect::Heal: {
-            if (!target || !target->alive) return fail("нет цели лечения");
+            if (!target || !target->alive || target->owner != caster->owner)
+                return fail("нет союзной цели лечения");
             const int missing = spell->healMax - target->hp;
             if (missing <= 0) return fail("цель здорова");
             int heal = missing;
@@ -176,7 +222,8 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
         }
 
         case SpellEffect::Aura:
-            if (!target || !target->alive) return fail("нет цели");
+            if (!target || !target->alive || target->owner != caster->owner)
+                return fail("нет союзной цели");
             target->auraTicks = spell->duration > 0 ? spell->duration : 150;
             target->auraOwner = caster->owner;
             caster->mana -= spell->mana;
@@ -184,7 +231,8 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             return true;
 
         case SpellEffect::Crystal:
-            if (!target || !target->alive) return fail("нет цели");
+            if (!target || !target->alive || target->owner != caster->owner)
+                return fail("нет союзной цели");
             target->invulnTicks = spell->duration > 0 ? spell->duration : 150;
             caster->mana -= spell->mana;
             state.events.push_back("заклинание: хрустальная сфера");
@@ -269,36 +317,29 @@ void updateSpells(SimState& state, const Content& content) {
             continue;
         }
         --f.ticks;
-        // Смерч дрейфует по карте (в оригинале ±2 px за 3 тика).
+        // Смерч дрейфует по карте; за её краем он просто исчезает.
         if (f.spell == 14 && (state.tick % 6) == 0) {
             f.x += f.vx;
             f.y += f.vy;
-            if (f.x < 0) f.x = 0;
-            if (f.y < 0) f.y = 0;
-            if (state.grid.width > 0 && f.x >= state.grid.width)
-                f.x = state.grid.width - 1;
-            if (state.grid.height > 0 && f.y >= state.grid.height)
-                f.y = state.grid.height - 1;
+            if (f.x < 0 || f.y < 0 ||
+                (state.grid.width > 0 && f.x >= state.grid.width) ||
+                (state.grid.height > 0 && f.y >= state.grid.height)) {
+                state.spellFields.erase(state.spellFields.begin() +
+                                        std::ptrdiff_t(i));
+                continue;
+            }
         }
         if ((f.ticks % (f.period > 0 ? f.period : 1)) == 0) {
-            if (f.spell == 11) {
-                // Огненный дождь: 4 капли со случайным смещением.
-                const int drops = f.drops > 0 ? f.drops : 4;
-                for (int d = 0; d < drops; ++d) {
-                    const int ox = randomBelow(state, f.radius * 2 + 1) - f.radius;
-                    const int oy = randomBelow(state, f.radius * 2 + 1) - f.radius;
-                    for (UnitState& u : state.units) {
-                        if (!u.alive || u.owner == f.owner) continue;
-                        const int dx =
-                            std::abs(u.x / kCellUnits - (f.x + ox));
-                        const int dy =
-                            std::abs(u.y / kCellUnits - (f.y + oy));
-                        if (dx > 1 || dy > 1) continue;
-                        int force = f.damage;
-                        if (f.damageRandom > 0)
-                            force += randomBelow(state, f.damageRandom + 1);
-                        damageUnit(state, u, force, -1, true);
-                    }
+            if (f.spell == 14) {
+                // Смерч бьёт по одной клетке (x+1, y-1) раз в period тиков.
+                const int tx = f.x + 1;
+                const int ty = f.y - 1;
+                for (UnitState& u : state.units) {
+                    if (!u.alive) continue;
+                    if (u.x / kCellUnits != tx || u.y / kCellUnits != ty)
+                        continue;
+                    const int force = f.damage > 0 ? f.damage : 15;
+                    damageUnit(state, u, force, -1, true);
                 }
             } else {
                 for (UnitState& u : state.units) {
@@ -318,15 +359,15 @@ void updateSpells(SimState& state, const Content& content) {
         ++i;
     }
 
-    // 4. Огненный пояс: 5 урона врагам вокруг носителя каждый тик.
+    // 4. Огненный пояс: 5 урона всем вокруг носителя каждый тик, включая своих.
     for (UnitState& u : state.units) {
         if (!u.alive || u.auraTicks <= 0) continue;
         --u.auraTicks;
         for (UnitState& other : state.units) {
-            if (!other.alive || other.id == u.id) continue;
-            if (other.owner == u.auraOwner) continue;
+            if (!other.alive || other.inside || other.id == u.id) continue;
             const int dx = std::abs(other.x / kCellUnits - u.x / kCellUnits);
             const int dy = std::abs(other.y / kCellUnits - u.y / kCellUnits);
+            if (dx == 0 && dy == 0) continue;
             if (dx <= 1 && dy <= 1) damageUnit(state, other, 5, u.id, true);
         }
     }

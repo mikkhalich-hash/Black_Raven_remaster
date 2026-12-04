@@ -54,13 +54,20 @@ struct BuildPreview {
 // Вход: sim — очередь felledTrees (очищается); content — карта меняется.
 void applyFelledTrees(br::SimState& sim, br::Content& content);
 
+// Записывает построенные дороги (SimState::builtTiles) в карту.
+void applyBuiltTiles(br::SimState& sim, br::Content& content);
+
+// Убирает разрушенные секции частокола (SimState::razedWalls) с карты.
+void applyRazedWalls(br::SimState& sim, br::Content& content);
+
 void applyNewBuildings(br::SimState& sim, br::Content& content);
 
 // Убирает с карты разрушенные здания (SimState::razedBuildings).
 //
-// Логика: клетки блока (центр и кайма) заменяются землёй 1, затем блоки
-// зданий и маска пересобираются. Без этого рендер продолжал бы рисовать
-// «мёртвый» дом, потому что карта хранит здание тайлами.
+// Логика: клетки блока (центр и кайма) заменяются руинами 17..25
+// (3×3) или их углами 19/21/25/23 (2×2), затем блоки зданий и маска
+// пересобираются. Без этого рендер продолжал бы рисовать «мёртвый» дом,
+// потому что карта хранит здание тайлами.
 void applyDestroyedBuildings(br::SimState& sim, br::Content& content);
 
 // Рисует предпросмотр стройки: полупрозрачные клетки будущего здания —

@@ -7,6 +7,8 @@
 // Потокобезопасность: не потокобезопасно; один поток симуляции.
 #pragma once
 
+#include <cstdlib>
+
 #include "core/content.h"
 #include "core/path.h"
 #include "core/sim.h"
@@ -45,6 +47,24 @@ inline bool nearCell(const UnitState& u, int cx, int cy, int need = 1) {
     return dx <= need && dy <= need;
 }
 
+// Дошёл ли юнит до центра текущей клетки (если он ещё в движении).
+// Если движение уже остановлено (Idle/Attack/etc.), возвращает true,
+// чтобы юнит не завис при заблокированном пути.
+inline bool alignedToCellCenter(const UnitState& u,
+                                int tolerance = kSubPixel * 2) {
+    if (u.action != UnitAction::Move) return true;
+    const int cx = u.x / kCellUnits;
+    const int cy = u.y / kCellUnits;
+    return std::abs(u.x - cellCenter(cx)) <= tolerance &&
+           std::abs(u.y - cellCenter(cy)) <= tolerance;
+}
+
+// Ставит юнита ровно в центр текущей клетки (убирает субпиксельный сдвиг).
+inline void snapToCellCenter(UnitState& u) {
+    u.x = cellCenter(u.x / kCellUnits);
+    u.y = cellCenter(u.y / kCellUnits);
+}
+
 // --- приказ движения, общий для move/economy/production ---
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest);
@@ -61,7 +81,9 @@ void updateRepair(SimState& state, const Content& content);
 void updateProduce(SimState& state, const Content& content);
 void updateResearch(SimState& state);
 void updateCorpses(SimState& state);
-void updateEffects(SimState& state);
+void updateEffects(SimState& state, const Content& content);
+void spawnBuildingExplosion(SimState& state, const Content& content,
+                            const BuildingState& b);
 void updateSpells(SimState& state, const Content& content);
 
 // Наносит урон юниту (общая точка для боя и магии): смерть, труп,

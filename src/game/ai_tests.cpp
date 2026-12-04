@@ -321,6 +321,17 @@ int runAITargetTests(Content& content, std::uint32_t simSeed) {
         check("ИИ атакует здание", targetsBuilding);
     }
 
+    // 3. Авто-апгрейд ИИ (UP_TIM): при LEVEL + TIC_UP >= 53 уровень растёт.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.research[side].blade = 0;
+        sim.aiUpgradeCounter = 52;
+        sim.tick = 97;
+        stepSim(sim, content);
+        check("UP_TIM: технологии ИИ автоматически растут",
+              sim.research[side].blade == 1);
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "цели ИИ корректны" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }

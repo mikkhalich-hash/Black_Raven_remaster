@@ -12,31 +12,59 @@ namespace br {
 
 namespace {
 
-constexpr const char* kRows[3] = {"Громкость музыки", "Громкость эффектов",
-                                  "Скорость игры"};
-constexpr int kRowCount = 3;
-constexpr float kRowW = 460.0f;
-constexpr float kRowH = 30.0f;
-constexpr float kRowGap = 8.0f;
+constexpr const char* kRows[6] = {
+    "Громкость музыки", "Громкость эффектов", "Скорость игры",
+    "Сложность",        "Режим музыки",       "Трек плеера"};
+constexpr int kRowCount = 6;
+constexpr float kRowW = 500.0f;
+constexpr float kRowH = 28.0f;
+constexpr float kRowGap = 7.0f;
 constexpr float kBtn = 24.0f;
 
 // Значение строки для показа.
-std::string rowValue(const GameSettings& s, int row) {
+std::string rowValue(const GameSettings& s, int row,
+                     const std::vector<MusicTrackInfo>& tracks) {
     if (row == 0) return std::to_string(s.musicVolume) + " %";
     if (row == 1) return std::to_string(s.soundVolume) + " %";
-    return std::to_string(s.gameSpeed) + " %";
+    if (row == 2) return std::to_string(s.gameSpeed) + " %";
+    if (row == 3) return s.difficult ? "Сложно" : "Норма";
+    if (row == 4) {
+        if (s.musicMode == 1) return "Вручную";
+        if (s.musicMode == 2) return "Выкл";
+        return "Авто";
+    }
+    if (tracks.empty()) return "нет треков";
+    const int n = int(tracks.size());
+    const int idx = ((s.musicTrack % n) + n) % n;
+    return std::to_string(idx + 1) + ". " + tracks[std::size_t(idx)].title;
 }
 
 // Меняет значение строки на delta.
-void changeValue(GameSettings& s, int row, int delta) {
+void changeValue(GameSettings& s, int row, int delta,
+                 const std::vector<MusicTrackInfo>& tracks) {
     if (row == 0) {
         s.musicVolume = SDL_clamp(s.musicVolume + delta * 10, 0, 100);
     } else if (row == 1) {
         s.soundVolume = SDL_clamp(s.soundVolume + delta * 10, 0, 100);
-    } else {
-        // 50 → 100 → 200 → 50 ...
-        if (delta > 0) s.gameSpeed = (s.gameSpeed == 50) ? 100 : 200;
-        else s.gameSpeed = (s.gameSpeed == 200) ? 100 : 50;
+    } else if (row == 2) {
+        // 25 → 50 → 100 → 200
+        if (delta > 0) {
+            if (s.gameSpeed <= 25) s.gameSpeed = 50;
+            else if (s.gameSpeed <= 50) s.gameSpeed = 100;
+            else s.gameSpeed = 200;
+        } else {
+            if (s.gameSpeed >= 200) s.gameSpeed = 100;
+            else if (s.gameSpeed >= 100) s.gameSpeed = 50;
+            else s.gameSpeed = 25;
+        }
+    } else if (row == 3) {
+        s.difficult = s.difficult ? 0 : 1;
+    } else if (row == 4) {
+        s.musicMode = (s.musicMode + delta + 3) % 3;
+    } else if (row == 5 && !tracks.empty()) {
+        const int n = int(tracks.size());
+        s.musicTrack = (s.musicTrack + delta + n) % n;
+        s.musicMode = 1;
     }
 }
 
@@ -79,8 +107,14 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         out.soundVolume = SDL_clamp(v->asInt(100), 0, 100);
     if (const json::Value* v = root.find("game_speed")) {
         const int g = v->asInt(100);
-        out.gameSpeed = (g == 50 || g == 200) ? g : 100;
+        out.gameSpeed = (g == 25 || g == 50 || g == 200) ? g : 100;
     }
+    if (const json::Value* v = root.find("difficult"))
+        out.difficult = v->asInt(0) != 0 ? 1 : 0;
+    if (const json::Value* v = root.find("music_mode"))
+        out.musicMode = SDL_clamp(v->asInt(0), 0, 2);
+    if (const json::Value* v = root.find("music_track"))
+        out.musicTrack = SDL_max(0, v->asInt(0));
     return {};
 }
 
@@ -91,7 +125,42 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         "{\n \"version\": 1,\n \"music_volume\": " +
         std::to_string(settings.musicVolume) + ",\n \"sound_volume\": " +
         std::to_string(settings.soundVolume) + ",\n \"game_speed\": " +
-        std::to_string(settings.gameSpeed) + "\n}\n";
+        std::to_string(settings.gameSpeed) + ",\n \"difficult\": " +
+        std::to_string(settings.difficult) + ",\n \"music_mode\": " +
+        std::to_string(settings.musicMode) + ",\n \"music_track\": " +
+        std::to_string(settings.musicTrack) + "\n}\n";
+    std::fwrite(text.data(), 1, text.size(), f);
+    std::fclose(f);
+    return true;
+}
+
+void loadProgress(const std::string& path, CampaignProgress& out) {
+    json::Value root;
+    std::string err;
+    if (!json::parseFile(path, root, err) || !root.isObject()) return;
+    if (const json::Value* v = root.find("human_unlocked"))
+        out.humanUnlocked = SDL_clamp(v->asInt(1), 1, 16);
+    if (const json::Value* v = root.find("kung_unlocked"))
+        out.kungUnlocked = SDL_clamp(v->asInt(1), 1, 16);
+    if (const json::Value* v = root.find("last_campaign")) {
+        const std::string c = v->asString();
+        if (c == "human" || c == "kung") out.lastCampaign = c;
+    }
+    if (const json::Value* v = root.find("last_level"))
+        out.lastLevel = SDL_clamp(v->asInt(1), 1, 16);
+}
+
+bool saveProgress(const std::string& path, const CampaignProgress& p) {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const std::string text =
+        "{\n"
+        "  \"version\": 1,\n"
+        "  \"human_unlocked\": " + std::to_string(p.humanUnlocked) + ",\n"
+        "  \"kung_unlocked\": " + std::to_string(p.kungUnlocked) + ",\n"
+        "  \"last_campaign\": \"" + p.lastCampaign + "\",\n"
+        "  \"last_level\": " + std::to_string(p.lastLevel) + "\n"
+        "}\n";
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
     return true;
@@ -104,7 +173,8 @@ void applySettings(const GameSettings& settings, MusicPlayer* music,
 }
 
 void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
-                  const GameSettings& settings, int sel) {
+                  const GameSettings& settings, int sel,
+                  const std::vector<MusicTrackInfo>& tracks) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
 
@@ -127,7 +197,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         font.draw(ren, r.row.x + 10.0f, r.row.y + 11.0f, 1, kRows[i], c);
 
         // Значение перед кнопками, по правому краю.
-        const std::string val = rowValue(settings, int(i));
+        const std::string val = rowValue(settings, int(i), tracks);
         const int vw = font.textWidth(val, 1);
         font.draw(ren, r.minus.x - 12.0f - float(vw), r.row.y + 11.0f, 1, val,
                   c);
@@ -165,10 +235,23 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 }
 
 bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
-                 MusicPlayer* music, SoundPlayer* sound) {
+                 MusicPlayer* music, SoundPlayer* sound,
+                 const std::vector<MusicTrackInfo>& tracks) {
     int sel = 0;
     bool changed = false;
     bool running = true;
+
+    auto syncPlayback = [&](int changedRow) {
+        applySettings(settings, music, sound);
+        if (!music) return;
+        if (settings.musicMode == 2) {
+            music->stop();
+        } else if ((changedRow == 4 || changedRow == 5) && !tracks.empty()) {
+            const int n = int(tracks.size());
+            const int idx = ((settings.musicTrack % n) + n) % n;
+            music->playWav(tracks[std::size_t(idx)].path);
+        }
+    };
 
     while (running) {
         const std::vector<SettingsRowRect> rows = settingsLayout();
@@ -176,6 +259,7 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
 
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
             if (ev.type == SDL_EVENT_QUIT) return changed;
 
             if (ev.type == SDL_EVENT_MOUSE_MOTION) {
@@ -191,13 +275,13 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                 for (std::size_t i = 0; i < rows.size(); ++i) {
                     if (inside(rows[i].minus, ev.button.x, ev.button.y)) {
                         sel = int(i);
-                        changeValue(settings, int(i), -1);
-                        applySettings(settings, music, sound);
+                        changeValue(settings, int(i), -1, tracks);
+                        syncPlayback(int(i));
                         changed = true;
                     } else if (inside(rows[i].plus, ev.button.x, ev.button.y)) {
                         sel = int(i);
-                        changeValue(settings, int(i), +1);
-                        applySettings(settings, music, sound);
+                        changeValue(settings, int(i), +1, tracks);
+                        syncPlayback(int(i));
                         changed = true;
                     } else if (inside(rows[i].row, ev.button.x, ev.button.y)) {
                         sel = int(i);
@@ -214,18 +298,18 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                 } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
                     sel = (sel + 1) % kRowCount;
                 } else if (sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_A) {
-                    changeValue(settings, sel, -1);
-                    applySettings(settings, music, sound);
+                    changeValue(settings, sel, -1, tracks);
+                    syncPlayback(sel);
                     changed = true;
                 } else if (sc == SDL_SCANCODE_RIGHT || sc == SDL_SCANCODE_D) {
-                    changeValue(settings, sel, +1);
-                    applySettings(settings, music, sound);
+                    changeValue(settings, sel, +1, tracks);
+                    syncPlayback(sel);
                     changed = true;
                 }
             }
         }
 
-        drawSettings(ren, font, settings, sel);
+        drawSettings(ren, font, settings, sel, tracks);
         SDL_RenderPresent(ren);
         SDL_Delay(16);
     }

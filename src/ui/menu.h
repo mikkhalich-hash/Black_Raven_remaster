@@ -91,18 +91,20 @@ private:
 // Что выбрал игрок в конце миссии.
 enum class EndResult {
     None = 0,
-    Restart,    // начать заново
-    MainMenu,   // выйти в главное меню
-    Quit,       // выйти из игры
+    NextMission, // следующая миссия кампании
+    Restart,     // начать заново
+    MainMenu,    // выйти в главное меню
+    Quit,        // выйти из игры
 };
 
 // Экран конца миссии: победа/поражение и выбор.
 class EndMenu {
 public:
     // Открывает экран. Вход: win — миссия выиграна.
-    void open(bool win) {
+    void open(bool win, bool hasNext = false) {
         visible_ = true;
         win_ = win;
+        hasNext_ = win && hasNext;
         sel_ = 0;
         rects_.clear();
     }
@@ -118,6 +120,7 @@ public:
 private:
     bool visible_ = false;
     bool win_ = false;
+    bool hasNext_ = false;
     int sel_ = 0;
     std::vector<SDL_FRect> rects_;
 };

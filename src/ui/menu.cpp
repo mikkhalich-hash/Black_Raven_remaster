@@ -106,6 +106,7 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
             if (ev.type == SDL_EVENT_QUIT) return -1;
             if (ev.type == SDL_EVENT_KEY_DOWN) {
                 const SDL_Scancode sc = ev.key.scancode;
@@ -158,9 +159,8 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
     if (!visible_) return PauseResult::None;
     const int n = 4;
-    // Прямоугольники: из последней отрисовки; если её ещё не было —
-    // считаем по той же раскладке (иначе первый клик после Esc не попадёт).
-    const std::vector<SDL_FRect> rs = rects_.empty() ? menuRects(3) : rects_;
+    // В меню паузы 4 пункта; раскладка по умолчанию должна совпадать.
+    const std::vector<SDL_FRect> rs = rects_.empty() ? menuRects(n) : rects_;
 
     if (ev.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Scancode sc = ev.key.scancode;
@@ -205,8 +205,21 @@ void PauseMenu::draw(SDL_Renderer* ren, br::FontAtlas& font,
 
 EndResult EndMenu::handleEvent(const SDL_Event& ev) {
     if (!visible_) return EndResult::None;
-    const int n = 3;
-    const std::vector<SDL_FRect> rs = rects_.empty() ? menuRects(3) : rects_;
+    const int n = hasNext_ ? 4 : 3;
+    const std::vector<SDL_FRect> rs =
+        rects_.empty() ? menuRects(std::size_t(n)) : rects_;
+
+    auto resultAt = [&](int i) {
+        if (hasNext_) {
+            if (i == 0) return EndResult::NextMission;
+            if (i == 1) return EndResult::Restart;
+            if (i == 2) return EndResult::MainMenu;
+            return EndResult::Quit;
+        }
+        if (i == 0) return EndResult::Restart;
+        if (i == 1) return EndResult::MainMenu;
+        return EndResult::Quit;
+    };
 
     if (ev.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Scancode sc = ev.key.scancode;
@@ -215,11 +228,8 @@ EndResult EndMenu::handleEvent(const SDL_Event& ev) {
         else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S)
             sel_ = (sel_ + 1) % n;
         else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER ||
-                 sc == SDL_SCANCODE_SPACE) {
-            return sel_ == 0 ? EndResult::Restart
-                             : (sel_ == 1 ? EndResult::MainMenu
-                                          : EndResult::Quit);
-        }
+                 sc == SDL_SCANCODE_SPACE)
+            return resultAt(sel_);
     } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
         for (std::size_t i = 0; i < rs.size(); ++i)
             if (inside(rs[i], ev.motion.x, ev.motion.y)) sel_ = int(i);
@@ -228,9 +238,7 @@ EndResult EndMenu::handleEvent(const SDL_Event& ev) {
         for (std::size_t i = 0; i < rs.size(); ++i) {
             if (!inside(rs[i], ev.button.x, ev.button.y)) continue;
             sel_ = int(i);
-            return sel_ == 0 ? EndResult::Restart
-                             : (sel_ == 1 ? EndResult::MainMenu
-                                          : EndResult::Quit);
+            return resultAt(sel_);
         }
     }
     return EndResult::None;
@@ -239,8 +247,11 @@ EndResult EndMenu::handleEvent(const SDL_Event& ev) {
 void EndMenu::draw(SDL_Renderer* ren, br::FontAtlas& font,
                    const std::string& mission) {
     if (!visible_) return;
-    const std::vector<MenuItem> items = {
-        {"Заново"}, {"В главное меню"}, {"Выход из игры"}};
+    std::vector<MenuItem> items;
+    if (hasNext_) items.push_back({"Следующая миссия"});
+    items.push_back({"Заново"});
+    items.push_back({"В главное меню"});
+    items.push_back({"Выход из игры"});
     rects_ = drawMenu(ren, font, win_ ? "ПОБЕДА" : "ПОРАЖЕНИЕ", mission,
                       items, sel_, true);
 }

@@ -61,11 +61,12 @@ struct KeyConfig {
     KeyBinding research;     // начать первое доступное исследование
     KeyBinding researchScreen;  // открыть экран исследований
     KeyBinding debugMenu;       // отладочный экран
+    KeyBinding help;            // справка по горячим клавишам (F1)
     KeyBinding saveGame;        // быстрое сохранение
     KeyBinding loadGame;        // быстрая загрузка
 
-    // Группы отрядов 1..9: цифра выбирает, цифра с модификатором — назначает.
-    KeyBinding groupSlots[9];
+    // Группы отрядов 1..9, 0 (10 слотов): цифра выбирает, с модификатором — назначает.
+    KeyBinding groupSlots[10];
 
     // Модификатор назначения группы (по умолчанию Ctrl).
     SDL_Keymod groupModifier = SDL_KMOD_CTRL;

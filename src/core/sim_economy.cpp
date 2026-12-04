@@ -46,8 +46,27 @@ namespace {
 // Вход: map; fromX/fromY — откуда искать; radius; mine — искать шахту
 //   или лес; outX/outY — куда записать результат.
 // Выход: true, если клетка найдена.
-bool findNearestSource(const Content& content, int fromX, int fromY, int radius,
-                       bool mine, int* outX, int* outY) {
+// Есть ли рядом с клеткой свободная клетка для подхода.
+bool hasFreeApproach(const PathGrid& grid, int x, int y) {
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            if (grid.free(x + dx, y + dy)) return true;
+        }
+    return false;
+}
+
+bool isSkipped(const std::vector<int>* skip, int packed) {
+    if (!skip) return false;
+    for (int v : *skip)
+        if (v == packed) return true;
+    return false;
+}
+
+bool findNearestSource(const Content& content, const PathGrid& grid,
+                       int fromX, int fromY, int radius, bool mine,
+                       int* outX, int* outY,
+                       const std::vector<int>* skip = nullptr) {
     for (int r = 0; r <= radius; ++r) {
         for (int dy = -r; dy <= r; ++dy) {
             for (int dx = -r; dx <= r; ++dx) {
@@ -56,13 +75,48 @@ bool findNearestSource(const Content& content, int fromX, int fromY, int radius,
                 const int x = fromX + dx;
                 const int y = fromY + dy;
                 const bool hit = mine ? isMineTile(content, content.map, x, y)
-                              : isForestTile(content, content.map, x, y);
+                                      : isForestTile(content, content.map, x, y);
                 if (!hit) continue;
+                if (!hasFreeApproach(grid, x, y)) continue;
+                if (isSkipped(skip, grid.pack(x, y))) continue;
                 *outX = x;
                 *outY = y;
                 return true;
             }
         }
+    }
+    return false;
+}
+
+// Подбирает достижимое дерево и сразу строит к нему маршрут.
+bool assignReachableForest(SimState& state, const Content& content,
+                           UnitState& u) {
+    std::vector<int> skipped;
+    skipped.reserve(12);
+    for (int attempt = 0; attempt < 12; ++attempt) {
+        int nx = -1;
+        int ny = -1;
+        bool found = false;
+        if (u.harvestOriginX >= 0 && u.harvestOriginY >= 0 &&
+            findNearestSource(content, state.grid, u.harvestOriginX,
+                              u.harvestOriginY, 6, false, &nx, &ny,
+                              &skipped)) {
+            found = true;
+        } else {
+            const int ux = u.x / kCellUnits;
+            const int uy = u.y / kCellUnits;
+            if (findNearestSource(content, state.grid, ux, uy, 48, false,
+                                  &nx, &ny, &skipped)) {
+                u.harvestOriginX = nx;
+                u.harvestOriginY = ny;
+                found = true;
+            }
+        }
+        if (!found) return false;
+        u.harvestX = nx;
+        u.harvestY = ny;
+        if (moveOrderInternal(state, u.id, nx, ny, true)) return true;
+        skipped.push_back(state.grid.pack(nx, ny));
     }
     return false;
 }
@@ -99,6 +153,40 @@ bool findDropBuilding(const SimState& state, const Content& content, int side,
     *outX = use->cx;
     *outY = use->cy;
     if (outSize) *outSize = use->size;
+    return true;
+}
+
+// Ближайший склад, принимающий ресурс: дерево — main/sawmill,
+// золото — main/fort (включая kungi-варианты).
+bool findNearestDropoff(const SimState& state, const Content& content, int side,
+                        int fromX, int fromY, bool mine, int* outX, int* outY,
+                        int* outSize) {
+    int bestDist = 1 << 30;
+    const BuildingState* best = nullptr;
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side || b.buildProgress > 0) continue;
+        const BuildingInfo* info = content.rules.building(b.type);
+        if (!info) continue;
+        const bool isMain =
+            (info->key == "main" || info->key == "main_kungi");
+        const bool isFort =
+            (info->key == "fort" || info->key == "fort_kungi");
+        const bool isSawmill =
+            (info->key == "sawmill" || info->key == "sawmill_kungi");
+        const bool accepts = mine ? (isMain || isFort) : (isMain || isSawmill);
+        if (!accepts) continue;
+        const int dx = b.cx > fromX ? b.cx - fromX : fromX - b.cx;
+        const int dy = b.cy > fromY ? b.cy - fromY : fromY - b.cy;
+        const int dist = dx > dy ? dx : dy;
+        if (!best || dist < bestDist) {
+            best = &b;
+            bestDist = dist;
+        }
+    }
+    if (!best) return false;
+    *outX = best->cx;
+    *outY = best->cy;
+    if (outSize) *outSize = best->size;
     return true;
 }
 
@@ -143,26 +231,35 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
     if (mine) {
         // Шахта — здание, ищем среди зданий; если их нет, пробуем клетки.
         if (!findDropBuilding(state, content, 2, "mine", sx, sy, &tx, &ty, nullptr)) {
-            if (!findNearestSource(content, sx, sy, 48, true, &tx, &ty))
+            if (!findNearestSource(content, state.grid, sx, sy, 48, true, &tx,
+                                   &ty))
                 return false;
         }
-    } else if (!findNearestSource(content, sx, sy, 48, false, &tx, &ty)) {
+    } else if (!findNearestSource(content, state.grid, sx, sy, 48, false,
+                                  &tx, &ty)) {
         return false;
     }
 
     u->harvestPhase = 0;
     u->harvestX = tx;
     u->harvestY = ty;
+    u->harvestOriginX = mine ? -1 : tx;
+    u->harvestOriginY = mine ? -1 : ty;
     u->harvestMine = mine;
     u->harvestTimer = 0;
     u->carryKind = -1;
     u->carryAmount = 0;
     u->targetId = -1;
 
-    // Идём к источнику: клетка леса/шахты непроходима, orderMove сам
-    // подберёт ближайшую достижимую клетку рядом. Действие остаётся
-    // Move — иначе система движения не будет вести юнита.
-    moveOrderInternal(state, unitId, tx, ty, true);
+    if (!mine && !assignReachableForest(state, content, *u)) {
+        u->harvestX = -1;
+        u->harvestY = -1;
+        u->harvestOriginX = -1;
+        u->harvestOriginY = -1;
+        return false;
+    }
+    if (mine)
+        moveOrderInternal(state, unitId, tx, ty, true);
     return true;
 }
 
@@ -200,22 +297,131 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
         }
     } else {
         ok = isForestTile(content, content.map, cellX, cellY);
+        if (ok && !hasFreeApproach(state.grid, cellX, cellY)) {
+            // Клик в глубь чащи: рубим доступную кромку рядом, запомнив центр.
+            if (!findNearestSource(content, state.grid, cellX, cellY, 6, false,
+                                   &tx, &ty))
+                return false;
+        }
     }
     if (!ok) return false;
 
     u->harvestPhase = 0;
     u->harvestX = tx;
     u->harvestY = ty;
+    u->harvestOriginX = cellX;
+    u->harvestOriginY = cellY;
     u->harvestMine = mine;
     u->harvestTimer = 0;
     u->carryKind = -1;
     u->carryAmount = 0;
     u->targetId = -1;
-    moveOrderInternal(state, unitId, tx, ty, true);
+
+    if (!moveOrderInternal(state, unitId, tx, ty, true)) {
+        if (mine || !assignReachableForest(state, content, *u)) {
+            u->harvestX = -1;
+            u->harvestY = -1;
+            u->harvestOriginX = -1;
+            u->harvestOriginY = -1;
+            return false;
+        }
+    }
     return true;
 }
 
 // Прекращает добычу и возвращает обычный вид.
+// Групповой приказ рубить лес в районе (cellX, cellY).
+int orderGroupHarvestAt(SimState& state, const Content& content,
+                        const std::vector<int>& ids, int cellX, int cellY) {
+    if (ids.empty()) return 0;
+
+    std::vector<int> claimed;
+    claimed.reserve(state.units.size() + ids.size());
+    for (const UnitState& u : state.units) {
+        if (!u.alive || u.harvestMine || u.harvestX < 0) continue;
+        bool inGroup = false;
+        for (int id : ids)
+            if (id == u.id) inGroup = true;
+        if (!inGroup)
+            claimed.push_back(state.grid.pack(u.harvestX, u.harvestY));
+    }
+
+    int started = 0;
+    for (int id : ids) {
+        UnitState* u = nullptr;
+        for (UnitState& x : state.units)
+            if (x.id == id) u = &x;
+        if (!u || !u->alive) continue;
+        const UnitSprite* sp = content.catalog.byId(u->type);
+        if (!sp || sp->role != "worker") continue;
+
+        int tx = -1;
+        int ty = -1;
+        bool found = findNearestSource(content, state.grid, cellX, cellY, 6,
+                                       false, &tx, &ty, &claimed);
+        if (!found)
+            found = findNearestSource(content, state.grid, cellX, cellY, 6,
+                                      false, &tx, &ty, nullptr);
+        if (!found) continue;
+
+        u->harvestPhase = 0;
+        u->harvestX = tx;
+        u->harvestY = ty;
+        u->harvestOriginX = cellX;
+        u->harvestOriginY = cellY;
+        u->harvestMine = false;
+        u->harvestTimer = 0;
+        u->carryKind = -1;
+        u->carryAmount = 0;
+        u->targetId = -1;
+
+        if (!moveOrderInternal(state, id, tx, ty, true)) {
+            if (!assignReachableForest(state, content, *u)) {
+                u->harvestX = -1;
+                u->harvestY = -1;
+                u->harvestOriginX = -1;
+                u->harvestOriginY = -1;
+                continue;
+            }
+        }
+        claimed.push_back(state.grid.pack(u->harvestX, u->harvestY));
+        ++started;
+    }
+    return started;
+}
+
+// Групповой приказ добывать: для леса сначала находим район у первого рабочего.
+int orderGroupHarvest(SimState& state, const Content& content,
+                      const std::vector<int>& ids, bool mine) {
+    if (ids.empty()) return 0;
+    if (mine) {
+        int started = 0;
+        for (int id : ids)
+            if (orderHarvest(state, content, id, true)) ++started;
+        return started;
+    }
+
+    for (int id : ids) {
+        const UnitState* first = nullptr;
+        for (const UnitState& u : state.units)
+            if (u.id == id && u.alive) {
+                first = &u;
+                break;
+            }
+        if (!first) continue;
+        const UnitSprite* sp = content.catalog.byId(first->type);
+        if (!sp || sp->role != "worker") continue;
+
+        int tx = -1;
+        int ty = -1;
+        if (!findNearestSource(content, state.grid, first->x / kCellUnits,
+                               first->y / kCellUnits, 48, false, &tx, &ty))
+            return 0;
+        return orderGroupHarvestAt(state, content, ids, tx, ty);
+    }
+    return 0;
+}
+
 void cancelHarvest(SimState& state, int unitId) {
     for (UnitState& u : state.units) {
         if (u.id != unitId) continue;
@@ -250,6 +456,8 @@ void cancelHarvest(SimState& state, int unitId) {
         u.harvestTimer = 0;
         u.harvestX = -1;
         u.harvestY = -1;
+        u.harvestOriginX = -1;
+        u.harvestOriginY = -1;
         if (u.action == UnitAction::Harvest) u.action = UnitAction::Idle;
     }
 }
@@ -266,19 +474,17 @@ void updateHarvest(SimState& state, const Content& content) {
 
         // Фаза 0: дойти до источника.
         if (u.harvestPhase == 0) {
-            // Дерево могло быть срублено другим рабочим — ищем соседнее.
+            // Дерево могло быть срублено другим рабочим или маршрут оборвался —
+            // ищем следующее дерево в исходном районе.
             if (!u.harvestMine &&
-                !isForestTile(content, content.map, u.harvestX, u.harvestY)) {
-                int nx = -1;
-                int ny = -1;
-                if (findNearestSource(content, u.x / kCellUnits,
-                                      u.y / kCellUnits, 24, false, &nx, &ny)) {
-                    u.harvestX = nx;
-                    u.harvestY = ny;
-                    moveOrderInternal(state, u.id, nx, ny, true);
-                } else {
+                (!isForestTile(content, content.map, u.harvestX, u.harvestY) ||
+                 (u.action != UnitAction::Move &&
+                  !nearCell(u, u.harvestX, u.harvestY, 1)))) {
+                if (!assignReachableForest(state, content, u)) {
                     u.harvestX = -1;
                     u.harvestY = -1;
+                    u.harvestOriginX = -1;
+                    u.harvestOriginY = -1;
                     u.harvestPhase = 0;
                     u.action = UnitAction::Idle;
                     continue;
@@ -289,9 +495,13 @@ void updateHarvest(SimState& state, const Content& content) {
                 std::printf("[добыча] %d: фаза 0 (%d,%d) -> (%d,%d) действие %d\n",
                             u.id, u.x / kCellUnits, u.y / kCellUnits, u.harvestX,
                             u.harvestY, int(u.action));
-            if (nearCell(u, u.harvestX, u.harvestY, srcNeed)) {
+            if (nearCell(u, u.harvestX, u.harvestY, srcNeed) &&
+                alignedToCellCenter(u)) {
+                snapToCellCenter(u);
                 u.harvestPhase = 1;
-                u.harvestTimer = u.harvestMine ? rd.mineTicks : rd.chopTicks;
+                const int chopDuration =
+                    content.levelFile.underground() ? 48 : rd.chopTicks;
+                u.harvestTimer = u.harvestMine ? rd.mineTicks : chopDuration;
                 u.action = UnitAction::Harvest;
                 u.path.clear();
                 // В шахту рабочий заходит внутрь: в оригинале он исчезает с
@@ -311,16 +521,34 @@ void updateHarvest(SimState& state, const Content& content) {
         // Фаза 1: работа. По окончании берём груз и идём к зданию.
         if (u.harvestPhase == 1) {
             if (u.harvestTimer > 0) --u.harvestTimer;
+            const int chopDuration =
+                content.levelFile.underground() ? 48 : rd.chopTicks;
             // Рубка: замах 4 тика из каждых 10 — видно, что рабочий рубит.
             if (!u.harvestMine) {
                 const int period = 10;
-                const int left = rd.chopTicks - u.harvestTimer;
+                const int left = chopDuration - u.harvestTimer;
                 u.attackPhase = (left % period) < 4 ? 1 : 0;
             }
             if (u.harvestTimer > 0) continue;
 
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
+
+            // В подземелье (LEV_T == 1) преграда-дверь ломается, но дерево
+            // не добывается: груз не начисляется, возврат на базу не нужен.
+            if (!u.harvestMine && content.levelFile.underground()) {
+                state.felledTrees.push_back(
+                    FelledTree{u.harvestX, u.harvestY});
+                u.harvestX = -1;
+                u.harvestY = -1;
+                u.harvestPhase = 0;
+                u.harvestTimer = 0;
+                u.inside = false;
+                u.action = UnitAction::Idle;
+                u.path.clear();
+                continue;
+            }
+
             u.carryKind = u.harvestMine ? rd.moneyIndex : rd.woodIndex;
             u.carryAmount = u.harvestMine ? rd.moneyPerTrip : rd.woodPerTrip;
 
@@ -390,10 +618,9 @@ void updateHarvest(SimState& state, const Content& content) {
             int bx = -1;
             int by = -1;
             int bsize = 3;
-            const bool found = findDropBuilding(state, content, u.owner,
-                                                u.harvestMine ? "main" : "sawmill",
-                                                u.x / kCellUnits, u.y / kCellUnits,
-                                                &bx, &by, &bsize);
+            const bool found = findNearestDropoff(
+                state, content, u.owner, u.x / kCellUnits, u.y / kCellUnits,
+                u.harvestMine, &bx, &by, &bsize);
             if (!found) {
                 // Приёмника нет: стоим с грузом, приказ не теряем.
                 u.harvestTimer = 50;
@@ -412,23 +639,39 @@ void updateHarvest(SimState& state, const Content& content) {
             int bx = -1;
             int by = -1;
             int bsize = 3;
-            const bool found = findDropBuilding(state, content, u.owner,
-                                                u.harvestMine ? "main" : "sawmill",
-                                                u.x / kCellUnits, u.y / kCellUnits,
-                                                &bx, &by, &bsize);
-            if (!found) continue;
+            const bool found = findNearestDropoff(
+                state, content, u.owner, u.x / kCellUnits, u.y / kCellUnits,
+                u.harvestMine, &bx, &by, &bsize);
+            if (!found) {
+                // Склада нет (главное/лесопилка уничтожены): стоим с грузом,
+                // не изображая бесконечную ходьбу на месте.
+                u.action = UnitAction::Idle;
+                u.path.clear();
+                u.pathIndex = 0;
+                u.targetX = -1;
+                u.targetY = -1;
+                continue;
+            }
 
             const int dropNeed = bsize / 2 + 1;
             if (trace && (state.tick % 200) == 0)
                 std::printf("[добыча] %d: фаза 2 (%d,%d) -> (%d,%d) действие %d, путь %zu\n",
                             u.id, u.x / kCellUnits, u.y / kCellUnits, bx, by,
                             int(u.action), u.path.size());
-            if (!nearCell(u, bx, by, dropNeed)) {
-                if (u.action != UnitAction::Move)
+            if (!nearCell(u, bx, by, dropNeed) || !alignedToCellCenter(u)) {
+                if (u.action == UnitAction::Idle) {
+                    // Склад снова появился — возобновляем доставку.
+                    if (!moveOrderInternal(state, u.id, bx, by, true)) {
+                        u.action = UnitAction::Idle;
+                        continue;
+                    }
+                } else if (u.action != UnitAction::Move) {
                     moveOrderInternal(state, u.id, bx, by, true);
+                }
                 continue;
             }
 
+            snapToCellCenter(u);
             if (trace)
                 std::printf("[добыча] %d сдаёт %d у (%d,%d)\n", u.id, u.carryAmount,
                             bx, by);
@@ -444,20 +687,28 @@ void updateHarvest(SimState& state, const Content& content) {
             // Дерево могло быть срублено, пока рабочий нёс груз.
             if (!u.harvestMine &&
                 !isForestTile(content, content.map, u.harvestX, u.harvestY)) {
-                int nx = -1;
-                int ny = -1;
-                if (findNearestSource(content, u.x / kCellUnits,
-                                      u.y / kCellUnits, 24, false, &nx, &ny)) {
-                    u.harvestX = nx;
-                    u.harvestY = ny;
-                } else {
+                if (!assignReachableForest(state, content, u)) {
                     u.harvestX = -1;
                     u.harvestY = -1;
+                    u.harvestOriginX = -1;
+                    u.harvestOriginY = -1;
+                    u.action = UnitAction::Idle;
+                    continue;
+                }
+            } else if (!u.harvestMine &&
+                       !moveOrderInternal(state, u.id, u.harvestX, u.harvestY,
+                                          true)) {
+                if (!assignReachableForest(state, content, u)) {
+                    u.harvestX = -1;
+                    u.harvestY = -1;
+                    u.harvestOriginX = -1;
+                    u.harvestOriginY = -1;
                     u.action = UnitAction::Idle;
                     continue;
                 }
             }
-            moveOrderInternal(state, u.id, u.harvestX, u.harvestY, true);
+            if (u.harvestMine)
+                moveOrderInternal(state, u.id, u.harvestX, u.harvestY, true);
         }
     }
 }

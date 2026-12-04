@@ -66,9 +66,12 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     sim.aiTargetUnitId = 5;
     sim.aiTargetBuildingId = 6;
     sim.waveActivated = true;
+    sim.waveActivationOffset = 32;
     sim.timedAssault = true;
     sim.bossPatched = true;
     sim.caveHeroSeen = true;
+    sim.aiDifficult = 1;
+    sim.aiUpgradeCounter = 41;
     {
         SpellField f;
         f.spell = 14;
@@ -118,8 +121,11 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               loaded.aiWaveRemaining == 2 && loaded.aiWaveUnitType == 13 &&
               loaded.aiTargetUnitId == 5 && loaded.aiTargetBuildingId == 6);
     check("флаги миссий сохранены",
-          loaded.waveActivated && loaded.timedAssault &&
-              loaded.bossPatched && loaded.caveHeroSeen);
+          loaded.waveActivated && loaded.waveActivationOffset == 32 &&
+              loaded.timedAssault && loaded.bossPatched &&
+              loaded.caveHeroSeen);
+    check("сложность и счётчик апгрейдов ИИ сохранены",
+          loaded.aiDifficult == 1 && loaded.aiUpgradeCounter == 41);
     check("смерч сохранён",
           loaded.spellFields.size() == 1 &&
               loaded.spellFields[0].drops == 6 &&

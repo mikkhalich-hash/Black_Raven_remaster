@@ -81,6 +81,7 @@ std::string loadEffects(const std::string& path, EffectsData& out) {
             if (s.frames <= 0) s.frames = 1;
             if (s.directions < 1) s.directions = 1;
             resolve(s.file);
+            if (!s.png.empty()) resolve(s.png);
             out.sprites.push_back(std::move(s));
         }
     }

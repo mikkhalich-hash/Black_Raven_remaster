@@ -17,6 +17,7 @@
 #include "core/units.h"
 #include "data/savegame.h"
 #include "game/selection.h"
+#include "render/world_view.h"
 #include "ui/hud_minimap.h"
 #include "ui/menu.h"
 #include "ui/research.h"
@@ -33,16 +34,37 @@ int findBuildingId(const br::Rules& rules, const char* key) {
 
 }  // namespace
 
-void GameSession::handleEvent(const SDL_Event& ev, bool& running) {
+void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
+    SDL_Event ev = rawEv;
+    SDL_ConvertEventToRenderCoordinates(ren_, &ev);
     // Пока открыт брифинг, любое нажатие его закрывает.
     if (briefingVisible_ && (ev.type == SDL_EVENT_KEY_DOWN ||
                              ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
         briefingVisible_ = false;
         return;
     }
+    if (helpVisible_) {
+        if (ev.type == SDL_EVENT_KEY_DOWN &&
+            (keyCfg_.help.matches(ev.key.scancode) ||
+             keyCfg_.quit.matches(ev.key.scancode))) {
+            helpVisible_ = false;
+            return;
+        }
+        if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+            helpVisible_ = false;
+            return;
+        }
+    }
     // Экран конца миссии: ввод только в него.
     if (endMenu_.visible()) {
         switch (endMenu_.handleEvent(ev)) {
+            case br::EndResult::NextMission:
+                endMenu_.close();
+                running = false;
+                nextMissionRequested_ = true;
+                restartRequested_ = false;
+                exitToMenu_ = false;
+                break;
             case br::EndResult::Restart:
                 endMenu_.close();
                 running = false;
@@ -72,8 +94,25 @@ void GameSession::handleEvent(const SDL_Event& ev, bool& running) {
                 pauseMenu_.close();
                 break;
             case br::PauseResult::Settings:
-                br::runSettings(ren_, hudFont_, settings_, &music_, &sound_);
-                br::applySettings(settings_, &music_, &sound_);
+                {
+                    const int prevMode = settings_.musicMode;
+                    br::runSettings(ren_, hudFont_, settings_, &music_, &sound_,
+                                    trackCatalog_);
+                    br::applySettings(settings_, &music_, &sound_);
+                    br::saveSettings("settings.json", settings_);
+                    sim_.aiDifficult = settings_.difficult ? 1 : 0;
+                    if (settings_.musicMode == 2) {
+                        music_.stop();
+                    } else if (settings_.musicMode == 0 &&
+                               prevMode != 0 && !trackFiles_.empty() &&
+                               music_.init()) {
+                        const int n = int(trackFiles_.size());
+                        const int levelTrack =
+                            ((content_.levelFile.music % n) + n) % n;
+                        trackIndex_ = levelTrack;
+                        music_.playWav(trackFiles_[std::size_t(levelTrack)]);
+                    }
+                }
                 break;
             case br::PauseResult::MainMenu:
                 pauseMenu_.close();
@@ -170,6 +209,50 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
     screenToCell(ev.button.x, ev.button.y, cam_, map_, cx, cy);
 
     // Режим приказа из панели: ЛКМ выполняет его, ПКМ отменяет.
+    if (ev.button.button == keyCfg_.mouseOrder &&
+        (gApp.pendingOrder > 0 || gApp.pendingPath ||
+         gApp.pendingWall || gApp.pendingSpell >= 0)) {
+        gApp.pendingOrder = 0;
+        gApp.pendingPath = false;
+        gApp.pendingWall = false;
+        gApp.pendingSpell = -1;
+        std::printf("приказ: отменено\n");
+        return;
+    }
+
+    if (gApp.pendingWall) {
+        if (ev.button.button == keyCfg_.mouseSelect) {
+            gApp.commandClick = true;
+            if (!ordersAllowed()) return;
+            std::string why;
+            if (br::orderBuildWall(sim_, content_, playerSide_, cx, cy, &why)) {
+                applyBuiltTiles(sim_, content_);
+                std::printf("частокол: построен в (%d,%d)\n", cx, cy);
+            } else {
+                std::printf("частокол: нельзя в (%d,%d): %s\n", cx, cy,
+                            why.empty() ? "ошибка" : why.c_str());
+            }
+            return;
+        }
+    }
+
+    if (gApp.pendingPath) {
+        if (ev.button.button == keyCfg_.mouseSelect) {
+            gApp.commandClick = true;
+            if (!ordersAllowed()) return;
+            std::string why;
+            if (br::orderBuildPath(sim_, content_, playerSide_, cx, cy, &why)) {
+                applyBuiltTiles(sim_, content_);
+                std::printf("дорога: построена в (%d,%d)\n", cx, cy);
+                // Режим остаётся включённым для цепочки клеток.
+            } else {
+                std::printf("дорога: нельзя в (%d,%d): %s\n", cx, cy,
+                            why.empty() ? "ошибка" : why.c_str());
+            }
+            return;
+        }
+    }
+
     if (gApp.pendingOrder > 0) {
         if (ev.button.button == keyCfg_.mouseOrder) {
             gApp.pendingOrder = 0;
@@ -189,23 +272,35 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 return;
             }
             if (mode == 2) {
-                const int foeId = unitUnderCursor(ev.button.x, ev.button.y,
-                                                  cam_, map_, sim_, enemySide_);
-                if (foeId >= 0) {
+                // Принудительная атака: можно указать и своего юнита.
+                const int targetUnitId = unitUnderCursor(
+                    ev.button.x, ev.button.y, cam_, map_, sim_, -1);
+                if (targetUnitId >= 0) {
                     for (int id : gApp.selection)
-                        br::orderAttack(sim_, id, foeId);
+                        if (id != targetUnitId)
+                            br::orderAttack(sim_, id, targetUnitId, true);
                     return;
                 }
                 int bcx = cx;
                 int bcy = cy;
                 if (br::buildingCenterAt(map_, cx, cy, &bcx, &bcy)) {
                     for (const br::BuildingState& b : sim_.buildings)
-                        if (b.alive && b.owner != playerSide_ &&
+                        if (b.alive && b.type != 255 &&
                             b.cx == bcx && b.cy == bcy) {
                             for (int id : gApp.selection)
                                 br::orderAttackBuilding(sim_, id, b.id);
                             return;
                         }
+                }
+                // Катапульты могут стрелять по пустой клетке/частоколу.
+                int catapults = 0;
+                for (int id : gApp.selection)
+                    if (br::orderAttackArea(sim_, content_, id, cx, cy))
+                        ++catapults;
+                if (catapults > 0) {
+                    std::printf("катапульта: огонь по площади (%d,%d)\n", cx,
+                                cy);
+                    return;
                 }
                 if (gApp.selection.size() == 1)
                     br::orderMove(sim_, gApp.selection.front(), cx, cy);
@@ -427,9 +522,21 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     std::printf("пища: учитывается по числу людей\n");
                 }
             } else if (cb.kind == CmdKind::Path) {
-                std::printf("дорожки: пока не реализованы\n");
+                gApp.pendingPath = true;
+                gApp.pendingWall = false;
+                gApp.pendingOrder = 0;
+                gApp.pendingRepair = false;
+                gApp.pendingSpell = -1;
+                buildPreview_ = BuildPreview{};
+                std::printf("дорога: укажите клетку (ЛКМ — строить, ПКМ — отмена)\n");
             } else if (cb.kind == CmdKind::Wall) {
-                std::printf("стена: пока не реализована\n");
+                gApp.pendingWall = true;
+                gApp.pendingPath = false;
+                gApp.pendingOrder = 0;
+                gApp.pendingRepair = false;
+                gApp.pendingSpell = -1;
+                buildPreview_ = BuildPreview{};
+                std::printf("частокол: укажите клетку (ЛКМ — строить, ПКМ — отмена)\n");
             } else if (cb.kind == CmdKind::Move) {
                 gApp.pendingOrder = 1;
                 gApp.pendingRepair = false;
@@ -460,10 +567,10 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             } else if (cb.kind == CmdKind::Harvest) {
                 if (!ordersAllowed()) { std::printf("миссия окончена\n"); return; }
                 const bool mine = (cb.arg != 0);
-                int okH = 0;
-                for (int id : gApp.selection)
-                    if (br::orderHarvest(sim_, content_, id, mine)) ++okH;
-                std::printf("%s: приказ получили %d\n", mine ? "шахта" : "лес", okH);
+                const int okH = br::orderGroupHarvest(
+                    sim_, content_, gApp.selection, mine);
+                std::printf("%s: приказ получили %d\n",
+                            mine ? "шахта" : "лес", okH);
                 gApp.cmdPage = 0;
             } else if (cb.kind == CmdKind::Build) {
                 buildPreview_.type = cb.arg;
@@ -520,12 +627,48 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         boxBegin(ev.button.x, ev.button.y);
     } else if (ev.button.button == keyCfg_.mouseOrder && !gApp.selection.empty() &&
                ordersAllowed()) {
+        bool ownSelection = false;
+        for (const br::UnitState& u : sim_.units)
+            if (u.id == gApp.selection.front() && u.alive &&
+                u.owner == playerSide_)
+                ownSelection = true;
+        if (!ownSelection) return;
+        const bool fogActive = fogEnabled_;
+        const bool cellSeen = !fogActive || br::fogSeen(fog_, cx, cy);
+        const bool cellVisible = !fogActive || br::fogVisible(fog_, cx, cy);
+
+        // Неразведанный туман: только движение, без атаки/добычи.
+        if (!cellSeen) {
+            if (gApp.selection.size() == 1) {
+                br::cancelRaise(sim_, gApp.selection.front());
+                br::orderMove(sim_, gApp.selection.front(), cx, cy);
+            } else {
+                for (int id : gApp.selection) br::cancelRaise(sim_, id);
+                br::orderGroupMove(sim_, gApp.selection, cx, cy);
+            }
+            return;
+        }
+
         // Лес и шахта распознаются через core/sim, а не магическими числами.
         const bool forest = br::isForestTile(content_, map_, cx, cy);
         int bcx = cx;
         int bcy = cy;
         const bool centerHit = br::buildingCenterAt(map_, cx, cy, &bcx, &bcy);
         const bool mineHit = centerHit && br::isMineTile(content_, map_, bcx, bcy);
+
+        // ПКМ по частоколу: катапульты бьют по нему напрямую.
+        if ((map_.tile(std::uint16_t(cx), std::uint16_t(cy)) & 0x7F) == 66) {
+            int catapults = 0;
+            for (int id : gApp.selection)
+                if (br::orderAttackArea(sim_, content_, id, cx, cy))
+                    ++catapults;
+            if (catapults > 0) {
+                std::printf("приказ: %d катапульт(а) бьют по частоколу (%d,%d)\n",
+                            catapults, cx, cy);
+                return;
+            }
+        }
+
         // ПКМ рабочим по своему повреждённому зданию — ремонт.
         if (centerHit && !mineHit) {
             const br::BuildingState* own = nullptr;
@@ -545,22 +688,44 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     }
                 }
             }
+            // Если ремонт не начался — атака здания (своего или чужого).
+            if (own) {
+                int attackers = 0;
+                for (int id : gApp.selection)
+                    if (br::orderAttackBuilding(sim_, id, own->id))
+                        ++attackers;
+                if (attackers > 0) {
+                    std::printf("приказ: %d юнит(ов) атакуют здание %d\n",
+                                attackers, own->id);
+                    return;
+                }
+            }
         }
-        if (forest || mineHit) {
+        if (forest) {
+            const int started = br::orderGroupHarvestAt(
+                sim_, content_, gApp.selection, cx, cy);
+            if (started > 0) {
+                std::printf("лес: %d рабочий(их) распределены у (%d,%d)\n",
+                            started, cx, cy);
+                return;
+            }
+        }
+        if (mineHit) {
             int started = 0;
             for (int id : gApp.selection)
-                if (br::orderHarvestAt(sim_, content_, id, cx, cy, mineHit)) ++started;
+                if (br::orderHarvestAt(sim_, content_, id, cx, cy, true))
+                    ++started;
             if (started > 0) {
-                const int tx = mineHit ? bcx : cx;
-                const int ty = mineHit ? bcy : cy;
-                std::printf("%s: %d рабочий(их) на (%d,%d)\n",
-                            mineHit ? "шахта" : "лес", started, tx, ty);
+                std::printf("шахта: %d рабочий(их) на (%d,%d)\n", started, bcx,
+                            bcy);
                 return;
             }
         }
 
-        const int foeId = unitUnderCursor(ev.button.x, ev.button.y, cam_, map_,
-                                          sim_, enemySide_);
+        const int foeId = cellVisible
+            ? unitUnderCursor(ev.button.x, ev.button.y, cam_, map_, sim_,
+                              enemySide_)
+            : -1;
         const int corpseId =
             corpseUnderCursor(ev.button.x, ev.button.y, cam_, map_, sim_);
         if (foeId < 0 && corpseId >= 0) {
@@ -623,7 +788,6 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
         const int count = selectInBox(sim_, cam_, map_, playerSide_, gApp.selection);
         std::printf("рамка: выделено %d\n", count);
     } else {
-        // Клик без протяжки: сначала здание под курсором, иначе юнит.
         int cx = 0;
         int cy = 0;
         screenToCell(ev.button.x, ev.button.y, cam_, map_, cx, cy);
@@ -632,34 +796,90 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
         int hitBuilding = -1;
         if (br::buildingCenterAt(map_, cx, cy, &bcx, &bcy)) {
             for (const br::BuildingState& b : sim_.buildings)
-                if (b.alive && b.cx == bcx && b.cy == bcy) hitBuilding = b.id;
+                if (b.alive && b.cx == bcx && b.cy == bcy)
+                    hitBuilding = b.id;
         }
-        const int id = unitUnderCursor(ev.button.x, ev.button.y, cam_, map_,
-                                       sim_, playerSide_);
-        if (id >= 0) {
-            // Юнит важнее здания: иначе крестьянин, стоящий у стены дома,
-            // выбирал бы дом и его нельзя было бы сдвинуть с места.
-            gApp.selectedBuilding = -1;
-            gApp.selection.clear();
-            gApp.pendingOrder = 0;
-            gApp.cmdPage = 0;
-            gApp.selection.push_back(id);
-            std::printf("выделен юнит %d\n", id);
+
+        const bool fogActive = fogEnabled_;
+        const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+        int hitUnit = unitUnderCursor(ev.button.x, ev.button.y, cam_, map_,
+                                      sim_, playerSide_);
+        if (hitUnit < 0) {
+            const int anyId = unitUnderCursor(ev.button.x, ev.button.y, cam_,
+                                              map_, sim_, -1);
+            if (anyId >= 0) {
+                for (const br::UnitState& u : sim_.units) {
+                    if (u.id != anyId || !u.alive || u.inside) continue;
+                    const int ux = u.x / br::kCellUnits;
+                    const int uy = u.y / br::kCellUnits;
+                    if (!fogActive || br::fogVisible(fog_, ux, uy))
+                        hitUnit = anyId;
+                    break;
+                }
+            }
+        }
+
+        if (hitUnit >= 0) {
+            const br::UnitState* picked = nullptr;
+            for (const br::UnitState& u : sim_.units)
+                if (u.id == hitUnit) picked = &u;
+            if (picked && picked->owner == playerSide_) {
+                gApp.selectedBuilding = -1;
+                gApp.pendingOrder = 0;
+                gApp.pendingPath = false;
+                gApp.pendingWall = false;
+                gApp.cmdPage = 0;
+                bool hadEnemy = false;
+                for (int id : gApp.selection)
+                    for (const br::UnitState& u : sim_.units)
+                        if (u.id == id && u.owner != playerSide_)
+                            hadEnemy = true;
+                if (shift && !hadEnemy) {
+                    auto it = std::find(gApp.selection.begin(),
+                                        gApp.selection.end(), hitUnit);
+                    if (it != gApp.selection.end())
+                        gApp.selection.erase(it);
+                    else if (gApp.selection.size() < 12)
+                        gApp.selection.push_back(hitUnit);
+                } else {
+                    gApp.selection.clear();
+                    gApp.selection.push_back(hitUnit);
+                }
+                std::printf("выделен юнит %d (всего %zu)\n", hitUnit,
+                            gApp.selection.size());
+            } else if (picked) {
+                gApp.selectedBuilding = -1;
+                gApp.selection.clear();
+                gApp.pendingOrder = 0;
+                gApp.pendingPath = false;
+                gApp.pendingWall = false;
+                gApp.cmdPage = 0;
+                gApp.selection.push_back(hitUnit);
+                std::printf("просмотр чужого юнита %d\n", hitUnit);
+            }
         } else if (hitBuilding >= 0) {
-            gApp.selectedBuilding = hitBuilding;
-            gApp.selection.clear();
-            gApp.pendingOrder = 0;
-            gApp.cmdPage = 0;
-            buildPreview_ = BuildPreview{};   // выбор здания отменяет стройку
-            const br::BuildingState* hb = nullptr;
-            for (const br::BuildingState& b : sim_.buildings)
-                if (b.id == hitBuilding) hb = &b;
-            const br::BuildingInfo* bi = hb ? rules_.building(hb->type) : nullptr;
-            std::printf("выбрано здание: %s\n", bi ? bi->name.c_str() : "?");
-        } else {
+            if (!fogActive || br::fogSeen(fog_, bcx, bcy)) {
+                gApp.selectedBuilding = hitBuilding;
+                gApp.selection.clear();
+                gApp.pendingOrder = 0;
+                gApp.pendingPath = false;
+                gApp.pendingWall = false;
+                gApp.cmdPage = 0;
+                buildPreview_ = BuildPreview{};
+                const br::BuildingState* hb = nullptr;
+                for (const br::BuildingState& b : sim_.buildings)
+                    if (b.id == hitBuilding) hb = &b;
+                const br::BuildingInfo* bi =
+                    hb ? rules_.building(hb->type) : nullptr;
+                std::printf("выбрано здание: %s\n",
+                            bi ? bi->name.c_str() : "?");
+            }
+        } else if (!shift) {
             gApp.selectedBuilding = -1;
             gApp.selection.clear();
             gApp.pendingOrder = 0;
+            gApp.pendingPath = false;
+            gApp.pendingWall = false;
             gApp.cmdPage = 0;
             std::printf("выделение снято\n");
         }
@@ -671,8 +891,9 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
 void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
     // Группы и модификатор — из keys.json (см. game/keys.h).
     int groupIndex = -1;
-    for (int i = 0; i < 9 && groupIndex < 0; ++i)
+    for (int i = 0; i < 10 && groupIndex < 0; ++i)
         if (keyCfg_.groupSlots[i].matches(ev.key.scancode)) groupIndex = i;
+    const int displayNum = groupIndex == 9 ? 0 : groupIndex + 1;
     const bool ctrl = (ev.key.mod & keyCfg_.groupModifier) != 0;
 
     // Найм в казарме: только без Ctrl, только по своему зданию и только пока
@@ -704,11 +925,11 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
     if (groupIndex >= 0) {
         if (ctrl) {
             const int n = assignGroup(groupIndex, sim_, gApp.selection);
-            std::printf("группа %d: записано %d\n", groupIndex + 1, n);
+            std::printf("группа %d: записано %d\n", displayNum, n);
         } else {
             gApp.selection = selectGroup(groupIndex, sim_);
             gApp.cmdPage = 0;
-            std::printf("группа %d: выбрано %zu\n", groupIndex + 1,
+            std::printf("группа %d: выбрано %zu\n", displayNum,
                         gApp.selection.size());
         }
         return;
@@ -716,8 +937,11 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
 
     const SDL_Scancode sc = ev.key.scancode;
     if (keyCfg_.quit.matches(sc)) {
-        if (gApp.pendingOrder > 0 || gApp.pendingSpell >= 0) {
+        if (gApp.pendingOrder > 0 || gApp.pendingPath ||
+            gApp.pendingWall || gApp.pendingSpell >= 0) {
             gApp.pendingOrder = 0;
+            gApp.pendingPath = false;
+            gApp.pendingWall = false;
             gApp.pendingSpell = -1;
             std::printf("приказ: отменено\n");
         } else if (gApp.debugPlace != 0) {
@@ -750,16 +974,16 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         std::printf("стоп: %d юнит(ов)\n", stopped);
     } else if (keyCfg_.harvestWood.matches(sc)) {
         if (!ordersAllowed()) return;
-        int ok = 0;
-        for (int id : gApp.selection)
-            if (br::orderHarvest(sim_, content_, id, false)) ++ok;
-        std::printf("лес: приказ получили %d из %zu\n", ok, gApp.selection.size());
+        const int ok =
+            br::orderGroupHarvest(sim_, content_, gApp.selection, false);
+        std::printf("лес: приказ получили %d из %zu\n", ok,
+                    gApp.selection.size());
     } else if (keyCfg_.harvestMine.matches(sc)) {
         if (!ordersAllowed()) return;
-        int ok = 0;
-        for (int id : gApp.selection)
-            if (br::orderHarvest(sim_, content_, id, true)) ++ok;
-        std::printf("шахта: приказ получили %d из %zu\n", ok, gApp.selection.size());
+        const int ok =
+            br::orderGroupHarvest(sim_, content_, gApp.selection, true);
+        std::printf("шахта: приказ получили %d из %zu\n", ok,
+                    gApp.selection.size());
     } else if (keyCfg_.build.matches(sc)) {
         // Базовое жилище зависит от стороны: у людей hut, у кунгов shack.
         const char* hutKey = (playerSide_ == 0) ? "hut" : "shack";
@@ -807,11 +1031,13 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         } else {
             std::printf("загрузка: %s\n", err.c_str());
         }
+    } else if (keyCfg_.help.matches(sc)) {
+        helpVisible_ = !helpVisible_;
     } else if (keyCfg_.debugMenu.matches(sc)) {
         // Отладочный экран: ресурсы, технологии, юниты, здания.
         br::DebugRequest req;
         if (br::runDebugMenu(ren_, hudFont_, sim_, content_, map_, cam_,
-                             playerSide_, req))
+                             playerSide_, fogEnabled_, req))
             br::updateFog(fog_, sim_, content_.rules, playerSide_);
         // Просьба поставить юнита или здание — переходим в режим установки.
         if (req.spawnType >= 0) {

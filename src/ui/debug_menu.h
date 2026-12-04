@@ -1,4 +1,4 @@
-// ui/debug_menu — отладочный экран (F1).
+// ui/debug_menu — отладочный экран (~ / Ё).
 //
 // Что позволяет (до внедрения игровых правил):
 //   1. менять золото и лес игрока;
@@ -63,6 +63,7 @@ int debugBuildBuilding(SimState& sim, const Content& content, int side,
 // поставить на карту (spawnType/buildType), иначе -1.
 bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
                   const br::Content& content, const br::MapData& map,
-                  const Camera& cam, int side, DebugRequest& req);
+                  const Camera& cam, int side, bool& fogEnabled,
+                  DebugRequest& req);
 
 }  // namespace br

@@ -65,7 +65,7 @@ int corpseUnderCursor(float x, float y, const Camera& cam, const br::MapData& ma
 
 int assignGroup(int index, const br::SimState& sim,
                 const std::vector<int>& selection) {
-    if (index < 0 || index >= 9) return 0;
+    if (index < 0 || index >= 10) return 0;
     gApp.groups[std::size_t(index)].clear();
     for (int id : selection) {
         for (const br::UnitState& u : sim.units) {
@@ -80,7 +80,7 @@ int assignGroup(int index, const br::SimState& sim,
 
 std::vector<int> selectGroup(int index, const br::SimState& sim) {
     std::vector<int> out;
-    if (index < 0 || index >= 9) return out;
+    if (index < 0 || index >= 10) return out;
     for (int id : gApp.groups[std::size_t(index)]) {
         for (const br::UnitState& u : sim.units) {
             if (u.id == id && u.alive) {
@@ -94,7 +94,7 @@ std::vector<int> selectGroup(int index, const br::SimState& sim) {
 }
 
 int groupOfUnit(int id) {
-    for (int g = 0; g < 9; ++g)
+    for (int g = 0; g < 10; ++g)
         for (int member : gApp.groups[std::size_t(g)])
             if (member == id) return g;
     return -1;
@@ -102,7 +102,7 @@ int groupOfUnit(int id) {
 
 int groupOfSelection() {
     if (gApp.selection.empty()) return -1;
-    for (int g = 0; g < 9; ++g)
+    for (int g = 0; g < 10; ++g)
         for (int member : gApp.groups[std::size_t(g)])
             if (member == gApp.selection.front()) return g;
     return -1;
@@ -112,7 +112,7 @@ std::vector<int> unitGroupBadges(const br::SimState& sim) {
     int maxId = -1;
     for (const br::UnitState& u : sim.units) maxId = std::max(maxId, u.id);
     std::vector<int> badges(std::size_t(maxId + 1), 0);
-    for (int g = 0; g < 9; ++g) {
+    for (int g = 0; g < 10; ++g) {
         for (int id : gApp.groups[std::size_t(g)]) {
             if (id >= 0 && id <= maxId) badges[std::size_t(id)] = g + 1;
         }
@@ -121,8 +121,8 @@ std::vector<int> unitGroupBadges(const br::SimState& sim) {
 }
 
 void boxBegin(float x, float y) {
-    if (gApp.pendingOrder > 0 || gApp.pendingSpell >= 0 ||
-        gApp.debugPlace != 0) {
+    if (gApp.pendingOrder > 0 || gApp.pendingPath || gApp.pendingWall ||
+        gApp.pendingSpell >= 0 || gApp.debugPlace != 0) {
         gApp.boxActive = false;
         gApp.boxDragging = false;
         return;
@@ -136,7 +136,8 @@ void boxBegin(float x, float y) {
 }
 
 void boxMove(float x, float y) {
-    if (!gApp.boxActive || gApp.pendingOrder > 0 || gApp.pendingSpell >= 0) {
+    if (!gApp.boxActive || gApp.pendingOrder > 0 || gApp.pendingPath ||
+        gApp.pendingWall || gApp.pendingSpell >= 0) {
         gApp.boxActive = false;
         gApp.boxDragging = false;
         return;
@@ -155,9 +156,24 @@ int selectInBox(const br::SimState& sim, const Camera& cam, const br::MapData& m
     const float y0 = SDL_min(gApp.boxY0, gApp.boxY1);
     const float y1 = SDL_max(gApp.boxY0, gApp.boxY1);
 
-    selection.clear();
+    const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+    if (!shift) {
+        selection.clear();
+    } else {
+        // В группе не должно оставаться чужих юнитов.
+        bool foreign = false;
+        for (int id : selection)
+            for (const br::UnitState& u : sim.units)
+                if (u.id == id && u.owner != side) foreign = true;
+        if (foreign) selection.clear();
+    }
+
     for (const br::UnitState& u : sim.units) {
-        if (!u.alive || u.owner != side) continue;
+        if (!u.alive || u.inside || u.owner != side) continue;
+        if (selection.size() >= 12) break;
+        if (std::find(selection.begin(), selection.end(), u.id) !=
+            selection.end())
+            continue;
         const float sx = cam.worldToScreenX(float(u.x) / float(br::kSubPixel), map);
         const float sy = cam.worldToScreenY(float(u.y) / float(br::kSubPixel), map);
         if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1)

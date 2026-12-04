@@ -40,18 +40,74 @@ thread_local std::vector<Item> items;
 // Ставит пни на месте срубленных деревьев. Описание — в world_view.h.
 void applyFelledTrees(br::SimState& sim, br::Content& content) {
     if (sim.felledTrees.empty()) return;
+
+    const int w = int(content.map.width);
+    const int h = int(content.map.height);
+    auto isTreeTile = [&](int x, int y) -> bool {
+        if (x < 0 || y < 0 || x >= w || y >= h) return false;
+        const int v = int(content.map.tiles[std::size_t(y) * w + x] & 0x7F);
+        return v >= 61 && v <= 63;
+    };
+
+    // Верх/середина/низ леса определяются соседями по вертикали:
+    // 63 — макушка (сверху нет леса), 62 — середина, 61 — низ (снизу нет леса).
+    auto refreshTreeEdge = [&](int x, int y) {
+        if (!isTreeTile(x, y)) return;
+        const bool up = isTreeTile(x, y - 1);
+        const bool down = isTreeTile(x, y + 1);
+        std::uint8_t nextTile = 63;
+        if (up && down) nextTile = 62;
+        else if (up && !down) nextTile = 61;
+        content.map.tiles[std::size_t(y) * w + x] = nextTile;
+    };
+
     for (const br::FelledTree& t : sim.felledTrees) {
-        if (t.x < 0 || t.y < 0 || t.x >= content.map.width ||
-            t.y >= content.map.height)
-            continue;
+        if (t.x < 0 || t.y < 0 || t.x >= w || t.y >= h) continue;
         const std::size_t idx =
-            std::size_t(t.y) * std::size_t(content.map.width) + std::size_t(t.x);
+            std::size_t(t.y) * std::size_t(w) + std::size_t(t.x);
         content.map.tiles[idx] = 6;   // пень
-        if (!sim.grid.blocked.empty() &&
-            idx < sim.grid.blocked.size())
+        if (!sim.grid.blocked.empty() && idx < sim.grid.blocked.size())
             sim.grid.blocked[idx] = 0;
+
+        // В подземелье тайлы 61..63 — элементы стен/дверей, кромки леса не строим.
+        if (!content.levelFile.underground()) {
+            refreshTreeEdge(t.x, t.y - 1);
+            refreshTreeEdge(t.x, t.y + 1);
+        }
     }
     sim.felledTrees.clear();
+}
+
+void applyBuiltTiles(br::SimState& sim, br::Content& content) {
+    if (sim.builtTiles.empty()) return;
+    const int w = int(content.map.width);
+    const int h = int(content.map.height);
+    for (const br::BuiltTile& t : sim.builtTiles) {
+        if (t.x < 0 || t.y < 0 || t.x >= w || t.y >= h) continue;
+        const std::size_t idx =
+            std::size_t(t.y) * std::size_t(w) + std::size_t(t.x);
+        content.map.tiles[idx] = std::uint8_t(t.tile & 0x7F);
+        if (t.block && !sim.grid.blocked.empty() &&
+            idx < sim.grid.blocked.size())
+            sim.grid.blocked[idx] = 1;
+    }
+    sim.builtTiles.clear();
+}
+
+void applyRazedWalls(br::SimState& sim, br::Content& content) {
+    if (sim.razedWalls.empty()) return;
+    const int w = int(content.map.width);
+    const int h = int(content.map.height);
+    for (const br::RazedWall& rw : sim.razedWalls) {
+        if (rw.x < 0 || rw.y < 0 || rw.x >= w || rw.y >= h) continue;
+        const std::size_t idx =
+            std::size_t(rw.y) * std::size_t(w) + std::size_t(rw.x);
+        if ((content.map.tiles[idx] & 0x7F) == 66)
+            content.map.tiles[idx] = 1;
+        if (!sim.grid.blocked.empty() && idx < sim.grid.blocked.size())
+            sim.grid.blocked[idx] = 0;
+    }
+    sim.razedWalls.clear();
 }
 
 void applyNewBuildings(br::SimState& sim, br::Content& content) {
@@ -76,18 +132,44 @@ void applyNewBuildings(br::SimState& sim, br::Content& content) {
 
 void applyDestroyedBuildings(br::SimState& sim, br::Content& content) {
     if (sim.razedBuildings.empty()) return;
+    // Оригинальный DESTRY: 17 — центр, 18..25 — кольцо по часовой
+    // (WLIH.A80: 17, влево, вверх, вправо, вправо, вниз, вниз, влево, влево).
+    static const std::uint8_t ruins3[3][3] = {
+        {19, 20, 21},
+        {18, 17, 22},
+        {25, 24, 23},
+    };
     for (const br::BuildingState& b : sim.razedBuildings) {
-        const int lo = -1;
-        const int hi = (b.size >= 3) ? 1 : 0;
-        for (int dy = lo; dy <= hi; ++dy) {
-            for (int dx = lo; dx <= hi; ++dx) {
-                const int x = b.cx + dx;
-                const int y = b.cy + dy;
-                if (x < 0 || y < 0 || x >= content.map.width ||
-                    y >= content.map.height)
-                    continue;
-                content.map.tiles[std::size_t(y) * content.map.width +
-                                  std::size_t(x)] = 1;   // вытоптанная земля
+        if (b.size >= 3) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int x = b.cx + dx;
+                    const int y = b.cy + dy;
+                    if (x < 0 || y < 0 || x >= content.map.width ||
+                        y >= content.map.height)
+                        continue;
+                    content.map.tiles[std::size_t(y) * content.map.width +
+                                      std::size_t(x)] =
+                        ruins3[dy + 1][dx + 1];
+                }
+            }
+        } else {
+            // 2×2: правый нижний угол — 23, левый нижний — 25,
+            // левый верхний — 19, правый верхний — 21.
+            static const std::uint8_t ruins2[2][2] = {
+                {19, 21},
+                {25, 23},
+            };
+            for (int dy = 0; dy < 2; ++dy) {
+                for (int dx = 0; dx < 2; ++dx) {
+                    const int x = b.cx - 1 + dx;
+                    const int y = b.cy - 1 + dy;
+                    if (x < 0 || y < 0 || x >= content.map.width ||
+                        y >= content.map.height)
+                        continue;
+                    content.map.tiles[std::size_t(y) * content.map.width +
+                                      std::size_t(x)] = ruins2[dy][dx];
+                }
             }
         }
     }
@@ -444,7 +526,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                 ? (*unitGroups)[std::size_t(u.id)]
                 : 0;
         if (hudFont && group > 0) {
-            const std::string digit = std::to_string(group);
+            const std::string digit = std::to_string(group % 10);
             const int tw = hudFont->textWidth(digit, 1);
             const SDL_FRect badge{px - 1.0f, py + scale - 10.0f,
                                   float(tw + 3), 11.0f};
@@ -485,9 +567,73 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const float ey = wy * es - cam.y + offY;
             const SDL_FRect src = effectAtlas->srcRect(*effects, e.sprite, e.frame);
             if (src.w <= 0.0f || src.h <= 0.0f) continue;
-            const SDL_FRect dst{ex - src.w * es / 2.0f, ey - src.h * es / 2.0f,
-                                src.w * es, src.h * es};
+
+            Uint8 alpha = 255;
+            float sizeScale = 1.0f;
+            if (e.isImpact) {
+                // Дым расширяется и плавно растворяется во второй половине.
+                sizeScale = 1.0f + 0.25f * t;
+                if (t > 0.5f) {
+                    const float fade =
+                        std::clamp(1.0f - (t - 0.5f) * 2.0f, 0.0f, 1.0f);
+                    alpha = Uint8(fade * 255.0f);
+                }
+            }
+            SDL_SetTextureAlphaMod(effectAtlas->texture(), alpha);
+
+            const float drawW = src.w * es * sizeScale;
+            const float drawH = src.h * es * sizeScale;
+            const SDL_FRect dst{ex - drawW / 2.0f, ey - drawH / 2.0f,
+                                drawW, drawH};
             SDL_RenderTexture(ren, effectAtlas->texture(), &src, &dst);
+        }
+        SDL_SetTextureAlphaMod(effectAtlas->texture(), 255);
+    }
+
+    // Пламя и дым над повреждёнными зданиями: снизу fire_weak/fire_strong,
+    // сверху smoke ровно на 16 px выше, с той же фазой анимации.
+    if (effectAtlas && effectAtlas->valid() && effects) {
+        const int weakSprite = effects->spriteIndex("fire_weak");
+        const int strongSprite = effects->spriteIndex("fire_strong");
+        const int smokeSprite = effects->spriteIndex("smoke");
+        const float es = float(cam.zoom);
+        for (const br::BuildingState& b : sim.buildings) {
+            if (!b.alive || b.buildProgress > 0) continue;
+            const br::BuildingInfo* bi = rules.building(b.type);
+            if (!bi || bi->key == "mine" || bi->health <= 0) continue;
+            if (b.hp * 4 >= bi->health * 3) continue;
+            if (fog && fogEnabled && !br::fogSeen(*fog, b.cx, b.cy)) continue;
+
+            const bool heavy = (b.hp * 2 < bi->health);
+            const int fireIdx =
+                (heavy && strongSprite >= 0) ? strongSprite : weakSprite;
+            if (fireIdx < 0) continue;
+
+            const float wx = float(b.cx * br::kCellPixels + 8);
+            const float wy = float(b.cy * br::kCellPixels + 4);
+            const float ex = wx * es - cam.x + offX;
+            const float ey = wy * es - cam.y + offY;
+            const int frame = (ticks / 4 + b.id) % 3;
+
+            const SDL_FRect fSrc =
+                effectAtlas->srcRect(*effects, fireIdx, frame);
+            if (fSrc.w > 0.0f && fSrc.h > 0.0f) {
+                const SDL_FRect fDst{ex - fSrc.w * es / 2.0f,
+                                     ey - fSrc.h * es / 2.0f,
+                                     fSrc.w * es, fSrc.h * es};
+                SDL_RenderTexture(ren, effectAtlas->texture(), &fSrc, &fDst);
+            }
+
+            if (smokeSprite >= 0) {
+                const SDL_FRect sSrc =
+                    effectAtlas->srcRect(*effects, smokeSprite, frame);
+                if (sSrc.w > 0.0f && sSrc.h > 0.0f) {
+                    const SDL_FRect sDst{ex - sSrc.w * es / 2.0f,
+                                         ey - sSrc.h * es / 2.0f - 16.0f * es,
+                                         sSrc.w * es, sSrc.h * es};
+                    SDL_RenderTexture(ren, effectAtlas->texture(), &sSrc, &sDst);
+                }
+            }
         }
     }
 
@@ -504,7 +650,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                     cell.x > kWidth || cell.y > kHeight)
                     continue;
                 const bool remember = br::fogSeen(*fog, cx, cy);
-                SDL_SetRenderDrawColor(ren, 0, 0, 0, remember ? 130 : 235);
+                SDL_SetRenderDrawColor(ren, 0, 0, 0, remember ? 130 : 255);
                 SDL_RenderFillRect(ren, &cell);
             }
         }

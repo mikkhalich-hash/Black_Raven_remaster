@@ -42,7 +42,7 @@ struct LaunchOptions {
     bool simTest = false;       // --sim-test
     bool moveTest = false;      // --move-test
     bool raiseDemo = false;     // --raise-demo
-    bool showFog = false;       // --fog
+    bool showFog = true;        // туман войны включён по умолчанию
     bool noFog = false;         // --no-fog
     bool noBriefing = false;    // --no-briefing: не рисовать брифинг в кадре
     bool fxGrid = false;        // --fx-grid: сетка эффектов для проверки

@@ -28,8 +28,9 @@ constexpr int kRowCreate = 9;
 constexpr int kRowKill = 10;
 constexpr int kRowBuildType = 11;
 constexpr int kRowBuild = 12;
-constexpr int kRowClose = 13;
-constexpr int kRows = 14;
+constexpr int kRowFog = 13;
+constexpr int kRowClose = 14;
+constexpr int kRows = 15;
 
 constexpr const char* kTechIds[6] = {"archer", "blade",         "shield",
                                      "horse",  "cleric_spells", "wizard_spells"};
@@ -162,7 +163,8 @@ int debugBuildBuilding(SimState& sim, const Content& content, int side,
 
 bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
                   const br::Content& content, const br::MapData& map,
-                  const Camera& cam, int side, DebugRequest& req) {
+                  const Camera& cam, int side, bool& fogEnabled,
+                  DebugRequest& req) {
     (void)cam;
     (void)map;
     int sel = 0;
@@ -189,6 +191,7 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
         if (row == kRowTech0) return "ИССЛЕДОВАНИЯ";
         if (row == kRowUnit) return "ЮНИТЫ";
         if (row == kRowBuildType) return "ЗДАНИЯ";
+        if (row == kRowFog) return "КАРТА";
         if (row == kRowClose) return "ЗАКРЫТЬ";
         return nullptr;
     };
@@ -230,6 +233,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
                 req.buildType = buildType;
                 running = false;
             }
+        } else if (row == kRowFog) {
+            fogEnabled = !fogEnabled;
+            changed = true;
         } else if (row == kRowClose) {
             running = false;
         }
@@ -266,6 +272,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
                 if (buildables[i] == buildType) idx = int(i);
             idx = (idx + delta + int(buildables.size())) % int(buildables.size());
             buildType = buildables[std::size_t(idx)];
+        } else if (row == kRowFog) {
+            fogEnabled = !fogEnabled;
+            changed = true;
         }
     };
 
@@ -373,6 +382,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
                 value += " (" + std::to_string(buildType) + ")";
             } else if (i == kRowBuild) {
                 label = "Построить здание";
+            } else if (i == kRowFog) {
+                label = std::string("Туман войны: ") +
+                        (fogEnabled ? "ВКЛ" : "ВЫКЛ");
             } else {
                 label = "Закрыть";
             }

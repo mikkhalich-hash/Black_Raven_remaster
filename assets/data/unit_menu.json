@@ -29,6 +29,7 @@
      "kind": "page",
      "name": "Постройки+",
      "icon": 21,
+     "requires": "sawmill",
      "arg": 5
     },
     {
@@ -101,7 +102,7 @@
      {
       "kind": "build",
       "name": "Кузня",
-      "icon": 39,
+      "icon": 30,
       "key": "smith",
       "branch": "development",
       "min_level": 1
@@ -158,6 +159,7 @@
      "kind": "page",
      "name": "Постройки+",
      "icon": 21,
+     "requires": "sawmill",
      "arg": 5
     },
     {
@@ -230,7 +232,7 @@
      {
       "kind": "build",
       "name": "Кузня",
-      "icon": 39,
+      "icon": 30,
       "key": "smith",
       "branch": "development",
       "min_level": 1
@@ -287,6 +289,7 @@
      "kind": "page",
      "name": "Постройки+",
      "icon": 21,
+     "requires": "sawmill",
      "arg": 5
     },
     {
@@ -359,7 +362,7 @@
      {
       "kind": "build",
       "name": "Кузня",
-      "icon": 39,
+      "icon": 30,
       "key": "smith",
       "branch": "development",
       "min_level": 1
@@ -610,6 +613,7 @@
      "kind": "page",
      "name": "Постройки+",
      "icon": 21,
+     "requires": "sawmill_kungi",
      "arg": 5
     },
     {
@@ -739,6 +743,7 @@
      "kind": "page",
      "name": "Постройки+",
      "icon": 21,
+     "requires": "sawmill_kungi",
      "arg": 5
     },
     {
@@ -868,6 +873,7 @@
      "kind": "page",
      "name": "Постройки+",
      "icon": 21,
+     "requires": "sawmill_kungi",
      "arg": 5
     },
     {
@@ -979,9 +985,9 @@
    {
     "kind": "attack",
     "name": "Атака",
-    "icon": 7,
-    "icon_base": 7,
-    "branch": "blade"
+    "icon": 10,
+    "icon_base": 10,
+    "branch": "archer"
    },
    {
     "kind": "stop",
@@ -1061,7 +1067,13 @@
     "min_level": 3,
     "arg": 21
    },
-   null
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
   ],
   "15": [
    {
@@ -1158,7 +1170,137 @@
     "branch": "shield"
    }
   ],
+  "18": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 25
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "19": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 25
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
   "20": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 25
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "21": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 25
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "24": [
+   {
+    "kind": "move",
+    "name": "Идти",
+    "icon": 1
+   },
+   {
+    "kind": "attack",
+    "name": "Атака",
+    "icon": 25
+   },
+   {
+    "kind": "stop",
+    "name": "Держать",
+    "icon": 3
+   },
+   null,
+   null,
+   {
+    "kind": "shield",
+    "name": "Щит",
+    "icon": 4,
+    "icon_base": 4,
+    "branch": "shield"
+   }
+  ],
+  "25": [
    {
     "kind": "move",
     "name": "Идти",

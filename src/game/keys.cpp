@@ -48,14 +48,14 @@ void bindInto(const json::Value& obj, const char* key, KeyBinding& out,
 // Разбирает массив имён клавиш в девять групп.
 //
 // Вход: obj; key — имя поля; out[9] — группы; warnings.
-void bindGroupSlots(const json::Value& obj, const char* key, KeyBinding out[9],
+void bindGroupSlots(const json::Value& obj, const char* key, KeyBinding out[10],
                     std::vector<std::string>* warnings) {
     const json::Value* list = obj.find(key);
     if (!list || !list->isArray()) return;
-    KeyBinding tmp[9];
+    KeyBinding tmp[10];
     int n = 0;
     for (const json::Value& item : list->items()) {
-        if (n >= 9) break;
+        if (n >= 10) break;
         const std::string name = item.asString();
         const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
         if (sc == SDL_SCANCODE_UNKNOWN) {
@@ -118,11 +118,13 @@ KeyConfig defaultKeys() {
     k.build.keys = {SDL_SCANCODE_B};
     k.research.keys = {SDL_SCANCODE_R};
     k.researchScreen.keys = {SDL_SCANCODE_TAB};
-    k.debugMenu.keys = {SDL_SCANCODE_F1};
+    k.debugMenu.keys = {SDL_SCANCODE_GRAVE};
+    k.help.keys = {SDL_SCANCODE_F1};
     k.saveGame.keys = {SDL_SCANCODE_F5};
     k.loadGame.keys = {SDL_SCANCODE_F6};
     for (int i = 0; i < 9; ++i)
         k.groupSlots[i].keys = {SDL_Scancode(SDL_SCANCODE_1 + i)};
+    k.groupSlots[9].keys = {SDL_SCANCODE_0};
     k.groupModifier = SDL_KMOD_CTRL;
     k.mouseSelect = SDL_BUTTON_LEFT;
     k.mouseOrder = SDL_BUTTON_RIGHT;
@@ -158,6 +160,7 @@ std::string loadKeys(const std::string& path, KeyConfig& out,
     bindInto(*bindings, "research", k.research, warnings);
     bindInto(*bindings, "research_screen", k.researchScreen, warnings);
     bindInto(*bindings, "debug_menu", k.debugMenu, warnings);
+    bindInto(*bindings, "help", k.help, warnings);
     bindInto(*bindings, "save_game", k.saveGame, warnings);
     bindInto(*bindings, "load_game", k.loadGame, warnings);
     bindGroupSlots(*bindings, "group_slots", k.groupSlots, warnings);

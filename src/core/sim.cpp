@@ -95,11 +95,14 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     // ИИ включается только для кампании (JSON-уровни). Обычные .brmap
     // остаются «спокойными»: так работают тесты, редактор и отладка.
     sim.aiEnabled = content.levelFile.fromJson ? 1 : 0;
+    sim.aiDifficult = content.levelFile.difficult > 0 ? 1 : 0;
     sim.playerSide = content.mission.human;
-    sim.aiWaveTimer =
-        (content.limits.valid && content.limits.lev1st > 0)
-            ? content.limits.lev1st
-            : 0;
+    int firstWave = (content.limits.valid && content.limits.lev1st > 0)
+                        ? content.limits.lev1st
+                        : 0;
+    // UP_DIF (Глава 08 §7): на высокой сложности задержка первой волны.
+    if (sim.aiDifficult) firstWave = (firstWave >> 1) + (firstWave >> 2);
+    sim.aiWaveTimer = firstWave * 8;
     sim.endCondition = sim.aiEnabled ? content.levelFile.end
                                      : EndCondition::Standard;
     // Сколько врагов было на старте: нужно, чтобы «стандартная» победа не
@@ -135,19 +138,38 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     const int sides = 2;
     for (int i = 0; i < sides; ++i) sim.pools.emplace_back(content.resources, sides);
 
-    // Стартовые ресурсы миссии из JSON-уровня (start.money / start.wood).
-    // В .brmap MISSION.start лежит в BCD и пока не применяется; для JSON
-    // уровней числа уже десятичные. Выдаём только стороне игрока.
-    if (content.levelFile.valid) {
-        const int playerSide = content.levelFile.master;
-        if (playerSide >= 0 && playerSide < sides) {
-            if (const int money = content.resources.indexOfRole("money"); money >= 0)
-                sim.pools[std::size_t(playerSide)].add(playerSide, money,
-                                                       content.levelFile.startMoney);
-            if (const int wood = content.resources.indexOfRole("wood"); wood >= 0)
-                sim.pools[std::size_t(playerSide)].add(playerSide, wood,
-                                                       content.levelFile.startWood);
-        }
+    // Стартовые ресурсы: JSON-уровень либо MISSION.start из .brmap.
+    int startMoney = content.levelFile.valid ? content.levelFile.startMoney : 0;
+    int startWood = content.levelFile.valid ? content.levelFile.startWood : 0;
+    if (!content.levelFile.fromJson && !map.missionJson.empty()) {
+        // В .brmap BCD-массив start.money / start.wood.
+        auto parseBcdArray = [](const std::string& text, const char* key) {
+            const std::size_t pos =
+                text.find(std::string("\"") + key + "\"");
+            if (pos == std::string::npos) return 0;
+            const std::size_t br = text.find('[', pos);
+            const std::size_t end = text.find(']', br);
+            if (br == std::string::npos || end == std::string::npos) return 0;
+            int val = 0;
+            for (std::size_t i = br + 1; i < end; ++i) {
+                const char c = text[i];
+                if (c >= '0' && c <= '9') val = val * 10 + (c - '0');
+            }
+            return val;
+        };
+        startMoney = parseBcdArray(map.missionJson, "money");
+        startWood = parseBcdArray(map.missionJson, "wood");
+    }
+    const int playerSide = sim.playerSide;
+    if (playerSide >= 0 && playerSide < sides) {
+        if (const int money = content.resources.indexOfRole("money");
+            money >= 0 && startMoney > 0)
+            sim.pools[std::size_t(playerSide)].add(playerSide, money,
+                                                   startMoney);
+        if (const int wood = content.resources.indexOfRole("wood");
+            wood >= 0 && startWood > 0)
+            sim.pools[std::size_t(playerSide)].add(playerSide, wood,
+                                                   startWood);
     }
 
     // Юниты из карты.
@@ -278,6 +300,8 @@ void orderStop(SimState& state, int unitId) {
         u.targetY = -1;
         u.targetId = -1;
         u.targetBuildingId = -1;
+        u.attackCellX = -1;
+        u.attackCellY = -1;
         u.repairBuildingId = -1;
         u.retaliateId = -1;
         u.attackPhase = 0;
@@ -287,11 +311,14 @@ void orderStop(SimState& state, int unitId) {
     }
 }
 
-// Повреждённые здания горят: ниже 75% HP теряют 1 HP каждые 8 тиков.
+// Повреждённые здания горят: в оригинале (WLIH.A80, HomBrk, Глава 04 §9)
+// урон от пожара получают только здания игрока и только при DIFFIC == 1.
 void updateBurningBuildings(SimState& state, const Content& content) {
+    if (!state.aiDifficult) return;
     if ((state.tick % 8) != 0) return;
     for (BuildingState& b : state.buildings) {
         if (!b.alive) continue;
+        if (b.owner != state.playerSide) continue;
         const BuildingInfo* info = content.rules.building(b.type);
         if (!info || info->health <= 0) continue;
         if (info->key == "mine") continue;   // шахты не горят
@@ -302,6 +329,15 @@ void updateBurningBuildings(SimState& state, const Content& content) {
             b.hp = 0;
             b.alive = false;
             state.razedBuildings.push_back(b);
+            spawnBuildingExplosion(state, content, b);
+            for (UnitState& other : state.units)
+                if (other.targetBuildingId == b.id) {
+                    other.targetBuildingId = -1;
+                    if (other.action == UnitAction::Attack)
+                        other.action = UnitAction::Idle;
+                    other.attackPhase = 0;
+                    other.attackTicksLeft = 0;
+                }
             state.events.push_back("здание сгорело");
         }
     }
@@ -347,7 +383,7 @@ void stepSim(SimState& state, const Content& content) {
     updateCorpses(state);
 
     // 6.5. Визуальные снаряды: тикают и исчезают, когда долетели.
-    updateEffects(state);
+    updateEffects(state, content);
 
     // 6.6. ИИ кампании: рабочие, найм, волны (выключен в тестах).
     updateAI(state, content);

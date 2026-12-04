@@ -46,6 +46,44 @@ CmdKind commandKind(const std::string& kind) {
     return CmdKind::None;
 }
 
+// Запасное название кнопки, если в JSON не задано поле name.
+std::string defaultCommandLabel(const CmdButton& b) {
+    switch (b.kind) {
+        case CmdKind::Move: return "Идти";
+        case CmdKind::Attack: return "Атака";
+        case CmdKind::Stop: return "Стой";
+        case CmdKind::Repair: return "Ремонт";
+        case CmdKind::Harvest:
+            return b.arg != 0 ? "Добывать золото" : "Рубить лес";
+        case CmdKind::BuildMenu: return "Постройки";
+        case CmdKind::HarvestMenu: return "Добыча";
+        case CmdKind::Page: return "Ещё";
+        case CmdKind::Back: return "Назад";
+        case CmdKind::Cancel: return "Отмена";
+        case CmdKind::Path: return "Дорога";
+        case CmdKind::Wall: return "Частокол";
+        case CmdKind::Shield: return "Защита";
+        case CmdKind::Info:
+            return b.infoKind == 1 ? "Население" : "Пища";
+        default: return {};
+    }
+}
+
+// Собирает строку для всплывающей подсказки: название и цену (если есть).
+std::string commandTooltip(const CmdButton& b) {
+    std::string title = b.name.empty() ? defaultCommandLabel(b) : b.name;
+    if (title.empty()) return {};
+
+    std::string cost;
+    if (b.money > 0) cost += "золото " + std::to_string(b.money);
+    if (b.wood > 0) {
+        if (!cost.empty()) cost += ", ";
+        cost += "лес " + std::to_string(b.wood);
+    }
+    if (!cost.empty()) title += " (" + cost + ")";
+    return title;
+}
+
 }  // namespace
 
 // Грузит панель (panel.png, вырезан из WBAR) и лист пиктограмм (WHUMBUTT).
@@ -105,8 +143,11 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         info = "никто не выбран";
     } else {
         std::string name = "юнит " + std::to_string(u->id);
-        if (const br::UnitSprite* sp = catalog.byId(u->type))
+        if (sim.bossPatched && u->type == 15) {
+            name = "Талабрук (" + std::to_string(u->id) + ")";
+        } else if (const br::UnitSprite* sp = catalog.byId(u->type)) {
             name = sp->name + " (" + std::to_string(u->id) + ")";
+        }
 
         std::string action;
         switch (u->action) {
@@ -125,7 +166,7 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         if (selection.size() > 1)
             info += ", выделено " + std::to_string(selection.size());
         if (groupIndex >= 0)
-            info += ", группа " + std::to_string(groupIndex + 1);
+            info += ", группа " + std::to_string((groupIndex + 1) % 10);
     }
 
     // Ресурсы стороны: деньги и лес, как на панели оригинала.
@@ -344,6 +385,15 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             out.push_back(b);
             return;
         }
+        if (b.kind == CmdKind::Wall) {
+            if (content.limits.valid && (side == 0 || side == 1) &&
+                content.limits.sides[side].wall == 0)
+                return;
+            b.money = 100;
+            b.wood = 75;
+            out.push_back(b);
+            return;
+        }
         out.push_back(b);
     };
 
@@ -408,6 +458,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         for (const br::BuildingState& x : sim.buildings)
             if (x.id == selectedBuilding) bstate = &x;
         if (!bstate) return out;
+        if (bstate->owner != side) return out;
         const br::BuildingInfo* bi = content.rules.building(bstate->type);
         if (!bi) return out;
 
@@ -446,6 +497,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             if (x.id == id && x.alive) { first = &x; break; }
         if (first) break;
     }
+    if (!first || first->owner != side) return out;
     if (!first) return out;
 
     const auto it = content.unitMenu.byType.find(first->type);
@@ -460,10 +512,27 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
     return out;
 }
 
+// Ждёт ли кнопка клика по карте: её режим приказа уже выбран.
+//
+// Вход: button. Выход: true, если gApp.pending* соответствует этой кнопке.
+bool commandAwaitsTarget(const CmdButton& button) {
+    switch (button.kind) {
+        case CmdKind::Move: return gApp.pendingOrder == 1;
+        case CmdKind::Attack: return gApp.pendingOrder == 2;
+        case CmdKind::Repair: return gApp.pendingOrder == 3;
+        case CmdKind::Path: return gApp.pendingPath;
+        case CmdKind::Wall: return gApp.pendingWall;
+        case CmdKind::Spell: return gApp.pendingSpell == button.arg;
+        default: return false;
+    }
+}
+
 // Рисует панель команд внизу справа и возвращает прямоугольники кнопок.
 //
 // Логика (как в оригинале): кнопки идут сеткой 3 в ряд и 2 ряда, каждая с
 // рамкой; иконка внутри — тайл здания или кадр спрайта юнита, под ней цена.
+// Сверху — обратная связь: наведение, удержание ЛКМ/активный приказ и
+// недоступность (см. ui/hud.h).
 std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                     br::UnitAtlas& units, br::TileAtlas& atlas,
                                     const std::vector<CmdButton>& buttons,
@@ -476,6 +545,22 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
     const std::array<int, 3>& cellY = grid.y;
     const float cellSize = float(grid.size);
 
+    // Курсор в координатах рендерера: SDL_GetMouseState отдаёт оконные
+    // координаты, их надо перевести с учётом масштаба и вьюпорта. Если
+    // курсор вне окна, наведение не считаем — иначе кнопка «залипнет».
+    float rawMx = 0.0f;
+    float rawMy = 0.0f;
+    const SDL_MouseButtonFlags mouseButtons = SDL_GetMouseState(&rawMx, &rawMy);
+    float mx = rawMx;
+    float my = rawMy;
+    if (!SDL_RenderCoordinatesFromWindow(ren, rawMx, rawMy, &mx, &my)) {
+        mx = rawMx;
+        my = rawMy;
+    }
+    const bool lmbDown = (mouseButtons & SDL_BUTTON_LMASK) != 0;
+    const bool mouseOverWindow = SDL_GetMouseFocus() != nullptr;
+    int hoveredIndex = -1;
+
     for (std::size_t i = 0; i < buttons.size() && i < 6; ++i) {
         const int col = int(i) % 2;
         const int row = int(i) / 2;
@@ -483,13 +568,51 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                           cellSize * s, cellSize * s};
         rects.push_back(r);
 
-        SDL_SetRenderDrawColor(ren, buttons[i].enabled ? 70 : 35,
-                               buttons[i].enabled ? 60 : 30,
-                               buttons[i].enabled ? 20 : 25, 255);
+        const bool overButton =
+            mouseOverWindow && buttons[i].kind != CmdKind::None &&
+            mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
+        if (overButton) hoveredIndex = int(i);
+
+        const bool hovered = overButton && buttons[i].enabled;
+        const bool active =
+            buttons[i].enabled && commandAwaitsTarget(buttons[i]);
+        const bool pressed = (hovered && lmbDown) || active;
+
+        // 1. Фон кнопки.
+        if (!buttons[i].enabled) {
+            SDL_SetRenderDrawColor(ren, 35, 30, 25, 255);
+        } else if (pressed) {
+            SDL_SetRenderDrawColor(ren, 130, 105, 30, 255);
+        } else if (hovered) {
+            SDL_SetRenderDrawColor(ren, 95, 82, 30, 255);
+        } else {
+            SDL_SetRenderDrawColor(ren, 70, 60, 20, 255);
+        }
         SDL_RenderFillRect(ren, &r);
 
-        // Иконка растягивается на всё посадочное место (кнопка = ячейка).
-        const SDL_FRect icon = r;
+        // 2. Иконка: при нажатии «вдавливается» на 1.5 px вниз-вправо и
+        //    подсвечивается тёплым оттенком; недоступная — затемняется.
+        const float shift = pressed ? 1.5f : 0.0f;
+        const SDL_FRect iconRect{r.x + shift, r.y + shift, r.w - shift,
+                                 r.h - shift};
+
+        Uint8 modR = 255;
+        Uint8 modG = 255;
+        Uint8 modB = 255;
+        if (!buttons[i].enabled) {
+            modR = 110;
+            modG = 110;
+            modB = 110;
+        } else if (pressed) {
+            modR = 255;
+            modG = 240;
+            modB = 160;
+        } else if (hovered) {
+            modR = 255;
+            modG = 250;
+            modB = 210;
+        }
+
         if (gBtnSheet && buttons[i].icon >= 0) {
             // Пиктограмма из листа: индекс = row * columns + col.
             const int cell = gUi.panel.buttonSprite;
@@ -497,17 +620,40 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
             const SDL_FRect src{float((buttons[i].icon % cols) * cell),
                                 float((buttons[i].icon / cols) * cell),
                                 float(cell), float(cell)};
-            SDL_RenderTexture(ren, gBtnSheet, &src, &icon);
+            SDL_SetTextureColorMod(gBtnSheet, modR, modG, modB);
+            SDL_RenderTexture(ren, gBtnSheet, &src, &iconRect);
+            SDL_SetTextureColorMod(gBtnSheet, 255, 255, 255);
         } else if (buttons[i].tile > 0) {
             const SDL_FRect src = atlas.srcRect(buttons[i].tile);
-            SDL_RenderTexture(ren, atlas.texture(), &src, &icon);
+            SDL_SetTextureColorMod(atlas.texture(), modR, modG, modB);
+            SDL_RenderTexture(ren, atlas.texture(), &src, &iconRect);
+            SDL_SetTextureColorMod(atlas.texture(), 255, 255, 255);
         } else if (buttons[i].unitType >= 0) {
+            SDL_Texture* tex = units.texture(buttons[i].owner);
             const SDL_FRect src = units.srcRect(buttons[i].unitType, 0);
-            SDL_RenderTexture(ren, units.texture(buttons[i].owner), &src, &icon);
+            SDL_SetTextureColorMod(tex, modR, modG, modB);
+            SDL_RenderTexture(ren, tex, &src, &iconRect);
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
         } else {
             // Без иконки (команды вроде «Идти») — пишем название в кнопке.
-            font.draw(ren, r.x + 2.0f, r.y + 4.0f, 1, buttons[i].name,
-                      SDL_Color{255, 255, 255, 255});
+            SDL_Color textColor{255, 255, 255, 255};
+            if (!buttons[i].enabled) {
+                textColor = SDL_Color{120, 120, 120, 255};
+            } else if (pressed) {
+                textColor = SDL_Color{255, 240, 170, 255};
+            } else if (hovered) {
+                textColor = SDL_Color{255, 250, 210, 255};
+            }
+            font.draw(ren, iconRect.x + 2.0f, iconRect.y + 4.0f, 1,
+                      buttons[i].name, textColor);
+        }
+
+        // 3. Полупрозрачный тёплый блик при удержании/активном приказе.
+        if (pressed) {
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 255, 235, 110, 70);
+            SDL_RenderFillRect(ren, &r);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
         }
 
         std::string price;
@@ -539,10 +685,61 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                       SDL_Color{255, 240, 120, 255});
         }
 
-        SDL_SetRenderDrawColor(ren, buttons[i].enabled ? 255 : 120,
-                               buttons[i].enabled ? 220 : 110,
-                               buttons[i].enabled ? 60 : 60, 255);
+        // 4. Рамка: наведение — двойная золотистая, нажатие/приказ — яркая,
+        //    недоступность — тусклая.
+        if (!buttons[i].enabled) {
+            SDL_SetRenderDrawColor(ren, 120, 110, 60, 255);
+        } else if (pressed) {
+            SDL_SetRenderDrawColor(ren, 255, 255, 220, 255);
+        } else if (hovered) {
+            SDL_SetRenderDrawColor(ren, 255, 245, 140, 255);
+        } else {
+            SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+        }
         SDL_RenderRect(ren, &r);
+        if (hovered || pressed) {
+            const SDL_FRect inner{r.x + 1.5f, r.y + 1.5f, r.w - 3.0f,
+                                  r.h - 3.0f};
+            SDL_RenderRect(ren, &inner);
+        }
+    }
+
+    // Всплывающая подсказка поверх кнопок правой панели. Рисуем после
+    // цикла, иначе следующая кнопка перекроет рамку.
+    if (hoveredIndex >= 0) {
+        const CmdButton& hb = buttons[std::size_t(hoveredIndex)];
+        const std::string tip = commandTooltip(hb);
+        if (!tip.empty()) {
+            const SDL_FRect& btn = rects[std::size_t(hoveredIndex)];
+            const float padX = 6.0f;
+            const float padY = 4.0f;
+            const float boxW = float(font.textWidth(tip, 1)) + padX * 2.0f;
+            const float boxH =
+                float(br::FontAtlas::textHeight(1)) + padY * 2.0f;
+
+            // Панель прижата вправо, поэтому ставим подсказку слева от
+            // кнопки и зажимаем в границах экрана.
+            float bx = btn.x - boxW - 6.0f;
+            float by = btn.y + (btn.h - boxH) * 0.5f;
+            bx = SDL_clamp(bx, 4.0f, float(kWidth) - boxW - 4.0f);
+            by = SDL_clamp(by, 4.0f, float(kHeight) - boxH - 4.0f);
+
+            const SDL_FRect box{bx, by, boxW, boxH};
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 24, 26, 36, 245);
+            SDL_RenderFillRect(ren, &box);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+            SDL_SetRenderDrawColor(ren, hb.enabled ? 255 : 130,
+                                   hb.enabled ? 220 : 120,
+                                   hb.enabled ? 60 : 70, 255);
+            SDL_RenderRect(ren, &box);
+
+            const SDL_Color textColor = hb.enabled
+                                            ? SDL_Color{235, 235, 235, 255}
+                                            : SDL_Color{160, 160, 160, 255};
+            font.draw(ren, bx + padX, by + padY, 1, tip, textColor);
+        }
     }
     return rects;
 }
@@ -601,7 +798,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
 
         const int g = groupOfUnit(u->id);
         if (g >= 0)
-            font.draw(ren, x0 + 19.0f, panelY + 18.0f, 1, std::to_string(g + 1),
+            font.draw(ren, x0 + 19.0f, panelY + 18.0f, 1, std::to_string((g + 1) % 10),
                       SDL_Color{255, 230, 60, 255});
         ++shown;
     }
@@ -685,14 +882,26 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                             float(panel.portrait.w) * s,
                             float(panel.portrait.h) * s};
     if (pickedUnit) {
-        // Спрайт 16x16 вписываем в рамку квадратом по центру, без искажения.
-        const SDL_FRect src = units.srcRect(pickedUnit->type, 0);
+        const bool isBossTalabruk =
+            (sim.bossPatched && pickedUnit->type == 15);
         const float side = SDL_min(portBox.w, portBox.h);
         const SDL_FRect dst{portBox.x + (portBox.w - side) * 0.5f,
                             portBox.y + (portBox.h - side) * 0.5f +
                                 float(panel.portrait.spriteDy) * s,
                             side, side};
-        SDL_RenderTexture(ren, units.texture(pickedUnit->owner), &src, &dst);
+        if (isBossTalabruk && gBtnSheet) {
+            // hBUT = 74 -> 0-based индекс 73 в листе кнопок.
+            const int bossIcon = 73;
+            const int cell = gUi.panel.buttonSprite;
+            const int cols = gUi.panel.buttonColumns;
+            const SDL_FRect src{float((bossIcon % cols) * cell),
+                                float((bossIcon / cols) * cell),
+                                float(cell), float(cell)};
+            SDL_RenderTexture(ren, gBtnSheet, &src, &dst);
+        } else {
+            const SDL_FRect src = units.srcRect(pickedUnit->type, 0);
+            SDL_RenderTexture(ren, units.texture(pickedUnit->owner), &src, &dst);
+        }
         const br::UnitStats* st = rules.unit(pickedUnit->type);
         const float maxHp = (st && st->health > 0) ? float(st->health) : 1.0f;
         const float hpR = SDL_clamp(float(pickedUnit->hp) / maxHp, 0.0f, 1.0f);
@@ -721,8 +930,10 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         }
 
         const br::UnitStats* pst = rules.unit(pickedUnit->type);
+        const std::string unitTitle =
+            isBossTalabruk ? "Талабрук" : (pst ? pst->name : "");
         font.draw(ren, px0 + float(panel.nameText[0]) * s, float(panel.nameText[1]) * s, 1,
-                  pst ? pst->name : "",
+                  unitTitle,
                   SDL_Color{230, 230, 230, 255});
 
         // Уровень юнита: значок ветки по роли плюс изученный уровень
@@ -844,3 +1055,81 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
 
 
 
+
+void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font) {
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 185);
+    const SDL_FRect full{0.0f, 0.0f, float(kWidth), float(kHeight)};
+    SDL_RenderFillRect(ren, &full);
+
+    const float pw = float(kWidth) * 0.72f;
+    const float ph = 370.0f;
+    const float px = (float(kWidth) - pw) * 0.5f;
+    const float py = (float(kHeight) - ph) * 0.5f;
+    const SDL_FRect panel{px, py, pw, ph};
+
+    SDL_SetRenderDrawColor(ren, 24, 26, 36, 245);
+    SDL_RenderFillRect(ren, &panel);
+    SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+    SDL_RenderRect(ren, &panel);
+
+    const std::string title = "УПРАВЛЕНИЕ И ГОРЯЧИЕ КЛАВИШИ";
+    const int tw = font.textWidth(title, 2);
+    font.draw(ren, px + (pw - float(tw)) * 0.5f, py + 12.0f, 2, title,
+              SDL_Color{255, 230, 60, 255});
+
+    struct Row {
+        const char* key;
+        const char* desc;
+    };
+    static const Row kLeft[] = {
+        {"ЛКМ / рамка", "Выделить юнита / отряд"},
+        {"Shift + ЛКМ", "Добавить / убрать из отряда"},
+        {"ПКМ", "Приказ (идти / бой / добыча)"},
+        {"Shift + ЛКМ (найм)", "Заказать сразу 5 юнитов"},
+        {"ПКМ (кнопка найма)", "Отменить последний заказ"},
+        {"СКМ + движение", "Панорамирование камеры"},
+        {"Колесо / + / -", "Масштаб (зум)"},
+        {"WASD / стрелки", "Прокрутка карты"},
+    };
+    static const Row kRight[] = {
+        {"Ctrl + 1..9", "Записать отряд в группу"},
+        {"1..9", "Выбрать группу (1..3 найм в здании)"},
+        {"X", "Остановить выделенных"},
+        {"H / G", "Отправить в лес / на шахту"},
+        {"B", "Построить избу / амбар"},
+        {"R / Tab", "Изучить / экран исследований"},
+        {"M / N", "Следующий трек / стоп музыки"},
+        {"F5 / F6", "Быстрое сохранение / загрузка"},
+        {"Esc / ё / F1", "Пауза / отладка / эта справка"},
+    };
+
+    const float col1X = px + 16.0f;
+    const float col2X = px + pw * 0.51f;
+    float y = py + 48.0f;
+
+    font.draw(ren, col1X, y, 1, "Мышь и камера", SDL_Color{120, 200, 255, 255});
+    font.draw(ren, col2X, y, 1, "Клавиатура", SDL_Color{120, 200, 255, 255});
+    y += 18.0f;
+
+    for (const Row& r : kLeft) {
+        font.draw(ren, col1X, y, 1, r.key, SDL_Color{255, 230, 110, 255});
+        font.draw(ren, col1X + 155.0f, y, 1, r.desc,
+                  SDL_Color{230, 230, 230, 255});
+        y += 22.0f;
+    }
+
+    y = py + 66.0f;
+    for (const Row& r : kRight) {
+        font.draw(ren, col2X, y, 1, r.key, SDL_Color{255, 230, 110, 255});
+        font.draw(ren, col2X + 125.0f, y, 1, r.desc,
+                  SDL_Color{230, 230, 230, 255});
+        y += 22.0f;
+    }
+
+    const std::string footer = "F1, Esc или клик — закрыть справку";
+    const int fw = font.textWidth(footer, 1);
+    font.draw(ren, px + (pw - float(fw)) * 0.5f, py + ph - 20.0f, 1, footer,
+              SDL_Color{160, 160, 160, 255});
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}

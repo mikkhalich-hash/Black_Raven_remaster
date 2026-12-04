@@ -22,6 +22,7 @@
 #include "game/state.h"
 #include "core/sim_ai.h"
 #include "render/world_view.h"
+#include "ui/debug_menu.h"
 #include "core/unit_menu.h"
 #include "ui/hud.h"
 
@@ -469,28 +470,47 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("здания: единый обзор 3", visionOk);
     }
 
-    // 3в3. Экономика/горение: рубка 240 тиков, повреждённое здание теряет HP.
+    // 3в3. Горение: только здание игрока и только при DIFFIC == 1.
     {
         check("экономика: рубка 240 тиков",
               content.resources.chopTicks == 240);
         SimState fire = initSim(content, simSeed);
-        int buildingId = -1;
-        int maxHp = 0;
+        int playerBldId = -1;
+        int enemyBldId = -1;
+        int playerMaxHp = 0;
+        int enemyMaxHp = 0;
         for (BuildingState& b : fire.buildings) {
             const BuildingInfo* info = content.rules.building(b.type);
             if (!b.alive || !info || info->key == "mine") continue;
-            if (b.owner != content.mission.human) continue;
-            b.hp = info->health / 2;
-            maxHp = info->health;
-            buildingId = b.id;
-            break;
+            if (b.owner == content.mission.human && playerBldId < 0) {
+                b.hp = info->health / 2;
+                playerMaxHp = info->health;
+                playerBldId = b.id;
+            } else if (b.owner != content.mission.human && enemyBldId < 0) {
+                b.hp = info->health / 2;
+                enemyMaxHp = info->health;
+                enemyBldId = b.id;
+            }
         }
-        check("горение: есть здание игрока", buildingId >= 0);
-        if (buildingId >= 0) {
+        check("горение: есть здание игрока", playerBldId >= 0);
+        if (playerBldId >= 0) {
+            fire.aiDifficult = 0;
             for (int i = 0; i < 16; ++i) stepSim(fire, content);
             for (const BuildingState& b : fire.buildings)
-                if (b.id == buildingId)
-                    check("горение: HP ниже 75% падает", b.hp < maxHp / 2);
+                if (b.id == playerBldId)
+                    check("горение: при DIFFIC=0 HP игрока не падает",
+                          b.hp == playerMaxHp / 2);
+
+            fire.aiDifficult = 1;
+            for (int i = 0; i < 16; ++i) stepSim(fire, content);
+            for (const BuildingState& b : fire.buildings) {
+                if (b.id == playerBldId)
+                    check("горение: при DIFFIC=1 HP игрока падает",
+                          b.hp < playerMaxHp / 2);
+                if (b.id == enemyBldId)
+                    check("горение: при DIFFIC=1 здание ИИ не горит",
+                          b.hp == enemyMaxHp / 2);
+            }
         }
     }
 
@@ -846,6 +866,926 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                    0x7F) == 6);
             check("лес: клетка разблокирована",
                   sim.grid.free(fx, fy));
+        }
+
+        // Кромки: вырубка сверху даёт макушку 63, снизу — низ 61.
+        if (content.map.width > 10 && content.map.height > 10) {
+            const int w = int(content.map.width);
+            content.map.tiles[std::size_t(3) * w + 5] = 1;
+            content.map.tiles[std::size_t(4) * w + 5] = 63;
+            content.map.tiles[std::size_t(5) * w + 5] = 62;
+            content.map.tiles[std::size_t(6) * w + 5] = 62;
+            content.map.tiles[std::size_t(7) * w + 5] = 61;
+            content.map.tiles[std::size_t(8) * w + 5] = 1;
+
+            SimState edgeSim = initSim(content, simSeed);
+            edgeSim.felledTrees.push_back(FelledTree{5, 4});
+            edgeSim.felledTrees.push_back(FelledTree{5, 7});
+            applyFelledTrees(edgeSim, content);
+            check("лес: после вырубки сверху сосед стал макушкой (63)",
+                  (content.map.tile(5, 5) & 0x7F) == 63);
+            check("лес: после вырубки снизу сосед стал низом (61)",
+                  (content.map.tile(5, 6) & 0x7F) == 61);
+        }
+    }
+
+    // 12. Своё здание можно атаковать, шахту — нельзя.
+    {
+        SimState sim = initSim(content, simSeed);
+        int ownBuilding = -1;
+        int mine = -1;
+        for (const BuildingState& b : sim.buildings) {
+            if (!b.alive) continue;
+            if (b.owner == content.mission.human && ownBuilding < 0)
+                ownBuilding = b.id;
+            if (b.type == 255) mine = b.id;
+        }
+        int attacker = -1;
+        for (const UnitState& u : sim.units)
+            if (u.alive && u.owner == content.mission.human) {
+                attacker = u.id;
+                break;
+            }
+        check("своё здание: есть цель и юнит",
+              ownBuilding >= 0 && attacker >= 0);
+        if (ownBuilding >= 0 && attacker >= 0)
+            check("своё здание: приказ атаки принят",
+                  orderAttackBuilding(sim, attacker, ownBuilding));
+        if (mine >= 0 && attacker >= 0)
+            check("шахта: атака запрещена",
+                  !orderAttackBuilding(sim, attacker, mine));
+    }
+
+    // 13. Принудительная атака своих — только через force=true.
+    {
+        SimState sim = initSim(content, simSeed);
+        int a = -1;
+        int b = -1;
+        for (UnitState& u : sim.units) {
+            if (!u.alive || u.owner != content.mission.human) continue;
+            if (a < 0) {
+                u.type = 4;
+                a = u.id;
+            } else if (b < 0) {
+                b = u.id;
+                break;
+            }
+        }
+        check("атака: есть два своих юнита", a >= 0 && b >= 0);
+        if (a >= 0 && b >= 0) {
+            check("атака: без force своих бить нельзя",
+                  !orderAttack(sim, a, b, false));
+            check("атака: с force=true своих бить можно",
+                  orderAttack(sim, a, b, true));
+        }
+    }
+
+    // 14. Потеря склада: рабочий стоит с грузом, после нового склада — сдаёт.
+    {
+        SimState sim = initSim(content, simSeed);
+        const int side = 0;
+        const int woodIdx = content.resources.woodIndex;
+        const int woodBefore = sim.pools[side].amount(side, woodIdx);
+
+        int workerId = -1;
+        int wx = 15;
+        int wy = 15;
+        for (UnitState& u : sim.units) {
+            if (!u.alive || u.owner != side) continue;
+            const UnitSprite* sp = content.catalog.byId(u.type);
+            if (sp && sp->role == "worker") {
+                workerId = u.id;
+                u.type = 1;
+                u.harvestPhase = 2;
+                u.harvestMine = false;
+                u.harvestX = wx;
+                u.harvestY = wy;
+                u.carryKind = woodIdx;
+                u.carryAmount = 100;
+                u.action = UnitAction::Move;
+                wx = u.x / kCellUnits;
+                wy = u.y / kCellUnits;
+                break;
+            }
+        }
+
+        for (BuildingState& b : sim.buildings)
+            if (b.alive && b.owner == side) b.alive = false;
+
+        if (workerId >= 0) {
+            for (int t = 0; t < 10; ++t) stepSim(sim, content);
+            const UnitState* w = nullptr;
+            for (const UnitState& u : sim.units)
+                if (u.id == workerId) w = &u;
+            check("добыча: без склада рабочий стоит с грузом",
+                  w && w->action == UnitAction::Idle &&
+                      w->carryAmount == 100);
+
+            int sx = -1;
+            int sy = -1;
+            for (int r = 3; r <= 10 && sx < 0; ++r)
+                for (int dy = -r; dy <= r && sx < 0; ++dy)
+                    for (int dx = -r; dx <= r && sx < 0; ++dx) {
+                        const int cx = wx + dx;
+                        const int cy = wy + dy;
+                        if (canPlaceBuilding(sim, content, 2, cx, cy)) {
+                            sx = cx;
+                            sy = cy;
+                        }
+                    }
+
+            if (sx >= 0) {
+                debugBuildBuilding(sim, content, side, 2, sx, sy);
+                for (int t = 0; t < 400; ++t) {
+                    stepSim(sim, content);
+                    if (sim.pools[side].amount(side, woodIdx) > woodBefore)
+                        break;
+                }
+                check("добыча: после новой лесопилки груз сдан",
+                      sim.pools[side].amount(side, woodIdx) ==
+                          woodBefore + 100);
+            }
+        }
+    }
+
+    // 15. Ближайший склад: лесопилка ближе главного здания.
+    {
+        SimState sim = initSim(content, simSeed);
+        const int side = 0;
+        const int woodIdx = content.resources.woodIndex;
+        for (BuildingState& b : sim.buildings)
+            if (b.owner == side) b.alive = false;
+
+        int workerId = -1;
+        for (UnitState& u : sim.units) {
+            if (!u.alive || u.owner != side) continue;
+            const UnitSprite* sp = content.catalog.byId(u.type);
+            if (sp && sp->role == "worker") {
+                workerId = u.id;
+                u.x = 30 * kCellUnits + kCellUnits / 2;
+                u.y = 30 * kCellUnits + kCellUnits / 2;
+                u.type = 1;
+                u.harvestPhase = 2;
+                u.harvestMine = false;
+                u.harvestX = 28;
+                u.harvestY = 30;
+                u.carryKind = woodIdx;
+                u.carryAmount = 100;
+                u.action = UnitAction::Idle;
+                break;
+            }
+        }
+        if (workerId >= 0) {
+            debugBuildBuilding(sim, content, side, 0, 10, 10);
+            debugBuildBuilding(sim, content, side, 2, 34, 30);
+            stepSim(sim, content);
+            const UnitState* w = nullptr;
+            for (const UnitState& u : sim.units)
+                if (u.id == workerId) w = &u;
+            check("добыча: выбран ближайший склад (лесопилка)",
+                  w && std::abs(w->targetX - 34) <= 3 &&
+                      std::abs(w->targetY - 30) <= 3);
+        }
+    }
+
+    // 16. Руины разрушенного 3×3: оригинальная раскладка 17..25.
+    {
+        SimState sim = initSim(content, simSeed);
+        BuildingState* razed = nullptr;
+        for (BuildingState& b : sim.buildings)
+            if (b.alive && b.size >= 3) {
+                razed = &b;
+                break;
+            }
+        check("руины: найдено 3×3-здание", razed != nullptr);
+        if (razed) {
+            BuildingState copy = *razed;
+            copy.alive = false;
+            razed->alive = false;
+            sim.razedBuildings.push_back(copy);
+            applyDestroyedBuildings(sim, content);
+            const int cx = copy.cx;
+            const int cy = copy.cy;
+            const auto tileAt = [&](int dx, int dy) {
+                return content.map.tile(std::uint16_t(cx + dx),
+                                        std::uint16_t(cy + dy)) &
+                       0x7F;
+            };
+            check("руины: центр 17", tileAt(0, 0) == 17);
+            check("руины: верхний левый 19", tileAt(-1, -1) == 19);
+            check("руины: верхний 20", tileAt(0, -1) == 20);
+            check("руины: левый 18", tileAt(-1, 0) == 18);
+            check("руины: правый нижний 23", tileAt(1, 1) == 23);
+            check("руины: клетка проходима", sim.grid.free(cx, cy));
+        }
+    }
+
+    // 17. Миссия 113: порционная активация волн и победа.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        sim.endCondition = EndCondition::WaveActivation;
+        sim.enemiesAtStart = 20;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState p;
+        p.id = sim.nextUnitId++;
+        p.type = 4;
+        p.owner = 0;
+        p.hp = 100;
+        p.alive = true;
+        sim.units.push_back(p);
+
+        for (int i = 0; i < 20; ++i) {
+            UnitState e;
+            e.id = sim.nextUnitId++;
+            e.type = 13;
+            e.owner = 1;
+            e.aiRole = AiRole::Guard;
+            e.hp = 70;
+            e.alive = true;
+            sim.units.push_back(e);
+        }
+
+        sim.tick = 5;
+        sim.aiWaveTimer = 41;   // AI уменьшит до 40 (= 5 тиков pntACT)
+        stepSim(sim, content);
+
+        int activated = 0;
+        for (const UnitState& u : sim.units)
+            if (u.owner == 1 && u.aiRole == AiRole::WaveRecruit) ++activated;
+        check("миссия 113: активирована порция из 16 юнитов",
+              activated == 16 && sim.waveActivationOffset == 16);
+
+        for (UnitState& u : sim.units)
+            if (u.owner == 1) {
+                u.alive = false;
+                u.hp = 0;
+            }
+        stepSim(sim, content);
+        check("миссия 113: победа после уничтожения врагов",
+              sim.outcome == MissionOutcome::Win);
+    }
+
+    // 18. Миссия 208: штурм на 3000-м тике и победа.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        sim.endCondition = EndCondition::TimedAssault;
+        sim.enemiesAtStart = 2;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState p;
+        p.id = sim.nextUnitId++;
+        p.type = 4;
+        p.owner = 0;
+        p.hp = 100;
+        p.alive = true;
+        sim.units.push_back(p);
+
+        UnitState worker;
+        worker.id = sim.nextUnitId++;
+        worker.type = 9;
+        worker.owner = 1;
+        worker.aiRole = AiRole::Lumberjack;
+        worker.harvestX = 10;
+        worker.harvestY = 10;
+        worker.hp = 50;
+        worker.alive = true;
+        sim.units.push_back(worker);
+
+        UnitState guard;
+        guard.id = sim.nextUnitId++;
+        guard.type = 13;
+        guard.owner = 1;
+        guard.aiRole = AiRole::Guard;
+        guard.hp = 70;
+        guard.alive = true;
+        sim.units.push_back(guard);
+
+        sim.tick = 2999;
+        stepSim(sim, content);
+        check("миссия 208: до 3000 тика штурм не начат",
+              !sim.timedAssault);
+
+        stepSim(sim, content);
+        bool allAttacking = true;
+        bool harvestCanceled = true;
+        for (const UnitState& u : sim.units) {
+            if (u.owner != 1) continue;
+            if (u.aiRole != AiRole::Attacker) allAttacking = false;
+            if (u.harvestX >= 0) harvestCanceled = false;
+        }
+        check("миссия 208: на 3000 тике все юниты ИИ идут в атаку",
+              sim.timedAssault && allAttacking && harvestCanceled);
+
+        for (UnitState& u : sim.units)
+            if (u.owner == 1) {
+                u.alive = false;
+                u.hp = 0;
+            }
+        stepSim(sim, content);
+        check("миссия 208: победа после уничтожения врагов",
+              sim.outcome == MissionOutcome::Win);
+    }
+
+    // 19. Миссия 114: усиление Талабрука и победа после его гибели.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        sim.endCondition = EndCondition::BossPatch;
+        sim.enemiesAtStart = 1;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState p;
+        p.id = sim.nextUnitId++;
+        p.type = 4;
+        p.owner = 0;
+        p.hp = 100;
+        p.alive = true;
+        sim.units.push_back(p);
+
+        UnitState boss;
+        boss.id = sim.nextUnitId++;
+        boss.type = 15;
+        boss.owner = 1;
+        boss.hp = 50;
+        boss.alive = true;
+        sim.units.push_back(boss);
+
+        stepSim(sim, content);
+        const int bossDamage = effectiveShot(sim, content, boss);
+        check("миссия 114: патч активирован, урон варлока = 200",
+              sim.bossPatched && bossDamage == 200);
+
+        for (UnitState& u : sim.units)
+            if (u.owner == 1) {
+                u.alive = false;
+                u.hp = 0;
+            }
+        stepSim(sim, content);
+        const int normalDamage = effectiveShot(sim, content, boss);
+        check("миссия 114: после гибели босса патч снят и победа",
+              !sim.bossPatched && normalDamage == 2 &&
+                  sim.outcome == MissionOutcome::Win);
+    }
+
+    // 20. Подземелье: дверь ломается за 48 тиков, без леса и кромок.
+    {
+        Content cave = content;
+        cave.levelFile.valid = true;
+        cave.levelFile.mapType = 1;
+        cave.map.width = 16;
+        cave.map.height = 16;
+        cave.map.tiles.assign(16 * 16, 1);
+        cave.map.tiles[5 * 16 + 8] = 62;
+        cave.map.tiles[6 * 16 + 8] = 62;
+
+        SimState sim = initSim(cave, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState w;
+        w.id = sim.nextUnitId++;
+        w.type = 0;
+        w.owner = 0;
+        w.x = 7 * kCellUnits + kCellUnits / 2;
+        w.y = 6 * kCellUnits + kCellUnits / 2;
+        w.hp = 50;
+        w.alive = true;
+        sim.units.push_back(w);
+
+        const int woodIdx = cave.resources.woodIndex;
+        const int woodBefore = sim.pools[0].amount(0, woodIdx);
+
+        const bool ordered = orderHarvestAt(sim, cave, w.id, 8, 6, false);
+        check("подземелье: приказ сломать дверь принят", ordered);
+
+        for (int t = 0; t < 60; ++t) {
+            stepSim(sim, cave);
+            applyFelledTrees(sim, cave);
+        }
+
+        const UnitState* workerAfter = nullptr;
+        for (const UnitState& u : sim.units)
+            if (u.id == w.id) workerAfter = &u;
+        const int clearedTile = cave.map.tile(8, 6) & 0x7F;
+        const int neighborTile = cave.map.tile(8, 5) & 0x7F;
+
+        check("подземелье: проход открыт (тайл 6, проходимо)",
+              clearedTile == 6 && sim.grid.free(8, 6));
+        check("подземелье: дерево не начислено, рабочий в Idle",
+              sim.pools[0].amount(0, woodIdx) == woodBefore &&
+                  workerAfter && workerAfter->action == UnitAction::Idle &&
+                  workerAfter->carryAmount == 0);
+        check("подземелье: кромки леса у соседнего тайла не менялись",
+              neighborTile == 62);
+    }
+
+    // 21. Стройка: грунт, дорога своего цвета в периметре, лимиты.
+    {
+        Content roadContent = content;
+        roadContent.map.width = 20;
+        roadContent.map.height = 20;
+        roadContent.map.tiles.assign(20 * 20, 1);
+
+        SimState sim = initSim(roadContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.pools[0].add(0, roadContent.resources.moneyIndex, 5000);
+        sim.pools[0].add(0, roadContent.resources.woodIndex, 5000);
+
+        UnitState w;
+        w.id = sim.nextUnitId++;
+        w.type = 0;
+        w.owner = 0;
+        w.x = 5 * kCellUnits + kCellUnits / 2;
+        w.y = 10 * kCellUnits + kCellUnits / 2;
+        w.hp = 50;
+        w.alive = true;
+        sim.units.push_back(w);
+
+        int hutId = -1;
+        for (const BuildingInfo& bi : roadContent.rules.buildings)
+            if (bi.key == "hut") hutId = bi.id;
+
+        if (hutId >= 0) {
+            std::string why;
+            check("стройка: без дороги рядом запрещена",
+                  !canPlaceBuilding(sim, roadContent, hutId, 10, 10, 0) &&
+                      !orderBuild(sim, roadContent, w.id, hutId, 10, 10,
+                                  &why));
+
+            roadContent.map.tiles[10 * 20 + 11] = 8;
+            check("стройка: чужая дорога не подходит",
+                  !canPlaceBuilding(sim, roadContent, hutId, 10, 10, 0));
+
+            roadContent.map.tiles[10 * 20 + 11] = 7;
+            check("стройка: со своей дорогой разрешена",
+                  canPlaceBuilding(sim, roadContent, hutId, 10, 10, 0) &&
+                      orderBuild(sim, roadContent, w.id, hutId, 10, 10,
+                                 &why));
+        }
+    }
+
+    // 22. Постройка дорог: очередь builtTiles, 50 золота, тайл 7/8.
+    {
+        Content pathContent = content;
+        pathContent.map.width = 20;
+        pathContent.map.height = 20;
+        pathContent.map.tiles.assign(20 * 20, 1);
+
+        SimState sim = initSim(pathContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        const int moneyIdx = pathContent.resources.moneyIndex;
+        sim.pools[0].add(0, moneyIdx, 200);
+
+        BuildingState mainBld;
+        mainBld.id = sim.nextBuildingId++;
+        mainBld.type = 0;
+        mainBld.owner = 0;
+        mainBld.cx = 5;
+        mainBld.cy = 5;
+        mainBld.size = 3;
+        mainBld.hp = 200;
+        mainBld.alive = true;
+        sim.buildings.push_back(mainBld);
+
+        std::string why;
+        check("дорога: вдали от базы запрещена",
+              !orderBuildPath(sim, pathContent, 0, 15, 15, &why));
+
+        const int moneyBefore = sim.pools[0].amount(0, moneyIdx);
+        const bool built1 = orderBuildPath(sim, pathContent, 0, 7, 5, &why);
+        applyBuiltTiles(sim, pathContent);
+        check("дорога: у здания построена за 50 золота",
+              built1 &&
+                  sim.pools[0].amount(0, moneyIdx) == moneyBefore - 50 &&
+                  (pathContent.map.tile(7, 5) & 0x7F) == 7);
+
+        const bool built2 = orderBuildPath(sim, pathContent, 0, 8, 5, &why);
+        applyBuiltTiles(sim, pathContent);
+        check("дорога: продолжена от существующей дороги",
+              built2 && (pathContent.map.tile(8, 5) & 0x7F) == 7);
+    }
+
+    // 23. Частокол: 100/75, лимит |dx|<5, тайл 66 и блокировка клетки.
+    {
+        Content wallContent = content;
+        wallContent.map.width = 20;
+        wallContent.map.height = 20;
+        wallContent.map.tiles.assign(20 * 20, 1);
+        wallContent.limits.valid = true;
+        wallContent.limits.sides[0].wall = 1;
+
+        SimState sim = initSim(wallContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        const int moneyIdx = wallContent.resources.moneyIndex;
+        const int woodIdx = wallContent.resources.woodIndex;
+        sim.pools[0].add(0, moneyIdx, 500);
+        sim.pools[0].add(0, woodIdx, 500);
+
+        BuildingState mainBld;
+        mainBld.id = sim.nextBuildingId++;
+        mainBld.type = 0;
+        mainBld.owner = 0;
+        mainBld.cx = 5;
+        mainBld.cy = 5;
+        mainBld.size = 3;
+        mainBld.hp = 200;
+        mainBld.alive = true;
+        sim.buildings.push_back(mainBld);
+
+        std::string why;
+        check("частокол: на расстоянии 5 от здания запрещён",
+              !orderBuildWall(sim, wallContent, 0, 11, 5, &why));
+
+        const int moneyBefore = sim.pools[0].amount(0, moneyIdx);
+        const int woodBefore = sim.pools[0].amount(0, woodIdx);
+        const bool built = orderBuildWall(sim, wallContent, 0, 10, 5, &why);
+        applyBuiltTiles(sim, wallContent);
+        check("частокол: построен за 100/75, клетка заблокирована",
+              built &&
+                  sim.pools[0].amount(0, moneyIdx) == moneyBefore - 100 &&
+                  sim.pools[0].amount(0, woodIdx) == woodBefore - 75 &&
+                  (wallContent.map.tile(10, 5) & 0x7F) == 66 &&
+                  !sim.grid.free(10, 5));
+
+        wallContent.limits.sides[0].wall = 0;
+        check("частокол: при hWALL=0 запрещён",
+              !canPlaceWall(sim, wallContent, 0, 9, 5));
+    }
+
+    // 24. Катапульта разрушает частокол в зоне 3x3.
+    {
+        Content catContent = content;
+        catContent.map.width = 20;
+        catContent.map.height = 20;
+        catContent.map.tiles.assign(20 * 20, 1);
+        catContent.map.tiles[10 * 20 + 10] = 66;
+        catContent.map.tiles[10 * 20 + 11] = 66;
+
+        SimState sim = initSim(catContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState cat;
+        cat.id = sim.nextUnitId++;
+        cat.type = 7;
+        cat.owner = 0;
+        cat.x = 5 * kCellUnits + kCellUnits / 2;
+        cat.y = 10 * kCellUnits + kCellUnits / 2;
+        cat.hp = 200;
+        cat.alive = true;
+        sim.units.push_back(cat);
+
+        UnitState foe;
+        foe.id = sim.nextUnitId++;
+        foe.type = 13;
+        foe.owner = 1;
+        foe.x = 10 * kCellUnits + kCellUnits / 2;
+        foe.y = 10 * kCellUnits + kCellUnits / 2;
+        foe.hp = 200;
+        foe.alive = true;
+        sim.units.push_back(foe);
+
+        orderAttack(sim, cat.id, foe.id);
+        for (int t = 0; t < 120; ++t) {
+            stepSim(sim, catContent);
+            applyRazedWalls(sim, catContent);
+            if ((catContent.map.tile(10, 10) & 0x7F) == 1) break;
+        }
+
+        check("катапульта: частокол в эпицентре разрушен и проходим",
+              (catContent.map.tile(10, 10) & 0x7F) == 1 &&
+                  sim.grid.free(10, 10));
+        check("катапульта: соседняя секция получила 1 удар",
+              (catContent.map.tile(11, 10) & 0x7F) == 66 &&
+                  !sim.grid.free(11, 10));
+    }
+
+    // 25. Огонь катапульты по площади/частоколу (orderAttackArea).
+    {
+        Content areaContent = content;
+        areaContent.map.width = 20;
+        areaContent.map.height = 20;
+        areaContent.map.tiles.assign(20 * 20, 1);
+        areaContent.map.tiles[10 * 20 + 12] = 66;
+
+        SimState sim = initSim(areaContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState cat;
+        cat.id = sim.nextUnitId++;
+        cat.type = 7;
+        cat.owner = 0;
+        cat.x = 6 * kCellUnits + kCellUnits / 2;
+        cat.y = 10 * kCellUnits + kCellUnits / 2;
+        cat.hp = 200;
+        cat.alive = true;
+        sim.units.push_back(cat);
+
+        const bool ordered = orderAttackArea(sim, areaContent, cat.id, 12, 10);
+        check("катапульта: приказ огня по клетке (12,10) принят", ordered);
+
+        for (int t = 0; t < 120; ++t) {
+            stepSim(sim, areaContent);
+            applyRazedWalls(sim, areaContent);
+            if ((areaContent.map.tile(12, 10) & 0x7F) == 1) break;
+        }
+
+        check("катапульта: частокол снесён огнём по площади",
+              (areaContent.map.tile(12, 10) & 0x7F) == 1 &&
+                  sim.grid.free(12, 10));
+    }
+
+    // 26. Софтлок: есть здание, но нет юнитов и денег на рабочего.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        sim.endCondition = EndCondition::Standard;
+        sim.enemiesAtStart = 0;
+        sim.triggers.clear();
+        sim.units.clear();
+        sim.buildings.clear();
+
+        BuildingState mainBld;
+        mainBld.id = sim.nextBuildingId++;
+        mainBld.type = 0;
+        mainBld.owner = 0;
+        mainBld.cx = 10;
+        mainBld.cy = 10;
+        mainBld.size = 3;
+        mainBld.hp = 200;
+        mainBld.alive = true;
+        sim.buildings.push_back(mainBld);
+
+        const int moneyIdx = content.resources.moneyIndex;
+        // Убираем стартовые ресурсы карты, чтобы сценарий был детерминирован.
+        const int startCash = sim.pools[0].amount(0, moneyIdx);
+        if (startCash > 0) {
+            const std::pair<int, int> clearCash[1] = {{moneyIdx, startCash}};
+            sim.pools[0].spend(0, clearCash);
+        }
+        // Денег хватает на рабочего — поражения быть не должно.
+        sim.pools[0].add(0, moneyIdx, 50);
+        sim.tick = 1;
+        stepSim(sim, content);
+        check("софтлок: с деньгами на рабочего игра продолжается",
+              sim.outcome == MissionOutcome::None);
+
+        // Забираем деньги: нанять некого и не на что.
+        const std::pair<int, int> spendAll[1] = {{moneyIdx, 50}};
+        sim.pools[0].spend(0, spendAll);
+        stepSim(sim, content);
+        check("софтлок: без юнитов и денег наступает поражение",
+              sim.outcome == MissionOutcome::Lose);
+    }
+
+    // 27. Ремонт срывается новым приказом движения.
+    {
+        SimState sim = initSim(content, simSeed);
+        const int side = content.mission.human;
+        int workerId = -1;
+        int buildingId = -1;
+        for (const UnitState& u : sim.units) {
+            if (!u.alive || u.owner != side) continue;
+            const UnitSprite* sp = content.catalog.byId(u.type);
+            if (sp && sp->role == "worker") {
+                workerId = u.id;
+                break;
+            }
+        }
+        for (BuildingState& b : sim.buildings) {
+            const BuildingInfo* info = content.rules.building(b.type);
+            if (!b.alive || b.owner != side || !info || info->key == "mine")
+                continue;
+            b.hp = info->health / 2;
+            buildingId = b.id;
+            break;
+        }
+        if (workerId >= 0 && buildingId >= 0) {
+            auto findWorker = [&]() -> UnitState* {
+                for (UnitState& u : sim.units)
+                    if (u.id == workerId) return &u;
+                return nullptr;
+            };
+            sim.pools[0].add(0, content.resources.moneyIndex, 500);
+            sim.pools[0].add(0, content.resources.woodIndex, 500);
+            check("ремонт: приказ на прерывание принят",
+                  orderRepair(sim, content, workerId, buildingId));
+            for (int i = 0; i < 10; ++i) stepSim(sim, content);
+
+            const UnitState* w = nullptr;
+            for (const UnitState& u : sim.units)
+                if (u.id == workerId) w = &u;
+            int tx = -1;
+            int ty = -1;
+            if (w) {
+                const int wx = w->x / kCellUnits;
+                const int wy = w->y / kCellUnits;
+                for (int r = 2; r <= 6 && tx < 0; ++r)
+                    for (int dy = -r; dy <= r && tx < 0; ++dy)
+                        for (int dx = -r; dx <= r; ++dx) {
+                            if (!sim.grid.free(wx + dx, wy + dy)) continue;
+                            tx = wx + dx;
+                            ty = wy + dy;
+                            break;
+                        }
+            }
+            if (tx >= 0) {
+                check("ремонт: новый приказ движения принят",
+                      orderMove(sim, workerId, tx, ty));
+                check("ремонт: приказ ремонта снят",
+                      findWorker()->repairBuildingId < 0);
+                for (int i = 0; i < 8; ++i) stepSim(sim, content);
+                const UnitState* after = findWorker();
+                check("ремонт: рабочий больше не приклеен к зданию",
+                      after && after->action != UnitAction::Repair);
+            }
+        }
+    }
+
+    // 28. Рубка: обход острова, район приказа и распределение группы.
+    {
+        Content fContent = content;
+        fContent.map.width = 24;
+        fContent.map.height = 24;
+        fContent.map.tiles.assign(24 * 24, 1);
+
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const int wx = 6 + dx;
+                const int wy = 5 + dy;
+                fContent.map.tiles[std::size_t(wy) * 24 +
+                                   std::size_t(wx)] =
+                    (dx == 0 && dy == 0) ? 63 : 56;
+            }
+        fContent.map.tiles[10 * 24 + 3] = 63;
+        fContent.map.tiles[10 * 24 + 2] = 63;
+        fContent.map.tiles[10 * 24 + 15] = 63;
+        fContent.map.tiles[10 * 24 + 16] = 63;
+
+        SimState sim = initSim(fContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        BuildingState mainBld;
+        mainBld.id = sim.nextBuildingId++;
+        mainBld.type = 0;
+        mainBld.owner = 0;
+        mainBld.cx = 5;
+        mainBld.cy = 10;
+        mainBld.size = 3;
+        mainBld.hp = 200;
+        mainBld.alive = true;
+        sim.buildings.push_back(mainBld);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+                sim.grid.blocked[std::size_t(10 + dy) * 24 +
+                                 std::size_t(5 + dx)] = 1;
+
+        UnitState w;
+        w.id = sim.nextUnitId++;
+        w.type = 0;
+        w.owner = 0;
+        w.x = 6 * kCellUnits + kCellUnits / 2;
+        w.y = 8 * kCellUnits + kCellUnits / 2;
+        w.hp = 50;
+        w.alive = true;
+        sim.units.push_back(w);
+
+        check("лес: приказ рубить принят",
+              orderHarvest(sim, fContent, w.id, false));
+        const UnitState* worker = nullptr;
+        for (const UnitState& u : sim.units)
+            if (u.id == w.id) worker = &u;
+        check("лес: дерево на недоступном острове пропущено",
+              worker && !(worker->harvestX == 6 && worker->harvestY == 5));
+
+        check("лес: приказ на рощу (15,10) принят",
+              orderHarvestAt(sim, fContent, w.id, 15, 10, false));
+        const int woodIdx = fContent.resources.woodIndex;
+        const int woodStart = sim.pools[0].amount(0, woodIdx);
+        for (int t = 0; t < 2000; ++t) {
+            stepSim(sim, fContent);
+            applyFelledTrees(sim, fContent);
+            if (sim.pools[0].amount(0, woodIdx) > woodStart) break;
+        }
+        stepSim(sim, fContent);
+        worker = nullptr;
+        for (const UnitState& u : sim.units)
+            if (u.id == w.id) worker = &u;
+        check("лес: рабочий вернулся в район приказа (16,10)",
+              worker && worker->harvestX == 16 && worker->harvestY == 10);
+
+        // Клик в глубь чащи: цель — доступная кромка, origin — центр.
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int fx = 19 + dx;
+                const int fy = 19 + dy;
+                fContent.map.tiles[std::size_t(fy) * 24 +
+                                   std::size_t(fx)] =
+                    (dx == 0 && dy == 0) ? 62 : 63;
+                sim.grid.blocked[std::size_t(fy) * 24 +
+                                 std::size_t(fx)] = 1;
+            }
+        const bool deepOk = orderHarvestAt(sim, fContent, w.id, 19, 19, false);
+        worker = nullptr;
+        for (const UnitState& u : sim.units)
+            if (u.id == w.id) worker = &u;
+        check("лес: клик в глубь чащи перенаправлен на кромку",
+              deepOk && worker && worker->harvestOriginX == 19 &&
+                  worker->harvestOriginY == 19 &&
+                  !(worker->harvestX == 19 && worker->harvestY == 19) &&
+                  worker->action == UnitAction::Move && !worker->path.empty());
+
+        // Два рабочих из группы получают разные деревья.
+        UnitState w2;
+        w2.id = sim.nextUnitId++;
+        w2.type = 0;
+        w2.owner = 0;
+        w2.x = 7 * kCellUnits + kCellUnits / 2;
+        w2.y = 8 * kCellUnits + kCellUnits / 2;
+        w2.hp = 50;
+        w2.alive = true;
+        sim.units.push_back(w2);
+
+        const std::vector<int> group{w.id, w2.id};
+        const int assigned = orderGroupHarvestAt(sim, fContent, group, 19, 19);
+        const UnitState* u1 = nullptr;
+        const UnitState* u2 = nullptr;
+        for (const UnitState& u : sim.units) {
+            if (u.id == w.id) u1 = &u;
+            if (u.id == w2.id) u2 = &u;
+        }
+        check("лес: группа получила разные деревья",
+              assigned == 2 && u1 && u2 &&
+                  (u1->harvestX != u2->harvestX ||
+                   u1->harvestY != u2->harvestY));
+
+        orderStop(sim, w.id);
+        orderStop(sim, w2.id);
+        const int autoAssigned = orderGroupHarvest(sim, fContent, group, false);
+        u1 = nullptr;
+        u2 = nullptr;
+        for (const UnitState& u : sim.units) {
+            if (u.id == w.id) u1 = &u;
+            if (u.id == w2.id) u2 = &u;
+        }
+        check("лес: orderGroupHarvest распределил группу",
+              autoAssigned == 2 && u1 && u2 && u1->harvestX >= 0 &&
+                  u2->harvestX >= 0 &&
+                  (u1->harvestX != u2->harvestX ||
+                   u1->harvestY != u2->harvestY));
+
+        // Проверка 6: групповой приказ на шахту.
+        orderStop(sim, w.id);
+        orderStop(sim, w2.id);
+        int mineType = -1;
+        for (const BuildingInfo& bi : fContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+        if (mineType >= 0) {
+            placeBuildingTiles(fContent.map, 78, 3, 12, 5);
+            BuildingState mineBld;
+            mineBld.id = sim.nextBuildingId++;
+            mineBld.type = mineType;
+            mineBld.owner = 2;
+            mineBld.cx = 12;
+            mineBld.cy = 5;
+            mineBld.size = 3;
+            mineBld.hp = 1000;
+            mineBld.stock = 50;
+            mineBld.alive = true;
+            sim.buildings.push_back(mineBld);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    sim.grid.blocked[std::size_t(5 + dy) * 24 +
+                                     std::size_t(12 + dx)] = 1;
+
+            const int mineAssigned =
+                orderGroupHarvest(sim, fContent, group, true);
+            u1 = nullptr;
+            u2 = nullptr;
+            for (const UnitState& u : sim.units) {
+                if (u.id == w.id) u1 = &u;
+                if (u.id == w2.id) u2 = &u;
+            }
+            check("шахта: orderGroupHarvest отправил всю группу на рудник",
+                  mineAssigned == 2 && u1 && u2 && u1->harvestMine &&
+                      u1->harvestX == 12 && u1->harvestY == 5 &&
+                      u2->harvestMine && u2->harvestX == 12 &&
+                      u2->harvestY == 5);
         }
     }
 

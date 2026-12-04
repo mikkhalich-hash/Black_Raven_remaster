@@ -17,8 +17,8 @@ struct AppState {
     // Текущее выделение: id живых своих юнитов; первый — «главный».
     std::vector<int> selection;
 
-    // Группы 1..9: Ctrl+цифра запоминает выделение, цифра выбирает группу.
-    std::vector<int> groups[9];
+    // Группы 1..9 и 0 (10 слотов): Ctrl+цифра запоминает, цифра выбирает.
+    std::vector<int> groups[10];
 
     // Выбранное здание (id) или -1.
     int selectedBuilding = -1;
@@ -48,6 +48,10 @@ struct AppState {
     bool pendingRepair = false;
     // Режим приказа после кнопки панели: 0 — нет, 1 — идти, 2 — атака, 3 — ремонт.
     int pendingOrder = 0;
+    // Ожидание клетки для постройки дороги.
+    bool pendingPath = false;
+    // Ожидание клетки для постройки частокола.
+    bool pendingWall = false;
 };
 
 // Единственный экземпляр состояния интерфейса (определён в selection.cpp).
