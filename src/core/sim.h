@@ -41,6 +41,9 @@ constexpr int kCellPixels = 16;
 // Единиц в клетке: 16 px × 256.
 constexpr int kCellUnits = kCellPixels * kSubPixel;
 
+// Множитель времени стройки относительно build_ticks (согласован с починкой 5 HP/сек).
+constexpr int kBuildTimeScale = 4;
+
 // Что делает юнит.
 enum class UnitAction : std::uint8_t {
     Idle = 0,      // стоит
@@ -659,6 +662,12 @@ int researchLevel(const SimState& state, int side, int branch);
 bool orderProduce(SimState& state, const Content& content, int buildingId,
                   int unitType, std::string* reason = nullptr,
                   bool checkFood = true);
+
+// Проверяет, можно ли добавить ещё одного юнита unitType в очередь здания
+// (с учётом уже стоящих в очереди заказов, ресурсов, еды и лимита слотов).
+bool canQueueProduce(const SimState& state, const Content& content,
+                     int buildingId, int unitType,
+                     std::string* reason = nullptr, bool checkFood = true);
 
 // Отменяет последний заказ найма: сначала из очереди, затем текущий.
 //

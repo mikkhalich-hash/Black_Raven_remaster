@@ -213,8 +213,8 @@ NAMES = [
 ROLES = [
     "worker", "worker", "worker", "archer", "warrior", "priest", "wizard",
     "siege", "cavalry",
-    "worker", "worker", "worker", "warrior", "warrior", "wizard", "wizard",
-    "siege", "warrior",
+    "worker", "worker", "worker", "archer", "warrior", "wizard", "wizard",
+    "siege", "cavalry",
     "creature", "creature", "creature", "creature",
     "hero", "hero", "creature", "creature", "creature",
 ]
@@ -344,6 +344,7 @@ def main():
         word = HEALTH_WORDS[t]
         hp = word & 0xFF
         mana = (word >> 8) & 0xFF
+        prev = existing.get(t, {})
         units.append({
             "id": t,
             "name": NAMES[t],
@@ -370,12 +371,17 @@ def main():
             "attack_projectile": ATTACK[t][1],
             "shot_damage": SHOT_FORCE.get(ATTACK[t][1]),
             "attack_reload": ATTACK[t][2],
-            "cost": existing.get(t, {}).get("cost"),
-            "hire_ticks": existing.get(t, {}).get("hire_ticks"),
-            "requires": existing.get(t, {}).get("requires", []),
+            "cost": prev.get("cost"),
+            "hire_ticks": prev.get("hire_ticks"),
+            "requires": prev.get("requires", []),
             "note": "цена найма в оригинале задаётся кнопками меню, "
                     "не таблицей по типам",
         })
+        for extra_key in ("hire_cost", "hire_wood", "hire_cost_source",
+                          "carry_wood", "carry_money", "raise_dead"):
+            if extra_key in prev:
+                units[-1][extra_key] = prev[extra_key]
+
     apply_unit_params(units)
     units_doc = {
         "version": 1,

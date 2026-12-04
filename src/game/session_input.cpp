@@ -480,6 +480,17 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             const CmdButton& cb = gCommands[ci];
             if (cb.kind == CmdKind::None || !cb.enabled) continue;
             if (cb.kind == CmdKind::Back || cb.kind == CmdKind::Cancel) {
+                if (cb.kind == CmdKind::Cancel && gApp.selectedBuilding >= 0) {
+                    const br::BuildingState* b =
+                        sim_.findBuilding(gApp.selectedBuilding);
+                    if (b && b->buildProgress <= 0 && b->produceType >= 0) {
+                        std::string why;
+                        br::cancelProduceOrder(sim_, content_,
+                                               gApp.selectedBuilding, &why);
+                        gApp.commandClick = true;
+                        return;
+                    }
+                }
                 gApp.cmdPage = 0;
                 gApp.selectedBuilding = -1;
                 buildPreview_ = BuildPreview{};   // отмена сбрасывает стройку
@@ -659,13 +670,16 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     if (b.id == hit.buildingId) own = &b;
                 const br::BuildingInfo* bi =
                     own ? rules_.building(own->type) : nullptr;
-                if (own && bi && own->hp < bi->health) {
+                if (own && bi &&
+                    (own->hp < bi->health || own->buildProgress > 0)) {
                     int started = 0;
                     for (int id : gApp.selection)
                         if (br::orderRepair(sim_, content_, id, own->id))
                             ++started;
                     if (started > 0) {
-                        std::printf("ремонт: %d рабочий(их) чинят %s\n",
+                        std::printf(own->buildProgress > 0
+                                        ? "стройка: %d рабочий(их) достраивают %s\n"
+                                        : "ремонт: %d рабочий(их) чинят %s\n",
                                     started, bi->name.c_str());
                         return;
                     }

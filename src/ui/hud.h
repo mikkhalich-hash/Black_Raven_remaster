@@ -71,6 +71,7 @@ struct CmdButton {
     int page = 0;           // для CmdKind::Page
     int infoKind = 0;       // для CmdKind::Info: 0 пища, 1 люди
     int queued = 0;         // для найма: сколько заказано (0..9)
+    float progress = -1.0f; // прогресс текущего найма 0..1 (-1 — не идёт)
     bool enabled = true;
     std::string name;
     std::string disabledReason;

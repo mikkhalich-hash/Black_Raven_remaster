@@ -308,15 +308,15 @@ bool startProduction(SimState& state, const Content& content, BuildingState& b,
     return true;
 }
 
-// Приказ производить юнита. Описание — в sim.h.
-bool orderProduce(SimState& state, const Content& content, int buildingId,
-                  int unitType, std::string* reason, bool checkFood) {
+bool canQueueProduce(const SimState& state, const Content& content,
+                     int buildingId, int unitType, std::string* reason,
+                     bool checkFood) {
     auto fail = [&](const char* why) {
         if (reason) *reason = why;
         return false;
     };
 
-    BuildingState* b = state.findBuilding(buildingId);
+    const BuildingState* b = state.findBuilding(buildingId);
     if (!b || !b->alive) return fail("здание не найдено");
     if (b->buildProgress > 0) return fail("здание ещё строится");
 
@@ -324,7 +324,6 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
     if (!st) return fail("неизвестный юнит");
     if (!content.catalog.byId(unitType)) return fail("нет спрайта юнита");
 
-    // Меню здания, если оно задано, ограничивает список юнитов.
     if (const BuildingInfo* bi = content.rules.building(b->type);
         bi && !bi->produces.empty()) {
         bool allowed = false;
@@ -333,12 +332,22 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
         if (!allowed) return fail("этот юнит здесь не готовят");
     }
 
+    // Во время активного заказа в очередь добавляется только текущий тип юнита.
+    if (b->produceType >= 0 && b->produceType != unitType)
+        return fail("здание уже готовит другого юнита");
+
     // Глубина очереди на одно здание — до 99 (включая текущего).
     const int queued = (b->produceType >= 0 ? 1 : 0) + int(b->queue.size());
     if (queued >= 99) return fail("очередь заполнена (99)");
 
-    // Свободные слоты юнитов стороны.
-    if (unitCount(state, b->owner) + queued >= unitCapacity(b->owner))
+    // Свободные слоты юнитов стороны (учитываем все активные очереди стороны).
+    int totalQueuedSide = 0;
+    for (const BuildingState& sb : state.buildings) {
+        if (!sb.alive || sb.owner != b->owner) continue;
+        if (sb.produceType >= 0) ++totalQueuedSide;
+        totalQueuedSide += int(sb.queue.size());
+    }
+    if (unitCount(state, b->owner) + totalQueuedSide >= unitCapacity(b->owner))
         return fail("нет свободных слотов юнитов");
 
     // Еда: типы < 18 (крестьяне, воины, маги) ограничены избами.
@@ -349,11 +358,14 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
         if (wouldUse > limit) return fail("не хватает еды (стройте избы)");
     }
 
-    // Ресурсы проверяем сразу, но списываем при запуске каждого юнита:
-    // так очередь из 5 крестьян можно поставить, имея на одного.
+    // Ресурсы: текущий заказ уже оплачен при старте, а за все ожидающие
+    // в b->queue списание произойдёт при их запуске — поэтому проверяем,
+    // хватает ли ресурсов на (ожидающие в очереди + 1 новый заказ).
     {
         const int side = b->owner & 1;
-        const std::vector<std::pair<int, int>> costs = hireCosts(content, *st);
+        const int pendingCount = int(b->queue.size()) + 1;
+        std::vector<std::pair<int, int>> costs = hireCosts(content, *st);
+        for (auto& c : costs) c.second *= pendingCount;
         int missing = -1;
         if (!costs.empty() &&
             state.pools[std::size_t(side)].canAfford(side, costs, &missing) !=
@@ -362,6 +374,18 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
                                                                : "не хватает денег");
         }
     }
+    return true;
+}
+
+// Приказ производить юнита. Описание — в sim.h.
+bool orderProduce(SimState& state, const Content& content, int buildingId,
+                  int unitType, std::string* reason, bool checkFood) {
+    if (!canQueueProduce(state, content, buildingId, unitType, reason,
+                         checkFood))
+        return false;
+
+    BuildingState* b = state.findBuilding(buildingId);
+    if (!b) return false;
 
     if (b->produceType < 0)
         return startProduction(state, content, *b, unitType, reason);
@@ -544,7 +568,10 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     }
 
     u->buildType = buildType;
-    u->buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
+    // Базовый множитель времени стройки (согласован с починкой 5 HP/сек).
+    const int totalBuildTicks =
+        (info->buildTicks > 0 ? info->buildTicks : 100) * kBuildTimeScale;
+    u->buildTicksLeft = totalBuildTicks;
     u->repairBuildingId = -1;
     u->targetId = -1;
     u->harvestX = -1;
@@ -555,7 +582,7 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     if (UnitState* x = state.findUnit(unitId)) {
         x->action = UnitAction::Build;
         x->buildType = buildType;
-        x->buildTicksLeft = info->buildTicks > 0 ? info->buildTicks : 100;
+        x->buildTicksLeft = totalBuildTicks;
     }
     return true;
 }
@@ -704,7 +731,8 @@ void updateBuild(SimState& state, const Content& content) {
         // Сколько стадий показывает стройка: у 3x3 их шесть (тайлы 80..85
         // или 94..99), у 2x2 — одна (109/111), как в оригинале.
         const int stages = info->size >= 3 ? 6 : 1;
-        const int total = info->buildTicks > 0 ? info->buildTicks : 100;
+        const int total =
+            (info->buildTicks > 0 ? info->buildTicks : 100) * kBuildTimeScale;
 
         // Первый тик стройки: здание появляется сразу, но с прогрессом —
         // так видно стадии, и в него нельзя встать.
@@ -815,11 +843,32 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     BuildingState* b = state.findBuilding(buildingId);
     if (!b || !b->alive) return fail("здание не найдено");
     if (b->owner != u->owner) return fail("чужое здание");
-    if (b->buildProgress > 0) return fail("здание ещё строится");
 
     const BuildingInfo* info = content.rules.building(b->type);
     if (!info || info->key == "mine" || info->health <= 0)
         return fail("это здание нельзя чинить");
+
+    // Недостроенное здание: возобновляем стройку без повторного списания ресурсов.
+    if (b->buildProgress > 0) {
+        if (u->harvestX >= 0) cancelHarvest(state, unitId);
+        u->targetId = -1;
+        u->targetBuildingId = -1;
+        u->repairBuildingId = -1;
+        const int remTicks = b->buildProgress;
+        const int bType = b->type;
+        const int bId = b->id;
+        const int bx = b->cx;
+        const int by = b->cy;
+        moveOrderInternal(state, unitId, bx, by, false);
+        u->action = UnitAction::Build;
+        u->buildType = bType;
+        u->buildId = bId;
+        u->buildTicksLeft = remTicks;
+        u->targetX = bx;
+        u->targetY = by;
+        return true;
+    }
+
     if (b->hp >= info->health) return fail("здание не повреждено");
 
     if (u->harvestX >= 0) cancelHarvest(state, unitId);
@@ -870,7 +919,12 @@ void updateRepair(SimState& state, const Content& content) {
                                  target->cy * kCellUnits - u.y);
         u.attackPhase = (state.tick % 8) < 3 ? 1 : 0;
 
-        // Починка: +1 HP каждый тик; игрок платит 2 золота и 3 леса,
+        // Темп починки: +1 HP раз в 10 тиков (5 HP/сек при 50 Гц), чтобы
+        // ремонт не восстанавливал 250 HP за пару секунд.
+        constexpr int kRepairPeriod = 10;
+        if ((state.tick % kRepairPeriod) != 0) continue;
+
+        // Починка: +1 HP за шаг; игрок платит 2 золота и 3 леса,
         // ИИ ремонтирует бесплатно.
         if (u.owner == state.playerSide) {
             const int side = u.owner & 1;

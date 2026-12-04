@@ -500,6 +500,9 @@ int orderGroupHarvest(SimState& state, const Content& content,
                       const FogState* fog) {
     if (ids.empty()) return 0;
     if (mine) {
+        // Правильное поведение: вся группа идёт на один ближайший рудник,
+        // а не разбегается по разным концам карты к дальним шахтам.
+        // Лишние рабочие ждут очереди у входа (вместимость рудника — 2).
         int started = 0;
         for (int id : ids)
             if (orderHarvest(state, content, id, true, fog)) ++started;
@@ -581,6 +584,55 @@ void updateHarvest(SimState& state, const Content& content,
                 std::printf("[добыча] %d: фаза 0 (%d,%d) -> (%d,%d) действие %d\n",
                             u.id, u.x / kCellUnits, u.y / kCellUnits, u.harvestX,
                             u.harvestY, int(u.action));
+
+            // Если рабочий уже у входа в шахту (в радиусе 3 клеток), а внутри
+            // уже двое — ждём снаружи, не дёргая поиск пути каждый тик.
+            if (u.harvestMine && nearCell(u, u.harvestX, u.harvestY, 3)) {
+                constexpr int kMaxWorkersPerMine = 2;
+                bool waitAtEntrance =
+                    countWorkersInsideMine(state, u.harvestX, u.harvestY) >=
+                    kMaxWorkersPerMine;
+                // Периметр тоже может быть плотно занят юнитами: тогда входа
+                // сейчас нет, и рабочий ждёт, не уходя в обход к краю карты.
+                if (!waitAtEntrance) {
+                    bool anyFree = false;
+                    for (int dy = -2; dy <= 2 && !anyFree; ++dy) {
+                        for (int dx = -2; dx <= 2 && !anyFree; ++dx) {
+                            if (std::abs(dx) != 2 && std::abs(dy) != 2)
+                                continue;
+                            const int nx = u.harvestX + dx;
+                            const int ny = u.harvestY + dy;
+                            if (!state.grid.free(nx, ny)) continue;
+                            bool blocked = false;
+                            for (int idx = state.firstUnitAtCell(nx, ny);
+                                 idx >= 0;
+                                 idx = state.nextUnitInCell(idx)) {
+                                const UnitState& other =
+                                    state.units[std::size_t(idx)];
+                                if (!other.alive || other.inside ||
+                                    other.id == u.id)
+                                    continue;
+                                blocked = true;
+                                break;
+                            }
+                            if (!blocked) anyFree = true;
+                        }
+                    }
+                    waitAtEntrance = !anyFree;
+                }
+                if (waitAtEntrance) {
+                    if (u.action == UnitAction::Move) {
+                        snapToCellCenter(u);
+                        u.path.clear();
+                        u.pathIndex = 0;
+                        u.targetX = -1;
+                        u.targetY = -1;
+                        u.action = UnitAction::Idle;
+                    }
+                    continue;
+                }
+            }
+
             if (nearCell(u, u.harvestX, u.harvestY, srcNeed) &&
                 alignedToCellCenter(u)) {
                 snapToCellCenter(u);
@@ -619,7 +671,13 @@ void updateHarvest(SimState& state, const Content& content,
                     u.inside = true;
                 }
             } else if (u.action != UnitAction::Move) {
-                moveOrderInternal(state, u.id, u.harvestX, u.harvestY, true);
+                // Если периметр вокруг шахты плотно занят, не теряем цель
+                // добычи: ждём 15 тиков и повторяем попытку подхода.
+                if (u.timer <= 0 &&
+                    !moveOrderInternal(state, u.id, u.harvestX, u.harvestY,
+                                       true)) {
+                    u.timer = 15;
+                }
             }
             continue;
         }

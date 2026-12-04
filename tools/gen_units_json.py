@@ -91,8 +91,8 @@ NAMES = [
 ROLES = [
     "worker", "worker", "worker", "archer", "warrior", "priest", "wizard",
     "siege", "cavalry",
-    "worker", "worker", "worker", "warrior", "warrior", "wizard", "wizard",
-    "siege", "warrior",
+    "worker", "worker", "worker", "archer", "warrior", "wizard", "wizard",
+    "siege", "cavalry",
     "creature", "creature", "creature", "creature",
     "hero", "hero", "creature", "creature", "creature",
 ]

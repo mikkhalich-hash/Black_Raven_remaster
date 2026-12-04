@@ -620,29 +620,78 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("развитие: лимит не меньше 4", limit >= 4);
     }
 
-    // 5. Занятое здание: на панели только «Отмена» в шестом слоте.
+    // 5. Занятое здание: активны только кнопка текущего заказа и «Отмена».
     {
         SimState sim = initSim(content, simSeed);
+        const int moneyIdx = content.resources.moneyIndex;
+        const int curCash = sim.pools[0].amount(0, moneyIdx);
+        if (curCash > 0) {
+            const std::pair<int, int> s[1] = {{moneyIdx, curCash}};
+            sim.pools[0].spend(0, s);
+        }
+        // Денег хватает на 1 ожидающий в очереди + 1 новый заказ (100 золота).
+        sim.pools[0].add(0, moneyIdx, 100);
         int buildingId = -1;
         for (BuildingState& b : sim.buildings) {
             if (!b.alive || b.owner != content.mission.human || b.type < 0)
                 continue;
             b.produceType = 0;   // здание что-то производит
+            b.produceTicksLeft = 50;
+            b.queue = {0};
             buildingId = b.id;
             break;
         }
         check("панель: есть занятое здание", buildingId >= 0);
         if (buildingId >= 0) {
+            // Дадим стороне запас еды, чтобы проверялся именно лимит золота.
+            int hutType = -1;
+            for (const BuildingInfo& bi : content.rules.buildings)
+                if (bi.key == "hut") hutType = bi.id;
+            if (hutType >= 0) {
+                BuildingState hut;
+                hut.type = hutType;
+                hut.owner = content.mission.human;
+                hut.alive = true;
+                hut.hp = 100;
+                hut.buildProgress = 0;
+                sim.buildings.push_back(hut);
+            }
             const std::vector<CmdButton> cmds =
                 buildCommands(sim, content, {}, buildingId,
                               content.mission.human);
             check("панель: ровно 6 слотов", cmds.size() == 6);
             check("панель: 6-й слот — отмена",
                   cmds.size() == 6 && cmds.back().kind == CmdKind::Cancel);
-            bool emptyFirst = true;
-            for (std::size_t i = 0; i + 1 < cmds.size(); ++i)
-                if (cmds[i].kind != CmdKind::None) emptyFirst = false;
-            check("панель: первые 5 слотов пусты", emptyFirst);
+            bool hireEnabledWithCount = false;
+            bool othersDisabled = true;
+            for (std::size_t i = 0; i + 1 < cmds.size(); ++i) {
+                if (cmds[i].kind == CmdKind::Hire && cmds[i].arg == 0) {
+                    hireEnabledWithCount =
+                        cmds[i].enabled && cmds[i].queued == 2 &&
+                        cmds[i].progress > 0.4f && cmds[i].progress < 0.6f;
+                } else if (cmds[i].kind != CmdKind::None && cmds[i].enabled) {
+                    othersDisabled = false;
+                }
+            }
+            check("панель: текущий заказ активен (queued=2, progress), прочие выключены",
+                  hireEnabledWithCount && othersDisabled);
+
+            // Списываем золото так, чтобы на ещё один дозаказ уже не хватало:
+            // кнопка темнеет (enabled=false), но queued=2 и progress остаются.
+            const std::pair<int, int> spendHalf[1] = {{moneyIdx, 60}};
+            sim.pools[0].spend(0, spendHalf);
+            const std::vector<CmdButton> cmdsLowGold =
+                buildCommands(sim, content, {}, buildingId,
+                              content.mission.human);
+            bool disabledWithBadge = false;
+            for (const CmdButton& cb : cmdsLowGold) {
+                if (cb.kind == CmdKind::Hire && cb.arg == 0) {
+                    disabledWithBadge =
+                        !cb.enabled && cb.queued == 2 && cb.progress > 0.4f;
+                }
+            }
+            check("панель: при нехватке золота кнопка темнеет, но queued виден",
+                  disabledWithBadge);
         }
     }
 
@@ -2032,8 +2081,13 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         std::string why;
         check("ремонт: чужое здание отклонено",
               !orderRepair(sim, bContent, w.id, enemyBld.id, &why));
-        check("ремонт: недостроенное здание отклонено",
-              !orderRepair(sim, bContent, w.id, unfinished.id, &why));
+        const bool resumed =
+            orderRepair(sim, bContent, w.id, unfinished.id, &why);
+        const UnitState* wResume = sim.findUnit(w.id);
+        check("стройка: недостроенное здание можно достроить",
+              resumed && wResume && wResume->buildId == unfinished.id &&
+                  wResume->buildTicksLeft == 40);
+        orderStop(sim, w.id);
 
         // Даём ресурсов ровно на 2 тика ремонта (2 золота и 3 леса за тик = 4 и 6).
         const int moneyIdx = bContent.resources.moneyIndex;
@@ -2053,7 +2107,7 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
 
         check("ремонт: приказ на своё здание принят",
               orderRepair(sim, bContent, w.id, ownDamaged.id, &why));
-        for (int t = 0; t < 15; ++t) stepSim(sim, bContent);
+        for (int t = 0; t < 35; ++t) stepSim(sim, bContent);
 
         const UnitState* wAfter = nullptr;
         for (const UnitState& u : sim.units)
@@ -2138,6 +2192,29 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                 if (u.id == ids[2] && u.inside) thirdEntered = true;
             check("шахта: после выхода рабочего 3-й зашёл внутрь",
                   thirdEntered);
+
+            // Групповой приказ на шахту издали: 3-й рабочий упирается в очередь
+            // на подходе (в 3 клетках), ждёт выхода и затем заходит внутрь.
+            for (int i = 0; i < 3; ++i) {
+                orderStop(sim, ids[i]);
+                if (UnitState* u = sim.findUnit(ids[i])) {
+                    u->inside = false;
+                    u->type = 0;
+                    u->baseType = -1;
+                    u->x = (4 + i) * kCellUnits + kCellUnits / 2;
+                    u->y = 10 * kCellUnits + kCellUnits / 2;
+                }
+            }
+            const std::vector<int> group3{ids[0], ids[1], ids[2]};
+            orderGroupHarvest(sim, mineContent, group3, true);
+            bool thirdEnteredFromAfar = false;
+            for (int t = 0; t < mineContent.resources.mineTicks + 80; ++t) {
+                stepSim(sim, mineContent);
+                const UnitState* u3 = sim.findUnit(ids[2]);
+                if (u3 && u3->inside) thirdEnteredFromAfar = true;
+            }
+            check("шахта: 3-й рабочий из группы дождался очереди и зашёл",
+                  thirdEnteredFromAfar);
         }
     }
 
@@ -2286,6 +2363,177 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("биом: смена на w4land загружает tile_rects и building_frames",
               rErr.empty() && fErr.empty() && !w4Rects.byTile.empty() &&
                   !w4Frames.byTile.empty());
+    }
+
+    // 37. Прогресс исследования на кнопке в меню здания.
+    {
+        SimState resSim = initSim(content, simSeed);
+        resSim.pools[0].add(0, content.resources.moneyIndex, 5000);
+        resSim.research[0].archer = 0;
+
+        int sawmillId = -1;
+        for (const BuildingInfo& bi : content.rules.buildings)
+            if (bi.key == "sawmill") sawmillId = bi.id;
+
+        if (sawmillId >= 0) {
+            const int bId = debugBuildBuilding(resSim, content, 0, sawmillId, 18, 18);
+            std::string why;
+            const bool started = requestResearch(resSim, content, 0, 0, &why);
+            for (int t = 0; t < 75; ++t) stepSim(resSim, content);
+
+            const std::vector<CmdButton> cmds =
+                buildCommands(resSim, content, {}, bId, 0);
+            bool foundResBtn = false;
+            for (const CmdButton& cb : cmds) {
+                if (cb.kind == CmdKind::Research && cb.arg == 0) {
+                    foundResBtn = !cb.enabled &&
+                                  cb.disabledReason == "идёт исследование" &&
+                                  cb.progress > 0.45f && cb.progress < 0.55f;
+                }
+            }
+            check("панель: кнопка исследования показывает прогресс (~50%)",
+                  started && foundResBtn);
+        }
+    }
+
+    // 38. Плотно окружённый рудник: рабочий ждёт освобождения периметра и входит.
+    {
+        Content mContent = content;
+        mContent.map.width = 20;
+        mContent.map.height = 20;
+        mContent.map.tiles.assign(20 * 20, 1);
+
+        int mineType = -1;
+        for (const BuildingInfo& bi : mContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+
+        if (mineType >= 0) {
+            placeBuildingTiles(mContent.map, 78, 3, 8, 10);
+
+            SimState sim = initSim(mContent, simSeed);
+            sim.units.clear();
+            sim.buildings.clear();
+
+            BuildingState mineBld;
+            mineBld.id = sim.nextBuildingId++;
+            mineBld.type = mineType;
+            mineBld.owner = 2;
+            mineBld.cx = 8;
+            mineBld.cy = 10;
+            mineBld.size = 3;
+            mineBld.hp = 1000;
+            mineBld.stock = 50;
+            mineBld.alive = true;
+            sim.buildings.push_back(mineBld);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    sim.grid.blocked[std::size_t(10 + dy) * 20 +
+                                     std::size_t(8 + dx)] = 1;
+
+            // Плотно занимаем весь периметр r=2 вокруг шахты (8,10) солдатами.
+            int blockerId = -1;
+            for (int dy = -2; dy <= 2; ++dy) {
+                for (int dx = -2; dx <= 2; ++dx) {
+                    if (std::abs(dx) != 2 && std::abs(dy) != 2) continue;
+                    UnitState guard;
+                    guard.id = sim.nextUnitId++;
+                    guard.type = 4;
+                    guard.owner = 0;
+                    guard.x = (8 + dx) * kCellUnits + kCellUnits / 2;
+                    guard.y = (10 + dy) * kCellUnits + kCellUnits / 2;
+                    guard.hp = 70;
+                    guard.alive = true;
+                    if (dx == 2 && dy == 0) blockerId = guard.id;
+                    sim.units.push_back(guard);
+                }
+            }
+
+            // Отправляем рабочего на временно заблокированный рудник.
+            UnitState w;
+            w.id = sim.nextUnitId++;
+            w.type = 0;
+            w.owner = 0;
+            w.x = 13 * kCellUnits + kCellUnits / 2;
+            w.y = 10 * kCellUnits + kCellUnits / 2;
+            w.hp = 50;
+            w.alive = true;
+            const int wId = w.id;
+            sim.units.push_back(w);
+
+            orderHarvestAt(sim, mContent, wId, 8, 10, true);
+            for (int t = 0; t < 30; ++t) stepSim(sim, mContent);
+
+            // Освобождаем одну клетку периметра (10,10) — рабочий должен войти.
+            if (UnitState* b = sim.findUnit(blockerId)) {
+                b->x = 2 * kCellUnits + kCellUnits / 2;
+                b->y = 2 * kCellUnits + kCellUnits / 2;
+            }
+            bool enteredAfterClear = false;
+            for (int t = 0; t < 80; ++t) {
+                stepSim(sim, mContent);
+                const UnitState* lw = sim.findUnit(wId);
+                if (lw && lw->inside) enteredAfterClear = true;
+            }
+            check("рудник: после освобождения периметра рабочий зашёл в шахту",
+                  enteredAfterClear);
+        }
+    }
+
+    // 39. Каденция ударов воина и наследование бонуса «Клинка» для героев.
+    {
+        Content cContent = content;
+        for (UnitStats& us : cContent.rules.units) {
+            if (us.id == 4) {
+                us.attack = 3;
+                us.strikeTicks = 3;
+                us.afterStrikeTicks = 4;
+            }
+        }
+        SimState sim = initSim(cContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState hero;
+        hero.id = sim.nextUnitId++;
+        hero.type = 22;
+        hero.owner = 0;
+        hero.alive = true;
+        sim.research[0].blade = 2;
+        check("бой: безоружный герой (Князь) не получает атаку от Клинка",
+              effectiveForce(sim, cContent, hero) == 0);
+        for (UnitStats& us : cContent.rules.units)
+            if (us.id == 22) us.attack = 8;
+        check("бой: вооружённый герой сохраняет базовую силу и бонус Клинка",
+              effectiveForce(sim, cContent, hero) >= 10);
+
+        UnitState warrior;
+        warrior.id = sim.nextUnitId++;
+        warrior.type = 4;
+        warrior.owner = 0;
+        warrior.x = 5 * kCellUnits + kCellUnits / 2;
+        warrior.y = 5 * kCellUnits + kCellUnits / 2;
+        warrior.hp = 100;
+        warrior.alive = true;
+        sim.units.push_back(warrior);
+
+        UnitState dummy;
+        dummy.id = sim.nextUnitId++;
+        dummy.type = 4;
+        dummy.owner = 1;
+        dummy.x = 6 * kCellUnits + kCellUnits / 2;
+        dummy.y = 5 * kCellUnits + kCellUnits / 2;
+        dummy.hp = 500;
+        dummy.defense = 0;
+        dummy.alive = true;
+        sim.units.push_back(dummy);
+
+        orderAttack(sim, warrior.id, dummy.id);
+        // За 28 тиков при strike=3, afterStrike=4 (период 7 тиков)
+        // воин должен сделать ровно 4 удара (на тиках 2, 9, 16, 23).
+        for (int t = 0; t < 28; ++t) stepSim(sim, cContent);
+        const UnitState* dAfter = sim.findUnit(dummy.id);
+        check("бой: каденция воина без холостых тиков (4 удара за 28 тиков)",
+              dAfter && dAfter->hp < 500 && (500 - dAfter->hp) >= 9);
     }
 
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");

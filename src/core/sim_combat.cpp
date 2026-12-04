@@ -270,8 +270,19 @@ int effectiveForce(const SimState& state, const Content& content,
     const SideResearch& rs = state.research[u.owner & 1];
     const TechStep blade = techLevelFor(content.tech, "blade", rs.blade);
     const std::string role = unitRole(content, u.type);
-    if (role == "warrior") return blade.warriorForce;
-    if (role == "cavalry") return blade.horsemanForce;
+    if (role == "hero") {
+        if (st->attack <= 0) return 0;
+        const int bonus = blade.warriorForce - content.tech.baseWarriorForce;
+        return std::max(blade.warriorForce, st->attack + std::max(0, bonus));
+    }
+    if (role == "warrior" && st->attackType == "melee") {
+        const int bonus = blade.warriorForce - content.tech.baseWarriorForce;
+        return std::max(blade.warriorForce, st->attack + std::max(0, bonus));
+    }
+    if (role == "cavalry" || u.type == 17) {
+        const int bonus = blade.horsemanForce - content.tech.baseHorsemanForce;
+        return std::max(blade.horsemanForce, st->attack + std::max(0, bonus));
+    }
     return st->attack;
 }
 
@@ -285,9 +296,10 @@ int effectiveShot(const SimState& state, const Content& content,
     // Штатный огонь варлока — 2 (BFORCE[4]); в данных shot_damage не задан.
     if (u.type == 15) return 2;
     const SideResearch& rs = state.research[u.owner & 1];
-    if (unitRole(content, u.type) == "archer") {
+    if (unitRole(content, u.type) == "archer" || st->attackType == "bow") {
         const TechStep arc = techLevelFor(content.tech, "archer", rs.archer);
-        return arc.shotDamage;
+        const int bonus = arc.shotDamage - content.tech.baseArcherShot;
+        return std::max(arc.shotDamage, st->shotDamage + std::max(0, bonus));
     }
     return st->shotDamage;
 }
@@ -320,7 +332,7 @@ int effectiveDefense(const SimState& state, const Content& content,
 int effectiveSpeed(const SimState& state, const Content& content,
                    const UnitState& u) {
     const int base = unitSpeedPixels(content, u.type);
-    const bool rider = (unitRole(content, u.type) == "cavalry");
+    const bool rider = (unitRole(content, u.type) == "cavalry" || u.type == 17);
     if (!rider) return base;
 
     const SideResearch& rs = state.research[u.owner & 1];
@@ -479,14 +491,11 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
         const int strike = (st && st->strikeTicks > 0) ? st->strikeTicks : 1;
         const int baseRecover =
             (st && st->afterStrikeTicks > 0) ? st->afterStrikeTicks : 1;
-        const int recover = (st && st->attackType == "melee")
-                                ? std::max(baseRecover, 12)
-                                : baseRecover;
+        const int recover = baseRecover;
 
         if (u.attackPhase == 0) {
             u.attackPhase = 1;
             u.attackTicksLeft = strike;
-            continue;
         }
 
         if (u.attackPhase == 1) {
@@ -566,9 +575,8 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             continue;
         }
 
-        if (u.attackTicksLeft > 0)
-            --u.attackTicksLeft;
-        else {
+        if (u.attackTicksLeft > 0) --u.attackTicksLeft;
+        if (u.attackTicksLeft <= 0) {
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
         }
@@ -948,14 +956,15 @@ void updateCombat(SimState& state, const Content& content) {
         // Направление на цель.
         u.direction = dirBetween(target->x - u.x, target->y - u.y);
 
-        const int strike = (st && st->strikeTicks > 0) ? st->strikeTicks : 0;
+        const bool isMelee = (!st || st->attackType == "melee");
+        const int rawStrike = (st && st->strikeTicks > 0) ? st->strikeTicks : 0;
+        const int strike = isMelee ? std::max(2, rawStrike) : rawStrike;
         const int recover = (st && st->afterStrikeTicks > 0) ? st->afterStrikeTicks : 1;
 
         if (u.attackPhase == 0) {
             // Начало замаха. У стрелков замах нулевой — бьём в этом же тике.
             u.attackPhase = 1;
             u.attackTicksLeft = strike;
-            if (strike > 0) continue;
         }
 
         if (u.attackPhase == 1) {
@@ -1098,9 +1107,8 @@ void updateCombat(SimState& state, const Content& content) {
         }
 
         // Фаза восстановления.
-        if (u.attackTicksLeft > 0) {
-            --u.attackTicksLeft;
-        } else {
+        if (u.attackTicksLeft > 0) --u.attackTicksLeft;
+        if (u.attackTicksLeft <= 0) {
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
         }

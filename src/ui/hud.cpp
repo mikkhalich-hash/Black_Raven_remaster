@@ -405,6 +405,15 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 b.enabled = false;
                 b.disabledReason = (current >= target) ? "изучено" : "не изучено";
             }
+            const std::size_t rIdx = std::size_t((side & 1) * 7 + branch);
+            if (rIdx < sim.researchTicks.size() && sim.researchTicks[rIdx] > 0 &&
+                target == current + 1 && step.time > 0) {
+                b.enabled = false;
+                b.disabledReason = "идёт исследование";
+                b.progress = std::clamp(
+                    1.0f - float(sim.researchTicks[rIdx]) / float(step.time),
+                    0.0f, 1.0f);
+            }
             if (b.name.empty()) {
                 if (const br::Research* r = br::findResearch(content.tech, a.key))
                     b.name = r->name;
@@ -525,9 +534,9 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         const br::BuildingInfo* bi = content.rules.building(bstate->type);
         if (!bi) return out;
 
-        // Занятое здание (строится или производит): по спецификации панель
-        // оставляет только «Отмену» в шестом слоте, остальные пустые.
-        if (bstate->buildProgress > 0 || bstate->produceType >= 0) {
+        // Строящееся здание: панель оставляет только «Отмену» в шестом слоте,
+        // остальные пустые.
+        if (bstate->buildProgress > 0) {
             out.assign(5, CmdButton{});
             CmdButton cancel;
             cancel.kind = CmdKind::Cancel;
@@ -551,6 +560,73 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 if (t == cb.arg) ++queued;
             cb.queued = queued;
         }
+
+        // Во время активного заказа активна только кнопка текущего типа,
+        // остальные кнопки здания блокируются до завершения очереди.
+        for (CmdButton& cb : out) {
+            if (cb.kind == CmdKind::Hire) {
+                if (bstate->produceType >= 0 &&
+                    cb.arg != bstate->produceType) {
+                    cb.enabled = false;
+                    cb.disabledReason = "идёт производство";
+                    continue;
+                }
+                std::string why;
+                if (!br::canQueueProduce(sim, content, bstate->id, cb.arg,
+                                         &why, true)) {
+                    cb.enabled = false;
+                    cb.disabledReason = why;
+                }
+                if (bstate->produceType == cb.arg) {
+                    const br::UnitStats* ust = content.rules.unit(cb.arg);
+                    const int totalHire =
+                        (ust && ust->hireTicks > 0) ? ust->hireTicks : 100;
+                    cb.progress = std::clamp(
+                        1.0f - float(bstate->produceTicksLeft) /
+                                   float(totalHire),
+                        0.0f, 1.0f);
+                }
+            } else if (bstate->produceType >= 0 &&
+                       cb.kind != CmdKind::Cancel &&
+                       cb.kind != CmdKind::None) {
+                cb.enabled = false;
+                cb.disabledReason = "идёт производство";
+            }
+        }
+        // Во время производства «Отмена» должна оставаться в шестом слоте.
+        if (bstate->produceType >= 0) {
+            CmdButton cancel;
+            bool hasCancel = false;
+            for (std::size_t i = 0; i < out.size();) {
+                if (out[i].kind == CmdKind::Cancel) {
+                    cancel = out[i];
+                    hasCancel = true;
+                    out.erase(out.begin() + std::ptrdiff_t(i));
+                } else {
+                    ++i;
+                }
+            }
+            int currentIdx = -1;
+            for (std::size_t i = 0; i < out.size(); ++i)
+                if (out[i].kind == CmdKind::Hire &&
+                    out[i].arg == bstate->produceType)
+                    currentIdx = int(i);
+            if (out.size() > 5) {
+                if (currentIdx >= 5)
+                    out[4] = out[std::size_t(currentIdx)];
+                out.resize(5);
+            }
+            while (out.size() < 5) out.push_back(CmdButton{});
+            if (!hasCancel) {
+                cancel.kind = CmdKind::Cancel;
+                cancel.name = "Отмена";
+                cancel.icon = gUi.buttons.cancel;
+            }
+            out.push_back(cancel);
+        }
+        // Панель здания всегда занимает шесть слотов: пустые — CmdKind::None.
+        while (out.size() < 6) out.push_back(CmdButton{});
+        if (out.size() > 6) out.resize(6);
         return out;
     }
 
@@ -629,6 +705,10 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
         const SDL_FRect r{px0 + float(cellX[col]) * s, float(cellY[row]) * s,
                           cellSize * s, cellSize * s};
         rects.push_back(r);
+
+        // Пустой слот: ничего не рисуем, оставляя видимым фон панели.
+        if (buttons[i].kind == CmdKind::None)
+            continue;
 
         const bool overButton =
             mouseOverWindow && buttons[i].kind != CmdKind::None &&
@@ -718,18 +798,24 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
         }
 
-        std::string price;
-        if (buttons[i].money > 0) price = std::to_string(buttons[i].money);
-        if (buttons[i].wood > 0)
-            price += (price.empty() ? "" : "+") + std::to_string(buttons[i].wood);
-        if (!price.empty()) {
-            // Счётчик очереди занимает левый нижний угол — цену сдвигаем.
-            const float priceX =
-                buttons[i].queued > 0
-                    ? r.x + r.w - float(font.textWidth(price, 1)) - 1.0f
-                    : r.x + 1.0f;
-            font.draw(ren, priceX, r.y + r.h - 11.0f, 1, price,
-                      SDL_Color{220, 220, 120, 255});
+        // 3.5. Полоска прогресса найма в верхней части кнопки активного заказа.
+        if (buttons[i].progress >= 0.0f) {
+            const float barH = 3.0f;
+            const SDL_FRect pBack{r.x + 1.0f, r.y + 1.0f, r.w - 2.0f, barH};
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 15, 18, 24, 220);
+            SDL_RenderFillRect(ren, &pBack);
+            float fillW = (r.w - 2.0f) * buttons[i].progress;
+            if (fillW < 1.0f && buttons[i].progress > 0.0f) fillW = 1.0f;
+            if (fillW > 0.0f) {
+                const SDL_FRect pFill{r.x + 1.0f, r.y + 1.0f, fillW, barH};
+                if (buttons[i].kind == CmdKind::Research)
+                    SDL_SetRenderDrawColor(ren, 255, 210, 70, 255);
+                else
+                    SDL_SetRenderDrawColor(ren, 90, 210, 255, 255);
+                SDL_RenderFillRect(ren, &pFill);
+            }
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
         }
 
         // Счётчик заказанных юнитов: контрастная цифра в левом нижнем углу

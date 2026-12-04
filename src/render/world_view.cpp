@@ -424,7 +424,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                 SDL_Color progColor{80, 190, 255, 255};
                 if (b.buildProgress > 0) {
                     const int totalBuild =
-                        (bi && bi->buildTicks > 0) ? bi->buildTicks : 100;
+                        ((bi && bi->buildTicks > 0) ? bi->buildTicks : 100) *
+                        br::kBuildTimeScale;
                     progRatio = std::clamp(
                         1.0f - float(b.buildProgress) / float(totalBuild),
                         0.0f, 1.0f);

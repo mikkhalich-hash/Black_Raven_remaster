@@ -296,6 +296,14 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
             if (res.isMine) {
                 res.label = "Цель: " + bname + " — запас " +
                             std::to_string(b.stock * content_.resources.moneyPerTrip);
+            } else if (b.buildProgress > 0) {
+                const int totalBuild =
+                    ((bi && bi->buildTicks > 0) ? bi->buildTicks : 100) *
+                    br::kBuildTimeScale;
+                const int pct = std::clamp(
+                    100 - (b.buildProgress * 100) / totalBuild, 0, 99);
+                res.label = "Цель: " + bname + " — строится (" +
+                            std::to_string(pct) + "%)";
             } else {
                 res.label = "Цель: " + bname + " — прочность " + std::to_string(b.hp);
                 if (bi && bi->health > 0) res.label += "/" + std::to_string(bi->health);
@@ -430,7 +438,7 @@ void GameSession::render() {
                 for (const br::BuildingState& b : sim_.buildings) {
                     if (b.id != hover.buildingId) continue;
                     const br::BuildingInfo* bi = rules_.building(b.type);
-                    if (bi && b.hp < bi->health && b.buildProgress <= 0) {
+                    if (bi && (b.hp < bi->health || b.buildProgress > 0)) {
                         rCx = hover.targetCx;
                         rCy = hover.targetCy;
                         rSize = hover.size;
