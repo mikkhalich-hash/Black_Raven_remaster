@@ -577,8 +577,12 @@ void GameSession::render() {
                 (content_.levelFile.campaign == "kung") ? "Кунги" : "Люди";
             lvlLabel = sideName + "-" + std::to_string(content_.levelFile.number);
         }
+        std::string artPath;
+        if (content_.levelFile.fromJson)
+            artPath = briefingScreenFor(content_.levelFile.campaign,
+                                        content_.levelFile.number);
         drawBriefing(ren_, hudFont_, content_.mission.briefingLines,
                      content_.mission.name, lvlLabel, sim_.aiDifficult,
-                     sim_.tick / 50);
+                     sim_.tick / 50, artPath);
     }
 }

@@ -191,7 +191,11 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::vector<std::string>& lines,
                   const std::string& title,
                   const std::string& levelLabel = std::string(),
-                  int difficult = 0, int elapsedSeconds = 0);
+                  int difficult = 0, int elapsedSeconds = 0,
+                  const std::string& screenPath = std::string());
+
+// Подбирает иллюстрацию брифинга по кампании и номеру уровня.
+std::string briefingScreenFor(const std::string& campaign, int number);
 
 // Прямоугольник и отрисовка кнопки «?» (Справка) на правой панели HUD.
 SDL_FRect helpButtonRect();

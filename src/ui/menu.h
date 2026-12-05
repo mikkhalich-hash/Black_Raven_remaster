@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -30,23 +31,31 @@ struct MenuItem {
 // Выход: прямоугольники в экранных координатах.
 std::vector<SDL_FRect> menuRects(std::size_t count);
 
+// Показывает стартовую заставку на durationMs мс или до нажатия.
+void showSplashScreen(SDL_Renderer* ren, const std::string& imagePath,
+                      int durationMs = 2500);
+
 // Рисует меню. Возвращает прямоугольники пунктов.
 //
 // Вход: ren; font; title; subtitle; items; selected — номер выбранного;
-//   overlay — затемнить фон вместо заливки (для паузы).
+//   overlay — затемнить фон вместо заливки (для паузы);
+//   retroWindow — классическое синее окно с тенью и цифрами.
 std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
                                 const std::string& title,
                                 const std::string& subtitle,
                                 const std::vector<MenuItem>& items, int selected,
-                                bool overlay = false);
+                                bool overlay = false,
+                                bool retroWindow = false);
 
 // Запускает цикл меню (главное меню).
 //
 // Вход: ren; font; title; subtitle; items; allowEsc — выход по Esc.
+//   renderBackground — необязательная отрисовка живого фона.
 // Выход: номер выбранного пункта; -1 — Esc или закрытие окна.
 int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
             const std::string& subtitle, const std::vector<MenuItem>& items,
-            bool allowEsc);
+            bool allowEsc,
+            const std::function<void()>& renderBackground = nullptr);
 
 // Что выбрал игрок в паузе.
 enum class PauseResult {

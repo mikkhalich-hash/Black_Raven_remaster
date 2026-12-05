@@ -721,7 +721,11 @@ int main(int argc, char** argv) {
             }
             drawBriefing(ren, hudFont, content.mission.briefingLines,
                          content.mission.name, lvlLabel, sim.aiDifficult,
-                         sim.tick / 50);
+                         sim.tick / 50,
+                         content.levelFile.fromJson
+                             ? briefingScreenFor(content.levelFile.campaign,
+                                                 content.levelFile.number)
+                             : std::string());
         }
         // Предпросмотр стройки: в режиме кадра рисуем его поверх сцены.
         drawBuildPreview(ren, buildPreview, cam, map);
@@ -863,6 +867,47 @@ int main(int argc, char** argv) {
     // «Миссии» — выбор карты, «Настройки» — громкость/скорость, «Выход».
     bool skipMenu = false;
     bool needReload = false;
+
+    // Оригинальные заставки при старте; любую можно пропустить.
+    br::showSplashScreen(ren, "assets/art/screens/COPPER.png", 1800);
+    br::showSplashScreen(ren, "assets/art/screens/CROW1.png", 2400);
+    br::showSplashScreen(ren, "assets/art/screens/W_WORLD.png", 2200);
+
+    // Живая демо-битва под главным меню (миссия 13 людей, обе стороны — ИИ).
+    br::Content bgContent = content;
+    br::TileAtlas bgAtlas;
+    br::UnitAtlas bgUnitAtlas;
+    br::SimState bgSim;
+    br::FogState bgFog;
+    Camera bgCam;
+    bool hasBgBattle = false;
+    {
+        const std::string bgPath =
+            br::data::levelPath("assets/levels", "human", 13);
+        if (br::data::loadGameContent("assets/manifest.json", bgPath,
+                                      bgContent, o.modsList).empty()) {
+            const bool bgColor =
+                o.colorTiles && !bgContent.tilesetColorPath.empty();
+            const bool built =
+                (bgColor && bgAtlas.buildColor(ren, bgContent.tilesetColorPath,
+                                               bgContent.tileRects)) ||
+                bgAtlas.build(ren, bgContent.tiles, bgContent.terrain,
+                              o.colorTiles);
+            if (built) {
+                bgUnitAtlas.build(ren, bgContent.catalog, bgContent.sheets,
+                                  o.flipUnits, "assets/sprites/units");
+                bgSim = br::initSim(bgContent, 1997u);
+                bgSim.aiEnabled = 1;
+                bgSim.aiAlert = 1;
+                bgSim.playerSide = -1;
+                bgCam.zoom = 3;
+                centerCameraOnPlayer(bgCam, bgContent.map, bgSim, 0);
+                br::initFog(bgFog, bgContent.map.width, bgContent.map.height);
+                hasBgBattle = bgSim.valid;
+            }
+        }
+    }
+
     for (;;) {
         if (!skipMenu) {
             const bool hasProgress =
@@ -874,8 +919,35 @@ int main(int argc, char** argv) {
             items.push_back({"Настройки"});
             items.push_back({"Выход"});
 
+            auto drawMenuBg = [&]() {
+                if (!hasBgBattle) return;
+                br::stepSim(bgSim, bgContent);
+                applyNewBuildings(bgSim, bgContent);
+                applyDestroyedBuildings(bgSim, bgContent);
+                applyFelledTrees(bgSim, bgContent);
+                applyRazedWalls(bgSim, bgContent);
+                if (bgSim.outcome != br::MissionOutcome::None) {
+                    bgSim = br::initSim(bgContent, bgSim.rng + 1u);
+                    bgSim.aiEnabled = 1;
+                    bgSim.aiAlert = 1;
+                    bgSim.playerSide = -1;
+                }
+                const int waterPhase = (bgSim.tick / 12) % br::kWaterPhases;
+                drawScene(ren, bgAtlas, bgUnitAtlas, bgContent.catalog,
+                          bgContent.map, bgSim, {}, bgCam, waterPhase,
+                          bgSim.tick, bgContent.rules, nullptr,
+                          bgContent.corpses, &bgFog, false,
+                          bgContent.buildings, bgContent.buildingMask,
+                          bgContent.buildingFrames, nullptr,
+                          effectOk ? &effectAtlas : nullptr,
+                          &bgContent.effects, nullptr, -1);
+            };
+
             const int choice = br::runMenu(ren, hudFont, "ЧЕРНЫЙ ВОРОН",
-                                           content.mission.name, items, true);
+                                           "", items, true,
+                                           hasBgBattle
+                                               ? std::function<void()>(drawMenuBg)
+                                               : nullptr);
             if (choice < 0) return 0;
             const int idx = hasProgress ? 1 : 0;
 
@@ -955,6 +1027,19 @@ int main(int argc, char** argv) {
                             trackFiles, trackIndex, trackCatalog, playerSide, enemySide,
                             settings, o);
         const int rc = session.run();
+        if (sim.outcome == br::MissionOutcome::Lose)
+            br::showSplashScreen(ren, "assets/art/screens/W_END2.png", 6000);
+
+        if (content.levelFile.fromJson &&
+            content.levelFile.number == 16) {
+            if (sim.outcome == br::MissionOutcome::Win) {
+                const std::string endScreen =
+                    (content.levelFile.campaign == "kung")
+                        ? "assets/art/screens/W_END_K.png"
+                        : "assets/art/screens/W_END_H.png";
+                br::showSplashScreen(ren, endScreen, 15000);
+            }
+        }
         if (sim.outcome == br::MissionOutcome::Win &&
             content.levelFile.fromJson) {
             const int nextNum =

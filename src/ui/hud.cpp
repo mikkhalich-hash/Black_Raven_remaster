@@ -18,6 +18,8 @@
 SDL_Texture* gPanelTex = nullptr;
 SDL_Texture* gBtnSheet = nullptr;
 SDL_Texture* gResTilesTex = nullptr;
+SDL_Texture* gBriefingScreenTex = nullptr;
+std::string gBriefingScreenPath;
 
 // Кнопки текущего кадра и их прямоугольники.
 std::vector<CmdButton> gCommands;
@@ -144,9 +146,12 @@ void destroyHudTextures() {
     if (gPanelTex) SDL_DestroyTexture(gPanelTex);
     if (gBtnSheet) SDL_DestroyTexture(gBtnSheet);
     if (gResTilesTex) SDL_DestroyTexture(gResTilesTex);
+    if (gBriefingScreenTex) SDL_DestroyTexture(gBriefingScreenTex);
     gPanelTex = nullptr;
     gBtnSheet = nullptr;
     gResTilesTex = nullptr;
+    gBriefingScreenTex = nullptr;
+    gBriefingScreenPath.clear();
 }
 
 // Рисует подсказку и сведения о выделенном юните.
@@ -1736,11 +1741,29 @@ void drawSelectionBox(SDL_Renderer* ren) {
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
+std::string briefingScreenFor(const std::string& campaign, int number) {
+    static const char* const human[16] = {
+        "CASTLE.png",  "WARRIOR.png", "ARCER.png",   "O_HOLYPL.png",
+        "SPIDER.png",  "SWORD.png",   "HORSE.png",   "KNIGHTS.png",
+        "TWOTOWER.png","DRAGON1.png", "MAP.png",     "PRINCE.png",
+        "CHESS.png",   "HELLFIRE.png","LADY.png",    "TZAR.png"};
+    static const char* const kung[16] = {
+        "GIRL.png",    "MONGOL.png",  "SEKIRA.png",  "IDOL.png",
+        "O_SHIELD.png","DRAGHEAD.png","HORSE.png",   "GIGANT.png",
+        "TWOTOWER.png","SCULL.png",   "SATAN.png",   "MORTE.png",
+        "OLD_MAN.png", "HELLFIRE.png","DRAGON1.png", "CASTLE.png"};
+    if (number <= 0) return {};
+    const int idx = std::clamp(number - 1, 0, 15);
+    const char* file =
+        (campaign == "kung") ? kung[idx] : human[idx];
+    return std::string("assets/art/screens/") + file;
+}
+
 void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::vector<std::string>& lines,
                   const std::string& title,
                   const std::string& levelLabel, int difficult,
-                  int elapsedSeconds) {
+                  int elapsedSeconds, const std::string& screenPath) {
     auto fmtTime = [](int sec) {
         if (sec < 0) sec = 0;
         const int m = sec / 60;
@@ -1749,6 +1772,23 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
         std::snprintf(buf, sizeof(buf), "%03d:%02d", m, s);
         return std::string(buf);
     };
+
+    if (gBriefingScreenPath != screenPath) {
+        if (gBriefingScreenTex) {
+            SDL_DestroyTexture(gBriefingScreenTex);
+            gBriefingScreenTex = nullptr;
+        }
+        gBriefingScreenPath = screenPath;
+        if (!screenPath.empty()) {
+            if (SDL_Surface* surf = SDL_LoadPNG(screenPath.c_str())) {
+                gBriefingScreenTex = SDL_CreateTextureFromSurface(ren, surf);
+                SDL_DestroySurface(surf);
+                if (gBriefingScreenTex)
+                    SDL_SetTextureScaleMode(gBriefingScreenTex,
+                                            SDL_SCALEMODE_NEAREST);
+            }
+        }
+    }
 
     const int textScale = 2;   // 16x16 px: компактно и читаемо в 1280x720
     const float lineStep = float(br::FontAtlas::textHeight(textScale)) + 8.0f;
@@ -1768,10 +1808,14 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
 
     const float viewW = panelFrame().x;
 
+    const float artW = gBriefingScreenTex ? 256.0f : 0.0f;
+    const float artH = gBriefingScreenTex ? 192.0f : 0.0f;
     const float padX = 28.0f;
     const float padY = 20.0f;
-    const float pw = std::max(460.0f, float(maxW) + padX * 2.0f);
+    const float pw =
+        std::max({460.0f, float(maxW) + padX * 2.0f, artW + padX * 2.0f});
     const float ph = padY * 2.0f +
+                     (gBriefingScreenTex ? (artH + 12.0f) : 0.0f) +
                      float(metaLines.size()) * lineStep +
                      14.0f + lineStep +
                      float(lines.size()) * lineStep + 26.0f;
@@ -1794,6 +1838,13 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
     SDL_RenderRect(ren, &inner);
 
     float y = py + padY;
+    if (gBriefingScreenTex) {
+        const SDL_FRect artDst{px + (pw - artW) * 0.5f, y, artW, artH};
+        SDL_RenderTexture(ren, gBriefingScreenTex, nullptr, &artDst);
+        SDL_SetRenderDrawColor(ren, 225, 185, 60, 255);
+        SDL_RenderRect(ren, &artDst);
+        y += artH + 12.0f;
+    }
     for (const std::string& m : metaLines) {
         font.draw(ren, px + padX, y, textScale, m,
                   SDL_Color{235, 235, 235, 255});
