@@ -327,6 +327,28 @@ bool requestResearch(SimState& state, const Content& content, int side,
     return true;
 }
 
+// Отменяет текущее исследование и возвращает его стоимость в золоте.
+bool cancelResearch(SimState& state, const Content& content, int side,
+                    int branch) {
+    if (side < 0 || side > 1 || branch < 0 || branch > 6) return false;
+    const std::size_t idx = std::size_t(side * 7 + branch);
+    if (idx >= state.researchTicks.size() || state.researchTicks[idx] <= 0)
+        return false;
+
+    const int level = researchLevel(state, side, branch);
+    const TechStep step =
+        techLevelFor(content.tech, kBranchIds[branch], level + 1);
+    const int moneyIdx = content.resources.moneyIndex;
+    if (moneyIdx >= 0 && step.cost > 0 &&
+        std::size_t(side) < state.pools.size()) {
+        state.pools[std::size_t(side)].add(side, moneyIdx, step.cost);
+    }
+    state.researchTicks[idx] = 0;
+    state.events.push_back(std::string("исследование отменено: ") +
+                           kBranchIds[branch]);
+    return true;
+}
+
 // Один шаг исследований: таймеры и рост уровней.
 void updateResearch(SimState& state) {
     if (state.researchTicks.size() < 14) state.researchTicks.assign(14, 0);

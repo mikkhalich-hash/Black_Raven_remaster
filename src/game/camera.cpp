@@ -7,15 +7,15 @@
 
 #include <algorithm>
 
+#include "ui/hud.h"
 #include "ui/ui_config.h"
 
 namespace {
 
-// Видимая игровая область без правой панели WBAR и нижней полосы HUD.
+// Размер видимой игровой области экрана (без правой панели WBAR и нижней полосы HUD),
+// чтобы при прокрутке до края карты крайние тайлы не уходили под интерфейс.
 float viewportWidth() {
-    const float s = float(kHeight) / float(gUi.panel.spriteHeight);
-    const float panelW = float(gUi.panel.spriteWidth) * s;
-    return std::max(64.0f, float(kWidth) - panelW);
+    return std::max(64.0f, float(kWidth) - panelFrame().w);
 }
 
 float viewportHeight() {
@@ -102,9 +102,11 @@ bool centerCameraOnPlayer(Camera& cam, const br::MapData& map,
                           const br::SimState& sim, int side) {
     for (const br::UnitState& u : sim.units) {
         if (!u.alive || u.owner != side) continue;
-        cam.x = float(u.x) / float(br::kSubPixel) * float(cam.zoom) - kWidth / 2.0f;
-        cam.y = float(u.y) / float(br::kSubPixel) * float(cam.zoom) - kHeight / 2.0f;
-        (void)map;
+        cam.x = float(u.x) / float(br::kSubPixel) * float(cam.zoom) -
+                viewportWidth() * 0.5f;
+        cam.y = float(u.y) / float(br::kSubPixel) * float(cam.zoom) -
+                viewportHeight() * 0.5f;
+        clampCamera(cam, map);
         return true;
     }
     return false;

@@ -387,10 +387,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
                 while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
 
-                const float panelS =
-                    float(kHeight) / float(gUi.panel.spriteHeight);
-                const float viewW =
-                    float(kWidth) - float(gUi.panel.spriteWidth) * panelS;
+                const float viewW = panelFrame().x;
                 const float viewH = float(kHeight - gUi.bottom.height);
                 const int ledCamCellX = int(
                     ecam.screenToWorldX(viewW * 0.5f, content.map) /

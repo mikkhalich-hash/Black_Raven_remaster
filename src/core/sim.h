@@ -671,6 +671,10 @@ void dropCargo(SimState& state, int unitId);
 bool requestResearch(SimState& state, const Content& content, int side,
                      int branch, std::string* reason = nullptr);
 
+// Отменяет текущее исследование ветки и возвращает потраченное золото.
+bool cancelResearch(SimState& state, const Content& content, int side,
+                    int branch);
+
 // Сколько уровней изучено в ветке (0..max).
 int researchLevel(const SimState& state, int side, int branch);
 

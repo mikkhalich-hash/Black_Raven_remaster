@@ -169,10 +169,13 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             int cy = 0;
             minimapCellAt(gUi.minimap, kWidth, kHeight, ev.motion.x, ev.motion.y,
                           map_.width, map_.height, cx, cy);
+            const float viewW = std::max(64.0f, panelFrame().x);
+            const float viewH =
+                std::max(64.0f, float(kHeight - gUi.bottom.height));
             cam_.x = (float(cx) + 0.5f) * float(br::Tileset::kTileSide) *
-                         float(cam_.zoom) - kWidth / 2.0f;
+                         float(cam_.zoom) - viewW * 0.5f;
             cam_.y = (float(cy) + 0.5f) * float(br::Tileset::kTileSide) *
-                         float(cam_.zoom) - kHeight / 2.0f;
+                         float(cam_.zoom) - viewH * 0.5f;
             clampCamera(cam_, map_);
         } else {
             boxMove(ev.motion.x, ev.motion.y);
@@ -180,6 +183,18 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
     }
     else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
         if (std::abs(ev.wheel.y) < 0.01f) return;
+        // Колесо над интерфейсом не должно менять зум карты.
+        const float mx = ev.wheel.mouse_x;
+        const float my = ev.wheel.mouse_y;
+        const SDL_FRect resBox = resourcesBarRect();
+        const bool inResBox =
+            (resBox.w > 0.0f && mx >= resBox.x && mx <= resBox.x + resBox.w &&
+             my >= resBox.y && my <= resBox.y + resBox.h);
+        if (mx >= panelFrame().x ||
+            my >= float(kHeight - gUi.bottom.height) || inResBox ||
+            minimapContains(gUi.minimap, kWidth, kHeight, mx, my)) {
+            return;
+        }
         const int next = cam_.zoom + (ev.wheel.y > 0.0f ? 1 : -1);
         zoomCameraAt(cam_, map_, ev.wheel.mouse_x, ev.wheel.mouse_y,
                      SDL_clamp(next, gUi.camera.zoomMin, gUi.camera.zoomMax));
@@ -221,10 +236,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 ev.button.y < cell.y || ev.button.y > cell.y + cell.h)
                 continue;
             if (sim_.ledX[idx] >= 0 && sim_.ledY[idx] >= 0) {
-                const float s =
-                    float(kHeight) / float(gUi.panel.spriteHeight);
-                const float viewW =
-                    float(kWidth) - float(gUi.panel.spriteWidth) * s;
+                const float viewW = panelFrame().x;
                 const float viewH = float(kHeight - gUi.bottom.height);
                 cam_.x = (float(sim_.ledX[idx]) + 0.5f) *
                              float(br::Tileset::kTileSide) *
@@ -242,6 +254,12 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
 
     // Средняя кнопка мыши — панорамирование камеры (PC-управление).
     if (ev.button.button == gUi.camera.panButton) {
+        if (ev.button.x >= panelFrame().x ||
+            ev.button.y >= float(kHeight - gUi.bottom.height) ||
+            minimapContains(gUi.minimap, kWidth, kHeight, ev.button.x,
+                            ev.button.y)) {
+            return;
+        }
         panning_ = true;
         panLastX_ = ev.button.x;
         panLastY_ = ev.button.y;
@@ -256,10 +274,13 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                       map_.width, map_.height, mcx, mcy);
         if (ev.button.button == keyCfg_.mouseSelect) {
             minimapDrag_ = true;
+            const float viewW = std::max(64.0f, panelFrame().x);
+            const float viewH =
+                std::max(64.0f, float(kHeight - gUi.bottom.height));
             cam_.x = (float(mcx) + 0.5f) * float(br::Tileset::kTileSide) *
-                         float(cam_.zoom) - kWidth / 2.0f;
+                         float(cam_.zoom) - viewW * 0.5f;
             cam_.y = (float(mcy) + 0.5f) * float(br::Tileset::kTileSide) *
-                         float(cam_.zoom) - kHeight / 2.0f;
+                         float(cam_.zoom) - viewH * 0.5f;
             clampCamera(cam_, map_);
             return;
         }
@@ -502,6 +523,13 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     std::printf("найм: последний заказ отменён\n");
                 else
                     std::printf("найм: отменить нельзя: %s\n", why.c_str());
+            } else if (ci < gCommands.size() &&
+                       gCommands[ci].kind == CmdKind::Research &&
+                       gApp.selectedBuilding >= 0) {
+                // ПКМ по кнопке активного исследования также отменяет его.
+                if (br::cancelResearch(sim_, content_, playerSide_,
+                                       gCommands[ci].arg))
+                    std::printf("исследование: отменено\n");
             }
             // Клик по панели не должен превращаться в приказ по карте.
             return;
@@ -583,6 +611,12 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                         std::string why;
                         br::cancelProduceOrder(sim_, content_,
                                                gApp.selectedBuilding, &why);
+                        gApp.commandClick = true;
+                        return;
+                    }
+                    if (cb.arg >= 0 &&
+                        br::cancelResearch(sim_, content_, playerSide_,
+                                           cb.arg)) {
                         gApp.commandClick = true;
                         return;
                     }
@@ -722,9 +756,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
 
         // Клик по фону правой панели WBAR или нижней полосе HUD не должен
         // проваливаться в карту и снимать выделение со здания/отряда.
-        const float panelS = float(kHeight) / float(gUi.panel.spriteHeight);
-        const float panelLeft =
-            float(kWidth) - float(gUi.panel.spriteWidth) * panelS;
+        const float panelLeft = panelFrame().x;
         const float bottomTop = float(kHeight - gUi.bottom.height);
         if (ev.button.x >= panelLeft || ev.button.y >= bottomTop) return;
 
@@ -961,10 +993,7 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
 
                 if (isDoubleClick) {
                     // Границы видимой области экрана (без правой и нижней панелей HUD).
-                    const float s =
-                        float(kHeight) / float(gUi.panel.spriteHeight);
-                    const float viewRight =
-                        float(kWidth) - float(gUi.panel.spriteWidth) * s;
+                    const float viewRight = panelFrame().x;
                     const float viewBottom =
                         float(kHeight - gUi.bottom.height);
 
@@ -1116,10 +1145,7 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
                         float(sumY / aliveCount) / float(br::kSubPixel);
 
                     // Центрируем относительно видимой игровой области (без правой и нижней панелей).
-                    const float s =
-                        float(kHeight) / float(gUi.panel.spriteHeight);
-                    const float viewW =
-                        float(kWidth) - float(gUi.panel.spriteWidth) * s;
+                    const float viewW = panelFrame().x;
                     const float viewH = float(kHeight - gUi.bottom.height);
 
                     cam_.x = avgWx * float(cam_.zoom) - viewW * 0.5f;
@@ -1294,11 +1320,17 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         // Экран исследований: Таб.
         br::runResearch(ren_, hudFont_, sim_, content_, playerSide_);
     } else if (keyCfg_.zoomIn.matches(sc)) {
-        zoomCameraAt(cam_, map_, kWidth / 2.0f, kHeight / 2.0f,
+        const float viewW = std::max(64.0f, panelFrame().x);
+        const float viewH =
+            std::max(64.0f, float(kHeight - gUi.bottom.height));
+        zoomCameraAt(cam_, map_, viewW * 0.5f, viewH * 0.5f,
                      SDL_clamp(cam_.zoom + 1, gUi.camera.zoomMin,
                                gUi.camera.zoomMax));
     } else if (keyCfg_.zoomOut.matches(sc)) {
-        zoomCameraAt(cam_, map_, kWidth / 2.0f, kHeight / 2.0f,
+        const float viewW = std::max(64.0f, panelFrame().x);
+        const float viewH =
+            std::max(64.0f, float(kHeight - gUi.bottom.height));
+        zoomCameraAt(cam_, map_, viewW * 0.5f, viewH * 0.5f,
                      SDL_clamp(cam_.zoom - 1, gUi.camera.zoomMin,
                                gUi.camera.zoomMax));
     }

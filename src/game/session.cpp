@@ -257,8 +257,7 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
     HoverTarget res;
 
     // 1. Проверка попадания в интерфейс (правая панель, нижняя полоса, миникарта).
-    const float s = float(kHeight) / float(gUi.panel.spriteHeight);
-    const float panelLeft = float(kWidth) - float(gUi.panel.spriteWidth) * s;
+    const float panelLeft = panelFrame().x;
     const float bottomTop = float(kHeight - gUi.bottom.height);
     const SDL_FRect resBox = resourcesBarRect();
     const bool inResBox =

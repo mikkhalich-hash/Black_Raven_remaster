@@ -2,10 +2,15 @@
 #include "ui/hud_minimap.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
 
 #include "core/terrain.h"
 #include "core/tileset.h"
+#include "ui/hud.h"
 
 namespace {
 
@@ -19,14 +24,115 @@ SDL_Color sideColor(int owner, int playerSide) {
     return SDL_Color{235, 70, 60, 255};
 }
 
-// Цвет клетки ландшафта: бумага диапазона местности.
-SDL_Color terrainColor(const br::Content& content, int tile) {
-    const br::TerrainRange* range = br::terrainFor(content.terrain, tile & 0x7F);
+struct MinimapPaletteCache {
+    std::string key;
+    std::array<SDL_Color, 384> tileColors{};
+    SDL_Color fogColor{14, 16, 20, 255};
+};
+
+SDL_Color fallbackRangeColor(const br::TerrainData& terrain, int tile) {
+    const br::TerrainRange* range = br::terrainFor(terrain, tile);
     if (!range) return SDL_Color{60, 60, 60, 255};
     const std::uint32_t paper = range->paper;
     return SDL_Color{std::uint8_t((paper >> 16) & 0xFF),
                      std::uint8_t((paper >> 8) & 0xFF),
                      std::uint8_t(paper & 0xFF), 255};
+}
+
+// Кэш средних цветов тайлов из цветного PNG или монохромного Tileset.
+const MinimapPaletteCache& minimapPalette(const br::Content& content) {
+    static MinimapPaletteCache cache;
+    const std::string nextKey =
+        content.tilesetId + "|" + content.tilesetPath + "|" +
+        content.tilesetColorPath + "|" + content.tileRectsPath;
+    if (cache.key == nextKey) return cache;
+
+    cache.key = nextKey;
+    for (int t = 0; t < 384; ++t)
+        cache.tileColors[std::size_t(t)] =
+            fallbackRangeColor(content.terrain, t);
+
+    SDL_Surface* surf = nullptr;
+    if (!content.tilesetColorPath.empty())
+        surf = SDL_LoadPNG(content.tilesetColorPath.c_str());
+
+    if (surf) {
+        const SDL_PixelFormatDetails* fmt =
+            SDL_GetPixelFormatDetails(surf->format);
+        const int nRects =
+            std::min(384, int(content.tileRects.byTile.size()));
+        for (int t = 0; t < nRects; ++t) {
+            const br::TileRect& r = content.tileRects.byTile[std::size_t(t)];
+            if (!r.valid() || r.x < 0 || r.y < 0 || r.x + r.w > surf->w ||
+                r.y + r.h > surf->h)
+                continue;
+
+            std::uint64_t sumR = 0;
+            std::uint64_t sumG = 0;
+            std::uint64_t sumB = 0;
+            std::uint64_t count = 0;
+            for (int py = r.y; py < r.y + r.h; ++py) {
+                const Uint8* row =
+                    static_cast<const Uint8*>(surf->pixels) +
+                    std::size_t(py) * std::size_t(surf->pitch);
+                for (int px = r.x; px < r.x + r.w; ++px) {
+                    Uint32 pixel = 0;
+                    std::memcpy(
+                        &pixel,
+                        row + std::size_t(px) * fmt->bytes_per_pixel,
+                        fmt->bytes_per_pixel);
+                    Uint8 cr = 0, cg = 0, cb = 0, ca = 0;
+                    SDL_GetRGBA(pixel, fmt, nullptr, &cr, &cg, &cb, &ca);
+                    if (ca < 128) continue;
+                    sumR += cr;
+                    sumG += cg;
+                    sumB += cb;
+                    ++count;
+                }
+            }
+            if (count > 0) {
+                cache.tileColors[std::size_t(t)] = SDL_Color{
+                    std::uint8_t(sumR / count), std::uint8_t(sumG / count),
+                    std::uint8_t(sumB / count), 255};
+            }
+        }
+        SDL_DestroySurface(surf);
+    } else if (content.tiles.count > 0) {
+        const int nTiles = std::min(384, content.tiles.count);
+        for (int t = 0; t < nTiles; ++t) {
+            const br::TerrainRange* range =
+                br::terrainFor(content.terrain, t);
+            if (!range) continue;
+            std::uint64_t sumR = 0;
+            std::uint64_t sumG = 0;
+            std::uint64_t sumB = 0;
+            for (int py = 0; py < br::Tileset::kTileSide; ++py) {
+                for (int px = 0; px < br::Tileset::kTileSide; ++px) {
+                    const std::uint32_t c =
+                        content.tiles.pixel(t, px, py) ? range->ink
+                                                       : range->paper;
+                    sumR += (c >> 16) & 0xFF;
+                    sumG += (c >> 8) & 0xFF;
+                    sumB += c & 0xFF;
+                }
+            }
+            cache.tileColors[std::size_t(t)] = SDL_Color{
+                std::uint8_t(sumR / 256), std::uint8_t(sumG / 256),
+                std::uint8_t(sumB / 256), 255};
+        }
+    }
+
+    std::uint32_t gr = 0, gg = 0, gb = 0;
+    for (int t = 1; t <= 6; ++t) {
+        gr += cache.tileColors[std::size_t(t)].r;
+        gg += cache.tileColors[std::size_t(t)].g;
+        gb += cache.tileColors[std::size_t(t)].b;
+    }
+    cache.fogColor = SDL_Color{
+        std::uint8_t(std::clamp(int(gr / 6 * 18 / 100), 8, 32)),
+        std::uint8_t(std::clamp(int(gg / 6 * 18 / 100), 10, 32)),
+        std::uint8_t(std::clamp(int(gb / 6 * 18 / 100), 12, 36)), 255};
+    return cache;
 }
 
 }  // namespace
@@ -67,8 +173,11 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     const float ch = rect.h / float(map.height);
 
     // Рамка: тёмный фон и золотой контур.
+    const MinimapPaletteCache& pal = minimapPalette(content);
+    const SDL_Color unexplored = pal.fogColor;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(ren, 8, 10, 12, std::uint8_t(config.opacity));
+    SDL_SetRenderDrawColor(ren, unexplored.r, unexplored.g, unexplored.b,
+                           std::uint8_t(config.opacity));
     SDL_FRect bg{rect.x - config.borderThickness, rect.y - config.borderThickness,
                  rect.w + 2.0f * config.borderThickness,
                  rect.h + 2.0f * config.borderThickness};
@@ -79,8 +188,9 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     const float subCh = ch / float(br::kFogSubDiv);
     for (int y = 0; y < map.height; ++y) {
         for (int x = 0; x < map.width; ++x) {
-            const int tile = int(map.tile(std::uint16_t(x), std::uint16_t(y)));
-            const SDL_Color base = terrainColor(content, tile);
+            const int tile = br::resolveTile(map, x, y) & 0x7F;
+            const SDL_Color base =
+                pal.tileColors[std::size_t(tile % 384)];
             if (!config.showFog) {
                 SDL_SetRenderDrawColor(ren, base.r, base.g, base.b, 255);
                 const SDL_FRect cell{rect.x + float(x) * cw, rect.y + float(y) * ch,
@@ -94,7 +204,7 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
                     const int sy = y * br::kFogSubDiv + dy;
                     SDL_Color color = base;
                     if (!br::fogSubSeen(fog, sx, sy)) {
-                        color = SDL_Color{14, 16, 20, 255};
+                        color = unexplored;
                     } else if (!br::fogSubVisible(fog, sx, sy)) {
                         color.r = std::uint8_t(float(color.r) * kSeenDim);
                         color.g = std::uint8_t(float(color.g) * kSeenDim);
@@ -144,16 +254,22 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     }
 
     // Рамка текущего вида: границы камеры в клетках.
-    const float spanX = float(windowWidth) / (float(br::Tileset::kTileSide) *
-                                             float(std::max(1, cam.zoom)));
-    const float spanY = float(windowHeight) / (float(br::Tileset::kTileSide) *
-                                              float(std::max(1, cam.zoom)));
-    const float camX = cam.x / (float(br::Tileset::kTileSide) * float(std::max(1, cam.zoom)));
-    const float camY = cam.y / (float(br::Tileset::kTileSide) * float(std::max(1, cam.zoom)));
-    SDL_FRect view{rect.x + std::clamp(camX, 0.0f, float(map.width)) * cw,
-                   rect.y + std::clamp(camY, 0.0f, float(map.height)) * ch,
-                   std::min(spanX, float(map.width)) * cw,
-                   std::min(spanY, float(map.height)) * ch};
+    // Учитываем только игровую область без правой и нижней панелей HUD.
+    const float viewW = std::max(64.0f, panelFrame().x);
+    const float viewH =
+        std::max(64.0f, float(windowHeight - gUi.bottom.height));
+    const float tilePx =
+        float(br::Tileset::kTileSide) * float(std::max(1, cam.zoom));
+    const float spanX = viewW / tilePx;
+    const float spanY = viewH / tilePx;
+    const float camX = cam.x / tilePx;
+    const float camY = cam.y / tilePx;
+    const float vx = std::clamp(camX, 0.0f, float(map.width));
+    const float vy = std::clamp(camY, 0.0f, float(map.height));
+    SDL_FRect view{rect.x + vx * cw,
+                   rect.y + vy * ch,
+                   std::min(spanX, float(map.width) - vx) * cw,
+                   std::min(spanY, float(map.height) - vy) * ch};
     SDL_SetRenderDrawColor(ren, 255, 235, 140, 255);
     SDL_RenderRect(ren, &view);
     SDL_SetRenderDrawColor(ren, 255, 235, 140, 90);

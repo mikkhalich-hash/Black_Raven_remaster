@@ -26,16 +26,17 @@ SDL_FRect gResourcesBarRect{0.0f, 0.0f, 0.0f, 0.0f};
 
 PanelFrame panelFrame() {
     const UiPanel& panel = gUi.panel;
-    const float rawScale =
-        float(kHeight) / float(std::max(1, panel.spriteHeight));
-    // Целый масштаб сохраняет пиксель-арт без мыла; поля сверху/снизу чёрные.
+    // Радар выступает над panel.png и требует места под плашку ресурсов.
+    const float effectiveH = float(std::max(1, panel.spriteHeight)) + 16.0f;
+    const float rawScale = float(kHeight) / effectiveH;
     const float s = (rawScale >= 2.0f) ? std::floor(rawScale) : rawScale;
     PanelFrame pf;
     pf.scale = s;
     pf.w = float(panel.spriteWidth) * s;
     pf.h = float(panel.spriteHeight) * s;
     pf.x = float(kWidth) - pf.w;
-    pf.y = std::max(0.0f, (float(kHeight) - pf.h) * 0.5f);
+    const float freeY = std::max(0.0f, float(kHeight) - pf.h);
+    pf.y = freeY * 0.62f;
     return pf;
 }
 
@@ -91,22 +92,14 @@ std::string defaultCommandLabel(const CmdButton& b) {
     }
 }
 
-// Собирает строку для всплывающей подсказки: название и цену (если есть).
+// Собирает первую строку подсказки: название и причину блокировки.
+// Цена со значками ресурсов рисуется отдельной второй строкой.
 std::string commandTooltip(const CmdButton& b) {
     std::string title = b.name.empty() ? defaultCommandLabel(b) : b.name;
     if (title.empty()) return {};
 
-    if (!b.enabled && !b.disabledReason.empty()) {
+    if (!b.enabled && !b.disabledReason.empty())
         return title + " (" + b.disabledReason + ")";
-    }
-
-    std::string cost;
-    if (b.money > 0) cost += "золото " + std::to_string(b.money);
-    if (b.wood > 0) {
-        if (!cost.empty()) cost += ", ";
-        cost += "лес " + std::to_string(b.wood);
-    }
-    if (!cost.empty()) title += " (" + cost + ")";
     return title;
 }
 
@@ -667,6 +660,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             out.assign(5, CmdButton{});
             CmdButton cancel;
             cancel.kind = CmdKind::Cancel;
+            cancel.arg = -1;
             cancel.name = "Отмена";
             cancel.icon = gUi.buttons.cancel;
             out.push_back(cancel);
@@ -748,11 +742,36 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             while (out.size() < 5) out.push_back(CmdButton{});
             if (!hasCancel) {
                 cancel.kind = CmdKind::Cancel;
+                cancel.arg = -1;
                 cancel.name = "Отмена";
                 cancel.icon = gUi.buttons.cancel;
             }
             out.push_back(cancel);
         }
+
+        // Активное исследование: «Отмена» в 6-м слоте, arg — номер ветки.
+        int activeResearchBranch = -1;
+        for (const CmdButton& cb : out) {
+            if (cb.kind != CmdKind::Research) continue;
+            const std::size_t rIdx =
+                std::size_t((side & 1) * 7 + cb.arg);
+            if (rIdx < sim.researchTicks.size() &&
+                sim.researchTicks[rIdx] > 0) {
+                activeResearchBranch = cb.arg;
+                break;
+            }
+        }
+        if (activeResearchBranch >= 0) {
+            while (out.size() < 6) out.push_back(CmdButton{});
+            if (out.size() > 6) out.resize(6);
+            CmdButton cancel;
+            cancel.kind = CmdKind::Cancel;
+            cancel.arg = activeResearchBranch;
+            cancel.name = "Отмена исследования";
+            cancel.icon = gUi.buttons.cancel;
+            out[5] = cancel;
+        }
+
         // Панель здания всегда занимает шесть слотов: пустые — CmdKind::None.
         while (out.size() < 6) out.push_back(CmdButton{});
         if (out.size() > 6) out.resize(6);
@@ -804,7 +823,8 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                     br::UnitAtlas& units, br::TileAtlas& atlas,
                                     const std::vector<CmdButton>& buttons,
                                     const UiButtonGrid& grid, float px0,
-                                    float py0, float s) {
+                                    float py0, float s, int playerGold,
+                                    int playerWood) {
     std::vector<SDL_FRect> rects;
     // Клетки сетки в координатах спрайта панели — из ui.json (unit_buttons
     // или building_buttons).
@@ -1104,9 +1124,37 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
             const SDL_FRect& btn = rects[std::size_t(hoveredIndex)];
             const float padX = 6.0f;
             const float padY = 4.0f;
-            const float boxW = float(font.textWidth(tip, 1)) + padX * 2.0f;
+            const float lineH = float(br::FontAtlas::textHeight(1));
+            const float titleW = float(font.textWidth(tip, 1));
+
+            const bool hasCost = (hb.money > 0 || hb.wood > 0);
+            const UiResourcesBar& rb = gUi.panel.resourcesBar;
+            const float iconSz = 14.0f;
+            const float iconGap = 4.0f;
+            const float pairGap = 10.0f;
+            const float rowGap = 4.0f;
+
+            const std::string goldStr =
+                (hb.money > 0) ? std::to_string(hb.money) : std::string();
+            const std::string woodStr =
+                (hb.wood > 0) ? std::to_string(hb.wood) : std::string();
+
+            float costRowW = 0.0f;
+            if (hb.money > 0) {
+                costRowW += iconSz + iconGap +
+                            float(font.textWidth(goldStr, 1));
+            }
+            if (hb.wood > 0) {
+                if (costRowW > 0.0f) costRowW += pairGap;
+                costRowW += iconSz + iconGap +
+                            float(font.textWidth(woodStr, 1));
+            }
+
+            const float contentW = std::max(titleW, costRowW);
+            const float costRowH = hasCost ? std::max(lineH, iconSz) : 0.0f;
+            const float boxW = contentW + padX * 2.0f;
             const float boxH =
-                float(br::FontAtlas::textHeight(1)) + padY * 2.0f;
+                padY * 2.0f + lineH + (hasCost ? (rowGap + costRowH) : 0.0f);
 
             // Панель прижата вправо, поэтому ставим подсказку слева от
             // кнопки и зажимаем в границах экрана.
@@ -1130,6 +1178,44 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                             ? SDL_Color{235, 235, 235, 255}
                                             : SDL_Color{160, 160, 160, 255};
             font.draw(ren, bx + padX, by + padY, 1, tip, textColor);
+
+            if (hasCost) {
+                float cx = bx + padX;
+                const float rowY = by + padY + lineH + rowGap;
+                const float iconY = rowY + (costRowH - iconSz) * 0.5f;
+                const float textY = rowY + (costRowH - lineH) * 0.5f;
+
+                if (hb.money > 0) {
+                    if (gResTilesTex) {
+                        const SDL_FRect srcGold{float(rb.goldSrcX), 0.0f,
+                                                float(rb.srcSize),
+                                                float(rb.srcSize)};
+                        const SDL_FRect dstGold{cx, iconY, iconSz, iconSz};
+                        SDL_RenderTexture(ren, gResTilesTex, &srcGold, &dstGold);
+                    }
+                    cx += iconSz + iconGap;
+                    const SDL_Color gCol = (playerGold >= hb.money)
+                                               ? gUi.colors.gold
+                                               : SDL_Color{255, 110, 110, 255};
+                    font.draw(ren, cx, textY, 1, goldStr, gCol);
+                    cx += float(font.textWidth(goldStr, 1)) + pairGap;
+                }
+
+                if (hb.wood > 0) {
+                    if (gResTilesTex) {
+                        const SDL_FRect srcWood{float(rb.woodSrcX), 0.0f,
+                                                float(rb.srcSize),
+                                                float(rb.srcSize)};
+                        const SDL_FRect dstWood{cx, iconY, iconSz, iconSz};
+                        SDL_RenderTexture(ren, gResTilesTex, &srcWood, &dstWood);
+                    }
+                    cx += iconSz + iconGap;
+                    const SDL_Color wCol = (playerWood >= hb.wood)
+                                               ? gUi.colors.wood
+                                               : SDL_Color{255, 110, 110, 255};
+                    font.draw(ren, cx, textY, 1, woodStr, wCol);
+                }
+            }
         }
     }
     return rects;
@@ -1289,19 +1375,31 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         const float iconSz = float(rb.iconSize);
         const float textH = float(br::FontAtlas::textHeight(tScale));
         const float rowH = std::max(iconSz, textH);
-        const float padX = 8.0f;
-        const float padY = 5.0f;
-        const float iconTextGap = 6.0f;
-        const float groupGap = 14.0f;
+        const float padX = 6.0f;
+        const float padY = 4.0f;
+        const float iconTextGap = 4.0f;
+        const float groupGap = 10.0f;
 
         const float goldTextW = float(font.textWidth(goldStr, tScale));
         const float woodTextW = float(font.textWidth(woodStr, tScale));
         const float boxW = padX * 2.0f + iconSz + iconTextGap + goldTextW +
                            groupGap + iconSz + iconTextGap + woodTextW;
         const float boxH = rowH + padY * 2.0f;
-        const float boxX =
-            std::max(4.0f, px0 - boxW - float(rb.offsetFromPanel));
-        const float boxY = float(rb.y);
+
+        const SDL_FRect mmRect = gUi.minimap.rectFor(kWidth, kHeight);
+        const float panelTopY =
+            gUi.minimap.enabled ? std::min(py0, mmRect.y - 3.0f) : py0;
+
+        float boxX = 0.0f;
+        float boxY = 0.0f;
+        if (panelTopY >= boxH + 8.0f && boxW <= pf.w + 24.0f) {
+            boxX = std::min(float(kWidth) - boxW - 4.0f,
+                            pf.x + (pf.w - boxW) * 0.5f);
+            boxY = std::max(4.0f, (panelTopY - boxH) * 0.5f);
+        } else {
+            boxX = std::max(4.0f, px0 - boxW - float(rb.offsetFromPanel));
+            boxY = float(rb.y);
+        }
 
         const SDL_FRect box{boxX, boxY, boxW, boxH};
         gResourcesBarRect = box;
@@ -1439,57 +1537,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             SDL_RenderFillRect(ren, &mnBar);
         }
 
-        const br::UnitStats* pst = rules.unit(pickedUnit->type);
-        const std::string unitTitle =
-            isBossTalabruk ? "Талабрук" : (pst ? pst->name : "");
-        font.draw(ren, px0 + float(panel.nameText[0]) * s, py0 + float(panel.nameText[1]) * s, 1,
-                  unitTitle,
-                  SDL_Color{230, 230, 230, 255});
-
-        // Уровень юнита: значок ветки по роли плюс изученный уровень
-        // (в оригинале — base + researchLevel, см. docs/UI_BUTTONS.md).
-        const br::UnitSprite* psp = catalog.byId(pickedUnit->type);
-        int baseIcon = -1;
-        int branchIdx = -1;
-        if (psp) {
-            if (psp->role == "archer") {
-                baseIcon = gUi.buttons.bow;
-                branchIdx = br::researchIndex(contentRef->tech, "archer");
-            } else if (psp->role == "warrior") {
-                baseIcon = gUi.buttons.blade;
-                branchIdx = br::researchIndex(contentRef->tech, "blade");
-            } else if (psp->role == "cavalry") {
-                baseIcon = gUi.buttons.horse;
-                branchIdx = br::researchIndex(contentRef->tech, "horse");
-            } else if (psp->role == "priest") {
-                baseIcon = gUi.buttons.spellCleric;
-                branchIdx = br::researchIndex(contentRef->tech, "cleric_spells");
-            } else if (psp->role == "wizard") {
-                baseIcon = gUi.buttons.spellWizard;
-                branchIdx = br::researchIndex(contentRef->tech, "wizard_spells");
-            }
-        }
-        const int shieldIdx = br::researchIndex(contentRef->tech, "shield");
-        const UiLevelIcons& li = panel.levelIcons;
-        int slot = 0;
-        auto drawLevel = [&](int base, int idx) {
-            if (base < 0 || idx < 0 || !gBtnSheet) return;
-            const int icon = base + br::researchLevel(sim, playerSide, idx);
-            const int cell = gUi.panel.buttonSprite;
-            const int cols = gUi.panel.buttonColumns;
-            const SDL_FRect src{float((icon % cols) * cell),
-                                float((icon / cols) * cell), float(cell),
-                                float(cell)};
-            const SDL_FRect dst{
-                px0 + float(li.x + slot * (li.size + li.gap)) * s,
-                py0 + float(li.y) * s, float(li.size) * s, float(li.size) * s};
-            SDL_RenderTexture(ren, gBtnSheet, &src, &dst);
-            ++slot;
-        };
-        drawLevel(baseIcon, branchIdx);
-        if (psp && (psp->role == "archer" || psp->role == "warrior" ||
-                    psp->role == "cavalry"))
-            drawLevel(gUi.buttons.shield, shieldIdx);
+        // Уровень юнита больше не рисуется поверх портрета.
     }
 
     gCommands = buildCommands(sim, *contentRef, selection, selectedBuilding, side,
@@ -1498,7 +1546,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                                    ? panel.buildingButtons
                                    : panel.unitButtons;
     gCommandRects = drawCommands(ren, font, units, *tileAtlasRef, gCommands,
-                                 grid, px0, py0, s);
+                                 grid, px0, py0, s, gold, wood);
 
     // 6 индикаторов outLED внизу правой панели WBAR.
     {
@@ -1591,10 +1639,9 @@ SDL_FRect resourcesBarRect() {
 }
 
 SDL_FRect helpButtonRect() {
-    const PanelFrame pf = panelFrame();
     const float size = 24.0f;
-    return SDL_FRect{pf.x + pf.w - size - 6.0f, pf.y + pf.h - size - 6.0f,
-                     size, size};
+    return SDL_FRect{float(kWidth) - size - 6.0f,
+                     float(kHeight) - size - 6.0f, size, size};
 }
 
 void drawHelpButton(SDL_Renderer* ren, br::FontAtlas& font) {
@@ -1719,9 +1766,7 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
     for (const std::string& l : lines)
         maxW = std::max(maxW, font.textWidth(l, textScale));
 
-    const float panelScale = float(kHeight) / float(gUi.panel.spriteHeight);
-    const float viewW =
-        float(kWidth) - float(gUi.panel.spriteWidth) * panelScale;
+    const float viewW = panelFrame().x;
 
     const float padX = 28.0f;
     const float padY = 20.0f;

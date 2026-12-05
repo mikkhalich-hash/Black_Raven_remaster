@@ -3085,6 +3085,50 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         }
     }
 
+    // 47. Отмена исследования: кнопка в 6-м слоте и возврат золота.
+    {
+        SimState sim = initSim(content, simSeed);
+        const int side = 0;
+        const int moneyIdx = content.resources.moneyIndex;
+        sim.pools[side].add(side, moneyIdx, 5000);
+        sim.research[side].archer = 0;
+
+        int sawmillId = -1;
+        for (const BuildingInfo& bi : content.rules.buildings)
+            if (bi.key == "sawmill") sawmillId = bi.id;
+
+        if (sawmillId >= 0) {
+            const int bId =
+                debugBuildBuilding(sim, content, side, sawmillId, 18, 18);
+            const int moneyBefore = sim.pools[side].amount(side, moneyIdx);
+            std::string why;
+            const bool started =
+                requestResearch(sim, content, side, 0, &why);
+            for (int t = 0; t < 20; ++t) stepSim(sim, content);
+
+            const std::vector<CmdButton> cmds =
+                buildCommands(sim, content, {}, bId, side);
+            const bool hasCancelBtn =
+                cmds.size() == 6 && cmds[5].kind == CmdKind::Cancel &&
+                cmds[5].arg == 0 && cmds[5].enabled;
+            check("отмена исследования: кнопка «Отмена» в 6-м слоте здания",
+                  started && hasCancelBtn);
+
+            const bool canceled = cancelResearch(sim, content, side, 0);
+            const std::vector<CmdButton> cmdsAfter =
+                buildCommands(sim, content, {}, bId, side);
+            bool btnReEnabled = false;
+            for (const CmdButton& cb : cmdsAfter) {
+                if (cb.kind == CmdKind::Research && cb.arg == 0 && cb.enabled)
+                    btnReEnabled = true;
+            }
+            check("отмена исследования: таймер сброшен, золото возвращено",
+                  canceled && sim.researchTicks[side * 7 + 0] == 0 &&
+                      sim.pools[side].amount(side, moneyIdx) == moneyBefore &&
+                      btnReEnabled);
+        }
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }

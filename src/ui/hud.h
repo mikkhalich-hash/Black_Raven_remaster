@@ -157,7 +157,8 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                     br::UnitAtlas& units, br::TileAtlas& atlas,
                                     const std::vector<CmdButton>& buttons,
                                     const UiButtonGrid& grid, float px0,
-                                    float py0, float s);
+                                    float py0, float s, int playerGold = 0,
+                                    int playerWood = 0);
 
 // Рисует панель отряда и здания внизу и правую колонку.
 //

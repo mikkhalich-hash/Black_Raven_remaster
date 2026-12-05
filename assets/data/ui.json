@@ -30,24 +30,24 @@
   "unit_buttons": {
    "x": [
     6,
-    30
+    31
    ],
    "y": [
-    80,
-    104,
-    128
+    87,
+    111,
+    135
    ],
    "size": 24
   },
   "building_buttons": {
    "x": [
     6,
-    30
+    31
    ],
    "y": [
-    80,
-    104,
-    128
+    87,
+    111,
+    135
    ],
    "size": 24
   },
@@ -60,9 +60,9 @@
   "wbar_leds": {
    "note": "Положение и размеры сетки 6 индикаторов outLED в пикселях panel.png (62x192)",
    "x": 1,
-   "y": 160,
-   "cell_w": 15,
-   "cell_h": 15,
+   "y": 167,
+   "cell_w": 14,
+   "cell_h": 12,
    "gap_x": 1,
    "gap_y": 1,
    "cols": 3,
@@ -82,23 +82,23 @@
    "pad_zeros": false
   },
   "portrait": {
-   "x": 5,
-   "y": 51,
-   "w": 26,
-   "h": 24,
+   "x": 6,
+   "y": 50,
+   "w": 24,
+   "h": 23,
    "sprite_dy": 0
   },
   "health_bar": {
-   "x": 40,
-   "y": 51,
+   "x": 41,
+   "y": 55,
    "w": 4,
-   "h": 18
+   "h": 17
   },
   "mana_bar": {
-   "x": 48,
-   "y": 51,
+   "x": 49,
+   "y": 55,
    "w": 4,
-   "h": 18
+   "h": 17
   },
   "gold_text": {
    "x": 34,
@@ -114,10 +114,10 @@
   },
   "buttons_sheet": "assets/sprites/ui/buttons_hum.png",
   "level_icons": {
-   "x": 5,
-   "y": 56,
+   "x": 14,
+   "y": 66,
    "size": 7,
-   "gap": 2
+   "gap": 1
   }
  },
  "colors": {
@@ -167,10 +167,10 @@
  "minimap": {
   "enabled": true,
   "anchor": "panel_top",
-  "x": 8,
-  "y": 1,
-  "width": 46,
-  "height": 46,
+  "x": 2,
+  "y": -13,
+  "width": 58,
+  "height": 58,
   "border_thickness": 2,
   "opacity": 225,
   "show_fog": true,
