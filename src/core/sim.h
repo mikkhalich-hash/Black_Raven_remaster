@@ -173,6 +173,8 @@ struct UnitState {
     int harvestY = -1;
     int harvestOriginX = -1; // исходный район рубки, указанный игроком
     int harvestOriginY = -1;
+    int mineEnterX = -1;     // клетка, с которой рабочий вошёл в шахту
+    int mineEnterY = -1;
     bool harvestMine = false;   // true — шахта (деньги), false — лес
     int harvestTimer = 0;       // сколько тиков ещё работать
     int carryKind = -1;         // вид груза (номер ресурса) или -1

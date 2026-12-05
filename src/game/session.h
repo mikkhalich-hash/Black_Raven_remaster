@@ -161,4 +161,8 @@ private:
     // Номер контрольной группы по id юнита (0 — не в группе). Считается
     // перед отрисовкой, чтобы слой render не зависел от game/selection.
     std::vector<int> groupBadges_;
+
+    // Временное уведомление о переключении трека (клавиша M).
+    std::string musicBannerText_;
+    std::uint64_t musicBannerUntilMs_ = 0;
 };

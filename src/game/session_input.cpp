@@ -98,6 +98,21 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             case br::PauseResult::Resume:
                 pauseMenu_.close();
                 break;
+            case br::PauseResult::Briefing:
+                pauseMenu_.close();
+                briefingVisible_ = true;
+                break;
+            case br::PauseResult::Music:
+                if (br::runTrackSelect(ren_, hudFont_, settings_, &music_,
+                                       trackCatalog_)) {
+                    br::saveSettings("settings.json", settings_);
+                    if (!trackFiles_.empty()) {
+                        const int n = int(trackFiles_.size());
+                        trackIndex_ =
+                            ((settings_.musicTrack % n) + n) % n;
+                    }
+                }
+                break;
             case br::PauseResult::Settings:
                 {
                     const int prevMode = settings_.musicMode;
@@ -115,7 +130,14 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                         const int levelTrack =
                             ((content_.levelFile.music % n) + n) % n;
                         trackIndex_ = levelTrack;
-                        music_.playWav(trackFiles_[std::size_t(levelTrack)]);
+                        const bool loopSingle =
+                            !settings_.musicAutoNext && settings_.musicLoop;
+                        music_.playWav(trackFiles_[std::size_t(levelTrack)],
+                                       loopSingle);
+                    } else if (settings_.musicMode == 1 &&
+                               !trackFiles_.empty()) {
+                        const int n = int(trackFiles_.size());
+                        trackIndex_ = ((settings_.musicTrack % n) + n) % n;
                     }
                 }
                 break;
@@ -999,12 +1021,31 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         }
     } else if (keyCfg_.nextTrack.matches(sc)) {
         if (!trackFiles_.empty() && music_.init()) {
-            trackIndex_ = (trackIndex_ + 1) % int(trackFiles_.size());
-            music_.playWav(trackFiles_[std::size_t(trackIndex_)]);
-            std::printf("музыка: %s\n", music_.currentTrack().c_str());
+            const int n = int(trackFiles_.size());
+            const int cur = (trackIndex_ >= 0) ? (trackIndex_ % n) : 0;
+            if (settings_.musicShuffle && n > 1) {
+                int r = int(SDL_GetPerformanceCounter() % std::uint64_t(n - 1));
+                trackIndex_ = (r >= cur) ? (r + 1) : r;
+            } else {
+                trackIndex_ = (cur + 1) % n;
+            }
+            const bool loopSingle =
+                !settings_.musicAutoNext && settings_.musicLoop;
+            music_.playWav(trackFiles_[std::size_t(trackIndex_)], loopSingle);
+            const std::string title =
+                (trackIndex_ >= 0 &&
+                 std::size_t(trackIndex_) < trackCatalog_.size())
+                    ? trackCatalog_[std::size_t(trackIndex_)].title
+                    : music_.currentTrack();
+            musicBannerText_ =
+                "Музыка: " + std::to_string(trackIndex_ + 1) + ". " + title;
+            musicBannerUntilMs_ = SDL_GetTicks() + 2500;
+            std::printf("музыка: %s\n", title.c_str());
         }
     } else if (keyCfg_.musicStop.matches(sc)) {
         music_.stop();
+        musicBannerText_ = "Музыка: стоп";
+        musicBannerUntilMs_ = SDL_GetTicks() + 1800;
         std::printf("музыка: стоп\n");
     } else if (keyCfg_.stop.matches(sc)) {
         if (!ordersAllowed()) return;
@@ -1077,6 +1118,8 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         }
     } else if (keyCfg_.help.matches(sc)) {
         helpVisible_ = !helpVisible_;
+    } else if (keyCfg_.briefing.matches(sc)) {
+        briefingVisible_ = !briefingVisible_;
     } else if (keyCfg_.debugMenu.matches(sc)) {
         // Отладочный экран: ресурсы, технологии, юниты, здания.
         br::DebugRequest req;

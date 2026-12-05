@@ -31,6 +31,9 @@ struct GameSettings {
     int difficult = 0;       // 0 — норма, 1 — сложно (DIFFIC)
     int musicMode = 0;       // 0 — авто, 1 — вручную, 2 — выкл
     int musicTrack = 0;      // индекс трека для ручного режима
+    bool musicAutoNext = false;  // автопереход к следующему треку
+    bool musicShuffle = false;   // случайный трек
+    bool musicLoop = true;       // автоповтор трека / плейлиста
 };
 
 // Описание трека для UI-плеера.
@@ -92,5 +95,11 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                  MusicPlayer* music, SoundPlayer* sound,
                  const std::vector<MusicTrackInfo>& tracks = {});
+
+// Список мелодий плеера: выбор трека из полного списка tracks.json.
+// Выход: true, если выбран новый трек или изменён режим.
+bool runTrackSelect(SDL_Renderer* ren, br::FontAtlas& font,
+                    GameSettings& settings, MusicPlayer* music,
+                    const std::vector<MusicTrackInfo>& tracks);
 
 }  // namespace br

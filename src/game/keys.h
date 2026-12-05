@@ -62,6 +62,7 @@ struct KeyConfig {
     KeyBinding researchScreen;  // открыть экран исследований
     KeyBinding debugMenu;       // отладочный экран
     KeyBinding help;            // справка по горячим клавишам (F1)
+    KeyBinding briefing;        // окно задания миссии (F2)
     KeyBinding saveGame;        // быстрое сохранение
     KeyBinding loadGame;        // быстрая загрузка
 

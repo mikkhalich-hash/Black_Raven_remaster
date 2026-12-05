@@ -142,6 +142,18 @@ std::string loadUi(const std::string& path, UiConfig& out) {
             if (const br::json::Value* bb = p->find("building_buttons")) {
                 if (bb->isObject()) readGrid(*bb, out.panel.buildingButtons);
             }
+            if (const br::json::Value* qb = p->find("queue_badge")) {
+                if (qb->isObject()) {
+                    out.panel.queueBadge.scale =
+                        SDL_max(1, fieldInt(*qb, "scale", out.panel.queueBadge.scale));
+                    out.panel.queueBadge.offsetX =
+                        fieldInt(*qb, "offset_x", out.panel.queueBadge.offsetX);
+                    out.panel.queueBadge.offsetY =
+                        fieldInt(*qb, "offset_y", out.panel.queueBadge.offsetY);
+                    out.panel.queueBadge.align =
+                        fieldStr(*qb, "align", out.panel.queueBadge.align);
+                }
+            }
             panel.portrait = fieldRect(*p, "portrait", panel.portrait);
             panel.healthBar = fieldRect(*p, "health_bar", panel.healthBar);
             panel.manaBar = fieldRect(*p, "mana_bar", panel.manaBar);

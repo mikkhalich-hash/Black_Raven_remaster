@@ -51,6 +51,12 @@
    ],
    "size": 24
   },
+  "queue_badge": {
+   "scale": 2,
+   "offset_x": 5,
+   "offset_y": 5,
+   "align": "bottom_left"
+  },
   "portrait": {
    "x": 4,
    "y": 39,

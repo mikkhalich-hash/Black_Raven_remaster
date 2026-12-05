@@ -160,12 +160,16 @@ void drawMissionBanner(SDL_Renderer* ren, br::FontAtlas& font,
 // Вход: ren.
 void drawSelectionBox(SDL_Renderer* ren);
 
-// Рисует экран брифинга миссии (строки из tasks.json).
+// Рисует окно задания/брифинга миссии в стиле оригинала.
 //
-// Вход: ren; font; lines — строки брифинга; title — название миссии.
+// Вход: ren; font; lines — строки брифинга; title — название миссии;
+//   levelLabel — строка уровня (например "Люди-1"); difficult — 0/1;
+//   elapsedSeconds — время миссии в секундах.
 void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::vector<std::string>& lines,
-                  const std::string& title);
+                  const std::string& title,
+                  const std::string& levelLabel = std::string(),
+                  int difficult = 0, int elapsedSeconds = 0);
 
 // Рисует оверлей справки по горячим клавишам (F1, без паузы симуляции).
 void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,

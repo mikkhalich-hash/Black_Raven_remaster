@@ -52,6 +52,8 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 enum class PauseResult {
     None = 0,
     Resume,     // продолжить
+    Briefing,   // показать окно задания
+    Music,      // выбор мелодии в плеере
     Settings,   // открыть настройки
     MainMenu,   // выйти в главное меню
     Quit,       // выйти из игры

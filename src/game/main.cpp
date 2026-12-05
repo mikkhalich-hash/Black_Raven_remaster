@@ -712,9 +712,17 @@ int main(int argc, char** argv) {
                 }
         }
         // Брифинг миссии в кадре (как его увидит игрок на старте).
-        if (hudFontOk && !o.noBriefing && !content.mission.briefingLines.empty())
+        if (hudFontOk && !o.noBriefing && !content.mission.briefingLines.empty()) {
+            std::string lvlLabel = content.mission.name;
+            if (content.levelFile.fromJson && content.levelFile.number > 0) {
+                const std::string sideName =
+                    (content.levelFile.campaign == "kung") ? "Кунги" : "Люди";
+                lvlLabel = sideName + "-" + std::to_string(content.levelFile.number);
+            }
             drawBriefing(ren, hudFont, content.mission.briefingLines,
-                         content.mission.name);
+                         content.mission.name, lvlLabel, sim.aiDifficult,
+                         sim.tick / 50);
+        }
         // Предпросмотр стройки: в режиме кадра рисуем его поверх сцены.
         drawBuildPreview(ren, buildPreview, cam, map);
         // Отладка: рамка установки юнита или здания под курсором.
@@ -771,13 +779,17 @@ int main(int argc, char** argv) {
         if (!trackFiles.empty() && settings.musicMode != 2 && music.init()) {
             const int n = int(trackFiles.size());
             int idx = 0;
-            if (settings.musicMode == 1)
+            if (settings.musicShuffle && n > 1)
+                idx = int(SDL_GetPerformanceCounter() % std::uint64_t(n));
+            else if (settings.musicMode == 1)
                 idx = ((settings.musicTrack % n) + n) % n;
             else
                 idx = ((content.levelFile.music % n) + n) % n;
             trackIndex = idx;
             music.setVolume(settings.musicVolume);
-            if (music.playWav(trackFiles[std::size_t(trackIndex)]))
+            const bool loopSingle =
+                !settings.musicAutoNext && settings.musicLoop;
+            if (music.playWav(trackFiles[std::size_t(trackIndex)], loopSingle))
                 std::printf("музыка: %s\n", music.currentTrack().c_str());
             else
                 std::printf("музыка: не удалось запустить %s\n",
@@ -840,7 +852,9 @@ int main(int argc, char** argv) {
             const int n = int(trackFiles.size());
             const int idx = ((content.levelFile.music % n) + n) % n;
             trackIndex = idx;
-            music.playWav(trackFiles[std::size_t(idx)]);
+            const bool loopSingle =
+                !settings.musicAutoNext && settings.musicLoop;
+            music.playWav(trackFiles[std::size_t(idx)], loopSingle);
         }
         return true;
     };
@@ -904,7 +918,9 @@ int main(int argc, char** argv) {
                     const int n = int(trackFiles.size());
                     trackIndex =
                         ((content.levelFile.music % n) + n) % n;
-                    music.playWav(trackFiles[std::size_t(trackIndex)]);
+                    const bool loopSingle =
+                        !settings.musicAutoNext && settings.musicLoop;
+                    music.playWav(trackFiles[std::size_t(trackIndex)], loopSingle);
                 }
                 continue;
             }

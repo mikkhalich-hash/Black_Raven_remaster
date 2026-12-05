@@ -134,22 +134,14 @@
    },
    {
     "kind": "info",
-    "name": "Пища",
-    "icon": 78,
-    "key": "food"
-   },
-   {
-    "kind": "info",
     "name": "Люди",
     "icon": 76,
     "key": "people"
    },
-   {
-    "kind": "info",
-    "name": "Люди",
-    "icon": 78,
-    "key": "people"
-   }
+   null,
+   null,
+   null,
+   null
   ],
   "main": [
    {
@@ -331,22 +323,14 @@
    },
    {
     "kind": "info",
-    "name": "Пища",
-    "icon": 78,
-    "key": "food"
-   },
-   {
-    "kind": "info",
     "name": "Люди",
     "icon": 76,
     "key": "people"
    },
-   {
-    "kind": "info",
-    "name": "Люди",
-    "icon": 78,
-    "key": "people"
-   }
+   null,
+   null,
+   null,
+   null
   ]
  }
 }

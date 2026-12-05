@@ -27,6 +27,7 @@
 #include "ui/debug_menu.h"
 #include "core/unit_menu.h"
 #include "ui/hud.h"
+#include "ui/ui_config.h"
 
 namespace br {
 
@@ -2534,6 +2535,169 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         const UnitState* dAfter = sim.findUnit(dummy.id);
         check("бой: каденция воина без холостых тиков (4 удара за 28 тиков)",
               dAfter && dAfter->hp < 500 && (500 - dAfter->hp) >= 9);
+    }
+
+    // 40. Регрессия: чтение секции panel.queue_badge из ui.json.
+    {
+        const std::string path = "core_test_ui_badge.json";
+        std::FILE* f = openFileUtf8(path, "wb");
+        if (f) {
+            const std::string text =
+                "{\"panel\":{\"queue_badge\":{\"scale\":3,\"offset_x\":7,"
+                "\"offset_y\":9,\"align\":\"top_right\"}}}";
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+        }
+        UiConfig cfg;
+        const bool defaultOk =
+            cfg.panel.queueBadge.scale == 2 &&
+            cfg.panel.queueBadge.offsetX == 5 &&
+            cfg.panel.queueBadge.offsetY == 5 &&
+            cfg.panel.queueBadge.align == "bottom_left";
+        const std::string err = loadUi(path, cfg);
+        const bool loadedOk =
+            err.empty() &&
+            cfg.panel.queueBadge.scale == 3 &&
+            cfg.panel.queueBadge.offsetX == 7 &&
+            cfg.panel.queueBadge.offsetY == 9 &&
+            cfg.panel.queueBadge.align == "top_right";
+        check("ui_config: параметры panel.queue_badge читаются из JSON",
+              defaultOk && loadedOk);
+        std::filesystem::remove(std::filesystem::u8path(path));
+    }
+
+    // 41. Кликабельные плашки Избы и две строки «Пища / Люди».
+    {
+        int hutType = -1;
+        for (const BuildingInfo& bi : content.rules.buildings)
+            if (bi.key == "hut") hutType = bi.id;
+        const int side = content.mission.human;
+        SimState sim = initSim(content, simSeed);
+        int hutId = -1;
+        for (const BuildingState& b : sim.buildings) {
+            const BuildingInfo* bi = content.rules.building(b.type);
+            if (b.alive && b.owner == side && bi && bi->key == "hut") {
+                hutId = b.id;
+                break;
+            }
+        }
+        if (hutId < 0 && hutType >= 0) {
+            BuildingState hut;
+            hut.id = sim.nextBuildingId++;
+            hut.type = hutType;
+            hut.owner = side;
+            hut.alive = true;
+            hut.hp = 100;
+            hut.buildProgress = 0;
+            sim.buildings.push_back(hut);
+            hutId = hut.id;
+        }
+        if (hutId >= 0) {
+            const std::vector<CmdButton> cmds =
+                buildCommands(sim, content, {}, hutId, side);
+            std::string foodStr;
+            std::string peopleStr;
+            int otherNonEmpty = 0;
+            for (const CmdButton& cb : cmds) {
+                if (cb.kind == CmdKind::Info) {
+                    if (cb.infoKind == 0 && foodStr.empty()) foodStr = cb.name;
+                    if (cb.infoKind == 1 && peopleStr.empty()) peopleStr = cb.name;
+                } else if (cb.kind != CmdKind::None) {
+                    ++otherNonEmpty;
+                }
+            }
+
+            int houses = 0;
+            for (const BuildingState& b : sim.buildings) {
+                if (!b.alive || b.owner != side || b.buildProgress > 0)
+                    continue;
+                const BuildingInfo* bi = content.rules.building(b.type);
+                if (bi && (bi->key == "hut" || bi->key == "shack")) ++houses;
+            }
+            int expectedPeople = 0;
+            for (const UnitState& u : sim.units)
+                if (u.alive && u.owner == side && u.type < 18) ++expectedPeople;
+            for (const BuildingState& b : sim.buildings) {
+                if (!b.alive || b.owner != side) continue;
+                if (b.produceType >= 0 && b.produceType < 18) ++expectedPeople;
+                for (int qt : b.queue)
+                    if (qt < 18) ++expectedPeople;
+            }
+            auto fmt2 = [](int v) {
+                return (v < 10 && v >= 0 ? "0" : "") + std::to_string(v);
+            };
+            check("панель избы: две строки «Пища / Люди», без лишних кнопок",
+                  foodStr == "Пища: " + fmt2(4 * houses + 1) &&
+                      peopleStr == "Люди: " + fmt2(expectedPeople) &&
+                      otherNonEmpty == 0);
+
+            // Проверяем, что drawCommands возвращает 6 прямоугольников клика
+            // (иначе клик по плашке «Люди» проваливался бы мимо панели).
+            FontAtlas dummyFont;
+            UnitAtlas dummyUnits;
+            TileAtlas dummyTiles;
+            const std::vector<SDL_FRect> rects = drawCommands(
+                nullptr, dummyFont, dummyUnits, dummyTiles, cmds,
+                gUi.panel.buildingButtons, 1000.0f, 3.75f);
+            check("панель избы: drawCommands возвращает 6 прямоугольников клика",
+                  rects.size() == 6);
+        }
+    }
+
+    // 42. Выход рабочего из рудника со стороны входа (а не всегда сверху слева).
+    {
+        Content mContent = content;
+        mContent.map.width = 20;
+        mContent.map.height = 20;
+        mContent.map.tiles.assign(20 * 20, 1);
+
+        int mineType = -1;
+        for (const BuildingInfo& bi : mContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+
+        if (mineType >= 0) {
+            placeBuildingTiles(mContent.map, 78, 3, 8, 8);
+            SimState sim = initSim(mContent, simSeed);
+            sim.units.clear();
+            sim.buildings.clear();
+
+            BuildingState mineBld;
+            mineBld.id = sim.nextBuildingId++;
+            mineBld.type = mineType;
+            mineBld.owner = 2;
+            mineBld.cx = 8;
+            mineBld.cy = 8;
+            mineBld.size = 3;
+            mineBld.hp = 1000;
+            mineBld.stock = 50;
+            mineBld.alive = true;
+            sim.buildings.push_back(mineBld);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    sim.grid.blocked[std::size_t(8 + dy) * 20 +
+                                     std::size_t(8 + dx)] = 1;
+
+            // Рабочий заходит снизу справа (10, 10) и должен выйти там же.
+            UnitState w;
+            w.id = sim.nextUnitId++;
+            w.type = 0;
+            w.owner = 0;
+            w.x = 10 * kCellUnits + kCellUnits / 2;
+            w.y = 10 * kCellUnits + kCellUnits / 2;
+            w.hp = 50;
+            w.alive = true;
+            const int wId = w.id;
+            sim.units.push_back(w);
+
+            orderHarvestAt(sim, mContent, wId, 8, 8, true);
+            for (int t = 0; t < mContent.resources.mineTicks + 5; ++t)
+                stepSim(sim, mContent);
+            const UnitState* wAfter = sim.findUnit(wId);
+            check("рудник: рабочий вышел в точке входа (10,10)",
+                  wAfter && !wAfter->inside &&
+                      wAfter->x / kCellUnits == 10 &&
+                      wAfter->y / kCellUnits == 10);
+        }
     }
 
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");

@@ -57,6 +57,14 @@ struct UiButtonGrid {
     int size = 21;
 };
 
+// Параметры бейджа счётчика очереди на кнопке найма.
+struct UiQueueBadge {
+    int scale = 2;                     // масштаб шрифта (1 = 8x8, 2 = 16x16)
+    int offsetX = 5;                   // отступ по горизонтали от угла кнопки, px
+    int offsetY = 5;                   // отступ по вертикали от угла кнопки, px
+    std::string align = "bottom_left"; // bottom_left, bottom_right, top_left, top_right
+};
+
 // Геометрия правой панели (координаты внутри panel.png 62x192).
 struct UiPanel {
     std::string sprite = "assets/sprites/ui/panel.png";
@@ -67,6 +75,7 @@ struct UiPanel {
     int buttonColumns = 10;    // столбцов в листе кнопок
     UiButtonGrid unitButtons;      // меню юнита (крестьянин и т.п.)
     UiButtonGrid buildingButtons;  // меню здания (найм, исследования)
+    UiQueueBadge queueBadge;       // счётчик очереди на кнопке найма
     UiRect portrait{6, 62, 37, 46};
     UiRect healthBar{35, 41, 4, 18};
     UiRect manaBar{40, 41, 4, 18};

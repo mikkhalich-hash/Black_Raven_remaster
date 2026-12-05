@@ -430,7 +430,29 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             return;
         }
         if (b.kind == CmdKind::Info) {
+            int houses = 0;
+            for (const br::BuildingState& bs : sim.buildings) {
+                if (!bs.alive || bs.owner != side || bs.buildProgress > 0)
+                    continue;
+                const br::BuildingInfo* bi = content.rules.building(bs.type);
+                if (bi && (bi->key == "hut" || bi->key == "shack")) ++houses;
+            }
+            const int foodCap = 4 * houses + 1;
+            int people = 0;
+            for (const br::UnitState& u : sim.units)
+                if (u.alive && u.owner == side && u.type < 18) ++people;
+            for (const br::BuildingState& bs : sim.buildings) {
+                if (!bs.alive || bs.owner != side) continue;
+                if (bs.produceType >= 0 && bs.produceType < 18) ++people;
+                for (int qt : bs.queue)
+                    if (qt < 18) ++people;
+            }
+            auto fmt2 = [](int v) {
+                return (v < 10 && v >= 0 ? "0" : "") + std::to_string(v);
+            };
             b.infoKind = (a.key == "people") ? 1 : 0;
+            b.name = (b.infoKind == 1) ? ("Люди: " + fmt2(people))
+                                       : ("Пища: " + fmt2(foodCap));
             out.push_back(b);
             return;
         }
@@ -699,6 +721,69 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
     const bool mouseOverWindow = SDL_GetMouseFocus() != nullptr;
     int hoveredIndex = -1;
 
+    // Информационное меню (Изба / Амбар): две широкие строки «Пища: XX» и
+    // «Люди: YY» поверх верхних двух рядов без квадратных рамок кнопок.
+    bool isInfoMenu = false;
+    std::string foodLine;
+    std::string peopleLine;
+    for (const CmdButton& b : buttons) {
+        if (b.kind != CmdKind::Info) continue;
+        isInfoMenu = true;
+        if (b.infoKind == 1 && peopleLine.empty()) peopleLine = b.name;
+        else if (b.infoKind == 0 && foodLine.empty()) foodLine = b.name;
+    }
+    if (isInfoMenu) {
+        const float boxX = px0 + float(cellX[0] + 1) * s;
+        const float boxW =
+            float(cellX[1] - cellX[0]) * s + cellSize * s;
+        const float boxH = cellSize * s;
+
+        auto drawInfoRow = [&](int rowIdx, const std::string& line) {
+            if (line.empty()) return;
+            const float boxY = float(cellY[rowIdx]) * s;
+            const SDL_FRect box{boxX, boxY, boxW, boxH};
+
+            // Заливаем цветом пергамента panel.png и обводим тёмной рамкой,
+            // чтобы центральная перегородка слотов не разрезала текст.
+            SDL_SetRenderDrawColor(ren, 255, 255, 165, 255);
+            SDL_RenderFillRect(ren, &box);
+
+            // Толщина рамки в масштабе панели (~1.5 пикселя спрайта panel.png).
+            const int borderPx = std::max(3, int(s * 1.5f + 0.5f));
+            SDL_SetRenderDrawColor(ren, 20, 18, 12, 255);
+            for (int t = 0; t < borderPx; ++t) {
+                const float d = float(t);
+                const SDL_FRect frame{box.x + d, box.y + d,
+                                      box.w - d * 2.0f, box.h - d * 2.0f};
+                SDL_RenderRect(ren, &frame);
+            }
+
+            int textScale = 2;
+            if (float(font.textWidth(line, textScale)) > boxW - 12.0f)
+                textScale = 1;
+            const float tw = float(font.textWidth(line, textScale));
+            const float th = float(br::FontAtlas::textHeight(textScale));
+            const float tx = boxX + (boxW - tw) * 0.5f;
+            const float ty = boxY + (boxH - th) * 0.5f;
+
+            font.draw(ren, tx, ty, textScale, line,
+                      SDL_Color{15, 15, 15, 255});
+        };
+
+        drawInfoRow(0, foodLine);
+        drawInfoRow(1, peopleLine);
+        // Заполняем прямоугольники слотов, чтобы клик по плашкам
+        // «Пища» / «Люди» перехватывался панелью и не закрывал меню избы.
+        for (std::size_t i = 0; i < buttons.size() && i < 6; ++i) {
+            const int col = int(i) % 2;
+            const int row = int(i) / 2;
+            rects.push_back(SDL_FRect{px0 + float(cellX[col]) * s,
+                                      float(cellY[row]) * s,
+                                      cellSize * s, cellSize * s});
+        }
+        return rects;
+    }
+
     for (std::size_t i = 0; i < buttons.size() && i < 6; ++i) {
         const int col = int(i) % 2;
         const int row = int(i) / 2;
@@ -822,14 +907,30 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
         // кнопки (только если заказов больше нуля).
         if (buttons[i].queued > 0) {
             const std::string count = std::to_string(buttons[i].queued);
-            const int tw = font.textWidth(count, 1);
-            const SDL_FRect badge{r.x + 1.0f, r.y + r.h - 11.0f,
-                                  float(tw + 4), 10.0f};
+            const UiQueueBadge& qb = gUi.panel.queueBadge;
+            const int textScale = SDL_max(1, qb.scale);
+            const int tw = font.textWidth(count, textScale);
+            const int th = br::FontAtlas::textHeight(textScale);
+            const float ox = float(qb.offsetX);
+            const float oy = float(qb.offsetY);
+
+            const bool right = qb.align.find("right") != std::string::npos;
+            const bool top = qb.align.find("top") != std::string::npos;
+
+            const float bx = right
+                                 ? (r.x + r.w - float(tw) - ox)
+                                 : (r.x + ox);
+            const float by = top
+                                 ? (r.y + oy)
+                                 : (r.y + r.h - float(th) - oy);
+
+            const SDL_FRect badge{bx - 2.0f, by - 2.0f,
+                                  float(tw + 4), float(th + 4)};
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 215);
             SDL_RenderFillRect(ren, &badge);
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-            font.draw(ren, r.x + 3.0f, r.y + r.h - 10.0f, 1, count,
+            font.draw(ren, bx, by, textScale, count,
                       SDL_Color{255, 240, 120, 255});
         }
 
@@ -1173,31 +1274,88 @@ void drawSelectionBox(SDL_Renderer* ren) {
 
 void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::vector<std::string>& lines,
-                  const std::string& title) {
-    // Затемнение всего экрана и панель по центру.
+                  const std::string& title,
+                  const std::string& levelLabel, int difficult,
+                  int elapsedSeconds) {
+    auto fmtTime = [](int sec) {
+        if (sec < 0) sec = 0;
+        const int m = sec / 60;
+        const int s = sec % 60;
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "%03d:%02d", m, s);
+        return std::string(buf);
+    };
+
+    const int textScale = 2;   // 16x16 px: компактно и читаемо в 1280x720
+    const float lineStep = float(br::FontAtlas::textHeight(textScale)) + 8.0f;
+
+    const std::string lvlVal = levelLabel.empty() ? title : levelLabel;
+    const std::vector<std::string> metaLines = {
+        "Уровень   : " + lvlVal,
+        std::string("Сложность : ") + (difficult ? "HARD" : "NORM"),
+        "Время     : " + fmtTime(elapsedSeconds),
+    };
+
+    int maxW = font.textWidth("Задание:", textScale);
+    for (const std::string& m : metaLines)
+        maxW = std::max(maxW, font.textWidth(m, textScale));
+    for (const std::string& l : lines)
+        maxW = std::max(maxW, font.textWidth(l, textScale));
+
+    const float panelScale = float(kHeight) / float(gUi.panel.spriteHeight);
+    const float viewW =
+        float(kWidth) - float(gUi.panel.spriteWidth) * panelScale;
+
+    const float padX = 28.0f;
+    const float padY = 20.0f;
+    const float pw = std::max(460.0f, float(maxW) + padX * 2.0f);
+    const float ph = padY * 2.0f +
+                     float(metaLines.size()) * lineStep +
+                     14.0f + lineStep +
+                     float(lines.size()) * lineStep + 26.0f;
+    const float px = std::max(16.0f, (viewW - pw) * 0.5f);
+    const float py = (float(kHeight) - ph) * 0.5f;
+
+    // Лёгкое затемнение игровой области (правая панель остаётся видимой).
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 200);
-    const SDL_FRect full{0.0f, 0.0f, float(kWidth), float(kHeight)};
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 165);
+    const SDL_FRect full{0.0f, 0.0f, viewW, float(kHeight)};
     SDL_RenderFillRect(ren, &full);
 
-    const float pw = float(kWidth) * 0.6f;
-    const float ph = 60.0f + float(lines.size()) * 14.0f;
-    const SDL_FRect panel{float(kWidth) * 0.2f,
-                          (float(kHeight) - ph) / 2.0f, pw, ph};
-    SDL_SetRenderDrawColor(ren, 30, 30, 40, 240);
+    const SDL_FRect panel{px, py, pw, ph};
+    SDL_SetRenderDrawColor(ren, 12, 14, 20, 242);
     SDL_RenderFillRect(ren, &panel);
+
     SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
     SDL_RenderRect(ren, &panel);
+    const SDL_FRect inner{px + 3.0f, py + 3.0f, pw - 6.0f, ph - 6.0f};
+    SDL_RenderRect(ren, &inner);
 
-    font.draw(ren, panel.x + 12.0f, panel.y + 10.0f, 1, title,
-              SDL_Color{255, 230, 60, 255});
-    float y = panel.y + 30.0f;
-    for (const std::string& l : lines) {
-        font.draw(ren, panel.x + 12.0f, y, 1, l, SDL_Color{230, 230, 230, 255});
-        y += 14.0f;
+    float y = py + padY;
+    for (const std::string& m : metaLines) {
+        font.draw(ren, px + padX, y, textScale, m,
+                  SDL_Color{235, 235, 235, 255});
+        y += lineStep;
     }
-    font.draw(ren, panel.x + 12.0f, panel.y + ph - 18.0f, 1,
-              "любая клавиша — начать", SDL_Color{150, 150, 150, 255});
+
+    y += 10.0f;
+    const std::string hdr = "Задание:";
+    const int hdrW = font.textWidth(hdr, textScale);
+    font.draw(ren, px + (pw - float(hdrW)) * 0.5f, y, textScale, hdr,
+              SDL_Color{255, 230, 60, 255});
+    y += lineStep + 4.0f;
+
+    for (const std::string& l : lines) {
+        const int lw = font.textWidth(l, textScale);
+        font.draw(ren, px + (pw - float(lw)) * 0.5f, y, textScale, l,
+                  SDL_Color{255, 255, 255, 255});
+        y += lineStep;
+    }
+
+    const std::string footer = "нажмите любую клавишу";
+    const int fw = font.textWidth(footer, 1);
+    font.draw(ren, px + (pw - float(fw)) * 0.5f, py + ph - 18.0f, 1, footer,
+              SDL_Color{150, 150, 150, 255});
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
@@ -1220,25 +1378,96 @@ std::string modName(SDL_Keymod mod) {
     return "";
 }
 
-// Рисует набор бейджей клавиш (каждая клавиша в отдельной рамке с заливкой)
-// и возвращает общую ширину в пикселях.
+// Рисует пиксельную иконку мыши с подсветкой кнопки (0 — ЛКМ, 1 — ПКМ, 2 — СКМ, 3 — колесо).
+void drawMouseIcon(SDL_Renderer* ren, float x, float y, int part) {
+    // Корпус мыши 11x15 px
+    const SDL_FRect body{x, y, 11.0f, 15.0f};
+    SDL_SetRenderDrawColor(ren, 55, 60, 82, 255);
+    SDL_RenderFillRect(ren, &body);
+
+    // Левая кнопка
+    const SDL_FRect lmb{x + 1.0f, y + 1.0f, 4.0f, 5.0f};
+    if (part == 0) SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+    else SDL_SetRenderDrawColor(ren, 85, 92, 120, 255);
+    SDL_RenderFillRect(ren, &lmb);
+
+    // Правая кнопка
+    const SDL_FRect rmb{x + 6.0f, y + 1.0f, 4.0f, 5.0f};
+    if (part == 1) SDL_SetRenderDrawColor(ren, 255, 130, 70, 255);
+    else SDL_SetRenderDrawColor(ren, 85, 92, 120, 255);
+    SDL_RenderFillRect(ren, &rmb);
+
+    // Колёсико посередине
+    const SDL_FRect wheel{x + 4.5f, y + 2.0f, 2.0f, 4.0f};
+    if (part == 2 || part == 3) SDL_SetRenderDrawColor(ren, 110, 225, 255, 255);
+    else SDL_SetRenderDrawColor(ren, 30, 34, 48, 255);
+    SDL_RenderFillRect(ren, &wheel);
+
+    // Разделитель и внешний контур
+    SDL_SetRenderDrawColor(ren, 220, 185, 50, 255);
+    SDL_RenderRect(ren, &body);
+    SDL_RenderLine(ren, x + 1.0f, y + 6.5f, x + 9.0f, y + 6.5f);
+}
+
+// Возвращает ширину одного бейджа клавиши или кнопки мыши.
+float keyBadgeWidth(br::FontAtlas& font, const std::string& k) {
+    if (k.empty()) return 0.0f;
+    const bool isMouse = (k == "ЛКМ" || k == "ПКМ" || k == "СКМ" || k == "Колесо");
+    const float iconW = isMouse ? 14.0f : 0.0f;
+    const float padX = 6.0f;
+    return float(font.textWidth(k, 1)) + padX * 2.0f + iconW;
+}
+
+// Рисует набор объёмных кейкапов и иконок мыши и возвращает общую ширину.
 float drawKeyBadges(SDL_Renderer* ren, br::FontAtlas& font, float x, float y,
                     const std::vector<std::string>& keys) {
-    const float padX = 5.0f;
-    const float badgeH = 14.0f;
-    const float gap = 4.0f;
+    const float padX = 6.0f;
+    const float badgeH = 16.0f;
+    const float gap = 5.0f;
     float curX = x;
     for (std::size_t i = 0; i < keys.size(); ++i) {
         const std::string& k = keys[i];
         if (k.empty()) continue;
-        const int tw = font.textWidth(k, 1);
-        const float bw = float(tw) + padX * 2.0f;
-        const SDL_FRect box{curX, y - 3.0f, bw, badgeH};
-        SDL_SetRenderDrawColor(ren, 40, 44, 62, 255);
-        SDL_RenderFillRect(ren, &box);
-        SDL_SetRenderDrawColor(ren, 220, 185, 50, 255);
-        SDL_RenderRect(ren, &box);
-        font.draw(ren, curX + padX, y, 1, k, SDL_Color{255, 235, 130, 255});
+
+        int mousePart = -1;
+        if (k == "ЛКМ") mousePart = 0;
+        else if (k == "ПКМ") mousePart = 1;
+        else if (k == "СКМ") mousePart = 2;
+        else if (k == "Колесо") mousePart = 3;
+
+        const float bw = keyBadgeWidth(font, k);
+        const float topY = y - 4.0f;
+
+        // 1. Нижняя объёмная грань клавиши (3D-цоколь кейкапа)
+        const SDL_FRect base{curX, topY + 2.0f, bw, badgeH};
+        SDL_SetRenderDrawColor(ren, 22, 24, 34, 255);
+        SDL_RenderFillRect(ren, &base);
+        SDL_SetRenderDrawColor(ren, 150, 120, 35, 255);
+        SDL_RenderRect(ren, &base);
+
+        // 2. Верхняя крышка клавиши
+        const SDL_FRect cap{curX, topY, bw, badgeH - 1.0f};
+        SDL_SetRenderDrawColor(ren, 48, 53, 74, 255);
+        SDL_RenderFillRect(ren, &cap);
+
+        // 3. Светлый блик по верхнему и левому краю крышки
+        SDL_SetRenderDrawColor(ren, 92, 102, 138, 255);
+        SDL_RenderLine(ren, cap.x + 1.0f, cap.y + 1.0f,
+                       cap.x + cap.w - 2.0f, cap.y + 1.0f);
+        SDL_RenderLine(ren, cap.x + 1.0f, cap.y + 1.0f,
+                       cap.x + 1.0f, cap.y + cap.h - 2.0f);
+
+        // 4. Золотистая рамка крышки
+        SDL_SetRenderDrawColor(ren, 235, 195, 65, 255);
+        SDL_RenderRect(ren, &cap);
+
+        // 5. Иконка мыши (если это кнопка мыши) + подпись клавиши
+        float textX = curX + padX;
+        if (mousePart >= 0) {
+            drawMouseIcon(ren, curX + padX - 1.0f, topY, mousePart);
+            textX += 14.0f;
+        }
+        font.draw(ren, textX, y, 1, k, SDL_Color{255, 240, 145, 255});
         curX += bw + gap;
     }
     return curX - x;
@@ -1290,8 +1519,10 @@ void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,
         {{primaryKeyName(keys.saveGame, "F5"),
           primaryKeyName(keys.loadGame, "F6")}, "Сохранение / загрузка"},
         {{primaryKeyName(keys.quit, "Esc"),
+          primaryKeyName(keys.briefing, "F2"),
           primaryKeyName(keys.debugMenu, "`"),
-          primaryKeyName(keys.help, "F1")}, "Пауза / отладка / справка"},
+          primaryKeyName(keys.help, "F1")},
+         "Пауза / задание / отладка / справка"},
     };
 
     auto calcColWidth = [&](const std::vector<Row>& rows, float& outBadgeColW) {
@@ -1300,7 +1531,7 @@ void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,
         for (const Row& r : rows) {
             float bw = 0.0f;
             for (const std::string& b : r.badges)
-                if (!b.empty()) bw += float(font.textWidth(b, 1)) + 14.0f;
+                if (!b.empty()) bw += keyBadgeWidth(font, b) + 5.0f;
             if (bw > outBadgeColW) outBadgeColW = bw;
         }
         outBadgeColW += 6.0f;

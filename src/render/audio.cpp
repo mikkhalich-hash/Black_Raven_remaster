@@ -71,7 +71,15 @@ void MusicPlayer::callback(void* userdata, SDL_AudioStream* stream, int addition
             std::memcpy(out.data() + written, self->pcm_.data() + self->pos_, chunk);
             written += chunk;
             self->pos_ += chunk;
-            if (self->pos_ >= size) self->pos_ = 0;   // по кругу
+            if (self->pos_ >= size) {
+                if (self->loop_) {
+                    self->pos_ = 0;   // по кругу
+                } else {
+                    self->playing_ = false;
+                    self->finished_ = true;
+                    break;
+                }
+            }
         }
 
         // Громкость: 0..100 в коэффициент.
@@ -87,7 +95,7 @@ void MusicPlayer::callback(void* userdata, SDL_AudioStream* stream, int addition
     SDL_PutAudioStreamData(stream, out.data(), int(out.size()));
 }
 
-bool MusicPlayer::playWav(const std::string& path) {
+bool MusicPlayer::playWav(const std::string& path, bool loop) {
     if (!init()) return false;
 
     SDL_AudioSpec spec{};
@@ -127,6 +135,8 @@ bool MusicPlayer::playWav(const std::string& path) {
         pcm_ = std::move(pcm);
         pos_ = 0;
         playing_ = true;
+        loop_ = loop;
+        finished_ = false;
         const std::size_t slash = path.find_last_of("/\\");
         track_ = slash == std::string::npos ? path : path.substr(slash + 1);
     }
@@ -140,6 +150,7 @@ void MusicPlayer::stop() {
     {
         std::lock_guard<std::mutex> guard(lock_);
         playing_ = false;
+        finished_ = false;
         pcm_.clear();
         pos_ = 0;
         track_.clear();
@@ -150,6 +161,18 @@ void MusicPlayer::stop() {
 void MusicPlayer::setVolume(int percent) {
     std::lock_guard<std::mutex> guard(lock_);
     volume_ = std::clamp(percent, 0, 100);
+}
+
+void MusicPlayer::setLoop(bool loop) {
+    std::lock_guard<std::mutex> guard(lock_);
+    loop_ = loop;
+}
+
+bool MusicPlayer::pollFinished() {
+    std::lock_guard<std::mutex> guard(lock_);
+    const bool was = finished_;
+    finished_ = false;
+    return was;
 }
 
 bool MusicPlayer::playing() const {

@@ -3,6 +3,7 @@
 // Подробное описание — в ui/settings.h.
 #include "ui/settings.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "core/file_io.h"
@@ -116,6 +117,12 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         out.musicMode = SDL_clamp(v->asInt(0), 0, 2);
     if (const json::Value* v = root.find("music_track"))
         out.musicTrack = SDL_max(0, v->asInt(0));
+    if (const json::Value* v = root.find("music_auto_next"))
+        out.musicAutoNext = v->asBool(false);
+    if (const json::Value* v = root.find("music_shuffle"))
+        out.musicShuffle = v->asBool(false);
+    if (const json::Value* v = root.find("music_loop"))
+        out.musicLoop = v->asBool(true);
     return {};
 }
 
@@ -129,7 +136,12 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         std::to_string(settings.gameSpeed) + ",\n \"difficult\": " +
         std::to_string(settings.difficult) + ",\n \"music_mode\": " +
         std::to_string(settings.musicMode) + ",\n \"music_track\": " +
-        std::to_string(settings.musicTrack) + "\n}\n";
+        std::to_string(settings.musicTrack) + ",\n \"music_auto_next\": " +
+        (settings.musicAutoNext ? "true" : "false") +
+        ",\n \"music_shuffle\": " +
+        (settings.musicShuffle ? "true" : "false") +
+        ",\n \"music_loop\": " +
+        (settings.musicLoop ? "true" : "false") + "\n}\n";
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
     return true;
@@ -170,6 +182,7 @@ bool saveProgress(const std::string& path, const CampaignProgress& p) {
 void applySettings(const GameSettings& settings, MusicPlayer* music,
                    SoundPlayer* sound) {
     if (music) music->setVolume(settings.musicVolume);
+    if (music) music->setLoop(!settings.musicAutoNext && settings.musicLoop);
     if (sound) sound->setVolume(settings.soundVolume);
 }
 
@@ -250,7 +263,9 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
         } else if ((changedRow == 4 || changedRow == 5) && !tracks.empty()) {
             const int n = int(tracks.size());
             const int idx = ((settings.musicTrack % n) + n) % n;
-            music->playWav(tracks[std::size_t(idx)].path);
+            const bool loopSingle =
+                !settings.musicAutoNext && settings.musicLoop;
+            music->playWav(tracks[std::size_t(idx)].path, loopSingle);
         }
     };
 
@@ -286,6 +301,10 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                         changed = true;
                     } else if (inside(rows[i].row, ev.button.x, ev.button.y)) {
                         sel = int(i);
+                        if (i == 5 && !tracks.empty()) {
+                            if (runTrackSelect(ren, font, settings, music, tracks))
+                                changed = true;
+                        }
                     }
                 }
             } else if (ev.type == SDL_EVENT_KEY_DOWN) {
@@ -293,7 +312,14 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                 if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_BACKSPACE ||
                     sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER ||
                     sc == SDL_SCANCODE_SPACE) {
-                    running = false;
+                    if (sel == 5 && !tracks.empty() &&
+                        sc != SDL_SCANCODE_ESCAPE &&
+                        sc != SDL_SCANCODE_BACKSPACE) {
+                        if (runTrackSelect(ren, font, settings, music, tracks))
+                            changed = true;
+                    } else {
+                        running = false;
+                    }
                 } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
                     sel = (sel + kRowCount - 1) % kRowCount;
                 } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
@@ -311,6 +337,244 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
         }
 
         drawSettings(ren, font, settings, sel, tracks);
+        SDL_RenderPresent(ren);
+        SDL_Delay(16);
+    }
+    return changed;
+}
+
+bool runTrackSelect(SDL_Renderer* ren, br::FontAtlas& font,
+                    GameSettings& settings, MusicPlayer* music,
+                    const std::vector<MusicTrackInfo>& tracks) {
+    if (tracks.empty()) return false;
+
+    const int n = int(tracks.size());
+    int sel = ((settings.musicTrack % n) + n) % n;
+    constexpr int kVisible = 10;
+    constexpr float kListW = 540.0f;
+    constexpr float kItemH = 26.0f;
+    constexpr float kItemGap = 5.0f;
+
+    auto scrollFor = [&](int index) -> int {
+        if (n <= kVisible) return 0;
+        int s = 0;
+        if (index >= kVisible) s = index - kVisible + 1;
+        return SDL_clamp(s, 0, n - kVisible);
+    };
+    int scroll = scrollFor(sel);
+    int focusedCb = -1;   // -1 — фокус на списке треков, 0..2 — на галочке
+    bool changed = false;
+    bool running = true;
+
+    auto syncLoop = [&]() {
+        if (music)
+            music->setLoop(!settings.musicAutoNext && settings.musicLoop);
+    };
+
+    auto toggleCheckbox = [&](int c) {
+        if (c == 0) settings.musicAutoNext = !settings.musicAutoNext;
+        else if (c == 1) settings.musicShuffle = !settings.musicShuffle;
+        else if (c == 2) settings.musicLoop = !settings.musicLoop;
+        syncLoop();
+        changed = true;
+    };
+
+    auto playSelected = [&](int index) {
+        settings.musicTrack = index;
+        settings.musicMode = 1;
+        changed = true;
+        if (music) {
+            music->setVolume(settings.musicVolume);
+            const bool loopSingle =
+                !settings.musicAutoNext && settings.musicLoop;
+            music->playWav(tracks[std::size_t(index)].path, loopSingle);
+        }
+    };
+
+    while (running) {
+        const float x0 = (float(kWidth) - kListW) / 2.0f;
+        const float cbY = float(kHeight) * 0.17f;
+        const float cbH = 26.0f;
+        const float cbGap = 10.0f;
+        const float cbW = (kListW - cbGap * 2.0f) / 3.0f;
+        const SDL_FRect cbRects[3] = {
+            SDL_FRect{x0, cbY, cbW, cbH},
+            SDL_FRect{x0 + cbW + cbGap, cbY, cbW, cbH},
+            SDL_FRect{x0 + (cbW + cbGap) * 2.0f, cbY, cbW, cbH},
+        };
+
+        const float y0 = cbY + cbH + 14.0f;
+        const SDL_FRect backBtn{(float(kWidth) - 160.0f) / 2.0f,
+                                float(kHeight) * 0.84f, 160.0f, 30.0f};
+
+        std::vector<SDL_FRect> itemRects;
+        for (int i = scroll; i < n && int(itemRects.size()) < kVisible; ++i) {
+            const float y = y0 + float(i - scroll) * (kItemH + kItemGap);
+            itemRects.push_back(SDL_FRect{x0, y, kListW, kItemH});
+        }
+
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
+            if (ev.type == SDL_EVENT_QUIT) return changed;
+            if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+                const int maxScroll = std::max(0, n - kVisible);
+                scroll = SDL_clamp(scroll - int(ev.wheel.y), 0, maxScroll);
+            } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                for (int c = 0; c < 3; ++c) {
+                    if (inside(cbRects[c], ev.motion.x, ev.motion.y)) {
+                        focusedCb = c;
+                        break;
+                    }
+                }
+                for (std::size_t i = 0; i < itemRects.size(); ++i) {
+                    if (inside(itemRects[i], ev.motion.x, ev.motion.y)) {
+                        focusedCb = -1;
+                        sel = scroll + int(i);
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                       ev.button.button == SDL_BUTTON_LEFT) {
+                if (inside(backBtn, ev.button.x, ev.button.y)) {
+                    running = false;
+                    continue;
+                }
+                bool hitCb = false;
+                for (int c = 0; c < 3; ++c) {
+                    if (!inside(cbRects[c], ev.button.x, ev.button.y)) continue;
+                    focusedCb = c;
+                    toggleCheckbox(c);
+                    hitCb = true;
+                    break;
+                }
+                if (hitCb) continue;
+                for (std::size_t i = 0; i < itemRects.size(); ++i) {
+                    if (!inside(itemRects[i], ev.button.x, ev.button.y))
+                        continue;
+                    focusedCb = -1;
+                    sel = scroll + int(i);
+                    playSelected(sel);
+                    break;
+                }
+            } else if (ev.type == SDL_EVENT_KEY_DOWN) {
+                const SDL_Scancode sc = ev.key.scancode;
+                if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_BACKSPACE) {
+                    running = false;
+                } else if (sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_A) {
+                    focusedCb = (focusedCb < 0) ? 2 : (focusedCb + 2) % 3;
+                } else if (sc == SDL_SCANCODE_RIGHT || sc == SDL_SCANCODE_D) {
+                    focusedCb = (focusedCb < 0) ? 0 : (focusedCb + 1) % 3;
+                } else if (sc == SDL_SCANCODE_1) {
+                    focusedCb = 0;
+                    toggleCheckbox(0);
+                } else if (sc == SDL_SCANCODE_2) {
+                    focusedCb = 1;
+                    toggleCheckbox(1);
+                } else if (sc == SDL_SCANCODE_3) {
+                    focusedCb = 2;
+                    toggleCheckbox(2);
+                } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
+                    if (focusedCb >= 0) {
+                        focusedCb = -1;
+                        sel = n - 1;
+                        scroll = scrollFor(sel);
+                    } else if (sel == 0) {
+                        focusedCb = 0;
+                    } else {
+                        --sel;
+                        scroll = scrollFor(sel);
+                    }
+                } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
+                    if (focusedCb >= 0) {
+                        focusedCb = -1;
+                    } else {
+                        sel = (sel + 1) % n;
+                        scroll = scrollFor(sel);
+                    }
+                } else if (sc == SDL_SCANCODE_RETURN ||
+                           sc == SDL_SCANCODE_KP_ENTER ||
+                           sc == SDL_SCANCODE_SPACE) {
+                    if (focusedCb >= 0) toggleCheckbox(focusedCb);
+                    else playSelected(sel);
+                }
+            }
+        }
+
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+
+        const std::string title = "ВЫБОР МЕЛОДИИ";
+        const int tw = font.textWidth(title, 2);
+        font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, float(kHeight) * 0.08f,
+                  2, title, SDL_Color{255, 220, 60, 255});
+
+        // Галочки: Автопереход, Случайный трек, Автоповтор.
+        const char* cbLabels[3] = {"Автопереход", "Случайный трек", "Автоповтор"};
+        const bool cbVals[3] = {settings.musicAutoNext, settings.musicShuffle,
+                                settings.musicLoop};
+        for (int c = 0; c < 3; ++c) {
+            const SDL_FRect& r = cbRects[c];
+            const bool cbFocused = (focusedCb == c);
+            SDL_SetRenderDrawColor(ren, cbFocused ? 52 : 28,
+                                   cbFocused ? 50 : 30, cbFocused ? 36 : 38, 255);
+            SDL_RenderFillRect(ren, &r);
+            SDL_SetRenderDrawColor(ren, (cbVals[c] || cbFocused) ? 255 : 110,
+                                   (cbVals[c] || cbFocused) ? 220 : 110,
+                                   cbVals[c] ? 60 : 110, 255);
+            SDL_RenderRect(ren, &r);
+
+            const SDL_FRect box{r.x + 6.0f, r.y + 6.0f, 14.0f, 14.0f};
+            SDL_RenderRect(ren, &box);
+            if (cbVals[c]) {
+                const SDL_FRect fill{box.x + 3.0f, box.y + 3.0f, 8.0f, 8.0f};
+                SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+                SDL_RenderFillRect(ren, &fill);
+            }
+            font.draw(ren, box.x + box.w + 6.0f, r.y + 9.0f, 1, cbLabels[c],
+                      cbVals[c] ? SDL_Color{255, 235, 130, 255}
+                                : SDL_Color{180, 180, 180, 255});
+        }
+
+        const int activeIdx = ((settings.musicTrack % n) + n) % n;
+        for (std::size_t i = 0; i < itemRects.size(); ++i) {
+            const int idx = scroll + int(i);
+            const SDL_FRect& r = itemRects[i];
+            const bool cur = (focusedCb < 0 && idx == sel);
+            const bool isPlaying =
+                (settings.musicMode != 2 && idx == activeIdx);
+            if (cur) {
+                SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+                SDL_RenderFillRect(ren, &r);
+            }
+            const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
+                                    : SDL_Color{230, 230, 230, 255};
+            const std::string label =
+                std::to_string(idx + 1) + ". " +
+                tracks[std::size_t(idx)].title;
+            font.draw(ren, r.x + 12.0f, r.y + 9.0f, 1, label, c);
+            if (isPlaying) {
+                const std::string tag = "играет";
+                const int tagW = font.textWidth(tag, 1);
+                const SDL_Color tc = cur ? SDL_Color{0, 0, 0, 255}
+                                         : SDL_Color{140, 235, 140, 255};
+                font.draw(ren, r.x + r.w - 12.0f - float(tagW), r.y + 9.0f,
+                          1, tag, tc);
+            }
+        }
+
+        SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+        SDL_RenderRect(ren, &backBtn);
+        const std::string doneLbl = "Готово";
+        const int dlw = font.textWidth(doneLbl, 1);
+        font.draw(ren, backBtn.x + (backBtn.w - float(dlw)) / 2.0f,
+                  backBtn.y + 11.0f, 1, doneLbl, SDL_Color{255, 220, 60, 255});
+
+        const std::string hint =
+            "стрелки/1-3: выбор и опции, пробел: включить, Esc: назад";
+        const int hintW = font.textWidth(hint, 1);
+        font.draw(ren, (float(kWidth) - float(hintW)) * 0.5f,
+                  float(kHeight) * 0.91f, 1, hint,
+                  SDL_Color{150, 150, 150, 255});
         SDL_RenderPresent(ren);
         SDL_Delay(16);
     }

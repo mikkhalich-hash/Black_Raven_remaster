@@ -241,6 +241,8 @@ void dropCarryView(UnitState& u) {
 void exitMineToFreeCell(const SimState& state, UnitState& u) {
     const int mx = u.harvestX;
     const int my = u.harvestY;
+    const int anchorX = (u.mineEnterX >= 0) ? u.mineEnterX : mx;
+    const int anchorY = (u.mineEnterY >= 0) ? u.mineEnterY : my;
     const int maxR = std::max(state.grid.width, state.grid.height);
 
     auto cellOccupied = [&](int x, int y) {
@@ -254,7 +256,11 @@ void exitMineToFreeCell(const SimState& state, UnitState& u) {
 
     // Проход 0: свободная клетка без юнитов.
     // Проход 1: любая проходимая клетка (если вход забит войсками).
+    // Из подходящих клеток выбираем ближайшую к точке входа.
     for (int pass = 0; pass < 2; ++pass) {
+        int bestX = -1;
+        int bestY = -1;
+        int bestDist = 1 << 30;
         for (int r = 1; r <= maxR; ++r) {
             for (int dy = -r; dy <= r; ++dy) {
                 for (int dx = -r; dx <= r; ++dx) {
@@ -263,14 +269,27 @@ void exitMineToFreeCell(const SimState& state, UnitState& u) {
                     const int y = my + dy;
                     if (!state.grid.free(x, y)) continue;
                     if (pass == 0 && cellOccupied(x, y)) continue;
-                    u.x = cellCenter(x);
-                    u.y = cellCenter(y);
-                    u.inside = false;
-                    return;
+                    const int dist = std::abs(x - anchorX) + std::abs(y - anchorY);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestX = x;
+                        bestY = y;
+                    }
                 }
             }
+            if (bestX >= 0) break;
+        }
+        if (bestX >= 0) {
+            u.x = cellCenter(bestX);
+            u.y = cellCenter(bestY);
+            u.mineEnterX = -1;
+            u.mineEnterY = -1;
+            u.inside = false;
+            return;
         }
     }
+    u.mineEnterX = -1;
+    u.mineEnterY = -1;
     u.inside = false;
 }
 
@@ -545,6 +564,8 @@ void cancelHarvest(SimState& state, int unitId) {
     u->harvestY = -1;
     u->harvestOriginX = -1;
     u->harvestOriginY = -1;
+    u->mineEnterX = -1;
+    u->mineEnterY = -1;
     if (u->action == UnitAction::Harvest) u->action = UnitAction::Idle;
 }
 
@@ -666,6 +687,8 @@ void updateHarvest(SimState& state, const Content& content,
                 // карты (WLiH: ZZ7 -> ZZ57, клетка обнуляется), а через
                 // 15 тиков выходит уже с мешком (ZZ23).
                 if (u.harvestMine) {
+                    u.mineEnterX = u.x / kCellUnits;
+                    u.mineEnterY = u.y / kCellUnits;
                     u.x = u.harvestX * kCellUnits + kCellUnits / 2;
                     u.y = u.harvestY * kCellUnits + kCellUnits / 2;
                     u.inside = true;

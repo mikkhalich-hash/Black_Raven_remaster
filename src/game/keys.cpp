@@ -120,6 +120,7 @@ KeyConfig defaultKeys() {
     k.researchScreen.keys = {SDL_SCANCODE_TAB};
     k.debugMenu.keys = {SDL_SCANCODE_GRAVE};
     k.help.keys = {SDL_SCANCODE_F1};
+    k.briefing.keys = {SDL_SCANCODE_F2};
     k.saveGame.keys = {SDL_SCANCODE_F5};
     k.loadGame.keys = {SDL_SCANCODE_F6};
     for (int i = 0; i < 9; ++i)
@@ -161,6 +162,7 @@ std::string loadKeys(const std::string& path, KeyConfig& out,
     bindInto(*bindings, "research_screen", k.researchScreen, warnings);
     bindInto(*bindings, "debug_menu", k.debugMenu, warnings);
     bindInto(*bindings, "help", k.help, warnings);
+    bindInto(*bindings, "briefing", k.briefing, warnings);
     bindInto(*bindings, "save_game", k.saveGame, warnings);
     bindInto(*bindings, "load_game", k.loadGame, warnings);
     bindGroupSlots(*bindings, "group_slots", k.groupSlots, warnings);

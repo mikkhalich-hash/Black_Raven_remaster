@@ -1587,6 +1587,9 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.gameSpeed = 200;
     a.musicMode = 2;
     a.musicTrack = 4;
+    a.musicAutoNext = true;
+    a.musicShuffle = true;
+    a.musicLoop = false;
     if (!br::saveSettings("build/settings_test.json", a)) return 1;
     br::GameSettings b;
     const std::string err = br::loadSettings("build/settings_test.json", b);
@@ -1595,7 +1598,8 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         return 1;
     }
     if (b.musicVolume != 30 || b.soundVolume != 70 || b.gameSpeed != 200 ||
-        b.musicMode != 2 || b.musicTrack != 4) {
+        b.musicMode != 2 || b.musicTrack != 4 ||
+        !b.musicAutoNext || !b.musicShuffle || b.musicLoop) {
         std::printf("настройки: файл не совпал\n");
         return 1;
     }
@@ -1635,6 +1639,59 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             SDL_PushEvent(&back);
             br::runSettings(ren, font, g, nullptr, nullptr);
             ok = (g.musicVolume == 60);
+
+            // 3. Экран выбора мелодии: клики по галочкам и 2-му треку.
+            const std::vector<br::MusicTrackInfo> testTracks = {
+                {"Тема 1", "assets/music/01.wav"},
+                {"Тема 2", "assets/music/02.wav"},
+            };
+            g.musicAutoNext = false;
+            g.musicShuffle = false;
+            g.musicLoop = true;
+
+            constexpr float kListW = 540.0f;
+            const float listX = (float(kWidth) - kListW) / 2.0f;
+            const float cbY = float(kHeight) * 0.17f;
+            const float cbW = (kListW - 20.0f) / 3.0f;
+            for (int c = 0; c < 3; ++c) {
+                SDL_Event clickCb{};
+                clickCb.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                clickCb.button.button = SDL_BUTTON_LEFT;
+                clickCb.button.x = listX + float(c) * (cbW + 10.0f) + 8.0f;
+                clickCb.button.y = cbY + 8.0f;
+                SDL_PushEvent(&clickCb);
+            }
+
+            // Нажатие клавиши '2' возвращает musicShuffle обратно в false.
+            SDL_Event keyToggle2{};
+            keyToggle2.type = SDL_EVENT_KEY_DOWN;
+            keyToggle2.key.scancode = SDL_SCANCODE_2;
+            SDL_PushEvent(&keyToggle2);
+
+            const float y0 = cbY + 26.0f + 14.0f;
+            const float secondRowY = y0 + 26.0f + 5.0f;
+            SDL_Event pickTrack{};
+            pickTrack.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            pickTrack.button.button = SDL_BUTTON_LEFT;
+            pickTrack.button.x = listX + 10.0f;
+            pickTrack.button.y = secondRowY + 10.0f;
+            SDL_PushEvent(&pickTrack);
+
+            SDL_Event finishTrack{};
+            finishTrack.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            finishTrack.button.button = SDL_BUTTON_LEFT;
+            finishTrack.button.x = (float(kWidth) - 160.0f) / 2.0f + 10.0f;
+            finishTrack.button.y = float(kHeight) * 0.84f + 10.0f;
+            SDL_PushEvent(&finishTrack);
+
+            const bool trackChanged =
+                br::runTrackSelect(ren, font, g, nullptr, testTracks);
+            if (!trackChanged || g.musicTrack != 1 || g.musicMode != 1 ||
+                !g.musicAutoNext || g.musicShuffle || g.musicLoop) {
+                std::printf(
+                    "настройки: runTrackSelect не применил трек или галочки\n");
+                ok = false;
+            }
         }
     }
     SDL_DestroyRenderer(ren);

@@ -146,6 +146,38 @@ void GameSession::update() {
         usingCrosshair_ = wantCrosshair;
     }
 
+    // Автопереход к следующему треку по завершении текущей мелодии.
+    if (settings_.musicAutoNext && settings_.musicMode != 2 &&
+        !trackFiles_.empty() && music_.pollFinished()) {
+        const int n = int(trackFiles_.size());
+        const int cur = (trackIndex_ >= 0) ? (trackIndex_ % n) : 0;
+        const bool atPlaylistEnd = (!settings_.musicShuffle && cur + 1 >= n);
+        if (atPlaylistEnd && !settings_.musicLoop) {
+            music_.stop();
+        } else {
+            int next = (cur + 1) % n;
+            if (settings_.musicShuffle && n > 1) {
+                int r = int(SDL_GetPerformanceCounter() % std::uint64_t(n - 1));
+                next = (r >= cur) ? (r + 1) : r;
+            }
+            trackIndex_ = next;
+            if (settings_.musicMode == 1) {
+                settings_.musicTrack = next;
+                br::saveSettings("settings.json", settings_);
+            }
+            if (music_.playWav(trackFiles_[std::size_t(next)], false)) {
+                const std::string title =
+                    (next >= 0 && std::size_t(next) < trackCatalog_.size())
+                        ? trackCatalog_[std::size_t(next)].title
+                        : music_.currentTrack();
+                musicBannerText_ =
+                    "Музыка: " + std::to_string(next + 1) + ". " + title;
+                musicBannerUntilMs_ = SDL_GetTicks() + 2500;
+                std::printf("музыка (автопереход): %s\n", title.c_str());
+            }
+        }
+    }
+
     if (pauseMenu_.visible() || endMenu_.visible())
         return;   // на паузе и в конце миссии игра замирает
 
@@ -514,13 +546,37 @@ void GameSession::render() {
                       SDL_Color{150, 220, 255, 255});
     }
 
+    if (!musicBannerText_.empty() && hudFontOk_) {
+        if (SDL_GetTicks() < musicBannerUntilMs_) {
+            const float bw =
+                float(hudFont_.textWidth(musicBannerText_, 1)) + 14.0f;
+            const SDL_FRect box{4.0f, 76.0f, bw, 20.0f};
+            SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren_, 0, 0, 0, 170);
+            SDL_RenderFillRect(ren_, &box);
+            SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_NONE);
+            hudFont_.draw(ren_, 10.0f, 82.0f, 1, musicBannerText_,
+                          SDL_Color{255, 235, 130, 255});
+        } else {
+            musicBannerText_.clear();
+        }
+    }
+
     if (helpVisible_ && hudFontOk_)
         drawHelpOverlay(ren_, hudFont_, keyCfg_);
     if (pauseMenu_.visible())
         pauseMenu_.draw(ren_, hudFont_, content_.mission.name);
     if (endMenu_.visible())
         endMenu_.draw(ren_, hudFont_, content_.mission.name);
-    if (briefingVisible_)
+    if (briefingVisible_) {
+        std::string lvlLabel = content_.mission.name;
+        if (content_.levelFile.fromJson && content_.levelFile.number > 0) {
+            const std::string sideName =
+                (content_.levelFile.campaign == "kung") ? "Кунги" : "Люди";
+            lvlLabel = sideName + "-" + std::to_string(content_.levelFile.number);
+        }
         drawBriefing(ren_, hudFont_, content_.mission.briefingLines,
-                     content_.mission.name);
+                     content_.mission.name, lvlLabel, sim_.aiDifficult,
+                     sim_.tick / 50);
+    }
 }

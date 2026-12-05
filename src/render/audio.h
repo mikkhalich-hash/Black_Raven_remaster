@@ -52,16 +52,22 @@ public:
     //   2. Буфер переводится в формат потока (S16, стерео, 44100).
     //   3. Позиция сбрасывается, воспроизведение включается.
     //
-    // Вход: path — путь к .wav.
+    // Вход: path — путь к .wav; loop — зацикливать ли трек.
     // Выход: true при успехе; false — файл не прочитан или устройство не
     //   открылось.
-    bool playWav(const std::string& path);
+    bool playWav(const std::string& path, bool loop = true);
 
     // Останавливает воспроизведение и освобождает буфер.
     void stop();
 
     // Громкость 0..100.
     void setVolume(int percent);
+
+    // Зацикливать ли текущий трек.
+    void setLoop(bool loop);
+
+    // Возвращает true один раз, когда незацикленный трек доиграл до конца.
+    bool pollFinished();
 
     // Идёт ли воспроизведение.
     bool playing() const;
@@ -90,6 +96,8 @@ private:
     std::vector<std::uint8_t> pcm_;   // буфер в формате потока
     std::size_t pos_ = 0;             // текущая позиция чтения
     bool playing_ = false;
+    bool loop_ = true;
+    bool finished_ = false;
     int volume_ = 70;
     std::uint64_t pushed_ = 0;   // отдано байт в устройство
     std::string track_;

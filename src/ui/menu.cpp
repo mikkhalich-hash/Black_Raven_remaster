@@ -16,8 +16,9 @@ constexpr float kRowH = 26.0f;
 constexpr float kRowGap = 6.0f;
 
 // Пункты меню паузы (порядок = индекс выбора).
-const char* const kPauseLabels[4] = {"Продолжить", "Настройки",
-                                     "В главное меню", "Выход из игры"};
+const char* const kPauseLabels[6] = {"Продолжить", "Задание", "Музыка",
+                                     "Настройки", "В главное меню",
+                                     "Выход из игры"};
 
 // Попадает ли точка в прямоугольник.
 bool inside(const SDL_FRect& r, float x, float y) {
@@ -158,8 +159,8 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 
 PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
     if (!visible_) return PauseResult::None;
-    const int n = 4;
-    // В меню паузы 4 пункта; раскладка по умолчанию должна совпадать.
+    const int n = 6;
+    // В меню паузы 6 пунктов; раскладка по умолчанию должна совпадать.
     const std::vector<SDL_FRect> rs = rects_.empty() ? menuRects(n) : rects_;
 
     if (ev.type == SDL_EVENT_KEY_DOWN) {
@@ -173,8 +174,10 @@ PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
         else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER ||
                  sc == SDL_SCANCODE_SPACE) {
             return sel_ == 0 ? PauseResult::Resume
-                   : sel_ == 1 ? PauseResult::Settings
-                   : sel_ == 2 ? PauseResult::MainMenu
+                   : sel_ == 1 ? PauseResult::Briefing
+                   : sel_ == 2 ? PauseResult::Music
+                   : sel_ == 3 ? PauseResult::Settings
+                   : sel_ == 4 ? PauseResult::MainMenu
                                : PauseResult::Quit;
         }
     } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
@@ -186,8 +189,10 @@ PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
             if (!inside(rs[i], ev.button.x, ev.button.y)) continue;
             sel_ = int(i);
             return sel_ == 0 ? PauseResult::Resume
-                   : sel_ == 1 ? PauseResult::Settings
-                   : sel_ == 2 ? PauseResult::MainMenu
+                   : sel_ == 1 ? PauseResult::Briefing
+                   : sel_ == 2 ? PauseResult::Music
+                   : sel_ == 3 ? PauseResult::Settings
+                   : sel_ == 4 ? PauseResult::MainMenu
                                : PauseResult::Quit;
         }
     }
