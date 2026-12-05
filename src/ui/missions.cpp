@@ -126,16 +126,10 @@ void drawMissionSelect(SDL_Renderer* ren, br::FontAtlas& font,
                                 : SDL_Color{230, 230, 230, 255};
         const std::string id = sanitize(list[idx].id);
         const int iw = font.textWidth(id, 1);
-        std::string name = sanitize(list[idx].name);
         const float maxNameW =
             (row.x + row.w - 8.0f - float(iw) - 10.0f) - (row.x + 8.0f);
-        while (name.size() > 4 &&
-               float(font.textWidth(name, 1)) > maxNameW) {
-            while (!name.empty() &&
-                   (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80)
-                name.pop_back();
-            if (!name.empty()) name.pop_back();
-        }
+        const std::string name =
+            font.fitText(sanitize(list[idx].name), maxNameW, 1, 4);
         font.draw(ren, row.x + 8.0f, row.y + 9.0f, 1, name, c);
         font.draw(ren, row.x + row.w - 8.0f - float(iw), row.y + 9.0f, 1, id,
                   c);

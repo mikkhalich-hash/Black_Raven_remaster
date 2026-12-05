@@ -105,6 +105,8 @@ struct BuildingInfo {
 struct Rules {
     std::vector<UnitStats> units;
     std::vector<BuildingInfo> buildings;
+    // Быстрый поиск id -> индекс в units (-1 — нет); строится при загрузке.
+    std::vector<int> unitIndexById;
 
     // Юнит по номеру типа.
     //

@@ -868,10 +868,7 @@ int main(int argc, char** argv) {
     bool skipMenu = false;
     bool needReload = false;
 
-    // Оригинальные заставки при старте; любую можно пропустить.
-    br::showSplashScreen(ren, "assets/art/screens/COPPER.png", 1800);
-    br::showSplashScreen(ren, "assets/art/screens/CROW1.png", 2400);
-    br::showSplashScreen(ren, "assets/art/screens/W_WORLD.png", 2200);
+    // Стартовые заставки перед меню отключены: сразу открывается живая битва.
 
     // Живая демо-битва под главным меню (миссия 13 людей, обе стороны — ИИ).
     br::Content bgContent = content;
@@ -901,7 +898,43 @@ int main(int argc, char** argv) {
                 bgSim.aiAlert = 1;
                 bgSim.playerSide = -1;
                 bgCam.zoom = 3;
-                centerCameraOnPlayer(bgCam, bgContent.map, bgSim, 0);
+                float focusPxX =
+                    float(bgContent.map.width) * 16.0f * 0.5f;
+                float focusPxY =
+                    float(bgContent.map.height) * 16.0f * 0.5f;
+                bool foundCamp = false;
+                for (const br::BuildingState& b : bgSim.buildings) {
+                    if (!b.alive || b.owner != 0) continue;
+                    const br::BuildingInfo* bi =
+                        bgContent.rules.building(b.type);
+                    if (bi && (bi->key == "main" || bi->key == "fort")) {
+                        focusPxX = (float(b.cx) + 0.5f) * 16.0f;
+                        focusPxY = (float(b.cy) + 0.5f) * 16.0f;
+                        foundCamp = true;
+                        if (bi->key == "main") break;
+                    }
+                }
+                if (!foundCamp) {
+                    for (const br::UnitState& u : bgSim.units) {
+                        if (u.alive && u.owner == 0) {
+                            focusPxX = float(u.x) / float(br::kSubPixel);
+                            focusPxY = float(u.y) / float(br::kSubPixel);
+                            break;
+                        }
+                    }
+                }
+                bgCam.x = focusPxX * float(bgCam.zoom) -
+                          float(kWidth) * 0.5f;
+                bgCam.y = focusPxY * float(bgCam.zoom) -
+                          float(kHeight) * 0.5f;
+                const float maxCamX = std::max(
+                    0.0f, float(bgContent.map.width) * 16.0f *
+                              float(bgCam.zoom) - float(kWidth));
+                const float maxCamY = std::max(
+                    0.0f, float(bgContent.map.height) * 16.0f *
+                              float(bgCam.zoom) - float(kHeight));
+                bgCam.x = SDL_clamp(bgCam.x, 0.0f, maxCamX);
+                bgCam.y = SDL_clamp(bgCam.y, 0.0f, maxCamY);
                 br::initFog(bgFog, bgContent.map.width, bgContent.map.height);
                 hasBgBattle = bgSim.valid;
             }
@@ -919,18 +952,26 @@ int main(int argc, char** argv) {
             items.push_back({"Настройки"});
             items.push_back({"Выход"});
 
+            Uint64 lastBgStepMs = SDL_GetTicks();
             auto drawMenuBg = [&]() {
                 if (!hasBgBattle) return;
-                br::stepSim(bgSim, bgContent);
-                applyNewBuildings(bgSim, bgContent);
-                applyDestroyedBuildings(bgSim, bgContent);
-                applyFelledTrees(bgSim, bgContent);
-                applyRazedWalls(bgSim, bgContent);
-                if (bgSim.outcome != br::MissionOutcome::None) {
-                    bgSim = br::initSim(bgContent, bgSim.rng + 1u);
-                    bgSim.aiEnabled = 1;
-                    bgSim.aiAlert = 1;
-                    bgSim.playerSide = -1;
+                // 25% скорости: 12.5 тиков/сек, шаг раз в 80 мс.
+                const Uint64 nowMs = SDL_GetTicks();
+                if (nowMs - lastBgStepMs >= 80) {
+                    lastBgStepMs = nowMs;
+                    for (br::BuildingState& b : bgSim.buildings)
+                        if (b.alive && b.hp < 150) b.hp = 150;
+                    br::stepSim(bgSim, bgContent);
+                    applyNewBuildings(bgSim, bgContent);
+                    applyDestroyedBuildings(bgSim, bgContent);
+                    applyFelledTrees(bgSim, bgContent);
+                    applyRazedWalls(bgSim, bgContent);
+                    if (bgSim.outcome != br::MissionOutcome::None) {
+                        bgSim = br::initSim(bgContent, bgSim.rng + 1u);
+                        bgSim.aiEnabled = 1;
+                        bgSim.aiAlert = 1;
+                        bgSim.playerSide = -1;
+                    }
                 }
                 const int waterPhase = (bgSim.tick / 12) % br::kWaterPhases;
                 drawScene(ren, bgAtlas, bgUnitAtlas, bgContent.catalog,
@@ -1028,16 +1069,19 @@ int main(int argc, char** argv) {
                             settings, o);
         const int rc = session.run();
         if (sim.outcome == br::MissionOutcome::Lose)
-            br::showSplashScreen(ren, "assets/art/screens/W_END2.png", 6000);
+            br::showSplashScreen(ren,
+                                 gUi.screens.resolve(gUi.screens.defeat),
+                                 6000);
 
         if (content.levelFile.fromJson &&
             content.levelFile.number == 16) {
             if (sim.outcome == br::MissionOutcome::Win) {
-                const std::string endScreen =
+                const std::string& endFile =
                     (content.levelFile.campaign == "kung")
-                        ? "assets/art/screens/W_END_K.png"
-                        : "assets/art/screens/W_END_H.png";
-                br::showSplashScreen(ren, endScreen, 15000);
+                        ? gUi.screens.victoryKung
+                        : gUi.screens.victoryHuman;
+                br::showSplashScreen(ren, gUi.screens.resolve(endFile),
+                                     15000);
             }
         }
         if (sim.outcome == br::MissionOutcome::Win &&

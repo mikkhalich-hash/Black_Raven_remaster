@@ -42,6 +42,12 @@ bool fieldBool(const json::Value& obj, const char* key, bool fallback) {
 }  // namespace
 
 const UnitSprite* UnitCatalog::byId(int id) const {
+    if (id >= 0 && std::size_t(id) < indexById.size()) {
+        const int idx = indexById[std::size_t(id)];
+        if (idx >= 0 && std::size_t(idx) < units.size() &&
+            units[std::size_t(idx)].id == id)
+            return &units[std::size_t(idx)];
+    }
     for (const UnitSprite& u : units) {
         if (u.id == id) return &u;
     }
@@ -181,6 +187,12 @@ std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
         if (u.moveTicksPerPixel <= 0) u.moveTicksPerPixel = 16 / u.moveSpeed;
 
         out.units.push_back(std::move(u));
+    }
+    out.indexById.assign(kMaxUnitTypes, -1);
+    for (std::size_t i = 0; i < out.units.size(); ++i) {
+        const int id = out.units[i].id;
+        if (id >= 0 && id < kMaxUnitTypes)
+            out.indexById[std::size_t(id)] = int(i);
     }
     return {};
 }

@@ -12,6 +12,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 // Прямоугольник в координатах спрайта панели.
 struct UiRect {
@@ -165,6 +166,41 @@ struct MinimapLayoutConfig {
     SDL_FRect rectFor(int windowWidth, int windowHeight) const;
 };
 
+// Пути к заставкам и экранам кампании (assets/data/ui.json, блок "screens").
+struct UiSplashItem {
+    std::string image;
+    int durationMs = 2400;
+};
+
+struct UiScreens {
+    std::string dir = "assets/art/screens";
+    std::vector<UiSplashItem> startup = {{"CROW1.png", 2400}};
+    std::string defeat = "W_END2.png";
+    std::string victoryHuman = "W_END_H.png";
+    std::string victoryKung = "W_END_K.png";
+
+    std::vector<std::string> briefingHuman = {
+        "CASTLE.png",   "WARRIOR.png", "ARCER.png",   "O_HOLYPL.png",
+        "SPIDER.png",   "SWORD.png",   "HORSE.png",   "KNIGHTS.png",
+        "TWOTOWER.png", "DRAGON1.png", "MAP.png",     "PRINCE.png",
+        "CHESS.png",    "HELLFIRE.png","LADY.png",    "TZAR.png"};
+    std::vector<std::string> briefingKung = {
+        "GIRL.png",     "MONGOL.png",  "SEKIRA.png",  "IDOL.png",
+        "O_SHIELD.png", "DRAGHEAD.png","HORSE.png",   "GIGANT.png",
+        "TWOTOWER.png", "SCULL.png",   "SATAN.png",   "MORTE.png",
+        "OLD_MAN.png",  "HELLFIRE.png","DRAGON1.png", "CASTLE.png"};
+
+    std::string resolve(const std::string& file) const {
+        if (file.empty() || dir.empty()) return file;
+        if (file.front() == '/' || file.front() == '\\' ||
+            file.find(':') != std::string::npos ||
+            file.rfind("assets/", 0) == 0 || file.rfind("assets\\", 0) == 0)
+            return file;
+        if (dir.back() == '/' || dir.back() == '\\') return dir + file;
+        return dir + "/" + file;
+    }
+};
+
 // Все настройки интерфейса.
 struct UiConfig {
     int windowWidth = 1280;
@@ -177,6 +213,7 @@ struct UiConfig {
     UiButtons buttons;
     UiCamera camera;
     MinimapLayoutConfig minimap;
+    UiScreens screens;
 };
 
 // Глобальные настройки интерфейса (заполняются один раз при запуске).

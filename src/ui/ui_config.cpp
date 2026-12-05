@@ -5,6 +5,8 @@
 // Зависимости: core/json.h.
 #include "ui/ui_config.h"
 
+#include <utility>
+
 #include "core/json.h"
 #include "ui/hud.h"
 
@@ -283,6 +285,50 @@ std::string loadUi(const std::string& path, UiConfig& out) {
             m.showFog = fieldInt(*mm, "show_fog", m.showFog ? 1 : 0) != 0;
             m.showBuildings =
                 fieldInt(*mm, "show_buildings", m.showBuildings ? 1 : 0) != 0;
+        }
+    }
+    if (const br::json::Value* sc = root.find("screens")) {
+        if (sc->isObject()) {
+            UiScreens& s = out.screens;
+            s.dir = fieldStr(*sc, "dir", s.dir);
+            s.defeat = fieldStr(*sc, "defeat", s.defeat);
+            s.victoryHuman = fieldStr(*sc, "victory_human", s.victoryHuman);
+            s.victoryKung = fieldStr(*sc, "victory_kung", s.victoryKung);
+
+            if (const br::json::Value* st = sc->find("startup")) {
+                if (st->isArray()) {
+                    s.startup.clear();
+                    for (const br::json::Value& item : st->items()) {
+                        if (item.isObject()) {
+                            UiSplashItem sp;
+                            sp.image = fieldStr(item, "image", "");
+                            sp.durationMs =
+                                fieldInt(item, "duration_ms", 2400);
+                            if (!sp.image.empty())
+                                s.startup.push_back(std::move(sp));
+                        } else if (item.type ==
+                                   br::json::Value::Type::String) {
+                            const std::string img = item.asString();
+                            if (!img.empty())
+                                s.startup.push_back({img, 2400});
+                        }
+                    }
+                }
+            }
+
+            auto readStrList = [](const br::json::Value& obj,
+                                  const char* key,
+                                  std::vector<std::string>& dst) {
+                const br::json::Value* arr = obj.find(key);
+                if (!arr || !arr->isArray() || arr->items().empty()) return;
+                dst.clear();
+                for (const br::json::Value& v : arr->items()) {
+                    const std::string value = v.asString();
+                    if (!value.empty()) dst.push_back(value);
+                }
+            };
+            readStrList(*sc, "briefing_human", s.briefingHuman);
+            readStrList(*sc, "briefing_kung", s.briefingKung);
         }
     }
     // Номера иконок кнопок — отдельный файл; ошибки не критичны.

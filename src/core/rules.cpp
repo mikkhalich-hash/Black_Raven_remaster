@@ -9,6 +9,7 @@
 
 #include "core/assets.h"
 #include "core/json.h"
+#include "core/unit_limits.h"
 
 namespace br {
 
@@ -29,6 +30,12 @@ std::string fieldStr(const json::Value& obj, const char* key) {
 }  // namespace
 
 const UnitStats* Rules::unit(int id) const {
+    if (id >= 0 && std::size_t(id) < unitIndexById.size()) {
+        const int idx = unitIndexById[std::size_t(id)];
+        if (idx >= 0 && std::size_t(idx) < units.size() &&
+            units[std::size_t(idx)].id == id)
+            return &units[std::size_t(idx)];
+    }
     for (const UnitStats& u : units)
         if (u.id == id) return &u;
     return nullptr;
@@ -132,6 +139,12 @@ std::string loadRulesFiles(const std::string& unitsPath,
         out.units.push_back(std::move(u));
     }
     if (out.units.empty()) return unitsPath + ": пустой список юнитов";
+    out.unitIndexById.assign(kMaxUnitTypes, -1);
+    for (std::size_t i = 0; i < out.units.size(); ++i) {
+        const int id = out.units[i].id;
+        if (id >= 0 && id < kMaxUnitTypes)
+            out.unitIndexById[std::size_t(id)] = int(i);
+    }
 
     // --- buildings.json ---
     json::Value bRoot;

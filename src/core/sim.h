@@ -442,7 +442,8 @@ struct SimState {
     }
 
     UnitState* findUnit(int id) {
-        if (id < 0) return nullptr;
+        // Отрицательные и ещё не выданные id отсекаем без перестройки.
+        if (id < 0 || id >= nextUnitId) return nullptr;
         if (std::size_t(id) < unitIndexById_.size()) {
             const int idx = unitIndexById_[std::size_t(id)];
             if (idx >= 0 && std::size_t(idx) < units.size() &&
@@ -464,7 +465,7 @@ struct SimState {
     }
 
     BuildingState* findBuilding(int id) {
-        if (id < 0) return nullptr;
+        if (id < 0 || id >= nextBuildingId) return nullptr;
         if (std::size_t(id) < buildingIndexById_.size()) {
             const int idx = buildingIndexById_[std::size_t(id)];
             if (idx >= 0 && std::size_t(idx) < buildings.size() &&
@@ -491,6 +492,10 @@ private:
     mutable std::vector<int> cellHead_;
     mutable std::vector<int> unitNextInCell_;
     mutable bool occupancyBuilt_ = false;
+    // Переиспользуемый буфер сетки для moveOrderInternal.
+    mutable PathGrid moveScratchGrid_;
+    friend bool moveOrderInternal(SimState& state, int unitId, int x, int y,
+                                  bool keepHarvest);
 
     void rebuildUnitIndex() const {
         int maxId = -1;

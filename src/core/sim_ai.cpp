@@ -524,6 +524,96 @@ void updateAI(SimState& state, const Content& content) {
                 updateAiUpgrades(state, content, side);
     }
 
+    // Демо-битва в главном меню: спавн только при playerSide < 0.
+    if (state.playerSide < 0) {
+        for (UnitState& u : state.units) {
+            if (!u.alive || !isMilitary(content, u)) continue;
+            if (u.aiRole == AiRole::Guard)
+                u.aiRole = AiRole::Attacker;
+            else if (u.aiRole == AiRole::ClericGuard)
+                u.aiRole = AiRole::ClericAttack;
+            else if (u.aiRole == AiRole::WizardGuard)
+                u.aiRole = AiRole::WizardAttack;
+        }
+
+        if ((state.tick % 200) == 10) {
+            for (int side = 0; side < 2; ++side) {
+                const int enemy = 1 - side;
+                bool hasEnemy = false;
+                for (const UnitState& eu : state.units)
+                    if (eu.alive && eu.owner == enemy) {
+                        hasEnemy = true;
+                        break;
+                    }
+                for (const BuildingState& eb : state.buildings)
+                    if (eb.alive && eb.owner == enemy) {
+                        hasEnemy = true;
+                        break;
+                    }
+                if (!hasEnemy) continue;
+
+                int baseX = -1;
+                int baseY = -1;
+                for (const BuildingState& b : state.buildings) {
+                    if (b.alive && b.owner == side) {
+                        baseX = b.cx;
+                        baseY = b.cy + b.size / 2 + 1;
+                        break;
+                    }
+                }
+                if (baseX < 0) {
+                    for (const UnitState& su : state.units) {
+                        if (su.alive && su.owner == side) {
+                            baseX = su.x / kCellUnits;
+                            baseY = su.y / kCellUnits;
+                            break;
+                        }
+                    }
+                }
+                if (baseX < 0) {
+                    baseX = (side == 0) ? 6 : (state.grid.width - 7);
+                    baseY = (side == 0) ? 6 : (state.grid.height - 7);
+                }
+
+                for (int k = 0; k < 4; ++k) {
+                    const int unitType = rollWaveUnitType(state, side);
+                    const UnitStats* st = content.rules.unit(unitType);
+                    if (!st) continue;
+                    int spawnX = -1;
+                    int spawnY = -1;
+                    for (int r = 0; r <= 10 && spawnX < 0; ++r) {
+                        for (int dy = -r; dy <= r && spawnX < 0; ++dy) {
+                            for (int dx = -r; dx <= r; ++dx) {
+                                if (r > 0 && std::abs(dx) != r &&
+                                    std::abs(dy) != r)
+                                    continue;
+                                if (state.grid.free(baseX + dx,
+                                                    baseY + dy)) {
+                                    spawnX = baseX + dx;
+                                    spawnY = baseY + dy;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (spawnX < 0) continue;
+                    UnitState u;
+                    u.id = state.nextUnitId++;
+                    u.type = unitType;
+                    u.owner = side;
+                    u.x = spawnX * kCellUnits + kCellUnits / 2;
+                    u.y = spawnY * kCellUnits + kCellUnits / 2;
+                    u.hp = st->health > 0 ? st->health : 60;
+                    u.mana = st->mana;
+                    u.defense = st->defense;
+                    u.aiRole = AiRole::Attacker;
+                    u.action = UnitAction::Idle;
+                    state.units.push_back(u);
+                }
+            }
+        }
+    }
+
     if ((state.tick & 7) != 3) return;
 
     for (int side = 0; side < 2; ++side) {

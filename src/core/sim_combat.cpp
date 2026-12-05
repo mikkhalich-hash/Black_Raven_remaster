@@ -882,6 +882,7 @@ void updateCombat(SimState& state, const Content& content) {
         // по пути, чтобы можно было отступать; боевые юниты ИИ реагируют и на ходу.
         const bool aiMoving =
             (u.action == UnitAction::Move && u.owner != state.playerSide &&
+             u.targetBuildingId < 0 &&
              unitRole(content, u.type) != "worker");
         if (u.action != UnitAction::Idle && !aiMoving) continue;
         const UnitStats* st = content.rules.unit(u.type);
@@ -929,6 +930,7 @@ void updateCombat(SimState& state, const Content& content) {
             u.targetId = -1;
             if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
             u.attackPhase = 0;
+            u.attackTicksLeft = 0;
             continue;
         }
 

@@ -143,7 +143,12 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
 
     // Маршрут считается по сетке, где клетки врагов закрыты. Свои
     // клетки не закрываем: сквозь своих проходить разрешено.
-    PathGrid grid = state.grid;
+    // Копируем базовую сетку в переиспользуемый буфер без новой
+    // аллокации вектора на каждый приказ движения.
+    PathGrid& grid = state.moveScratchGrid_;
+    grid.width = state.grid.width;
+    grid.height = state.grid.height;
+    grid.blocked = state.grid.blocked;
     for (const UnitState& other : state.units) {
         if (!other.alive || other.inside || other.id == u->id) continue;
         // Своих пропускаем только на ходу: стоящий/работающий занимает

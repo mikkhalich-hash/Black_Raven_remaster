@@ -156,6 +156,7 @@ private:
 
     // Отслеживание двойного клика ЛКМ по юниту.
     int lastClickUnitId_ = -1;
+    std::uint64_t lastClickUnitTimeMs_ = 0;
 
     // Двойное нажатие цифры группы (1..9, 0) для центрирования камеры.
     std::uint64_t lastGroupKeyTimeMs_ = 0;

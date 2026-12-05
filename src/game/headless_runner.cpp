@@ -78,6 +78,25 @@ int validateData(br::Content& content) {
     const std::string uiErr = loadUi("assets/data/ui.json", ui);
     if (!uiErr.empty()) bad("ui.json: " + uiErr);
 
+    // Заставки и экраны кампании: все файлы должны существовать.
+    auto checkScreen = [&](const std::string& label,
+                           const std::string& file) {
+        if (file.empty()) return;
+        const std::string full = ui.screens.resolve(file);
+        SDL_IOStream* io = SDL_IOFromFile(full.c_str(), "rb");
+        if (!io) bad("screens (" + label + "): " + full + " — нет файла");
+        else SDL_CloseIO(io);
+    };
+    for (const UiSplashItem& sp : ui.screens.startup)
+        checkScreen("startup", sp.image);
+    checkScreen("defeat", ui.screens.defeat);
+    checkScreen("victory_human", ui.screens.victoryHuman);
+    checkScreen("victory_kung", ui.screens.victoryKung);
+    for (const std::string& img : ui.screens.briefingHuman)
+        checkScreen("briefing_human", img);
+    for (const std::string& img : ui.screens.briefingKung)
+        checkScreen("briefing_kung", img);
+
     // keys.json (предупреждения — замечания, не ошибки).
     br::KeyConfig keys = br::defaultKeys();
     std::vector<std::string> warns;

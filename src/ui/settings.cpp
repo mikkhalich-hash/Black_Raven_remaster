@@ -211,16 +211,11 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         font.draw(ren, r.row.x + 10.0f, r.row.y + 11.0f, 1, kRows[i], c);
 
         // Значение перед кнопками, по правому краю.
-        std::string val = rowValue(settings, int(i), tracks);
         const float maxValW =
             (r.minus.x - 12.0f) -
             (r.row.x + 10.0f + float(font.textWidth(kRows[i], 1)) + 16.0f);
-        while (val.size() > 4 && float(font.textWidth(val, 1)) > maxValW) {
-            while (!val.empty() &&
-                   (static_cast<unsigned char>(val.back()) & 0xC0) == 0x80)
-                val.pop_back();
-            if (!val.empty()) val.pop_back();
-        }
+        const std::string val =
+            font.fitText(rowValue(settings, int(i), tracks), maxValW, 1, 4);
         const int vw = font.textWidth(val, 1);
         font.draw(ren, r.minus.x - 12.0f - float(vw), r.row.y + 11.0f, 1, val,
                   c);

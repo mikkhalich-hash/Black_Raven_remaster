@@ -374,13 +374,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         const bool techOk =
             a.minLevel <= 0 || (branch >= 0 && branchLevel >= a.minLevel);
         b.enabled = reqOk && techOk;
-        if (!reqOk) {
-            std::string reqName = a.requiredBuilding;
-            for (const br::BuildingInfo& bi : content.rules.buildings) {
-                if (bi.key == a.requiredBuilding) { reqName = bi.name; break; }
-            }
-            b.disabledReason = "нужна постройка: " + reqName;
-        } else if (!techOk) {
+        if (!techOk) {
             b.disabledReason = "не изучено";
         }
 
@@ -1742,21 +1736,13 @@ void drawSelectionBox(SDL_Renderer* ren) {
 }
 
 std::string briefingScreenFor(const std::string& campaign, int number) {
-    static const char* const human[16] = {
-        "CASTLE.png",  "WARRIOR.png", "ARCER.png",   "O_HOLYPL.png",
-        "SPIDER.png",  "SWORD.png",   "HORSE.png",   "KNIGHTS.png",
-        "TWOTOWER.png","DRAGON1.png", "MAP.png",     "PRINCE.png",
-        "CHESS.png",   "HELLFIRE.png","LADY.png",    "TZAR.png"};
-    static const char* const kung[16] = {
-        "GIRL.png",    "MONGOL.png",  "SEKIRA.png",  "IDOL.png",
-        "O_SHIELD.png","DRAGHEAD.png","HORSE.png",   "GIGANT.png",
-        "TWOTOWER.png","SCULL.png",   "SATAN.png",   "MORTE.png",
-        "OLD_MAN.png", "HELLFIRE.png","DRAGON1.png", "CASTLE.png"};
     if (number <= 0) return {};
-    const int idx = std::clamp(number - 1, 0, 15);
-    const char* file =
-        (campaign == "kung") ? kung[idx] : human[idx];
-    return std::string("assets/art/screens/") + file;
+    const std::vector<std::string>& list =
+        (campaign == "kung") ? gUi.screens.briefingKung
+                             : gUi.screens.briefingHuman;
+    if (list.empty()) return {};
+    const int idx = std::clamp(number - 1, 0, int(list.size()) - 1);
+    return gUi.screens.resolve(list[std::size_t(idx)]);
 }
 
 void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,

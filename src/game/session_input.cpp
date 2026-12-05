@@ -978,12 +978,13 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
 
         if (hit.unitId >= 0) {
             if (hit.owner == playerSide_) {
+                const std::uint64_t nowMs = SDL_GetTicks();
                 // SDL3 ставит clicks == 2 для второго клика в пределах системного интервала.
-                // Дополнительно сверяем lastClickUnitId_, чтобы быстрый клик
-                // «юнит A -> юнит B» не считался двойным кликом по B.
+                // Дополнительно сверяем lastClickUnitId_ и таймаут (500 мс).
                 const bool isDoubleClick =
                     !shift && (ev.button.clicks >= 2) &&
-                    (lastClickUnitId_ == hit.unitId);
+                    (lastClickUnitId_ == hit.unitId) &&
+                    (nowMs - lastClickUnitTimeMs_ <= 500);
 
                 gApp.selectedBuilding = -1;
                 gApp.pendingOrder = 0;
@@ -1003,8 +1004,10 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
                     std::printf("двойной клик: выделено %d юнит(ов)\n", picked);
                     // Сбрасываем счётчик, чтобы тройной клик не срабатывал повторно.
                     lastClickUnitId_ = -1;
+                    lastClickUnitTimeMs_ = 0;
                 } else {
                     lastClickUnitId_ = hit.unitId;
+                    lastClickUnitTimeMs_ = nowMs;
                     // Обычный одиночный клик (или Shift+клик).
                     bool hadEnemy = false;
                     for (int id : gApp.selection)

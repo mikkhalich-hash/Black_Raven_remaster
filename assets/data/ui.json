@@ -175,5 +175,28 @@
   "opacity": 225,
   "show_fog": true,
   "show_buildings": true
+ },
+ "screens": {
+  "dir": "assets/art/screens",
+  "startup": [
+   { "image": "COPPER.png", "duration_ms": 1800 },
+   { "image": "CROW1.png", "duration_ms": 2400 },
+   { "image": "W_WORLD.png", "duration_ms": 2200 }
+  ],
+  "defeat": "W_END2.png",
+  "victory_human": "W_END_H.png",
+  "victory_kung": "W_END_K.png",
+  "briefing_human": [
+   "CASTLE.png", "WARRIOR.png", "ARCER.png", "O_HOLYPL.png",
+   "SPIDER.png", "SWORD.png", "HORSE.png", "KNIGHTS.png",
+   "TWOTOWER.png", "DRAGON1.png", "MAP.png", "PRINCE.png",
+   "CHESS.png", "HELLFIRE.png", "LADY.png", "TZAR.png"
+  ],
+  "briefing_kung": [
+   "GIRL.png", "MONGOL.png", "SEKIRA.png", "IDOL.png",
+   "O_SHIELD.png", "DRAGHEAD.png", "HORSE.png", "GIGANT.png",
+   "TWOTOWER.png", "SCULL.png", "SATAN.png", "MORTE.png",
+   "OLD_MAN.png", "HELLFIRE.png", "DRAGON1.png", "CASTLE.png"
+  ]
  }
 }

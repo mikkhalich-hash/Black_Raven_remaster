@@ -58,6 +58,10 @@ public:
     // Ширина строки в пикселях при заданном масштабе.
     int textWidth(const std::string& text, int scale) const;
 
+    // Обрезает UTF-8 строку по границам символов под maxWidth пикселей.
+    std::string fitText(const std::string& text, float maxWidth, int scale,
+                        std::size_t minChars = 1) const;
+
     // Высота строки в пикселях.
     static int textHeight(int scale) { return kGlyph * scale; }
 

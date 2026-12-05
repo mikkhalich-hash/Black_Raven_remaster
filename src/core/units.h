@@ -91,6 +91,8 @@ struct SidePalette {
 struct UnitCatalog {
     int tickHz = 50;                  // частота тиков, Гц
     std::vector<UnitSprite> units;    // по индексу = id
+    // Быстрый поиск id -> индекс в units (-1 — нет); строится при загрузке.
+    std::vector<int> indexById;
 
     // Палитры сторон: 0 — люди, 1 — кунги, 2 — пленники.
     SidePalette palettes[4];

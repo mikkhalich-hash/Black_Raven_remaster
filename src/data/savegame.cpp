@@ -117,6 +117,15 @@ json::Value unitJson(const UnitState& u) {
     put(o, "buildTicks", jnum(u.buildTicksLeft));
     put(o, "buildId", jnum(u.buildId));
     put(o, "repairBuilding", jnum(u.repairBuildingId));
+    // Отложенный на время стройки груз.
+    put(o, "stashedCarryType", jnum(u.stashedCarryType));
+    put(o, "stashedCarryKind", jnum(u.stashedCarryKind));
+    put(o, "stashedCarryAmount", jnum(u.stashedCarryAmount));
+    put(o, "stashedHarvestX", jnum(u.stashedHarvestX));
+    put(o, "stashedHarvestY", jnum(u.stashedHarvestY));
+    put(o, "stashedHarvestOriginX", jnum(u.stashedHarvestOriginX));
+    put(o, "stashedHarvestOriginY", jnum(u.stashedHarvestOriginY));
+    put(o, "stashedHarvestMine", jbool(u.stashedHarvestMine));
     put(o, "aiRole", jnum(int(u.aiRole)));
     put(o, "homeX", jnum(u.homeX));
     put(o, "homeY", jnum(u.homeY));
@@ -431,6 +440,17 @@ std::string loadGame(SimState& state, Content& content,
             u.buildTicksLeft = getInt(o, "buildTicks");
             u.buildId = getInt(o, "buildId", -1);
             u.repairBuildingId = getInt(o, "repairBuilding", -1);
+            u.stashedCarryType = getInt(o, "stashedCarryType", -1);
+            u.stashedCarryKind = getInt(o, "stashedCarryKind", -1);
+            u.stashedCarryAmount = getInt(o, "stashedCarryAmount", 0);
+            u.stashedHarvestX = getInt(o, "stashedHarvestX", -1);
+            u.stashedHarvestY = getInt(o, "stashedHarvestY", -1);
+            u.stashedHarvestOriginX =
+                getInt(o, "stashedHarvestOriginX", -1);
+            u.stashedHarvestOriginY =
+                getInt(o, "stashedHarvestOriginY", -1);
+            u.stashedHarvestMine =
+                getBool(o, "stashedHarvestMine", false);
             u.aiRole = AiRole(getInt(o, "aiRole", int(AiRole::Guard)));
             u.homeX = getInt(o, "homeX", -1);
             u.homeY = getInt(o, "homeY", -1);
@@ -461,6 +481,24 @@ std::string loadGame(SimState& state, Content& content,
                     b.queue.push_back(t.asInt());
             b.alive = getBool(o, "alive", true);
             state.buildings.push_back(b);
+        }
+    }
+
+    // Восстанавливаем очередь разрушенных зданий (для сейвов до руин).
+    if (const json::Value* razed = field(*payload, "razed")) {
+        for (const json::Value& o : razed->items()) {
+            BuildingState b;
+            b.id = getInt(o, "id");
+            b.type = getInt(o, "type");
+            b.owner = getInt(o, "owner");
+            b.cx = getInt(o, "cx");
+            b.cy = getInt(o, "cy");
+            b.size = getInt(o, "size", 3);
+            b.hp = getInt(o, "hp");
+            b.buildProgress = getInt(o, "progress");
+            b.stock = getInt(o, "stock");
+            b.alive = false;
+            state.razedBuildings.push_back(b);
         }
     }
 

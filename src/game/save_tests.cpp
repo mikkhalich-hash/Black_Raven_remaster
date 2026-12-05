@@ -59,6 +59,27 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         sim.units.front().homeX = 3;
         sim.units.front().homeY = 4;
         sim.units.front().repairBuildingId = 7;
+        sim.units.front().stashedCarryType = 1;
+        sim.units.front().stashedCarryKind = 1;
+        sim.units.front().stashedCarryAmount = 100;
+        sim.units.front().stashedHarvestX = 14;
+        sim.units.front().stashedHarvestY = 15;
+        sim.units.front().stashedHarvestOriginX = 16;
+        sim.units.front().stashedHarvestOriginY = 17;
+        sim.units.front().stashedHarvestMine = false;
+    }
+    // Разрушенное здание, ещё не применённое к карте.
+    {
+        BuildingState razed;
+        razed.id = 999;
+        razed.type = 0;
+        razed.owner = 0;
+        razed.cx = 20;
+        razed.cy = 21;
+        razed.size = 3;
+        razed.hp = 0;
+        razed.alive = false;
+        sim.razedBuildings.push_back(razed);
     }
     sim.aiRallyX = 12;
     sim.aiRallyY = 13;
@@ -116,7 +137,21 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               loaded.units.front().homeX == 3 &&
                   loaded.units.front().homeY == 4 &&
                   loaded.units.front().repairBuildingId == 7);
+        check("отложенный груз рабочего сохранён",
+              loaded.units.front().stashedCarryType == 1 &&
+                  loaded.units.front().stashedCarryKind == 1 &&
+                  loaded.units.front().stashedCarryAmount == 100 &&
+                  loaded.units.front().stashedHarvestX == 14 &&
+                  loaded.units.front().stashedHarvestY == 15 &&
+                  loaded.units.front().stashedHarvestOriginX == 16 &&
+                  loaded.units.front().stashedHarvestOriginY == 17 &&
+                  !loaded.units.front().stashedHarvestMine);
     }
+    check("очередь разрушенных зданий сохранена",
+          loaded.razedBuildings.size() == 1 &&
+              loaded.razedBuildings.front().id == 999 &&
+              loaded.razedBuildings.front().cx == 20 &&
+              loaded.razedBuildings.front().cy == 21);
     check("планировщик ИИ сохранён",
           loaded.aiRallyX == 12 && loaded.aiRallyY == 13 &&
               loaded.aiWaveRemaining == 2 && loaded.aiWaveUnitType == 13 &&

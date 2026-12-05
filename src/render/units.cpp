@@ -158,12 +158,6 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
     // Отладка: сохранить атлас в файл, чтобы сверять кадры по пикселям.
     if (const char* dump = SDL_getenv("BR_UNITS_DUMP")) SDL_SaveBMP(surf, dump);
 
-    {
-    }
-
-    // Отладка: сохранить атлас в файл, чтобы проверить цвета по пикселям.
-    if (const char* dump = SDL_getenv("BR_ATLAS_DUMP")) SDL_SaveBMP(surf, dump);
-
     tex_ = SDL_CreateTextureFromSurface(ren, surf);
     if (!tex_) {
         SDL_DestroySurface(surf);

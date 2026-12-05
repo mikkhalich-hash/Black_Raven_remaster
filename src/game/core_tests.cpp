@@ -2281,6 +2281,10 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         const int wTrunc = font.textWidth(truncated, 1);
         check("шрифт: 4-байтовый UTF-8 считается одним глифом",
               wEmoji == 24 && wTrunc == 16);
+        check("шрифт: fitText обрезает UTF-8 по границам символов",
+              font.fitText("АБВГ", 16.0f, 1) == "АБ" &&
+                  font.fitText("ABCDEF", 15.0f, 1) == "A" &&
+                  font.fitText("Текст", 0.0f, 1).empty());
 
         SimState idxSim = initSim(content, simSeed);
         idxSim.units.clear();
@@ -2291,6 +2295,7 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             u.alive = true;
             idxSim.units.push_back(u);
         }
+        idxSim.nextUnitId = 113;
         check("sim: O(1)-поиск findUnit находит по id",
               idxSim.findUnit(106) != nullptr &&
                   idxSim.findUnit(106)->id == 106);
@@ -2340,6 +2345,62 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                   loaded.research[0].shield == 3 &&
                   loaded.research[0].development == 4);
         std::filesystem::remove(std::filesystem::u8path(path));
+    }
+
+    // 35б. Сейв: отложенный груз рабочего и очередь руин.
+    {
+        SimState sim = initSim(content, simSeed);
+        if (!sim.units.empty()) {
+            UnitState& u = sim.units.front();
+            u.stashedCarryType = 7;
+            u.stashedCarryKind = 1;
+            u.stashedCarryAmount = 3;
+            u.stashedHarvestX = 12;
+            u.stashedHarvestY = 13;
+            u.stashedHarvestOriginX = 11;
+            u.stashedHarvestOriginY = 10;
+            u.stashedHarvestMine = true;
+
+            BuildingState razed;
+            razed.id = sim.nextBuildingId++;
+            razed.type = sim.buildings.empty() ? 0 : sim.buildings.front().type;
+            razed.owner = 1;
+            razed.cx = 20;
+            razed.cy = 21;
+            razed.size = 3;
+            razed.hp = 0;
+            razed.buildProgress = 2;
+            razed.stock = 4;
+            razed.alive = false;
+            sim.razedBuildings.push_back(razed);
+
+            const int unitId = u.id;
+            const std::string path = "core_test_stashed_cargo.json";
+            const std::string serr = data::saveGame(sim, content, path);
+            Content copy = content;
+            SimState loaded;
+            const std::string lerr = data::loadGame(loaded, copy, path);
+            const UnitState* lu = loaded.findUnit(unitId);
+            const bool cargoOk =
+                serr.empty() && lerr.empty() && lu &&
+                lu->stashedCarryType == 7 && lu->stashedCarryKind == 1 &&
+                lu->stashedCarryAmount == 3 &&
+                lu->stashedHarvestX == 12 && lu->stashedHarvestY == 13 &&
+                lu->stashedHarvestOriginX == 11 &&
+                lu->stashedHarvestOriginY == 10 &&
+                lu->stashedHarvestMine;
+            check("сейв: отложенный груз рабочего восстановлен", cargoOk);
+
+            const bool razedOk =
+                loaded.razedBuildings.size() == 1 &&
+                loaded.razedBuildings[0].id == razed.id &&
+                loaded.razedBuildings[0].cx == 20 &&
+                loaded.razedBuildings[0].cy == 21 &&
+                loaded.razedBuildings[0].buildProgress == 2 &&
+                loaded.razedBuildings[0].stock == 4;
+            check("сейв: очередь руин восстановлена", razedOk);
+            std::filesystem::remove(std::filesystem::u8path(path));
+        }
     }
 
     // 36. Пространственный индекс клеток и смена биома.
@@ -2578,6 +2639,47 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             cfg.panel.queueBadge.align == "top_right";
         check("ui_config: параметры panel.queue_badge читаются из JSON",
               defaultOk && loadedOk);
+        std::filesystem::remove(std::filesystem::u8path(path));
+    }
+
+    // 40б. Регрессия: секция screens и разрешение путей UiScreens.
+    {
+        const std::string path = "core_test_ui_screens.json";
+        std::FILE* f = openFileUtf8(path, "wb");
+        if (f) {
+            const std::string text =
+                "{\"screens\":{"
+                "\"dir\":\"custom/screens/\","
+                "\"startup\":[{\"image\":\"INTRO.png\",\"duration_ms\":1500},"
+                "\"LOGO.png\"],"
+                "\"defeat\":\"LOSE.png\","
+                "\"victory_human\":\"WIN_H.png\","
+                "\"victory_kung\":\"WIN_K.png\","
+                "\"briefing_human\":[\"H1.png\",\"H2.png\"],"
+                "\"briefing_kung\":[\"K1.png\"]"
+                "}}";
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+        }
+        UiConfig cfg;
+        const std::string err = loadUi(path, cfg);
+        const bool loadedOk =
+            err.empty() && cfg.screens.dir == "custom/screens/" &&
+            cfg.screens.startup.size() == 2 &&
+            cfg.screens.startup[0].image == "INTRO.png" &&
+            cfg.screens.startup[0].durationMs == 1500 &&
+            cfg.screens.startup[1].image == "LOGO.png" &&
+            cfg.screens.startup[1].durationMs == 2400 &&
+            cfg.screens.defeat == "LOSE.png" &&
+            cfg.screens.victoryHuman == "WIN_H.png" &&
+            cfg.screens.victoryKung == "WIN_K.png" &&
+            cfg.screens.resolve("INTRO.png") == "custom/screens/INTRO.png" &&
+            cfg.screens.resolve("assets/art/OTHER.png") ==
+                "assets/art/OTHER.png" &&
+            cfg.screens.briefingHuman.size() == 2 &&
+            cfg.screens.briefingKung.size() == 1;
+        check("ui_config: секция screens и resolve работают корректно",
+              loadedOk);
         std::filesystem::remove(std::filesystem::u8path(path));
     }
 
@@ -3127,6 +3229,101 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                       sim.pools[side].amount(side, moneyIdx) == moneyBefore &&
                       btnReEnabled);
         }
+    }
+
+    // 48. Демо-битва меню: обе стороны получают подкрепления.
+    {
+        SimState demo = initSim(content, simSeed);
+        demo.aiEnabled = 1;
+        demo.aiAlert = 1;
+        demo.playerSide = -1;
+        // В тестовой миссии нет базы кунгов — добавляем цель для волн.
+        BuildingState foe;
+        foe.id = demo.nextBuildingId++;
+        foe.type = demo.buildings.empty() ? 0 : demo.buildings.front().type;
+        foe.owner = 1;
+        foe.cx = std::max(0, demo.grid.width - 2);
+        foe.cy = std::max(0, demo.grid.height - 2);
+        foe.size = 1;
+        foe.hp = 100;
+        foe.alive = true;
+        demo.buildings.push_back(foe);
+        const std::size_t unitsBefore = demo.units.size();
+        for (int t = 0; t < 30; ++t) stepSim(demo, content);
+        check("демо-битва: волны пополняют обе армии",
+              demo.units.size() > unitsBefore);
+    }
+
+    // 49. O(1)-индексы каталога юнитов и правил.
+    {
+        bool rulesOk = !content.rules.units.empty();
+        for (std::size_t i = 0; i < content.rules.units.size(); ++i) {
+            const UnitStats& u = content.rules.units[i];
+            if (content.rules.unit(u.id) != &u) rulesOk = false;
+        }
+        bool catalogOk = !content.catalog.units.empty();
+        for (std::size_t i = 0; i < content.catalog.units.size(); ++i) {
+            const UnitSprite& u = content.catalog.units[i];
+            if (content.catalog.byId(u.id) != &u) catalogOk = false;
+        }
+        check("каталог: O(1)-поиск unit/byId возвращает исходные записи",
+              rulesOk && catalogOk &&
+                  content.rules.unit(-1) == nullptr &&
+                  content.catalog.byId(-1) == nullptr);
+    }
+
+    // 49б. Отсечение невыданных id и приоритет штурма здания.
+    {
+        SimState idSim = initSim(content, simSeed);
+        check("sim: findUnit/findBuilding отсекают невыданные id",
+              idSim.findUnit(-1) == nullptr &&
+                  idSim.findUnit(idSim.nextUnitId + 100) == nullptr &&
+                  idSim.findBuilding(-1) == nullptr &&
+                  idSim.findBuilding(idSim.nextBuildingId + 100) == nullptr);
+
+        SimState siegeSim = initSim(content, simSeed);
+        siegeSim.aiEnabled = 1;
+        siegeSim.playerSide = 0;
+        siegeSim.units.clear();
+        siegeSim.buildings.clear();
+
+        BuildingState targetBld;
+        targetBld.id = siegeSim.nextBuildingId++;
+        targetBld.type = 0;
+        targetBld.owner = 0;
+        targetBld.cx = 15;
+        targetBld.cy = 10;
+        targetBld.size = 3;
+        targetBld.hp = 200;
+        targetBld.alive = true;
+        siegeSim.buildings.push_back(targetBld);
+
+        UnitState attacker;
+        attacker.id = siegeSim.nextUnitId++;
+        attacker.type = 13;
+        attacker.owner = 1;
+        attacker.x = 8 * kCellUnits + kCellUnits / 2;
+        attacker.y = 10 * kCellUnits + kCellUnits / 2;
+        attacker.hp = 100;
+        attacker.alive = true;
+        siegeSim.units.push_back(attacker);
+
+        UnitState passerby;
+        passerby.id = siegeSim.nextUnitId++;
+        passerby.type = 0;
+        passerby.owner = 0;
+        passerby.x = 10 * kCellUnits + kCellUnits / 2;
+        passerby.y = 11 * kCellUnits + kCellUnits / 2;
+        passerby.hp = 50;
+        passerby.alive = true;
+        siegeSim.units.push_back(passerby);
+
+        orderAttackBuilding(siegeSim, attacker.id, targetBld.id);
+        for (int t = 0; t < 15; ++t) stepSim(siegeSim, content);
+        const UnitState* attAfter = siegeSim.findUnit(attacker.id);
+        check("ИИ: воин на штурме здания не срывается на рабочего",
+              attAfter && attAfter->targetBuildingId == targetBld.id &&
+                  attAfter->targetId < 0);
     }
 
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");

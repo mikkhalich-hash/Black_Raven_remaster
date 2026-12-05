@@ -167,4 +167,24 @@ int FontAtlas::textWidth(const std::string& text, int scale) const {
     return n * kGlyph * scale;
 }
 
+std::string FontAtlas::fitText(const std::string& text, float maxWidth,
+                               int scale, std::size_t minChars) const {
+    if (maxWidth <= 0.0f || scale <= 0) return {};
+    std::string out;
+    std::size_t chars = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        int len = utf8Len(static_cast<unsigned char>(text[i]));
+        if (i + std::size_t(len) > text.size())
+            len = int(text.size() - i);
+        const std::string next = out + text.substr(i, std::size_t(len));
+        if (chars >= minChars &&
+            float(textWidth(next, scale)) > maxWidth)
+            break;
+        out = next;
+        i += std::size_t(len);
+        ++chars;
+    }
+    return out;
+}
+
 }  // namespace br
