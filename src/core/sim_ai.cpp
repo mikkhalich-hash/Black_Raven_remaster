@@ -594,10 +594,11 @@ void updateAI(SimState& state, const Content& content) {
                         }
                     }
                 }
-                if (u.homeX >= 0 &&
+                if (u.homeX >= 0 && u.action == UnitAction::Idle &&
+                    u.targetId < 0 &&
                     chebyshev(u.x / kCellUnits, u.y / kCellUnits, u.homeX,
-                              u.homeY) > 12) {
-                    orderStop(state, u.id);
+                              u.homeY) > 16) {
+                    orderMove(state, u.id, u.homeX, u.homeY);
                 }
                 if (isPriestUnit(content, u.type))
                     u.aiRole = AiRole::ClericGuard;
@@ -634,19 +635,23 @@ void updateAI(SimState& state, const Content& content) {
             }
         }
 
-        // Патрулирование защитников вдоль укреплений в паузах между боями:
-        // раз в 12 тиков свободным бойцам гарнизона назначается новая точка
-        // у случайного укрепления (крепость, башня, частокол).
-        if ((state.tick % 12) == 2) {
+        // Плавное патрулирование защитников вокруг позиции и перехват врага:
+        if ((state.tick % 40) == 2) {
             for (UnitState& u : state.units) {
                 if (!u.alive || u.owner != 0) continue;
                 if (u.action != UnitAction::Idle || u.targetId >= 0) continue;
 
+                const int ux = u.x / kCellUnits;
+                const int uy = u.y / kCellUnits;
+                const int foe = nearestEnemyUnit(state, 0, ux, uy, 10);
+                if (foe >= 0 && orderAttack(state, u.id, foe)) continue;
+
                 const auto& fort = fortifications[std::size_t(
                     randomBelow(state, int(fortifications.size())))];
                 for (int attempt = 0; attempt < 8; ++attempt) {
-                    const int dx = randomBelow(state, 7) - 3;
-                    const int dy = randomBelow(state, 7) - 3;
+                    const int dx = randomBelow(state, 13) - 6;
+                    const int dy = randomBelow(state, 13) - 6;
+                    if (std::abs(dx) < 2 && std::abs(dy) < 2) continue;
                     const int px = std::clamp(
                         fort.first + dx, 2,
                         std::max(2, state.grid.width - 3));
@@ -656,13 +661,14 @@ void updateAI(SimState& state, const Content& content) {
                     if (!state.grid.free(px, py)) continue;
                     u.homeX = px;
                     u.homeY = py;
+                    orderMove(state, u.id, px, py);
                     break;
                 }
             }
         }
 
-        constexpr int kMaxDemoDefenders = 8;
-        constexpr int kMaxDemoAttackers = 12;
+        constexpr int kMaxDemoDefenders = 10;
+        constexpr int kMaxDemoAttackers = 10;
         const bool isInitialSpawn = (state.tick == 5);
         if (isInitialSpawn || (state.tick % 280) == 20) {
             // Подбор класса под роль в осаде.

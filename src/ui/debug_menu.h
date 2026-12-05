@@ -30,6 +30,7 @@ namespace br {
 struct DebugRequest {
     int spawnType = -1;   // создать юнита этого типа
     int buildType = -1;   // построить здание этого типа
+    int finaleCamp = 0;   // 1 — финал людей, 2 — финал кунгов
 };
 
 // --- Операции отладки (используются экраном и CLI-тестом) ---

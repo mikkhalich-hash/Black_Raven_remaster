@@ -21,6 +21,7 @@
 #include "render/world_view.h"
 #include "ui/hud_minimap.h"
 #include "ui/menu.h"
+#include "ui/intro.h"
 #include "ui/research.h"
 #include "ui/debug_menu.h"
 
@@ -1307,7 +1308,10 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
                              playerSide_, fogEnabled_, req))
             br::updateFog(fog_, sim_, content_.rules, playerSide_);
         // Просьба поставить юнита или здание — переходим в режим установки.
-        if (req.spawnType >= 0) {
+        if (req.finaleCamp == 1 || req.finaleCamp == 2) {
+            br::runFinale(ren_, hudFont_, music_,
+                          settings_.musicVolume > 0, req.finaleCamp == 2);
+        } else if (req.spawnType >= 0) {
             gApp.debugPlace = 1;
             gApp.debugPlaceType = req.spawnType;
             std::printf("отладка: ЛКМ — место юнита, ПКМ — отмена\n");

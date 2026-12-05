@@ -177,7 +177,7 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
         const float textY = row.y + (kRowH - itemH) / 2.0f;
         if (retroWindow) {
             const std::string line =
-                std::to_string(i + 1) + " * " + items[i].label;
+                std::to_string(i + 1) + " " + items[i].label;
             font.draw(ren, row.x + 14.0f, textY, itemScale, line, color);
         } else {
             const int lw = font.textWidth(items[i].label, itemScale);
@@ -257,7 +257,7 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 
         if (renderBackground) {
             renderBackground();
-            drawMenu(ren, font, title, subtitle, items, sel, true, true);
+            drawMenu(ren, font, title, subtitle, items, sel, true, false);
         } else {
             drawMenu(ren, font, title, subtitle, items, sel, false, false);
         }

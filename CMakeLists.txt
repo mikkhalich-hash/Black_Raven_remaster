@@ -108,6 +108,7 @@ add_executable(blackraven src/game/main.cpp
     src/ui/hud_minimap.cpp
     src/ui/ui_config.cpp
   src/ui/menu.cpp
+  src/ui/intro.cpp
   src/ui/settings.cpp
   src/ui/research.cpp
   src/ui/missions.cpp

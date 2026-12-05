@@ -3258,7 +3258,7 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("демо-битва: миссия не завершается поражением при playerSide=-1",
               demo.outcome == MissionOutcome::None);
         check("демо-битва: спавнятся защитники замка и штурмующие кунги",
-              defenders == 8 && attackers == 12 && allAttackersAdvance);
+              defenders == 10 && attackers == 10 && allAttackersAdvance);
 
         for (int t = 0; t < 300; ++t) stepSim(demo, content);
         int defendersAfter = 0;
@@ -3268,8 +3268,8 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             if (u.owner == 0) ++defendersAfter;
             if (u.owner == 1) ++attackersAfter;
         }
-        check("демо-битва: лимит вялотекущей битвы соблюдён (<=8 и <=12)",
-              defendersAfter <= 8 && attackersAfter <= 12);
+        check("демо-битва: лимит вялотекущей битвы соблюдён (<=10 и <=10)",
+              defendersAfter <= 10 && attackersAfter <= 10);
 
         for (UnitState& u : demo.units)
             if (u.owner != 0) u.alive = false;

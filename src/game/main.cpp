@@ -46,6 +46,7 @@
 #include "ui/hud.h"
 #include "ui/hud_minimap.h"
 #include "ui/menu.h"
+#include "ui/intro.h"
 #include "ui/missions.h"
 #include "ui/research.h"
 #include "ui/settings.h"
@@ -906,15 +907,19 @@ int main(int argc, char** argv) {
                 bgCam.zoom = 3;
                 // Выравниваем базовые технологии сторон в демо-битве.
                 bgSim.research[0] = bgSim.research[1];
+                bgSim.research[0].horse = 0;
+                bgSim.research[1].horse = 0;
                 int keepHum = 0;
                 int keepKung = 0;
                 std::vector<br::UnitState> filteredUnits;
                 for (const br::UnitState& u : bgSim.units) {
                     const br::UnitSprite* sp =
                         bgContent.catalog.byId(u.type);
-                    if (sp && sp->role == "worker") continue;
-                    if (u.owner == 0 && keepHum++ >= 8) continue;
-                    if (u.owner == 1 && keepKung++ >= 12) continue;
+                    if (!sp || sp->role == "worker" || sp->role == "siege")
+                        continue;
+                    if (u.type == 17 || u.type == 24 || u.type == 25) continue;
+                    if (u.owner == 0 && keepHum++ >= 10) continue;
+                    if (u.owner == 1 && keepKung++ >= 10) continue;
                     filteredUnits.push_back(u);
                 }
                 bgSim.units = std::move(filteredUnits);
@@ -979,16 +984,25 @@ int main(int argc, char** argv) {
             items.push_back({"Новая игра"});
             items.push_back({"Загрузить", hasSaves});
             items.push_back({"Миссии"});
+            items.push_back({"Интро"});
             items.push_back({"Настройки"});
             items.push_back({"Выход"});
 
             Uint64 lastBgStepMs = SDL_GetTicks();
+            double bgAccumMs = 0.0;
             auto drawMenuBg = [&]() {
                 if (!hasBgBattle) return;
-                // 50% скорости: 25 тиков/сек, шаг раз в 40 мс.
                 const Uint64 nowMs = SDL_GetTicks();
-                if (nowMs - lastBgStepMs >= 40) {
-                    lastBgStepMs = nowMs;
+                const double dtMs = double(nowMs - lastBgStepMs);
+                lastBgStepMs = nowMs;
+
+                const double speed =
+                    double(std::max(1, settings.gameSpeed)) / 100.0;
+                bgAccumMs += std::min(dtMs, 500.0) * speed;
+
+                constexpr double kBaseStepMs = 20.0;
+                while (bgAccumMs >= kBaseStepMs) {
+                    bgAccumMs -= kBaseStepMs;
                     for (br::BuildingState& b : bgSim.buildings)
                         if (b.alive && b.hp < 150) b.hp = 150;
                     br::stepSim(bgSim, bgContent);
@@ -1001,6 +1015,9 @@ int main(int argc, char** argv) {
                         bgSim.aiEnabled = 1;
                         bgSim.aiAlert = 1;
                         bgSim.playerSide = -1;
+                        bgSim.research[0] = bgSim.research[1];
+                        bgSim.research[0].horse = 0;
+                        bgSim.research[1].horse = 0;
                     }
                 }
                 const int waterPhase = (bgSim.tick / 12) % br::kWaterPhases;
@@ -1137,6 +1154,11 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (choice == idx + 3) {
+                br::runIntro(ren, hudFont, music,
+                             settings.musicVolume > 0);
+                continue;
+            }
+            if (choice == idx + 4) {
                 const bool sc = br::runSettings(ren, hudFont, settings, &music,
                                                 nullptr, trackCatalog);
                 br::saveSettings("settings.json", settings);
@@ -1175,6 +1197,13 @@ int main(int argc, char** argv) {
         br::initFog(fog, map.width, map.height);
         br::updateFog(fog, sim, content.rules, playerSide);
 
+        if (content.levelFile.fromJson && content.levelFile.number > 0) {
+            const std::string artPath = briefingScreenFor(
+                content.levelFile.campaign, content.levelFile.number);
+            if (!artPath.empty())
+                br::showSplashScreen(ren, artPath, 5000);
+        }
+
         GameSession session(ren, atlas, unitAtlas, corpses, corpseOk,
                             effectAtlas, hudFont, hudFontOk, sim, content, map,
                             rules, catalog, cam, fog, buildPreview, music,
@@ -1189,12 +1218,9 @@ int main(int argc, char** argv) {
         if (content.levelFile.fromJson &&
             content.levelFile.number == 16) {
             if (sim.outcome == br::MissionOutcome::Win) {
-                const std::string& endFile =
-                    (content.levelFile.campaign == "kung")
-                        ? gUi.screens.victoryKung
-                        : gUi.screens.victoryHuman;
-                br::showSplashScreen(ren, gUi.screens.resolve(endFile),
-                                     15000);
+                br::runFinale(ren, hudFont, music,
+                              settings.musicVolume > 0,
+                              content.levelFile.campaign == "kung");
             }
         }
         if (sim.outcome == br::MissionOutcome::Win &&

@@ -2180,12 +2180,12 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
                 float y = y0;
                 for (int i = 0; i < row; ++i) {
                     if (i == 0 || i == 2 || i == 9 || i == 12 || i == 14 ||
-                        i == 15)
+                        i == 17)
                         y += headerH;
                     y += step;
                 }
                 if (row == 0 || row == 2 || row == 9 || row == 12 || row == 14 ||
-                    row == 15)
+                    row == 17)
                     y += headerH;
                 return y;
             };
@@ -2208,7 +2208,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             pushClick(minusX, rowY);     // «−» золото
             pushClick(minusX, rowY);     // «−» ещё раз
             // Закрываем экран, иначе цикл не завершится.
-            pushClick(x0 + 30.0f, yFor(15) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(17) + 12.0f);
             Camera cam;
             br::DebugRequest req;
             bool fogOn = true;
@@ -2236,7 +2236,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
 
             // «Закрыть» закрывает экран (без запроса).
             br::DebugRequest req3;
-            pushClick(x0 + 30.0f, yFor(15) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(17) + 12.0f);
             bool fogOn3 = true;
             br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
                              fogOn3, req3);
