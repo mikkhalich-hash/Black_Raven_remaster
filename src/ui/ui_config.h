@@ -79,6 +79,20 @@ struct UiWbarLeds {
     int rows = 2;
 };
 
+// Параметры блока золота и леса слева от правой панели (res_tiles.png).
+struct UiResourcesBar {
+    bool enabled = true;
+    std::string sprite = "assets/sprites/ui/res_tiles.png";
+    int srcSize = 16;
+    int woodSrcX = 0;
+    int goldSrcX = 16;
+    int iconSize = 20;
+    int offsetFromPanel = 8;
+    int y = 8;
+    int textScale = 2;
+    bool padZeros = false;
+};
+
 // Геометрия правой панели (координаты внутри panel.png 62x192).
 struct UiPanel {
     std::string sprite = "assets/sprites/ui/panel.png";
@@ -91,6 +105,7 @@ struct UiPanel {
     UiButtonGrid buildingButtons;  // меню здания (найм, исследования)
     UiQueueBadge queueBadge;       // счётчик очереди на кнопке найма
     UiWbarLeds wbarLeds;           // 6 индикаторов outLED внизу панели
+    UiResourcesBar resourcesBar;   // блок золота и леса слева от панели
     UiRect portrait{6, 62, 37, 46};
     UiRect healthBar{35, 41, 4, 18};
     UiRect manaBar{40, 41, 4, 18};

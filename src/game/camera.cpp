@@ -7,7 +7,20 @@
 
 #include <algorithm>
 
+#include "ui/ui_config.h"
+
 namespace {
+
+// Видимая игровая область без правой панели WBAR и нижней полосы HUD.
+float viewportWidth() {
+    const float s = float(kHeight) / float(gUi.panel.spriteHeight);
+    const float panelW = float(gUi.panel.spriteWidth) * s;
+    return std::max(64.0f, float(kWidth) - panelW);
+}
+
+float viewportHeight() {
+    return std::max(64.0f, float(kHeight - gUi.bottom.height));
+}
 
 // Горизонтальный отступ центрирования: если карта уже окна, картинку
 // сдвигают, чтобы она стояла по центру.
@@ -16,12 +29,14 @@ namespace {
 // Выход: отступ в пикселях экрана (0, если карта шире окна).
 float offsetX(const br::MapData& map, const Camera& cam) {
     const float worldW = float(map.width) * float(br::Tileset::kTileSide) * cam.zoom;
-    return worldW < kWidth ? (kWidth - worldW) / 2.0f : 0.0f;
+    const float vw = viewportWidth();
+    return worldW < vw ? (vw - worldW) / 2.0f : 0.0f;
 }
 
 float offsetY(const br::MapData& map, const Camera& cam) {
     const float worldH = float(map.height) * float(br::Tileset::kTileSide) * cam.zoom;
-    return worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
+    const float vh = viewportHeight();
+    return worldH < vh ? (vh - worldH) / 2.0f : 0.0f;
 }
 
 }  // namespace
@@ -45,8 +60,10 @@ float Camera::screenToWorldY(float screenY, const br::MapData& map) const {
 void clampCamera(Camera& cam, const br::MapData& map) {
     const float worldW = float(map.width) * float(br::Tileset::kTileSide) * cam.zoom;
     const float worldH = float(map.height) * float(br::Tileset::kTileSide) * cam.zoom;
-    cam.x = worldW <= kWidth ? 0.0f : SDL_clamp(cam.x, 0.0f, worldW - kWidth);
-    cam.y = worldH <= kHeight ? 0.0f : SDL_clamp(cam.y, 0.0f, worldH - kHeight);
+    const float vw = viewportWidth();
+    const float vh = viewportHeight();
+    cam.x = worldW <= vw ? 0.0f : SDL_clamp(cam.x, 0.0f, worldW - vw);
+    cam.y = worldH <= vh ? 0.0f : SDL_clamp(cam.y, 0.0f, worldH - vh);
 }
 
 void zoomCameraAt(Camera& cam, const br::MapData& map, float screenX,
@@ -60,8 +77,10 @@ void zoomCameraAt(Camera& cam, const br::MapData& map, float screenX,
     // Возвращаем её под курсор с учётом нового масштаба и центрирования.
     const float worldW = float(map.width) * float(br::Tileset::kTileSide) * cam.zoom;
     const float worldH = float(map.height) * float(br::Tileset::kTileSide) * cam.zoom;
-    const float offX = worldW < kWidth ? (kWidth - worldW) / 2.0f : 0.0f;
-    const float offY = worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
+    const float vw = viewportWidth();
+    const float vh = viewportHeight();
+    const float offX = worldW < vw ? (vw - worldW) / 2.0f : 0.0f;
+    const float offY = worldH < vh ? (vh - worldH) / 2.0f : 0.0f;
     cam.x = worldX * float(cam.zoom) - screenX + offX;
     cam.y = worldY * float(cam.zoom) - screenY + offY;
     clampCamera(cam, map);

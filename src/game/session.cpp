@@ -260,7 +260,11 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
     const float s = float(kHeight) / float(gUi.panel.spriteHeight);
     const float panelLeft = float(kWidth) - float(gUi.panel.spriteWidth) * s;
     const float bottomTop = float(kHeight - gUi.bottom.height);
-    if (mx >= panelLeft || my >= bottomTop ||
+    const SDL_FRect resBox = resourcesBarRect();
+    const bool inResBox =
+        (resBox.w > 0.0f && mx >= resBox.x && mx <= resBox.x + resBox.w &&
+         my >= resBox.y && my <= resBox.y + resBox.h);
+    if (mx >= panelLeft || my >= bottomTop || inResBox ||
         minimapContains(gUi.minimap, kWidth, kHeight, mx, my)) {
         return res;
     }
@@ -393,11 +397,6 @@ void GameSession::render() {
               &effectAtlas_,
               &content_.effects, &groupBadges_,
               gApp.selectedBuilding);
-    MinimapLayoutConfig mmCfg = gUi.minimap;
-    mmCfg.showFog = mmCfg.showFog && fogEnabled_;
-    drawMinimap(ren_, mmCfg, content_, sim_, fog_, cam_, playerSide_,
-                kWidth, kHeight);
-
     const HoverTarget hover = findHoverTarget();
 
     if (hudFontOk_)
@@ -407,6 +406,10 @@ void GameSession::render() {
         drawUi(ren_, hudFont_, sim_, gApp.selection, catalog_, rules_, unitAtlas_,
                gApp.selectedBuilding, &content_, &atlas_, playerSide_,
                fogEnabled_ ? &fog_ : nullptr);
+    MinimapLayoutConfig mmCfg = gUi.minimap;
+    mmCfg.showFog = mmCfg.showFog && fogEnabled_;
+    drawMinimap(ren_, mmCfg, content_, sim_, fog_, cam_, playerSide_,
+                kWidth, kHeight);
     if (hudFontOk_) drawMissionBanner(ren_, hudFont_, sim_.outcome);
 
     // Пересчитываем площадку под курсором каждый кадр.

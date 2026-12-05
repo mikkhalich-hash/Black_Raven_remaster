@@ -202,6 +202,15 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             return;
         }
 
+        // Клик по плашке ресурсов не должен проваливаться в карту.
+        const SDL_FRect resBox = resourcesBarRect();
+        if (resBox.w > 0.0f && resBox.h > 0.0f &&
+            ev.button.x >= resBox.x && ev.button.x <= resBox.x + resBox.w &&
+            ev.button.y >= resBox.y && ev.button.y <= resBox.y + resBox.h) {
+            gApp.commandClick = true;
+            return;
+        }
+
         // Клик по одному из индикаторов outLED: центрируем камеру на
         // клетке последнего события и не трогаем выделение отряда.
         const UiWbarLeds& wl = gUi.panel.wbarLeds;
@@ -543,7 +552,17 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                              ev.button.y >= r.y && ev.button.y <= r.y + r.h;
             if (!hit || ci >= gCommands.size()) continue;
             const CmdButton& cb = gCommands[ci];
-            if (cb.kind == CmdKind::None || !cb.enabled) continue;
+            if (cb.kind == CmdKind::None) continue;
+            // Заблокированная кнопка должна поглощать клик: действие не
+            // запускается, но клик не проваливается в карту и не снимает
+            // выделение со здания или отряда.
+            if (!cb.enabled) {
+                if (!cb.disabledReason.empty())
+                    std::printf("команда: нельзя: %s\n",
+                                cb.disabledReason.c_str());
+                gApp.commandClick = true;
+                return;
+            }
             if (cb.kind == CmdKind::Back || cb.kind == CmdKind::Cancel) {
                 if (cb.kind == CmdKind::Cancel && gApp.selectedBuilding >= 0) {
                     const br::BuildingState* b =
@@ -700,6 +719,14 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
 
         // Нажали кнопку меню — не проверяем клик по карте и зданиям.
         if (gApp.commandClick) return;
+
+        // Клик по фону правой панели WBAR или нижней полосе HUD не должен
+        // проваливаться в карту и снимать выделение со здания/отряда.
+        const float panelS = float(kHeight) / float(gUi.panel.spriteHeight);
+        const float panelLeft =
+            float(kWidth) - float(gUi.panel.spriteWidth) * panelS;
+        const float bottomTop = float(kHeight - gUi.bottom.height);
+        if (ev.button.x >= panelLeft || ev.button.y >= bottomTop) return;
 
         // На двойном клике не начинаем рамку выделения: выбор всех однотипных
         // юнитов сработает при отпускании (handleMouseUp) или сразу по нажатию.

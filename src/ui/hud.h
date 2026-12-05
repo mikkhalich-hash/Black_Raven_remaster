@@ -33,9 +33,25 @@
 // Текстуры панели и листа пиктограмм (см. loadHudTextures).
 extern SDL_Texture* gPanelTex;
 extern SDL_Texture* gBtnSheet;
+extern SDL_Texture* gResTilesTex;
 
 // Экранный прямоугольник индикатора idx (0..5) нижней панели WBAR.
 SDL_FRect wbarLedRect(int idx);
+
+// Экранный прямоугольник плашки ресурсов; w<=0 — плашка выключена.
+SDL_FRect resourcesBarRect();
+
+// Геометрия правой колонки: панель масштабируется с сохранением пропорций
+// и центрируется по вертикали у правого края окна.
+struct PanelFrame {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    float scale = 1.0f;
+};
+
+PanelFrame panelFrame();
 
 // Что делает кнопка панели команд.
 enum class CmdKind {
@@ -141,7 +157,7 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                     br::UnitAtlas& units, br::TileAtlas& atlas,
                                     const std::vector<CmdButton>& buttons,
                                     const UiButtonGrid& grid, float px0,
-                                    float s);
+                                    float py0, float s);
 
 // Рисует панель отряда и здания внизу и правую колонку.
 //

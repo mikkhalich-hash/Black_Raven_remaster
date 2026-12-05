@@ -6,6 +6,7 @@
 #include "ui/ui_config.h"
 
 #include "core/json.h"
+#include "ui/hud.h"
 
 UiConfig gUi;
 
@@ -54,6 +55,14 @@ SDL_Color fieldColor(const br::json::Value& obj, const char* key, SDL_Color fall
 }  // namespace
 
 SDL_FRect MinimapLayoutConfig::rectFor(int windowWidth, int windowHeight) const {
+    if (anchor == "panel_top") {
+        const PanelFrame pf = panelFrame();
+        return SDL_FRect{
+            pf.x + float(x) * pf.scale,
+            pf.y + float(y) * pf.scale,
+            float(width) * pf.scale,
+            float(height) * pf.scale};
+    }
     const bool right = anchor.find("right") != std::string::npos;
     const bool bottom = anchor.find("bottom") != std::string::npos;
     const float left = right ? float(windowWidth - x - width) : float(x);
@@ -172,6 +181,26 @@ std::string loadUi(const std::string& path, UiConfig& out) {
                         fieldInt(*wl, "cols", out.panel.wbarLeds.cols);
                     out.panel.wbarLeds.rows =
                         fieldInt(*wl, "rows", out.panel.wbarLeds.rows);
+                }
+            }
+            if (const br::json::Value* rb = p->find("resources_bar")) {
+                if (rb->isObject()) {
+                    UiResourcesBar& r = out.panel.resourcesBar;
+                    r.enabled =
+                        fieldInt(*rb, "enabled", r.enabled ? 1 : 0) != 0;
+                    r.sprite = fieldStr(*rb, "sprite", r.sprite);
+                    r.srcSize = SDL_max(1, fieldInt(*rb, "src_size", r.srcSize));
+                    r.woodSrcX = fieldInt(*rb, "wood_src_x", r.woodSrcX);
+                    r.goldSrcX = fieldInt(*rb, "gold_src_x", r.goldSrcX);
+                    r.iconSize =
+                        SDL_max(8, fieldInt(*rb, "icon_size", r.iconSize));
+                    r.offsetFromPanel = fieldInt(*rb, "offset_from_panel",
+                                                 r.offsetFromPanel);
+                    r.y = fieldInt(*rb, "y", r.y);
+                    r.textScale =
+                        SDL_max(1, fieldInt(*rb, "text_scale", r.textScale));
+                    if (const br::json::Value* pz = rb->find("pad_zeros"))
+                        r.padZeros = pz->asBool(r.padZeros);
                 }
             }
             panel.portrait = fieldRect(*p, "portrait", panel.portrait);

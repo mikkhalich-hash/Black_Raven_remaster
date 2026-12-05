@@ -6,6 +6,7 @@
 #include "ui/hud.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "core/tech.h"
@@ -16,10 +17,27 @@
 // Текстуры панели и листа пиктограмм.
 SDL_Texture* gPanelTex = nullptr;
 SDL_Texture* gBtnSheet = nullptr;
+SDL_Texture* gResTilesTex = nullptr;
 
 // Кнопки текущего кадра и их прямоугольники.
 std::vector<CmdButton> gCommands;
 std::vector<SDL_FRect> gCommandRects;
+SDL_FRect gResourcesBarRect{0.0f, 0.0f, 0.0f, 0.0f};
+
+PanelFrame panelFrame() {
+    const UiPanel& panel = gUi.panel;
+    const float rawScale =
+        float(kHeight) / float(std::max(1, panel.spriteHeight));
+    // Целый масштаб сохраняет пиксель-арт без мыла; поля сверху/снизу чёрные.
+    const float s = (rawScale >= 2.0f) ? std::floor(rawScale) : rawScale;
+    PanelFrame pf;
+    pf.scale = s;
+    pf.w = float(panel.spriteWidth) * s;
+    pf.h = float(panel.spriteHeight) * s;
+    pf.x = float(kWidth) - pf.w;
+    pf.y = std::max(0.0f, (float(kHeight) - pf.h) * 0.5f);
+    return pf;
+}
 
 namespace {
 
@@ -116,14 +134,26 @@ bool loadHudTextures(SDL_Renderer* ren) {
         std::printf("кнопки: лист пиктограмм %s\n",
                     gBtnSheet ? "загружен" : "не загружен");
     }
+
+    if (!gUi.panel.resourcesBar.sprite.empty()) {
+        if (SDL_Surface* rs =
+                SDL_LoadPNG(gUi.panel.resourcesBar.sprite.c_str())) {
+            gResTilesTex = SDL_CreateTextureFromSurface(ren, rs);
+            SDL_DestroySurface(rs);
+            if (gResTilesTex)
+                SDL_SetTextureScaleMode(gResTilesTex, SDL_SCALEMODE_NEAREST);
+        }
+    }
     return panelOk;
 }
 
 void destroyHudTextures() {
     if (gPanelTex) SDL_DestroyTexture(gPanelTex);
     if (gBtnSheet) SDL_DestroyTexture(gBtnSheet);
+    if (gResTilesTex) SDL_DestroyTexture(gResTilesTex);
     gPanelTex = nullptr;
     gBtnSheet = nullptr;
+    gResTilesTex = nullptr;
 }
 
 // Рисует подсказку и сведения о выделенном юните.
@@ -774,7 +804,7 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                     br::UnitAtlas& units, br::TileAtlas& atlas,
                                     const std::vector<CmdButton>& buttons,
                                     const UiButtonGrid& grid, float px0,
-                                    float s) {
+                                    float py0, float s) {
     std::vector<SDL_FRect> rects;
     // Клетки сетки в координатах спрайта панели — из ui.json (unit_buttons
     // или building_buttons).
@@ -827,7 +857,7 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
         auto drawInfoRow = [&](int rowIdx, int btnIdx, bool isPeople) {
             if (btnIdx < 0) return;
             const std::string& line = buttons[std::size_t(btnIdx)].name;
-            const float boxY = float(cellY[rowIdx]) * s;
+            const float boxY = py0 + float(cellY[rowIdx]) * s;
             const SDL_FRect box{boxX, boxY, boxW, boxH};
 
             if (gBtnSheet) {
@@ -888,18 +918,19 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
         rects.resize(buttons.size(), SDL_FRect{0, 0, 0, 0});
         if (foodIdx >= 0 && std::size_t(foodIdx) < rects.size())
             rects[std::size_t(foodIdx)] =
-                SDL_FRect{boxX, float(cellY[0]) * s, boxW, boxH};
+                SDL_FRect{boxX, py0 + float(cellY[0]) * s, boxW, boxH};
         if (peopleIdx >= 0 && std::size_t(peopleIdx) < rects.size())
             rects[std::size_t(peopleIdx)] =
-                SDL_FRect{boxX, float(cellY[1]) * s, boxW, boxH};
+                SDL_FRect{boxX, py0 + float(cellY[1]) * s, boxW, boxH};
         return rects;
     }
 
     for (std::size_t i = 0; i < buttons.size() && i < 6; ++i) {
         const int col = int(i) % 2;
         const int row = int(i) / 2;
-        const SDL_FRect r{px0 + float(cellX[col]) * s, float(cellY[row]) * s,
-                          cellSize * s, cellSize * s};
+        const SDL_FRect r{px0 + float(cellX[col]) * s,
+                          py0 + float(cellY[row]) * s, cellSize * s,
+                          cellSize * s};
         rects.push_back(r);
 
         // Пустой слот: ничего не рисуем, оставляя видимым фон панели.
@@ -1211,26 +1242,145 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
     // Правая колонка: спрайт панели, поверх — динамика. Геометрия и цвета
     // из ui.json (gUi), чтобы панель можно было менять без сборки.
     const UiPanel& panel = gUi.panel;
-    const float s = float(kHeight) / float(panel.spriteHeight);
-    const float panelW2 = float(panel.spriteWidth) * s;
-    const float px0 = float(kWidth) - panelW2;
+    const PanelFrame pf = panelFrame();
+    const float s = pf.scale;
+    const float px0 = pf.x;
+    const float py0 = pf.y;
+
+    // Вся правая колонка непрозрачна, включая поля центрирования.
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    const SDL_FRect fullCol{px0, 0.0f, pf.w, float(kHeight)};
+    SDL_RenderFillRect(ren, &fullCol);
+
     if (gPanelTex) {
-        const SDL_FRect dst{px0, 0.0f, panelW2, float(kHeight)};
+        const SDL_FRect dst{px0, py0, pf.w, pf.h};
         SDL_RenderTexture(ren, gPanelTex, nullptr, &dst);
     } else {
         SDL_SetRenderDrawColor(ren, 20, 20, 20, 255);
-        const SDL_FRect dst{px0, 0.0f, panelW2, float(kHeight)};
+        const SDL_FRect dst{px0, py0, pf.w, pf.h};
         SDL_RenderFillRect(ren, &dst);
     }
 
-    // Числа ресурсов внутри рамок спрайта.
+    // Ресурсы игрока: новый блок слева от панели или старый WBAR-вариант.
     const int side = playerSide;
-    const int gold = sim.pools.empty() ? 0 : sim.pools[std::size_t(side)].amount(side, sim.pools[std::size_t(side)].kindOfRole("money"));
-    const int wood = sim.pools.empty() ? 0 : sim.pools[std::size_t(side)].amount(side, sim.pools[std::size_t(side)].kindOfRole("wood"));
-    font.draw(ren, px0 + float(panel.goldText[0]) * s,
-              float(panel.goldText[1]) * s, 1, std::to_string(gold), gUi.colors.gold);
-    font.draw(ren, px0 + float(panel.woodText[0]) * s,
-              float(panel.woodText[1]) * s, 1, std::to_string(wood), gUi.colors.wood);
+    const int gold = sim.pools.empty()
+                         ? 0
+                         : sim.pools[std::size_t(side)].amount(
+                               side, sim.pools[std::size_t(side)]
+                                         .kindOfRole("money"));
+    const int wood = sim.pools.empty()
+                         ? 0
+                         : sim.pools[std::size_t(side)].amount(
+                               side, sim.pools[std::size_t(side)]
+                                         .kindOfRole("wood"));
+    const UiResourcesBar& rb = panel.resourcesBar;
+    if (rb.enabled) {
+        const int digits = sim.pools.empty()
+                               ? 6
+                               : sim.pools[std::size_t(side)].digits();
+        const std::string goldStr =
+            rb.padZeros ? br::ResourcePool::format(gold, digits)
+                        : std::to_string(gold);
+        const std::string woodStr =
+            rb.padZeros ? br::ResourcePool::format(wood, digits)
+                        : std::to_string(wood);
+
+        const int tScale = SDL_max(1, rb.textScale);
+        const float iconSz = float(rb.iconSize);
+        const float textH = float(br::FontAtlas::textHeight(tScale));
+        const float rowH = std::max(iconSz, textH);
+        const float padX = 8.0f;
+        const float padY = 5.0f;
+        const float iconTextGap = 6.0f;
+        const float groupGap = 14.0f;
+
+        const float goldTextW = float(font.textWidth(goldStr, tScale));
+        const float woodTextW = float(font.textWidth(woodStr, tScale));
+        const float boxW = padX * 2.0f + iconSz + iconTextGap + goldTextW +
+                           groupGap + iconSz + iconTextGap + woodTextW;
+        const float boxH = rowH + padY * 2.0f;
+        const float boxX =
+            std::max(4.0f, px0 - boxW - float(rb.offsetFromPanel));
+        const float boxY = float(rb.y);
+
+        const SDL_FRect box{boxX, boxY, boxW, boxH};
+        gResourcesBarRect = box;
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 14, 16, 22, 220);
+        SDL_RenderFillRect(ren, &box);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(ren, 225, 185, 60, 255);
+        SDL_RenderRect(ren, &box);
+
+        float curX = boxX + padX;
+        const float iconY = boxY + (boxH - iconSz) * 0.5f;
+        const float textY = boxY + (boxH - textH) * 0.5f;
+
+        if (gResTilesTex) {
+            const SDL_FRect srcGold{float(rb.goldSrcX), 0.0f,
+                                    float(rb.srcSize), float(rb.srcSize)};
+            const SDL_FRect dstGold{curX, iconY, iconSz, iconSz};
+            SDL_RenderTexture(ren, gResTilesTex, &srcGold, &dstGold);
+        }
+        curX += iconSz + iconTextGap;
+        font.draw(ren, curX, textY, tScale, goldStr, gUi.colors.gold);
+        curX += goldTextW + groupGap;
+
+        if (gResTilesTex) {
+            const SDL_FRect srcWood{float(rb.woodSrcX), 0.0f,
+                                    float(rb.srcSize), float(rb.srcSize)};
+            const SDL_FRect dstWood{curX, iconY, iconSz, iconSz};
+            SDL_RenderTexture(ren, gResTilesTex, &srcWood, &dstWood);
+        }
+        curX += iconSz + iconTextGap;
+        font.draw(ren, curX, textY, tScale, woodStr, gUi.colors.wood);
+
+        // Всплывающая подсказка при наведении на плашку ресурсов.
+        float rawMx = 0.0f;
+        float rawMy = 0.0f;
+        SDL_GetMouseState(&rawMx, &rawMy);
+        float mx = rawMx;
+        float my = rawMy;
+        if (!SDL_RenderCoordinatesFromWindow(ren, rawMx, rawMy, &mx, &my)) {
+            mx = rawMx;
+            my = rawMy;
+        }
+        if (SDL_GetMouseFocus() != nullptr && mx >= box.x &&
+            mx <= box.x + box.w && my >= box.y &&
+            my <= box.y + box.h) {
+            const std::string tip = "Золото: " + std::to_string(gold) +
+                                    " / Лес: " + std::to_string(wood);
+            const float padTipX = 6.0f;
+            const float padTipY = 4.0f;
+            const float tipW = float(font.textWidth(tip, 1)) + padTipX * 2.0f;
+            const float tipH =
+                float(br::FontAtlas::textHeight(1)) + padTipY * 2.0f;
+            const float tipX =
+                SDL_clamp(box.x + (box.w - tipW) * 0.5f, 4.0f,
+                          std::max(4.0f, px0 - tipW - 4.0f));
+            const float tipY =
+                SDL_clamp(box.y + box.h + 4.0f, 4.0f,
+                          float(kHeight) - tipH - 4.0f);
+
+            const SDL_FRect tipBox{tipX, tipY, tipW, tipH};
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 24, 26, 36, 245);
+            SDL_RenderFillRect(ren, &tipBox);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            SDL_SetRenderDrawColor(ren, 225, 185, 60, 255);
+            SDL_RenderRect(ren, &tipBox);
+            font.draw(ren, tipX + padTipX, tipY + padTipY, 1, tip,
+                      SDL_Color{235, 235, 235, 255});
+        }
+    } else {
+        gResourcesBarRect = SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
+        font.draw(ren, px0 + float(panel.goldText[0]) * s,
+                  py0 + float(panel.goldText[1]) * s, 1, std::to_string(gold),
+                  gUi.colors.gold);
+        font.draw(ren, px0 + float(panel.woodText[0]) * s,
+                  py0 + float(panel.woodText[1]) * s, 1, std::to_string(wood),
+                  gUi.colors.wood);
+    }
 
     // Портрет в рамке и полосы здоровья/маны справа от него.
     const br::UnitState* pickedUnit = nullptr;
@@ -1238,7 +1388,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         for (const br::UnitState& u : sim.units)
             if (u.id == id) pickedUnit = &u;
     const SDL_FRect portBox{px0 + float(panel.portrait.x) * s,
-                            float(panel.portrait.y) * s,
+                            py0 + float(panel.portrait.y) * s,
                             float(panel.portrait.w) * s,
                             float(panel.portrait.h) * s};
     if (pickedUnit) {
@@ -1269,7 +1419,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                                gUi.colors.health.b, 255);
         const SDL_FRect hpBar{
             px0 + float(panel.healthBar.x) * s,
-            float(panel.healthBar.y) * s +
+            py0 + float(panel.healthBar.y) * s +
                 float(panel.healthBar.h) * s * (1.0f - hpR),
             float(panel.healthBar.w) * s, float(panel.healthBar.h) * s * hpR};
         SDL_RenderFillRect(ren, &hpBar);
@@ -1283,7 +1433,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                                    gUi.colors.mana.b, 255);
             const SDL_FRect mnBar{
                 px0 + float(panel.manaBar.x) * s,
-                float(panel.manaBar.y) * s +
+                py0 + float(panel.manaBar.y) * s +
                     float(panel.manaBar.h) * s * (1.0f - mR),
                 float(panel.manaBar.w) * s, float(panel.manaBar.h) * s * mR};
             SDL_RenderFillRect(ren, &mnBar);
@@ -1292,7 +1442,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         const br::UnitStats* pst = rules.unit(pickedUnit->type);
         const std::string unitTitle =
             isBossTalabruk ? "Талабрук" : (pst ? pst->name : "");
-        font.draw(ren, px0 + float(panel.nameText[0]) * s, float(panel.nameText[1]) * s, 1,
+        font.draw(ren, px0 + float(panel.nameText[0]) * s, py0 + float(panel.nameText[1]) * s, 1,
                   unitTitle,
                   SDL_Color{230, 230, 230, 255});
 
@@ -1332,7 +1482,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                                 float(cell)};
             const SDL_FRect dst{
                 px0 + float(li.x + slot * (li.size + li.gap)) * s,
-                float(li.y) * s, float(li.size) * s, float(li.size) * s};
+                py0 + float(li.y) * s, float(li.size) * s, float(li.size) * s};
             SDL_RenderTexture(ren, gBtnSheet, &src, &dst);
             ++slot;
         };
@@ -1348,7 +1498,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                                    ? panel.buildingButtons
                                    : panel.unitButtons;
     gCommandRects = drawCommands(ren, font, units, *tileAtlasRef, gCommands,
-                                 grid, px0, s);
+                                 grid, px0, py0, s);
 
     // 6 индикаторов outLED внизу правой панели WBAR.
     {
@@ -1425,27 +1575,25 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
 }
 
 SDL_FRect wbarLedRect(int idx) {
-    const UiPanel& panel = gUi.panel;
-    const UiWbarLeds& wl = panel.wbarLeds;
-    const float s = float(kHeight) / float(panel.spriteHeight);
-    const float px0 = float(kWidth) - float(panel.spriteWidth) * s;
+    const UiWbarLeds& wl = gUi.panel.wbarLeds;
+    const PanelFrame pf = panelFrame();
     const int cols = (wl.cols > 0) ? wl.cols : 3;
     const int col = idx % cols;
     const int row = idx / cols;
     return SDL_FRect{
-        px0 + float(wl.x + col * (wl.cellW + wl.gapX)) * s,
-        float(wl.y + row * (wl.cellH + wl.gapY)) * s,
-        float(wl.cellW) * s, float(wl.cellH) * s};
+        pf.x + float(wl.x + col * (wl.cellW + wl.gapX)) * pf.scale,
+        pf.y + float(wl.y + row * (wl.cellH + wl.gapY)) * pf.scale,
+        float(wl.cellW) * pf.scale, float(wl.cellH) * pf.scale};
+}
+
+SDL_FRect resourcesBarRect() {
+    return gResourcesBarRect;
 }
 
 SDL_FRect helpButtonRect() {
-    const UiPanel& panel = gUi.panel;
-    const float s = float(kHeight) / float(panel.spriteHeight);
-    const float panelW2 = float(panel.spriteWidth) * s;
-    const float px0 = float(kWidth) - panelW2;
+    const PanelFrame pf = panelFrame();
     const float size = 24.0f;
-    // Размещаем кнопку в правом нижнем углу панели (в свободной зоне под сеткой).
-    return SDL_FRect{px0 + panelW2 - size - 8.0f, float(kHeight) - size - 8.0f,
+    return SDL_FRect{pf.x + pf.w - size - 6.0f, pf.y + pf.h - size - 6.0f,
                      size, size};
 }
 

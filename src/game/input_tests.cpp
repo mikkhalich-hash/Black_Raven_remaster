@@ -407,6 +407,109 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                           gApp.selection[0] == w1.id &&
                           gApp.selection[1] == w2.id);
             }
+
+            // 9. Повторный клик ЛКМ по заблокированной кнопке найма
+            // (при нехватке золота) не снимает выделение со здания.
+            int mainBldId = -1;
+            for (const BuildingInfo& bi : content.rules.buildings) {
+                if ((side == 0 && bi.key == "main") ||
+                    (side == 1 && bi.key == "main_kungi")) {
+                    BuildingState bld;
+                    bld.id = esim.nextBuildingId++;
+                    bld.type = bi.id;
+                    bld.owner = side;
+                    bld.cx = 16;
+                    bld.cy = 16;
+                    bld.size = bi.size;
+                    bld.hp = bi.health;
+                    bld.buildProgress = 0;
+                    bld.alive = true;
+                    esim.buildings.push_back(bld);
+                    mainBldId = bld.id;
+                    break;
+                }
+            }
+            if (mainBldId >= 0) {
+                const int moneyIdx = content.resources.moneyIndex;
+                const int workerType = (side == 0) ? 0 : 9;
+                const UnitStats* wst = content.rules.unit(workerType);
+                const int wCost =
+                    (wst && wst->hireCost > 0) ? wst->hireCost : 400;
+
+                const int curMoney =
+                    esim.pools[std::size_t(side)].amount(side, moneyIdx);
+                if (curMoney > 0) {
+                    const std::pair<int, int> s[1] = {{moneyIdx, curMoney}};
+                    esim.pools[std::size_t(side)].spend(side, s);
+                }
+                // Ровно на 1 рабочего: второй клик будет заблокирован.
+                esim.pools[std::size_t(side)].add(side, moneyIdx, wCost);
+
+                gApp.selection.clear();
+                gApp.selectedBuilding = mainBldId;
+                gApp.cmdPage = 0;
+                gApp.boxActive = false;
+                gApp.boxDragging = false;
+
+                drawUi(ren, fontAtlas, esim, gApp.selection,
+                       content.catalog, content.rules, unitAtlas,
+                       gApp.selectedBuilding, &content, &tileAtlas, side,
+                       &efog);
+
+                int hireIdx = -1;
+                for (std::size_t ci = 0; ci < gCommands.size(); ++ci) {
+                    if (gCommands[ci].kind == CmdKind::Hire &&
+                        gCommands[ci].arg == workerType) {
+                        hireIdx = int(ci);
+                        break;
+                    }
+                }
+
+                bool keptBuilding = false;
+                if (hireIdx >= 0 &&
+                    std::size_t(hireIdx) < gCommandRects.size()) {
+                    const SDL_FRect hr =
+                        gCommandRects[std::size_t(hireIdx)];
+                    auto clickBtn = [&]() {
+                        SDL_Event bd{};
+                        bd.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                        bd.button.button = SDL_BUTTON_LEFT;
+                        bd.button.clicks = 1;
+                        bd.button.x = hr.x + hr.w * 0.5f;
+                        bd.button.y = hr.y + hr.h * 0.5f;
+                        SDL_PushEvent(&bd);
+
+                        SDL_Event bu{};
+                        bu.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                        bu.button.button = SDL_BUTTON_LEFT;
+                        bu.button.clicks = 1;
+                        bu.button.x = bd.button.x;
+                        bu.button.y = bd.button.y;
+                        SDL_PushEvent(&bu);
+
+                        while (SDL_PollEvent(&ev))
+                            session.handleEvent(ev, running);
+                    };
+
+                    // 1-й клик: нанимаем рабочего на все деньги.
+                    clickBtn();
+                    drawUi(ren, fontAtlas, esim, gApp.selection,
+                           content.catalog, content.rules, unitAtlas,
+                           gApp.selectedBuilding, &content, &tileAtlas, side,
+                           &efog);
+                    const bool becameDisabled =
+                        !gCommands[std::size_t(hireIdx)].enabled;
+
+                    // 2-й клик по заблокированной кнопке.
+                    clickBtn();
+                    keptBuilding =
+                        becameDisabled &&
+                        (gApp.selectedBuilding == mainBldId) &&
+                        !gApp.boxActive;
+                }
+                check("заблокированная кнопка найма: повторный клик не снимает выбор здания",
+                      keptBuilding);
+            }
         }
         if (ren) SDL_DestroyRenderer(ren);
         if (win) SDL_DestroyWindow(win);

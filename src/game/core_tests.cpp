@@ -2653,7 +2653,7 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             TileAtlas dummyTiles;
             const std::vector<SDL_FRect> rects = drawCommands(
                 nullptr, dummyFont, dummyUnits, dummyTiles, cmds,
-                gUi.panel.buildingButtons, 1000.0f, 3.75f);
+                gUi.panel.buildingButtons, 1000.0f, 0.0f, 3.75f);
             check("панель избы: drawCommands возвращает 6 прямоугольников клика",
                   rects.size() == 6);
         }

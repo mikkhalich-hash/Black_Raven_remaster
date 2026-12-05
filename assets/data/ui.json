@@ -68,23 +68,36 @@
    "cols": 3,
    "rows": 2
   },
+  "resources_bar": {
+   "note": "Блок золота и леса слева от правой панели (иконки 16x16 из res_tiles.png: 0 — лес, 16 — золото)",
+   "enabled": true,
+   "sprite": "assets/sprites/ui/res_tiles.png",
+   "src_size": 16,
+   "wood_src_x": 0,
+   "gold_src_x": 16,
+   "icon_size": 20,
+   "offset_from_panel": 8,
+   "y": 8,
+   "text_scale": 2,
+   "pad_zeros": false
+  },
   "portrait": {
-   "x": 4,
-   "y": 39,
-   "w": 29,
-   "h": 25,
-   "sprite_dy": -6
+   "x": 5,
+   "y": 51,
+   "w": 26,
+   "h": 24,
+   "sprite_dy": 0
   },
   "health_bar": {
-   "x": 41,
-   "y": 39,
-   "w": 3,
+   "x": 40,
+   "y": 51,
+   "w": 4,
    "h": 18
   },
   "mana_bar": {
    "x": 48,
-   "y": 39,
-   "w": 3,
+   "y": 51,
+   "w": 4,
    "h": 18
   },
   "gold_text": {
@@ -153,11 +166,11 @@
  },
  "minimap": {
   "enabled": true,
-  "anchor": "bottom_left",
-  "x": 10,
-  "y": 74,
-  "width": 192,
-  "height": 192,
+  "anchor": "panel_top",
+  "x": 8,
+  "y": 1,
+  "width": 46,
+  "height": 46,
   "border_thickness": 2,
   "opacity": 225,
   "show_fog": true,
