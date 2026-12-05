@@ -463,28 +463,33 @@ int main(int argc, char** argv) {
     sim.playerSide = playerSide;
     sim.aiEnabled = 1;
 
-    // Загрузка сохранения (--load): состояние и карта заменяются.
+    // Загрузка сохранения (--load): состояние, карта и туман заменяются.
+    br::FogState fog;
+    bool fogLoadedFromSave = false;
     if (!o.loadPath.empty()) {
-        const std::string lerr = br::data::loadGame(sim, content, o.loadPath);
+        const std::string lerr =
+            br::data::loadGame(sim, content, o.loadPath, &fog,
+                               gApp.groups);
         if (!lerr.empty()) {
             std::printf("загрузка: %s\n", lerr.c_str());
             return 1;
         }
+        fogLoadedFromSave = true;
         playerSide = sim.playerSide;
         enemySide = (playerSide == 0) ? 1 : 0;
         std::printf("загружено: тик %d, юнитов %zu\n", sim.tick, sim.units.size());
     }
 
-    // Камера на своих — до тестов и прогрева, чтобы экранные координаты
-    // в проверках рамки соответствовали тому, что видит игрок.
+    // Камера на своих — до тестов и прогрева.
     if (!o.cameraGiven) {
         centerCameraOnPlayer(cam, map, sim, playerSide);
     }
 
-    // Слой видимости: сразу считаем, что видят свои юниты.
-    br::FogState fog;
-    br::initFog(fog, map.width, map.height);
-    br::updateFog(fog, sim, content.rules, playerSide);
+    // Слой видимости: для нового запуска считаем обзор заново.
+    if (!fogLoadedFromSave) {
+        br::initFog(fog, map.width, map.height);
+        br::updateFog(fog, sim, content.rules, playerSide);
+    }
 
     // События загрузки (переносы юнитов) печатаем сразу: первый тик
     // очищает список.
@@ -508,7 +513,8 @@ int main(int argc, char** argv) {
 
     // Сохранение после прогрева (--save FILE).
     if (!o.savePath.empty()) {
-        const std::string serr = br::data::saveGame(sim, content, o.savePath);
+        const std::string serr =
+            br::data::saveGame(sim, content, o.savePath, &fog, gApp.groups);
         if (!serr.empty()) {
             std::printf("сохранение: %s\n", serr.c_str());
             return 1;
@@ -907,11 +913,11 @@ int main(int argc, char** argv) {
                     if (!b.alive || b.owner != 0) continue;
                     const br::BuildingInfo* bi =
                         bgContent.rules.building(b.type);
-                    if (bi && (bi->key == "main" || bi->key == "fort")) {
+                    if (bi && (bi->key == "fort" || bi->key == "main")) {
                         focusPxX = (float(b.cx) + 0.5f) * 16.0f;
                         focusPxY = (float(b.cy) + 0.5f) * 16.0f;
                         foundCamp = true;
-                        if (bi->key == "main") break;
+                        if (bi->key == "fort") break;
                     }
                 }
                 if (!foundCamp) {
@@ -955,9 +961,9 @@ int main(int argc, char** argv) {
             Uint64 lastBgStepMs = SDL_GetTicks();
             auto drawMenuBg = [&]() {
                 if (!hasBgBattle) return;
-                // 25% скорости: 12.5 тиков/сек, шаг раз в 80 мс.
+                // 50% скорости: 25 тиков/сек, шаг раз в 40 мс.
                 const Uint64 nowMs = SDL_GetTicks();
-                if (nowMs - lastBgStepMs >= 80) {
+                if (nowMs - lastBgStepMs >= 40) {
                     lastBgStepMs = nowMs;
                     for (br::BuildingState& b : bgSim.buildings)
                         if (b.alive && b.hp < 150) b.hp = 150;

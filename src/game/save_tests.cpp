@@ -59,6 +59,12 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         sim.units.front().homeX = 3;
         sim.units.front().homeY = 4;
         sim.units.front().repairBuildingId = 7;
+        sim.units.front().mineEnterX = 11;
+        sim.units.front().mineEnterY = 12;
+        sim.units.front().invulnTicks = 85;
+        sim.units.front().auraTicks = 42;
+        sim.units.front().auraOwner = 0;
+        sim.units.front().summoned = true;
         sim.units.front().stashedCarryType = 1;
         sim.units.front().stashedCarryKind = 1;
         sim.units.front().stashedCarryAmount = 100;
@@ -104,9 +110,46 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         f.vy = 1;
         sim.spellFields.push_back(f);
     }
+    {
+        ShotEffect shot;
+        shot.sprite = 0;
+        shot.x0 = 10 * kCellUnits;
+        shot.y0 = 10 * kCellUnits;
+        shot.x1 = 15 * kCellUnits;
+        shot.y1 = 10 * kCellUnits;
+        shot.ticks = 2;
+        shot.duration = 9;
+        shot.impactUnit = true;
+        shot.targetUnitId = 42;
+        shot.impactForce = 12;
+        sim.effects.push_back(shot);
+    }
+
+    // Готовим туман войны и открываем дальнюю точку.
+    FogState fog;
+    initFog(fog, int(content.map.width), int(content.map.height));
+    updateFog(fog, sim, content.rules, sim.playerSide);
+    const int testFogX = std::min(45, int(content.map.width) - 2);
+    const int testFogY = std::min(46, int(content.map.height) - 2);
+    fogReveal(fog, testFogX, testFogY, 2);
+
+    // Контрольные группы: живые юниты + заведомо несуществующий id.
+    std::vector<int> groups[10];
+    int aliveId1 = -1;
+    int aliveId2 = -1;
+    for (const UnitState& u : sim.units) {
+        if (!u.alive) continue;
+        if (aliveId1 < 0) aliveId1 = u.id;
+        else if (aliveId2 < 0) {
+            aliveId2 = u.id;
+            break;
+        }
+    }
+    if (aliveId1 >= 0) groups[0] = {aliveId1, 999999};
+    if (aliveId2 >= 0) groups[9] = {aliveId2};
 
     const std::string path = "save_test.json";
-    std::string err = data::saveGame(sim, content, path);
+    std::string err = data::saveGame(sim, content, path, &fog, groups);
     check("сохранение", err.empty());
     if (!err.empty()) {
         std::printf("  %s\n", err.c_str());
@@ -116,12 +159,24 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
 
     Content copy = content;
     SimState loaded;
-    err = data::loadGame(loaded, copy, path);
+    FogState loadedFog;
+    std::vector<int> loadedGroups[10];
+    err = data::loadGame(loaded, copy, path, &loadedFog, loadedGroups);
     check("загрузка", err.empty());
     if (!err.empty()) {
         std::printf("  %s\n", err.c_str());
         return 1;
     }
+    check("туман войны: разведанная область восстановлена",
+          fogSeen(loadedFog, testFogX, testFogY) &&
+              !fogVisible(loadedFog, testFogX, testFogY));
+    check("контрольные группы восстановлены без мёртвых id",
+          (aliveId1 < 0 ||
+           (loadedGroups[0].size() == 1 &&
+            loadedGroups[0][0] == aliveId1)) &&
+              (aliveId2 < 0 ||
+               (loadedGroups[9].size() == 1 &&
+                loadedGroups[9][0] == aliveId2)));
     check("tick совпал", loaded.tick == sim.tick);
     check("rng совпал", loaded.rng == sim.rng);
     check("юниты совпали", loaded.units.size() == sim.units.size());
@@ -136,7 +191,14 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         check("дом и ремонт юнита сохранены",
               loaded.units.front().homeX == 3 &&
                   loaded.units.front().homeY == 4 &&
-                  loaded.units.front().repairBuildingId == 7);
+                  loaded.units.front().repairBuildingId == 7 &&
+                  loaded.units.front().mineEnterX == 11 &&
+                  loaded.units.front().mineEnterY == 12);
+        check("баффы и статус призыва юнита сохранены",
+              loaded.units.front().invulnTicks == 85 &&
+                  loaded.units.front().auraTicks == 42 &&
+                  loaded.units.front().auraOwner == 0 &&
+                  loaded.units.front().summoned);
         check("отложенный груз рабочего сохранён",
               loaded.units.front().stashedCarryType == 1 &&
                   loaded.units.front().stashedCarryKind == 1 &&
@@ -152,6 +214,16 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               loaded.razedBuildings.front().id == 999 &&
               loaded.razedBuildings.front().cx == 20 &&
               loaded.razedBuildings.front().cy == 21);
+    check("летящие снаряды сохранены",
+          loaded.effects.size() == 1 &&
+              loaded.effects.front().targetUnitId == 42 &&
+              loaded.effects.front().duration == 9 &&
+              loaded.effects.front().impactForce == 12);
+    check("метаданные уровня сохранены",
+          copy.levelFile.mapType == content.levelFile.mapType &&
+              copy.levelFile.number == content.levelFile.number &&
+              copy.levelFile.end == content.levelFile.end &&
+              copy.levelFile.campaign == content.levelFile.campaign);
     check("планировщик ИИ сохранён",
           loaded.aiRallyX == 12 && loaded.aiRallyY == 13 &&
               loaded.aiWaveRemaining == 2 && loaded.aiWaveUnitType == 13 &&

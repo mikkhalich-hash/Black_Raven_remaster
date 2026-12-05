@@ -1823,6 +1823,54 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
             SDL_PushEvent(&mev);
             ++total;
             if (br::runMenu(ren, font, "Т", "", {{"А"}}, true) == 0) ++ok;
+
+            // 5. Меню паузы: сохранение, блокировка загрузки и навигация.
+            {
+                const std::vector<SDL_FRect> pauseRects = br::menuRects(8);
+                br::PauseMenu pm;
+                pm.open(false);
+
+                SDL_Event saveClick{};
+                saveClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                saveClick.button.button = SDL_BUTTON_LEFT;
+                saveClick.button.x = pauseRects[1].x + 4.0f;
+                saveClick.button.y = pauseRects[1].y + 4.0f;
+                ++total;
+                if (pm.handleEvent(saveClick) == br::PauseResult::SaveGame)
+                    ++ok;
+
+                SDL_Event disabledLoadClick{};
+                disabledLoadClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                disabledLoadClick.button.button = SDL_BUTTON_LEFT;
+                disabledLoadClick.button.x = pauseRects[2].x + 4.0f;
+                disabledLoadClick.button.y = pauseRects[2].y + 4.0f;
+                ++total;
+                if (pm.handleEvent(disabledLoadClick) ==
+                    br::PauseResult::None)
+                    ++ok;
+
+                SDL_Event downKey{};
+                downKey.type = SDL_EVENT_KEY_DOWN;
+                downKey.key.scancode = SDL_SCANCODE_DOWN;
+                pm.handleEvent(downKey);
+                SDL_Event enterKey{};
+                enterKey.type = SDL_EVENT_KEY_DOWN;
+                enterKey.key.scancode = SDL_SCANCODE_RETURN;
+                ++total;
+                if (pm.handleEvent(enterKey) == br::PauseResult::Briefing)
+                    ++ok;
+
+                pm.open(true);
+                SDL_Event enabledLoadClick{};
+                enabledLoadClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                enabledLoadClick.button.button = SDL_BUTTON_LEFT;
+                enabledLoadClick.button.x = pauseRects[2].x + 4.0f;
+                enabledLoadClick.button.y = pauseRects[2].y + 4.0f;
+                ++total;
+                if (pm.handleEvent(enabledLoadClick) ==
+                    br::PauseResult::LoadGame)
+                    ++ok;
+            }
         }
     }
     SDL_DestroyRenderer(ren);

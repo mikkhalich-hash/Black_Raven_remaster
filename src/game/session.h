@@ -63,6 +63,10 @@ private:
     void handleMouseUp(const SDL_Event& ev);
     void handleKeyDown(const SDL_Event& ev, bool& running);
 
+    // Быстрое сохранение/загрузка (F5/F6 и меню паузы).
+    void quickSave();
+    void quickLoad();
+
     // Можно ли отдавать приказы (миссия ещё идёт).
     bool ordersAllowed() const {
         return sim_.outcome == br::MissionOutcome::None;
@@ -166,7 +170,10 @@ private:
     // перед отрисовкой, чтобы слой render не зависел от game/selection.
     std::vector<int> groupBadges_;
 
-    // Временное уведомление о переключении трека (клавиша M).
-    std::string musicBannerText_;
-    std::uint64_t musicBannerUntilMs_ = 0;
+    // Временное экранное уведомление в HUD (трек, F5/F6).
+    std::string statusBannerText_;
+    SDL_Color statusBannerColor_{255, 235, 130, 255};
+    std::uint64_t statusBannerUntilMs_ = 0;
+    void showStatusBanner(const std::string& text, SDL_Color color,
+                          Uint64 durationMs = 2500);
 };

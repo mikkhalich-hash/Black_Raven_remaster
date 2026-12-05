@@ -61,6 +61,8 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 enum class PauseResult {
     None = 0,
     Resume,     // продолжить
+    SaveGame,   // сохранить игру
+    LoadGame,   // загрузить игру
     Briefing,   // показать окно задания
     Music,      // выбор мелодии в плеере
     Settings,   // открыть настройки
@@ -72,8 +74,9 @@ enum class PauseResult {
 class PauseMenu {
 public:
     // Открывает меню (сброс выбора).
-    void open() {
+    void open(bool canLoad = true) {
         visible_ = true;
+        canLoad_ = canLoad;
         sel_ = 0;
     }
     // Закрывает меню.
@@ -94,6 +97,7 @@ public:
 
 private:
     bool visible_ = false;
+    bool canLoad_ = true;
     int sel_ = 0;
     std::vector<SDL_FRect> rects_;   // из последней отрисовки (для мыши)
 };

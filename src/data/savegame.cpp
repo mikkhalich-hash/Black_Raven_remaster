@@ -107,6 +107,8 @@ json::Value unitJson(const UnitState& u) {
     put(o, "harvestY", jnum(u.harvestY));
     put(o, "harvestOriginX", jnum(u.harvestOriginX));
     put(o, "harvestOriginY", jnum(u.harvestOriginY));
+    put(o, "mineEnterX", jnum(u.mineEnterX));
+    put(o, "mineEnterY", jnum(u.mineEnterY));
     put(o, "harvestMine", jbool(u.harvestMine));
     put(o, "harvestTimer", jnum(u.harvestTimer));
     put(o, "carryKind", jnum(u.carryKind));
@@ -117,6 +119,14 @@ json::Value unitJson(const UnitState& u) {
     put(o, "buildTicks", jnum(u.buildTicksLeft));
     put(o, "buildId", jnum(u.buildId));
     put(o, "repairBuilding", jnum(u.repairBuildingId));
+    put(o, "stashedCarryType", jnum(u.stashedCarryType));
+    put(o, "stashedCarryKind", jnum(u.stashedCarryKind));
+    put(o, "stashedCarryAmount", jnum(u.stashedCarryAmount));
+    put(o, "stashedHarvestX", jnum(u.stashedHarvestX));
+    put(o, "stashedHarvestY", jnum(u.stashedHarvestY));
+    put(o, "stashedHarvestOriginX", jnum(u.stashedHarvestOriginX));
+    put(o, "stashedHarvestOriginY", jnum(u.stashedHarvestOriginY));
+    put(o, "stashedHarvestMine", jbool(u.stashedHarvestMine));
     // Отложенный на время стройки груз.
     put(o, "stashedCarryType", jnum(u.stashedCarryType));
     put(o, "stashedCarryKind", jnum(u.stashedCarryKind));
@@ -169,7 +179,8 @@ std::uint32_t crc32(const std::string& data) {
 }
 
 std::string saveGame(const SimState& state, const Content& content,
-                     const std::string& path) {
+                     const std::string& path, const FogState* fog,
+                     const std::vector<int>* groups) {
     json::Value payload = jobj();
     put(payload, "format", jstr("blackraven.save/1"));
     put(payload, "tick", jnum(state.tick));
@@ -201,6 +212,22 @@ std::string saveGame(const SimState& state, const Content& content,
     put(payload, "revealY", jnum(state.revealY));
     put(payload, "revealRadius", jnum(state.revealRadius));
     put(payload, "revealTicks", jnum(state.revealTicks));
+
+    // Метаданные уровня для подземелий, условий победы и музыки.
+    {
+        json::Value lvl = jobj();
+        put(lvl, "valid", jbool(content.levelFile.valid));
+        put(lvl, "fromJson", jbool(content.levelFile.fromJson));
+        put(lvl, "name", jstr(content.levelFile.name));
+        put(lvl, "campaign", jstr(content.levelFile.campaign));
+        put(lvl, "number", jnum(content.levelFile.number));
+        put(lvl, "master", jnum(content.levelFile.master));
+        put(lvl, "mapType", jnum(content.levelFile.mapType));
+        put(lvl, "biome", jnum(content.levelFile.biome));
+        put(lvl, "music", jnum(content.levelFile.music));
+        put(lvl, "endCondition", jstr(content.levelFile.endCondition));
+        put(payload, "level", std::move(lvl));
+    }
 
     json::Value map = jobj();
     put(map, "width", jnum(content.map.width));
@@ -295,6 +322,64 @@ std::string saveGame(const SimState& state, const Content& content,
     }
     put(payload, "wallHits", std::move(wallHits));
 
+    // Летящие снаряды и взрывы (отложенный урон).
+    json::Value effects = jarr();
+    for (const ShotEffect& e : state.effects) {
+        json::Value o = jobj();
+        put(o, "sprite", jnum(e.sprite));
+        put(o, "frame", jnum(e.frame));
+        put(o, "x0", jnum(e.x0));
+        put(o, "y0", jnum(e.y0));
+        put(o, "x1", jnum(e.x1));
+        put(o, "y1", jnum(e.y1));
+        put(o, "ticks", jnum(e.ticks));
+        put(o, "duration", jnum(e.duration));
+        put(o, "impactSprite", jnum(e.impactSprite));
+        put(o, "isImpact", jbool(e.isImpact));
+        put(o, "direction", jnum(e.direction));
+        put(o, "directional", jbool(e.directional));
+        put(o, "impactUnit", jbool(e.impactUnit));
+        put(o, "targetUnitId", jnum(e.targetUnitId));
+        put(o, "impactSpell", jbool(e.impactSpell));
+        put(o, "impactSound", jnum(e.impactSound));
+        put(o, "impactRain", jbool(e.impactRain));
+        put(o, "impactArea", jbool(e.impactArea));
+        put(o, "impactForce", jnum(e.impactForce));
+        put(o, "impactOwner", jnum(e.impactOwner));
+        put(o, "impactBy", jnum(e.impactBy));
+        put(o, "impactBuilding", jbool(e.impactBuilding));
+        put(o, "impactBuildingId", jnum(e.impactBuildingId));
+        put(o, "impactBuildingDamage", jnum(e.impactBuildingDamage));
+        effects.arr.push_back(std::move(o));
+    }
+    put(payload, "effects", std::move(effects));
+
+    // Разведанная область тумана: компактная строка '0'/'1'.
+    if (fog && fog->subWidth > 0 && fog->subHeight > 0 &&
+        fog->seen.size() == std::size_t(fog->subWidth) *
+                                std::size_t(fog->subHeight)) {
+        std::string mask;
+        mask.reserve(fog->seen.size());
+        for (std::uint8_t v : fog->seen)
+            mask.push_back(v != 0 ? '1' : '0');
+        json::Value fogObj = jobj();
+        put(fogObj, "subWidth", jnum(fog->subWidth));
+        put(fogObj, "subHeight", jnum(fog->subHeight));
+        put(fogObj, "seen", jstr(std::move(mask)));
+        put(payload, "fog", std::move(fogObj));
+    }
+
+    // Контрольные группы отрядов (10 слотов: клавиши 1..9, 0).
+    if (groups) {
+        json::Value groupsArr = jarr();
+        for (int g = 0; g < 10; ++g) {
+            json::Value slot = jarr();
+            for (int id : groups[g]) slot.arr.push_back(jnum(id));
+            groupsArr.arr.push_back(std::move(slot));
+        }
+        put(payload, "groups", std::move(groupsArr));
+    }
+
     const std::string body = json::dump(payload);
     json::Value root = jobj();
     put(root, "format", jstr("blackraven.save/1"));
@@ -310,7 +395,8 @@ std::string saveGame(const SimState& state, const Content& content,
 }
 
 std::string loadGame(SimState& state, Content& content,
-                     const std::string& path) {
+                     const std::string& path, FogState* fog,
+                     std::vector<int>* groups) {
     json::Value root;
     std::string err;
     if (!json::parseFile(path, root, err)) return path + ": " + err;
@@ -320,6 +406,35 @@ std::string loadGame(SimState& state, Content& content,
         std::uint32_t(getNum(root, "crc", 0.0));
     if (crc != crc32(json::dump(*payload)))
         return path + ": контрольная сумма не совпала (файл повреждён)";
+
+    // Метаданные уровня до пересборки карты и зданий.
+    if (const json::Value* lvl = field(*payload, "level");
+        lvl && lvl->isObject()) {
+        content.levelFile.valid =
+            getBool(*lvl, "valid", content.levelFile.valid);
+        content.levelFile.fromJson =
+            getBool(*lvl, "fromJson", content.levelFile.fromJson);
+        if (const json::Value* v = field(*lvl, "name"))
+            content.levelFile.name = v->asString(content.levelFile.name);
+        if (const json::Value* v = field(*lvl, "campaign"))
+            content.levelFile.campaign =
+                v->asString(content.levelFile.campaign);
+        content.levelFile.number =
+            getInt(*lvl, "number", content.levelFile.number);
+        content.levelFile.master =
+            getInt(*lvl, "master", content.levelFile.master);
+        content.levelFile.mapType =
+            getInt(*lvl, "mapType", content.levelFile.mapType);
+        content.levelFile.biome =
+            getInt(*lvl, "biome", content.levelFile.biome);
+        content.levelFile.music =
+            getInt(*lvl, "music", content.levelFile.music);
+        if (const json::Value* v = field(*lvl, "endCondition")) {
+            content.levelFile.endCondition = v->asString();
+            content.levelFile.end =
+                parseEndCondition(content.levelFile.endCondition);
+        }
+    }
 
     const json::Value* mapJson = field(*payload, "map");
     if (!mapJson) return path + ": нет карты";
@@ -430,6 +545,8 @@ std::string loadGame(SimState& state, Content& content,
             u.harvestY = getInt(o, "harvestY", -1);
             u.harvestOriginX = getInt(o, "harvestOriginX", u.harvestX);
             u.harvestOriginY = getInt(o, "harvestOriginY", u.harvestY);
+            u.mineEnterX = getInt(o, "mineEnterX", -1);
+            u.mineEnterY = getInt(o, "mineEnterY", -1);
             u.harvestMine = getBool(o, "harvestMine");
             u.harvestTimer = getInt(o, "harvestTimer");
             u.carryKind = getInt(o, "carryKind", -1);
@@ -440,6 +557,17 @@ std::string loadGame(SimState& state, Content& content,
             u.buildTicksLeft = getInt(o, "buildTicks");
             u.buildId = getInt(o, "buildId", -1);
             u.repairBuildingId = getInt(o, "repairBuilding", -1);
+            u.stashedCarryType = getInt(o, "stashedCarryType", -1);
+            u.stashedCarryKind = getInt(o, "stashedCarryKind", -1);
+            u.stashedCarryAmount = getInt(o, "stashedCarryAmount", 0);
+            u.stashedHarvestX = getInt(o, "stashedHarvestX", -1);
+            u.stashedHarvestY = getInt(o, "stashedHarvestY", -1);
+            u.stashedHarvestOriginX =
+                getInt(o, "stashedHarvestOriginX", -1);
+            u.stashedHarvestOriginY =
+                getInt(o, "stashedHarvestOriginY", -1);
+            u.stashedHarvestMine =
+                getBool(o, "stashedHarvestMine", false);
             u.stashedCarryType = getInt(o, "stashedCarryType", -1);
             u.stashedCarryKind = getInt(o, "stashedCarryKind", -1);
             u.stashedCarryAmount = getInt(o, "stashedCarryAmount", 0);
@@ -589,6 +717,75 @@ std::string loadGame(SimState& state, Content& content,
         for (const json::Value& item : wh->items())
             state.wallHits.emplace_back(getInt(item, "cell"),
                                         getInt(item, "hits"));
+    }
+    if (const json::Value* ef = field(*payload, "effects")) {
+        for (const json::Value& o : ef->items()) {
+            ShotEffect e;
+            e.sprite = getInt(o, "sprite", -1);
+            e.frame = getInt(o, "frame");
+            e.x0 = getInt(o, "x0");
+            e.y0 = getInt(o, "y0");
+            e.x1 = getInt(o, "x1");
+            e.y1 = getInt(o, "y1");
+            e.ticks = getInt(o, "ticks");
+            e.duration = getInt(o, "duration", 8);
+            e.impactSprite = getInt(o, "impactSprite", -1);
+            e.isImpact = getBool(o, "isImpact", false);
+            e.direction = getInt(o, "direction");
+            e.directional = getBool(o, "directional", false);
+            e.impactUnit = getBool(o, "impactUnit", false);
+            e.targetUnitId = getInt(o, "targetUnitId", -1);
+            e.impactSpell = getBool(o, "impactSpell", false);
+            e.impactSound = getInt(o, "impactSound", -1);
+            e.impactRain = getBool(o, "impactRain", false);
+            e.impactArea = getBool(o, "impactArea", false);
+            e.impactForce = getInt(o, "impactForce");
+            e.impactOwner = getInt(o, "impactOwner");
+            e.impactBy = getInt(o, "impactBy", -1);
+            e.impactBuilding = getBool(o, "impactBuilding", false);
+            e.impactBuildingId = getInt(o, "impactBuildingId", -1);
+            e.impactBuildingDamage =
+                getInt(o, "impactBuildingDamage");
+            state.effects.push_back(e);
+        }
+    }
+    state.rebuildOccupancy();
+
+    // Туман войны: текущий обзор + ранее разведанные подклетки.
+    if (fog) {
+        initFog(*fog, int(content.map.width), int(content.map.height));
+        updateFog(*fog, state, content.rules, state.playerSide);
+        if (const json::Value* fogObj = field(*payload, "fog");
+            fogObj && fogObj->isObject()) {
+            const int sw = getInt(*fogObj, "subWidth", 0);
+            const int sh = getInt(*fogObj, "subHeight", 0);
+            const json::Value* seenVal = field(*fogObj, "seen");
+            if (sw == fog->subWidth && sh == fog->subHeight && seenVal) {
+                const std::string mask = seenVal->asString();
+                for (std::size_t i = 0;
+                     i < mask.size() && i < fog->seen.size(); ++i) {
+                    if (mask[i] == '1') fog->seen[i] = 1;
+                }
+            }
+        }
+    }
+
+    // Контрольные группы: только живые существующие юниты.
+    if (groups) {
+        for (int g = 0; g < 10; ++g) groups[g].clear();
+        if (const json::Value* groupsArr = field(*payload, "groups");
+            groupsArr && groupsArr->isArray()) {
+            const auto& slots = groupsArr->items();
+            for (int g = 0; g < 10 && std::size_t(g) < slots.size(); ++g) {
+                if (!slots[std::size_t(g)].isArray()) continue;
+                for (const json::Value& item :
+                     slots[std::size_t(g)].items()) {
+                    const int id = item.asInt(-1);
+                    const UnitState* u = state.findUnit(id);
+                    if (u && u->alive) groups[g].push_back(id);
+                }
+            }
+        }
     }
     return {};
 }

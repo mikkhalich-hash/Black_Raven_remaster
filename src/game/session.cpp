@@ -36,6 +36,13 @@ int findBuildingId(const br::Rules& rules, const char* key) {
 
 }  // namespace
 
+void GameSession::showStatusBanner(const std::string& text, SDL_Color color,
+                                   Uint64 durationMs) {
+    statusBannerText_ = text;
+    statusBannerColor_ = color;
+    statusBannerUntilMs_ = SDL_GetTicks() + durationMs;
+}
+
 GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
                          br::UnitAtlas& unitAtlas, br::CorpseAtlas& corpses,
                          bool corpseOk, br::EffectAtlas& effectAtlas,
@@ -170,9 +177,9 @@ void GameSession::update() {
                     (next >= 0 && std::size_t(next) < trackCatalog_.size())
                         ? trackCatalog_[std::size_t(next)].title
                         : music_.currentTrack();
-                musicBannerText_ =
-                    "Музыка: " + std::to_string(next + 1) + ". " + title;
-                musicBannerUntilMs_ = SDL_GetTicks() + 2500;
+                showStatusBanner(
+                    "Музыка: " + std::to_string(next + 1) + ". " + title,
+                    SDL_Color{255, 235, 130, 255}, 2500);
                 std::printf("музыка (автопереход): %s\n", title.c_str());
             }
         }
@@ -548,19 +555,23 @@ void GameSession::render() {
                       SDL_Color{150, 220, 255, 255});
     }
 
-    if (!musicBannerText_.empty() && hudFontOk_) {
-        if (SDL_GetTicks() < musicBannerUntilMs_) {
+    if (!statusBannerText_.empty() && hudFontOk_) {
+        if (SDL_GetTicks() < statusBannerUntilMs_) {
             const float bw =
-                float(hudFont_.textWidth(musicBannerText_, 1)) + 14.0f;
+                float(hudFont_.textWidth(statusBannerText_, 1)) + 14.0f;
             const SDL_FRect box{4.0f, 76.0f, bw, 20.0f};
             SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(ren_, 0, 0, 0, 170);
+            SDL_SetRenderDrawColor(ren_, 14, 16, 24, 210);
             SDL_RenderFillRect(ren_, &box);
             SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_NONE);
-            hudFont_.draw(ren_, 10.0f, 82.0f, 1, musicBannerText_,
-                          SDL_Color{255, 235, 130, 255});
+            SDL_SetRenderDrawColor(ren_, statusBannerColor_.r,
+                                   statusBannerColor_.g,
+                                   statusBannerColor_.b, 255);
+            SDL_RenderRect(ren_, &box);
+            hudFont_.draw(ren_, 10.0f, 82.0f, 1, statusBannerText_,
+                          statusBannerColor_);
         } else {
-            musicBannerText_.clear();
+            statusBannerText_.clear();
         }
     }
 

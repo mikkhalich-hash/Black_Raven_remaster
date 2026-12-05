@@ -78,6 +78,9 @@ void checkTriggers(SimState& state) {
 void checkLevelEnd(SimState& state, const Content& content) {
     if (!state.aiEnabled || state.outcome != MissionOutcome::None) return;
 
+    // В демо-битве меню нет стороны игрока: осада идёт без поражения.
+    if (state.playerSide < 0) return;
+
     // На обычной .brmap с собственными триггерами не вмешиваемся.
     if (!content.levelFile.fromJson &&
         state.endCondition == EndCondition::Standard &&

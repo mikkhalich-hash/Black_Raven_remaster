@@ -16,9 +16,10 @@ constexpr float kRowH = 26.0f;
 constexpr float kRowGap = 6.0f;
 
 // Пункты меню паузы (порядок = индекс выбора).
-const char* const kPauseLabels[6] = {"Продолжить", "Задание", "Музыка",
-                                     "Настройки", "В главное меню",
-                                     "Выход из игры"};
+const char* const kPauseLabels[8] = {
+    "Продолжить",      "Сохранить игру", "Загрузить игру",
+    "Задание",         "Музыка",         "Настройки",
+    "В главное меню",  "Выход из игры"};
 
 // Попадает ли точка в прямоугольник.
 bool inside(const SDL_FRect& r, float x, float y) {
@@ -266,41 +267,59 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 
 PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
     if (!visible_) return PauseResult::None;
-    const int n = 6;
-    // В меню паузы 6 пунктов; раскладка по умолчанию должна совпадать.
+    const int n = 8;
     const std::vector<SDL_FRect> rs = rects_.empty() ? menuRects(n) : rects_;
+    auto enabledAt = [&](int idx) { return idx != 2 || canLoad_; };
+    auto resultAt = [&](int idx) {
+        switch (idx) {
+            case 0: return PauseResult::Resume;
+            case 1: return PauseResult::SaveGame;
+            case 2: return PauseResult::LoadGame;
+            case 3: return PauseResult::Briefing;
+            case 4: return PauseResult::Music;
+            case 5: return PauseResult::Settings;
+            case 6: return PauseResult::MainMenu;
+            default: return PauseResult::Quit;
+        }
+    };
 
     if (ev.type == SDL_EVENT_KEY_DOWN) {
         const SDL_Scancode sc = ev.key.scancode;
-        if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W)
-            sel_ = (sel_ + n - 1) % n;
-        else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S)
-            sel_ = (sel_ + 1) % n;
-        else if (sc == SDL_SCANCODE_ESCAPE)
+        if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
+            for (int step = 1; step <= n; ++step) {
+                const int cand = (sel_ + n - step) % n;
+                if (enabledAt(cand)) {
+                    sel_ = cand;
+                    break;
+                }
+            }
+        } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
+            for (int step = 1; step <= n; ++step) {
+                const int cand = (sel_ + step) % n;
+                if (enabledAt(cand)) {
+                    sel_ = cand;
+                    break;
+                }
+            }
+        } else if (sc == SDL_SCANCODE_ESCAPE) {
             return PauseResult::Resume;
-        else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER ||
-                 sc == SDL_SCANCODE_SPACE) {
-            return sel_ == 0 ? PauseResult::Resume
-                   : sel_ == 1 ? PauseResult::Briefing
-                   : sel_ == 2 ? PauseResult::Music
-                   : sel_ == 3 ? PauseResult::Settings
-                   : sel_ == 4 ? PauseResult::MainMenu
-                               : PauseResult::Quit;
+        } else if (sc == SDL_SCANCODE_RETURN ||
+                   sc == SDL_SCANCODE_KP_ENTER ||
+                   sc == SDL_SCANCODE_SPACE) {
+            if (enabledAt(sel_)) return resultAt(sel_);
         }
     } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
         for (std::size_t i = 0; i < rs.size(); ++i)
-            if (inside(rs[i], ev.motion.x, ev.motion.y)) sel_ = int(i);
+            if (enabledAt(int(i)) &&
+                inside(rs[i], ev.motion.x, ev.motion.y))
+                sel_ = int(i);
     } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                ev.button.button == SDL_BUTTON_LEFT) {
         for (std::size_t i = 0; i < rs.size(); ++i) {
+            if (!enabledAt(int(i))) continue;
             if (!inside(rs[i], ev.button.x, ev.button.y)) continue;
             sel_ = int(i);
-            return sel_ == 0 ? PauseResult::Resume
-                   : sel_ == 1 ? PauseResult::Briefing
-                   : sel_ == 2 ? PauseResult::Music
-                   : sel_ == 3 ? PauseResult::Settings
-                   : sel_ == 4 ? PauseResult::MainMenu
-                               : PauseResult::Quit;
+            return resultAt(sel_);
         }
     }
     return PauseResult::None;
@@ -310,7 +329,8 @@ void PauseMenu::draw(SDL_Renderer* ren, br::FontAtlas& font,
                      const std::string& mission) {
     if (!visible_) return;
     std::vector<MenuItem> items;
-    for (const char* label : kPauseLabels) items.push_back(MenuItem{label, true});
+    for (int i = 0; i < 8; ++i)
+        items.push_back(MenuItem{kPauseLabels[i], i != 2 || canLoad_});
     rects_ = drawMenu(ren, font, "ПАУЗА", mission, items, sel_, true);
 }
 

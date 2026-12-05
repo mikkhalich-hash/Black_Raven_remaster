@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <string>
 
+#include "core/file_io.h"
 #include "core/group.h"
 #include "core/units.h"
 #include "data/savegame.h"
@@ -97,6 +98,14 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
         switch (pauseMenu_.handleEvent(ev)) {
             case br::PauseResult::Resume:
                 pauseMenu_.close();
+                break;
+            case br::PauseResult::SaveGame:
+                pauseMenu_.close();
+                quickSave();
+                break;
+            case br::PauseResult::LoadGame:
+                pauseMenu_.close();
+                quickLoad();
                 break;
             case br::PauseResult::Briefing:
                 pauseMenu_.close();
@@ -1180,7 +1189,7 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
             std::printf("стройка: отменено\n");
         } else {
             // Esc — пауза, а не выход из игры.
-            pauseMenu_.open();
+            pauseMenu_.open(br::fileExistsUtf8("quicksave.json"));
         }
     } else if (keyCfg_.nextTrack.matches(sc)) {
         if (!trackFiles_.empty() && music_.init()) {
@@ -1200,15 +1209,15 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
                  std::size_t(trackIndex_) < trackCatalog_.size())
                     ? trackCatalog_[std::size_t(trackIndex_)].title
                     : music_.currentTrack();
-            musicBannerText_ =
-                "Музыка: " + std::to_string(trackIndex_ + 1) + ". " + title;
-            musicBannerUntilMs_ = SDL_GetTicks() + 2500;
+            showStatusBanner(
+                "Музыка: " + std::to_string(trackIndex_ + 1) + ". " + title,
+                SDL_Color{255, 235, 130, 255}, 2500);
             std::printf("музыка: %s\n", title.c_str());
         }
     } else if (keyCfg_.musicStop.matches(sc)) {
         music_.stop();
-        musicBannerText_ = "Музыка: стоп";
-        musicBannerUntilMs_ = SDL_GetTicks() + 1800;
+        showStatusBanner("Музыка: стоп", SDL_Color{255, 235, 130, 255},
+                         1800);
         std::printf("музыка: стоп\n");
     } else if (keyCfg_.stop.matches(sc)) {
         if (!ordersAllowed()) return;
@@ -1281,24 +1290,9 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
             std::printf("исследование: нельзя: %s\n",
                         why.empty() ? "нет доступных ветвей" : why.c_str());
     } else if (keyCfg_.saveGame.matches(sc)) {
-        const std::string err =
-            br::data::saveGame(sim_, content_, "quicksave.json");
-        std::printf(err.empty() ? "сохранено: quicksave.json\n" : "сейв: %s\n",
-                    err.c_str());
+        quickSave();
     } else if (keyCfg_.loadGame.matches(sc)) {
-        const std::string err =
-            br::data::loadGame(sim_, content_, "quicksave.json");
-        if (err.empty()) {
-            gApp.selection.clear();
-            gApp.selectedBuilding = -1;
-            gApp.cmdPage = 0;
-            buildPreview_ = BuildPreview{};
-            br::updateFog(fog_, sim_, content_.rules, playerSide_);
-            centerCameraOnPlayer(cam_, map_, sim_, playerSide_);
-            std::printf("загружено: quicksave.json (тик %d)\n", sim_.tick);
-        } else {
-            std::printf("загрузка: %s\n", err.c_str());
-        }
+        quickLoad();
     } else if (keyCfg_.help.matches(sc)) {
         helpVisible_ = !helpVisible_;
     } else if (keyCfg_.briefing.matches(sc)) {
@@ -1336,5 +1330,44 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         zoomCameraAt(cam_, map_, viewW * 0.5f, viewH * 0.5f,
                      SDL_clamp(cam_.zoom - 1, gUi.camera.zoomMin,
                                gUi.camera.zoomMax));
+    }
+}
+
+void GameSession::quickSave() {
+    const std::string err =
+        br::data::saveGame(sim_, content_, "quicksave.json", &fog_,
+                           gApp.groups);
+    if (err.empty()) {
+        showStatusBanner("Игра сохранена (quicksave.json)",
+                         SDL_Color{140, 245, 140, 255}, 2500);
+    } else {
+        showStatusBanner("Ошибка сохранения: " + err,
+                         SDL_Color{255, 120, 120, 255}, 3000);
+    }
+    std::printf(err.empty() ? "сохранено: quicksave.json\n"
+                            : "сейв: %s\n",
+                err.c_str());
+}
+
+void GameSession::quickLoad() {
+    const std::string err =
+        br::data::loadGame(sim_, content_, "quicksave.json", &fog_,
+                           gApp.groups);
+    if (err.empty()) {
+        applyNewBuildings(sim_, content_);
+        applyDestroyedBuildings(sim_, content_);
+        sim_.rebuildOccupancy();
+        gApp.selection.clear();
+        gApp.selectedBuilding = -1;
+        gApp.cmdPage = 0;
+        buildPreview_ = BuildPreview{};
+        centerCameraOnPlayer(cam_, map_, sim_, playerSide_);
+        showStatusBanner("Игра загружена (quicksave.json)",
+                         SDL_Color{140, 245, 140, 255}, 2500);
+        std::printf("загружено: quicksave.json (тик %d)\n", sim_.tick);
+    } else {
+        showStatusBanner("Ошибка загрузки: " + err,
+                         SDL_Color{255, 120, 120, 255}, 3000);
+        std::printf("загрузка: %s\n", err.c_str());
     }
 }

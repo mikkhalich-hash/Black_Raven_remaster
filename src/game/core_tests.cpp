@@ -3231,27 +3231,53 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         }
     }
 
-    // 48. Демо-битва меню: обе стороны получают подкрепления.
+    // 48. Демо-битва: нет поражения, защитники и штурмующие кунги.
     {
         SimState demo = initSim(content, simSeed);
         demo.aiEnabled = 1;
         demo.aiAlert = 1;
         demo.playerSide = -1;
-        // В тестовой миссии нет базы кунгов — добавляем цель для волн.
-        BuildingState foe;
-        foe.id = demo.nextBuildingId++;
-        foe.type = demo.buildings.empty() ? 0 : demo.buildings.front().type;
-        foe.owner = 1;
-        foe.cx = std::max(0, demo.grid.width - 2);
-        foe.cy = std::max(0, demo.grid.height - 2);
-        foe.size = 1;
-        foe.hp = 100;
-        foe.alive = true;
-        demo.buildings.push_back(foe);
-        const std::size_t unitsBefore = demo.units.size();
+        demo.units.clear();
+
         for (int t = 0; t < 30; ++t) stepSim(demo, content);
-        check("демо-битва: волны пополняют обе армии",
-              demo.units.size() > unitsBefore);
+        int defenders = 0;
+        int attackers = 0;
+        bool allAttackersAdvance = true;
+        for (const UnitState& u : demo.units) {
+            if (!u.alive) continue;
+            if (u.owner == 0) ++defenders;
+            if (u.owner == 1) {
+                ++attackers;
+                if (u.aiRole != AiRole::Attacker &&
+                    u.aiRole != AiRole::ClericAttack &&
+                    u.aiRole != AiRole::WizardAttack)
+                    allAttackersAdvance = false;
+            }
+        }
+        check("демо-битва: миссия не завершается поражением при playerSide=-1",
+              demo.outcome == MissionOutcome::None);
+        check("демо-битва: спавнятся защитники замка и штурмующие кунги",
+              defenders > 0 && attackers > 0 && allAttackersAdvance);
+
+        for (UnitState& u : demo.units)
+            if (u.owner != 0) u.alive = false;
+        demo.aiAlert = 0;
+        for (UnitState& u : demo.units) {
+            if (u.owner != 0) continue;
+            u.targetId = -1;
+            u.targetBuildingId = -1;
+            if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
+        }
+        bool patrolOrdered = false;
+        for (int t = 0; t < 120; ++t) {
+            stepSim(demo, content);
+            for (const UnitState& u : demo.units)
+                if (u.alive && u.owner == 0 &&
+                    u.action == UnitAction::Move)
+                    patrolOrdered = true;
+        }
+        check("демо-битва: защитники патрулируют вдоль стен замка",
+              patrolOrdered);
     }
 
     // 49. O(1)-индексы каталога юнитов и правил.

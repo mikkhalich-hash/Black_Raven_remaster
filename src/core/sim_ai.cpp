@@ -524,92 +524,147 @@ void updateAI(SimState& state, const Content& content) {
                 updateAiUpgrades(state, content, side);
     }
 
-    // Демо-битва в главном меню: спавн только при playerSide < 0.
+    // Демо-осада замка: люди держат крепость, кунги штурмуют.
     if (state.playerSide < 0) {
-        for (UnitState& u : state.units) {
-            if (!u.alive || !isMilitary(content, u)) continue;
-            if (u.aiRole == AiRole::Guard)
-                u.aiRole = AiRole::Attacker;
-            else if (u.aiRole == AiRole::ClericGuard)
-                u.aiRole = AiRole::ClericAttack;
-            else if (u.aiRole == AiRole::WizardGuard)
-                u.aiRole = AiRole::WizardAttack;
+        int castleX = -1;
+        int castleY = -1;
+        for (const BuildingState& b : state.buildings) {
+            if (!b.alive || b.owner != 0) continue;
+            const BuildingInfo* bi = content.rules.building(b.type);
+            if (bi && (bi->key == "fort" || bi->key == "main")) {
+                castleX = b.cx;
+                castleY = b.cy;
+                if (bi->key == "fort") break;
+            }
+        }
+        if (castleX < 0) {
+            castleX = state.grid.width / 2;
+            castleY = state.grid.height / 2;
         }
 
-        if ((state.tick % 200) == 10) {
-            for (int side = 0; side < 2; ++side) {
-                const int enemy = 1 - side;
-                bool hasEnemy = false;
-                for (const UnitState& eu : state.units)
-                    if (eu.alive && eu.owner == enemy) {
-                        hasEnemy = true;
-                        break;
-                    }
-                for (const BuildingState& eb : state.buildings)
-                    if (eb.alive && eb.owner == enemy) {
-                        hasEnemy = true;
-                        break;
-                    }
-                if (!hasEnemy) continue;
+        int defenders = 0;
+        int attackers = 0;
+        for (UnitState& u : state.units) {
+            if (!u.alive) continue;
+            if (roleOf(content, u.type) == "worker") {
+                u.alive = false;
+                u.hp = 0;
+                continue;
+            }
+            if (u.owner == 0) {
+                ++defenders;
+                if (u.homeX < 0 ||
+                    chebyshev(u.homeX, u.homeY, castleX, castleY) > 7) {
+                    u.homeX = std::clamp(
+                        castleX + randomBelow(state, 9) - 4, 2,
+                        std::max(2, state.grid.width - 3));
+                    u.homeY = std::clamp(
+                        castleY + randomBelow(state, 9) - 4, 2,
+                        std::max(2, state.grid.height - 3));
+                }
+                if (isPriestUnit(content, u.type))
+                    u.aiRole = AiRole::ClericGuard;
+                else if (isWizardUnit(content, u.type))
+                    u.aiRole = AiRole::WizardGuard;
+                else
+                    u.aiRole = AiRole::Guard;
+            } else if (u.owner == 1) {
+                ++attackers;
+                if (isPriestUnit(content, u.type))
+                    u.aiRole = AiRole::ClericAttack;
+                else if (isWizardUnit(content, u.type))
+                    u.aiRole = AiRole::WizardAttack;
+                else
+                    u.aiRole = AiRole::Attacker;
+            }
+        }
 
-                int baseX = -1;
-                int baseY = -1;
-                for (const BuildingState& b : state.buildings) {
-                    if (b.alive && b.owner == side) {
-                        baseX = b.cx;
-                        baseY = b.cy + b.size / 2 + 1;
-                        break;
-                    }
-                }
-                if (baseX < 0) {
-                    for (const UnitState& su : state.units) {
-                        if (su.alive && su.owner == side) {
-                            baseX = su.x / kCellUnits;
-                            baseY = su.y / kCellUnits;
-                            break;
-                        }
-                    }
-                }
-                if (baseX < 0) {
-                    baseX = (side == 0) ? 6 : (state.grid.width - 7);
-                    baseY = (side == 0) ? 6 : (state.grid.height - 7);
-                }
+        // Патрулирование защитников вдоль стен замка в паузах между боями.
+        if ((state.tick % 80) == 20) {
+            for (UnitState& u : state.units) {
+                if (!u.alive || u.owner != 0) continue;
+                if (u.action != UnitAction::Idle || u.targetId >= 0) continue;
+                if (randomBelow(state, 2) != 0) continue;
 
-                for (int k = 0; k < 4; ++k) {
-                    const int unitType = rollWaveUnitType(state, side);
+                for (int attempt = 0; attempt < 8; ++attempt) {
+                    const int dx = randomBelow(state, 13) - 6;
+                    const int dy = randomBelow(state, 13) - 6;
+                    if (std::abs(dx) <= 2 && std::abs(dy) <= 2) continue;
+                    const int px = std::clamp(
+                        castleX + dx, 2, std::max(2, state.grid.width - 3));
+                    const int py = std::clamp(
+                        castleY + dy, 2, std::max(2, state.grid.height - 3));
+                    if (!state.grid.free(px, py)) continue;
+                    u.homeX = px;
+                    u.homeY = py;
+                    break;
+                }
+            }
+        }
+
+        if ((state.tick % 160) == 10) {
+            auto spawnNear = [&](int side, int anchorX, int anchorY,
+                                 int count, AiRole baseRole) {
+                for (int k = 0; k < count; ++k) {
+                    int unitType = rollWaveUnitType(state, side);
+                    if (unitType == 7) unitType = 4;
+                    if (unitType == 16) unitType = 13;
                     const UnitStats* st = content.rules.unit(unitType);
                     if (!st) continue;
+
                     int spawnX = -1;
                     int spawnY = -1;
-                    for (int r = 0; r <= 10 && spawnX < 0; ++r) {
+                    for (int r = 2; r <= 12 && spawnX < 0; ++r) {
                         for (int dy = -r; dy <= r && spawnX < 0; ++dy) {
                             for (int dx = -r; dx <= r; ++dx) {
-                                if (r > 0 && std::abs(dx) != r &&
+                                if (std::abs(dx) != r &&
                                     std::abs(dy) != r)
                                     continue;
-                                if (state.grid.free(baseX + dx,
-                                                    baseY + dy)) {
-                                    spawnX = baseX + dx;
-                                    spawnY = baseY + dy;
-                                    break;
-                                }
+                                const int gx = anchorX + dx;
+                                const int gy = anchorY + dy;
+                                if (!state.grid.free(gx, gy)) continue;
+                                if (nearestEnemyUnit(state, side, gx, gy,
+                                                     1) >= 0)
+                                    continue;
+                                spawnX = gx;
+                                spawnY = gy;
+                                break;
                             }
                         }
                     }
                     if (spawnX < 0) continue;
+
                     UnitState u;
                     u.id = state.nextUnitId++;
                     u.type = unitType;
                     u.owner = side;
                     u.x = spawnX * kCellUnits + kCellUnits / 2;
                     u.y = spawnY * kCellUnits + kCellUnits / 2;
+                    u.homeX = (side == 0) ? spawnX : -1;
+                    u.homeY = (side == 0) ? spawnY : -1;
                     u.hp = st->health > 0 ? st->health : 60;
                     u.mana = st->mana;
                     u.defense = st->defense;
-                    u.aiRole = AiRole::Attacker;
+                    u.aiRole = baseRole;
                     u.action = UnitAction::Idle;
                     state.units.push_back(u);
                 }
+            };
+
+            if (defenders < 10) {
+                spawnNear(0, castleX, castleY, std::min(3, 10 - defenders),
+                          AiRole::Guard);
+            }
+            if (attackers < 18) {
+                const int angle = randomBelow(state, 4);
+                const int offX = (angle == 0) ? 14 : (angle == 1 ? -14 : 0);
+                const int offY = (angle == 2) ? 14 : (angle == 3 ? -14 : 0);
+                const int sx = std::clamp(
+                    castleX + offX, 4, std::max(4, state.grid.width - 5));
+                const int sy = std::clamp(
+                    castleY + offY, 4, std::max(4, state.grid.height - 5));
+                spawnNear(1, sx, sy, std::min(5, 18 - attackers),
+                          AiRole::Attacker);
             }
         }
     }

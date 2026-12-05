@@ -11,8 +11,10 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "core/content.h"
+#include "core/fog.h"
 #include "core/sim.h"
 
 namespace br {
@@ -23,13 +25,17 @@ namespace data {
 //
 // Выход: пустая строка при успехе; иначе текст ошибки.
 std::string saveGame(const SimState& state, const Content& content,
-                     const std::string& path);
+                     const std::string& path,
+                     const FogState* fog = nullptr,
+                     const std::vector<int>* groups = nullptr);
 
 // Загружает состояние. Побочные эффекты: меняет content.map.tiles,
 // content.buildings и content.buildingMask (карта могла измениться за бой).
 //
 // Выход: пустая строка при успехе; иначе текст ошибки.
-std::string loadGame(SimState& state, Content& content, const std::string& path);
+std::string loadGame(SimState& state, Content& content,
+                     const std::string& path, FogState* fog = nullptr,
+                     std::vector<int>* groups = nullptr);
 
 // CRC32 (IEEE 802.3) — для проверки целостности сейва.
 std::uint32_t crc32(const std::string& data);
