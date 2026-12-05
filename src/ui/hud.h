@@ -34,6 +34,9 @@
 extern SDL_Texture* gPanelTex;
 extern SDL_Texture* gBtnSheet;
 
+// Экранный прямоугольник индикатора idx (0..5) нижней панели WBAR.
+SDL_FRect wbarLedRect(int idx);
+
 // Что делает кнопка панели команд.
 enum class CmdKind {
     None = 0,
@@ -55,6 +58,8 @@ enum class CmdKind {
     Page = 16,
     Path = 17,
     Wall = 18,
+    Deliver = 19,
+    DropCargo = 20,
 };
 
 // Кнопка панели команд: что делает, иконка, цена.
@@ -170,6 +175,10 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::string& title,
                   const std::string& levelLabel = std::string(),
                   int difficult = 0, int elapsedSeconds = 0);
+
+// Прямоугольник и отрисовка кнопки «?» (Справка) на правой панели HUD.
+SDL_FRect helpButtonRect();
+void drawHelpButton(SDL_Renderer* ren, br::FontAtlas& font);
 
 // Рисует оверлей справки по горячим клавишам (F1, без паузы симуляции).
 void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,

@@ -21,19 +21,21 @@ constexpr float kBtn = 20.0f;   // сторона кнопок «−» и «+»
 // Номера строк экрана.
 constexpr int kRowMoney = 0;
 constexpr int kRowWood = 1;
-constexpr int kRowTech0 = 2;      // 2..7 — шесть веток
-constexpr int kRowTech1 = 7;
-constexpr int kRowUnit = 8;
-constexpr int kRowCreate = 9;
-constexpr int kRowKill = 10;
-constexpr int kRowBuildType = 11;
-constexpr int kRowBuild = 12;
-constexpr int kRowFog = 13;
-constexpr int kRowClose = 14;
-constexpr int kRows = 15;
+constexpr int kRowTech0 = 2;      // 2..8 — семь веток (включая «Развитие»)
+constexpr int kRowTech1 = 8;
+constexpr int kRowUnit = 9;
+constexpr int kRowCreate = 10;
+constexpr int kRowKill = 11;
+constexpr int kRowBuildType = 12;
+constexpr int kRowBuild = 13;
+constexpr int kRowFog = 14;
+constexpr int kRowClose = 15;
+constexpr int kRows = 16;
 
-constexpr const char* kTechIds[6] = {"archer", "blade",         "shield",
-                                     "horse",  "cleric_spells", "wizard_spells"};
+// Порядок и id веток должны совпадать с assets/data/tech.json (core/tech.cpp).
+constexpr const char* kTechIds[7] = {"archer", "blade",         "shield",
+                                     "horse",  "cleric_spells", "wizard_spells",
+                                     "development"};
 
 // Уровень ветки в SideResearch по id.
 int* techField(SimState& sim, int side, const std::string& id) {
@@ -281,6 +283,7 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
             if (ev.type == SDL_EVENT_QUIT) return changed;
             if (ev.type == SDL_EVENT_KEY_DOWN) {
                 const SDL_Scancode sc = ev.key.scancode;

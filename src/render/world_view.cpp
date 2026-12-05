@@ -116,13 +116,24 @@ void applyNewBuildings(br::SimState& sim, br::Content& content) {
         const br::BuildingInfo* bi = content.rules.building(nb.type);
         if (!bi) continue;
         int tile = bi->tile;
-        // Стадии стройки: у 3x3 тайлы 80..85 (люди) и 94..99 (кунги),
-        // у 2x2 — 109 (изба) и 111 (шатёр). -1 — здание готово.
-        if (nb.stage >= 0) {
-            if (nb.size >= 3)
-                tile = (nb.owner == 1 ? 94 : 80) + (nb.stage % 6);
-            else
-                tile = (bi->tile == 112) ? 111 : 109;
+        if (nb.stage == 0) {
+            // Стадия 0: сложенные стройматериалы (79 — 3x3, 108 — 2x2).
+            tile = (nb.size >= 3) ? 79 : 108;
+        } else if (nb.stage > 0) {
+            // Стадия 1: недостроенная коробка этого здания.
+            if (bi->buildTile >= 0) {
+                tile = bi->buildTile;
+            } else if (bi->tile >= 86 && bi->tile <= 91) {
+                tile = bi->tile - 6;
+            } else if (bi->tile == 92) {
+                tile = 85;
+            } else if (bi->tile >= 101 && bi->tile <= 106) {
+                tile = bi->tile - 7;
+            } else if (bi->tile == 110 || bi->tile == 112) {
+                tile = bi->tile - 1;
+            } else {
+                tile = (nb.size >= 3) ? 79 : 108;
+            }
         }
         br::placeBuildingTiles(content.map, tile, nb.size, nb.cx, nb.cy);
     }
@@ -577,12 +588,20 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         // шаг анимации меняется только в движении.
         // Анимация шагов идёт и в бою, и при рубке: иначе между ударами
         // спрайт замирает на одном кадре.
-        const bool moving = (u.action == br::UnitAction::Move ||
-                             u.action == br::UnitAction::Attack ||
-                             u.action == br::UnitAction::Harvest);
-        const int step = (moving && desc && desc->stepTicks > 0)
-                             ? (ticks / desc->stepTicks) % desc->steps
-                             : 0;
+        int step = 0;
+        if (desc && desc->steps > 0) {
+            if (u.action == br::UnitAction::Move) {
+                // Синхронизация шагов со скоростью: 1 клетка (16 px) = 2 полушага по 8 px.
+                const int pxX = std::abs(u.x) / br::kSubPixel;
+                const int pxY = std::abs(u.y) / br::kSubPixel;
+                const int distPx = (pxX > pxY) ? pxX : pxY;
+                step = (distPx / 8) % desc->steps;
+            } else if ((u.action == br::UnitAction::Attack ||
+                        u.action == br::UnitAction::Harvest) &&
+                       desc->stepTicks > 0) {
+                step = (ticks / desc->stepTicks) % desc->steps;
+            }
+        }
         const int frame = desc
             ? br::unitFrameIndex(*desc, u.direction, step, attacking)
             : 0;

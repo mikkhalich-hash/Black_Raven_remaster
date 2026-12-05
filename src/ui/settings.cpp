@@ -211,12 +211,22 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         font.draw(ren, r.row.x + 10.0f, r.row.y + 11.0f, 1, kRows[i], c);
 
         // Значение перед кнопками, по правому краю.
-        const std::string val = rowValue(settings, int(i), tracks);
+        std::string val = rowValue(settings, int(i), tracks);
+        const float maxValW =
+            (r.minus.x - 12.0f) -
+            (r.row.x + 10.0f + float(font.textWidth(kRows[i], 1)) + 16.0f);
+        while (val.size() > 4 && float(font.textWidth(val, 1)) > maxValW) {
+            while (!val.empty() &&
+                   (static_cast<unsigned char>(val.back()) & 0xC0) == 0x80)
+                val.pop_back();
+            if (!val.empty()) val.pop_back();
+        }
         const int vw = font.textWidth(val, 1);
         font.draw(ren, r.minus.x - 12.0f - float(vw), r.row.y + 11.0f, 1, val,
                   c);
 
-        // Кнопки «-» и «+»: символы рисуем линиями (в шрифте нет «+»).
+        // Кнопки: для числовых (0..2) — «-» и «+», для выбора (3..5) — стрелки «<» и «>».
+        const bool isChoice = (i >= 3);
         for (int b = 0; b < 2; ++b) {
             const SDL_FRect& br = (b == 0) ? r.minus : r.plus;
             SDL_SetRenderDrawColor(ren, cur ? 0 : 70, cur ? 0 : 70,
@@ -224,13 +234,23 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
             SDL_RenderFillRect(ren, &br);
             SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
             SDL_RenderRect(ren, &br);
-            const SDL_FRect hbar{br.x + 6.0f, br.y + kBtn / 2.0f - 1.5f,
-                                 kBtn - 12.0f, 3.0f};
-            SDL_RenderFillRect(ren, &hbar);
-            if (b == 1) {
-                const SDL_FRect vbar{br.x + kBtn / 2.0f - 1.5f, br.y + 6.0f,
-                                     3.0f, kBtn - 12.0f};
-                SDL_RenderFillRect(ren, &vbar);
+
+            if (isChoice) {
+                const char* arrow = (b == 0) ? "<" : ">";
+                const int aw = font.textWidth(arrow, 1);
+                const int ah = FontAtlas::textHeight(1);
+                font.draw(ren, br.x + (kBtn - float(aw)) / 2.0f,
+                          br.y + (kBtn - float(ah)) / 2.0f, 1, arrow,
+                          SDL_Color{255, 220, 60, 255});
+            } else {
+                const SDL_FRect hbar{br.x + 6.0f, br.y + kBtn / 2.0f - 1.5f,
+                                     kBtn - 12.0f, 3.0f};
+                SDL_RenderFillRect(ren, &hbar);
+                if (b == 1) {
+                    const SDL_FRect vbar{br.x + kBtn / 2.0f - 1.5f, br.y + 6.0f,
+                                         3.0f, kBtn - 12.0f};
+                    SDL_RenderFillRect(ren, &vbar);
+                }
             }
         }
     }

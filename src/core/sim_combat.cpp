@@ -59,6 +59,12 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
         if (target.hp < 1) target.hp = 1;
         return 0;
     }
+    if (target.owner == state.playerSide) {
+        state.led[0] = 100;   // тревога
+        state.led[3] = 60;    // бой
+        state.ledX[0] = state.ledX[3] = target.x / kCellUnits;
+        state.ledY[0] = state.ledY[3] = target.y / kCellUnits;
+    }
     // Защиту берём из состояния цели: она уже учитывает исследования.
     const int damage = rollDamage(state, force, target.defense);
     if (damage <= 0) return 0;
@@ -81,9 +87,18 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
         return damage;
     }
 
-    // Ответ: если потерпевший ещё никого не выбрал — запоминает обидчика.
+    // Ответ: если потерпевший никого не выбрал или его текущая цель далеко,
+    // а новый обидчик ударил в упор — переключаемся на него.
     if (target.retaliateId < 0 && target.targetId < 0) {
         target.retaliateId = byId;
+    } else if (target.targetId >= 0 && byId >= 0 && target.targetId != byId) {
+        const UnitState* curTarget = state.findUnit(target.targetId);
+        const UnitState* newFoe = state.findUnit(byId);
+        if (newFoe && newFoe->alive &&
+            (!curTarget || !curTarget->alive ||
+             cellChebyshev(target, *curTarget) > cellChebyshev(target, *newFoe))) {
+            target.retaliateId = byId;
+        }
     }
     // Ответ стороны игрока: все свои в квадрате 3x3 вокруг жертвы
     // немедленно отвечают обидчику (respond/answer в оригинале).
@@ -553,11 +568,22 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             if (damage <= 0 || delayed) continue;
 
             target->hp -= damage;
+            if (target->owner == state.playerSide) {
+                state.led[0] = 100;
+                state.led[3] = 60;
+                state.ledX[0] = state.ledX[3] = target->cx;
+                state.ledY[0] = state.ledY[3] = target->cy;
+            }
             if (st && st->attackProjectile == 6)
                 state.soundEvents.push_back(2);
             if (target->hp <= 0) {
                 target->hp = 0;
                 target->alive = false;
+                if (target->owner == state.playerSide) {
+                    state.led[2] = 100;
+                    state.ledX[2] = target->cx;
+                    state.ledY[2] = target->cy;
+                }
                 state.razedBuildings.push_back(*target);
                 spawnBuildingExplosion(state, content, *target);
                 state.events.push_back("здание " +
@@ -852,8 +878,12 @@ void updateAreaAttacks(SimState& state, const Content& content) {
 void updateCombat(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.targetId >= 0) continue;
-        // Рабочие не бросают добычу: охрана — только для стоящих без дела.
-        if (u.action != UnitAction::Idle) continue;
+        // Юниты игрока при ручном приказе движения (Move) не отвлекаются на врагов
+        // по пути, чтобы можно было отступать; боевые юниты ИИ реагируют и на ходу.
+        const bool aiMoving =
+            (u.action == UnitAction::Move && u.owner != state.playerSide &&
+             unitRole(content, u.type) != "worker");
+        if (u.action != UnitAction::Idle && !aiMoving) continue;
         const UnitStats* st = content.rules.unit(u.type);
         if (!st || st->attack <= 0) continue;
         // Радиус обнаружения: у ИИ — ksSCAN типа цели, у игрока — sSCAN.
@@ -887,7 +917,7 @@ void updateCombat(SimState& state, const Content& content) {
         if (!u.alive || u.retaliateId < 0) continue;
         const int foe = u.retaliateId;
         u.retaliateId = -1;
-        if (u.targetId >= 0) continue;      // уже занят своим боем
+        if (u.targetId == foe) continue;
         orderAttack(state, u.id, foe);
     }
 
@@ -909,7 +939,22 @@ void updateCombat(SimState& state, const Content& content) {
             isSiegeUnit(content, u.type) && range > 6) {
             range = 6;
         }
-        const int dist = cellChebyshev(u, *target);
+        int dist = cellChebyshev(u, *target);
+
+        // Если в ближнем бою текущая цель недосягаема (dist > range), но рядом
+        // (d <= range) уже стоит другой враг — бьём ближайшего, не застревая.
+        if (dist > range && range == 1) {
+            for (const UnitState& nearFoe : state.units) {
+                if (!nearFoe.alive || nearFoe.owner == u.owner) continue;
+                const int nd = cellChebyshev(u, nearFoe);
+                if (nd <= range) {
+                    u.targetId = nearFoe.id;
+                    target = state.findUnit(u.targetId);
+                    dist = nd;
+                    break;
+                }
+            }
+        }
 
         // Катапульта (7, 16): мёртвая зона 0..2 клетки.
         if (isSiegeUnit(content, u.type) && dist <= 2) {
@@ -932,7 +977,9 @@ void updateCombat(SimState& state, const Content& content) {
             continue;
         }
 
-        if (dist > range || !alignedToCellCenter(u)) {
+        const bool needAlign =
+            (u.action == UnitAction::Move && !u.path.empty());
+        if (dist > range || (needAlign && !alignedToCellCenter(u))) {
             // Подход: приказ отдаётся один раз.
             if (u.action != UnitAction::Move) {
                 const int tx = target->x / kCellUnits;
@@ -1199,9 +1246,19 @@ void updateEffects(SimState& state, const Content& content) {
                 if (BuildingState* b = state.findBuilding(e.impactBuildingId);
                     b && b->alive) {
                     b->hp -= e.impactBuildingDamage;
+                    if (b->owner == state.playerSide) {
+                        state.led[0] = 100;
+                        state.ledX[0] = b->cx;
+                        state.ledY[0] = b->cy;
+                    }
                     if (b->hp <= 0) {
                         b->hp = 0;
                         b->alive = false;
+                        if (b->owner == state.playerSide) {
+                            state.led[2] = 100;
+                            state.ledX[2] = b->cx;
+                            state.ledY[2] = b->cy;
+                        }
                         state.razedBuildings.push_back(*b);
                         spawnBuildingExplosion(state, content, *b);
                         state.events.push_back("здание " +

@@ -136,6 +136,7 @@ bool runResearch(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
 
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
             if (ev.type == SDL_EVENT_QUIT) return started;
             if (ev.type == SDL_EVENT_MOUSE_MOTION) {
                 for (std::size_t i = 0; i < rows.size(); ++i)

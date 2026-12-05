@@ -10,6 +10,7 @@
    "key": "main",
    "health": 200,
    "tile": 86,
+   "build_tile": 79,
    "size": 3,
    "owner": 0,
    "cost": null,
@@ -36,6 +37,7 @@
    "key": "fort",
    "health": 160,
    "tile": 87,
+   "build_tile": 80,
    "size": 3,
    "owner": 0,
    "cost": {
@@ -71,6 +73,7 @@
    "key": "sawmill",
    "health": 132,
    "tile": 88,
+   "build_tile": 81,
    "size": 3,
    "owner": 0,
    "cost": {
@@ -97,13 +100,16 @@
    "key": "church",
    "health": 130,
    "tile": 89,
+   "build_tile": 82,
    "size": 3,
    "owner": 0,
    "cost": {
     "money": 800,
     "wood": 500
    },
-   "produces": null,
+   "produces": [
+    5
+   ],
    "build_ticks": 150,
    "note": "цены/время и меню приведены к мастер-документу (04 §2.1, 09 §5.3-6.2)",
    "vision": 3,
@@ -122,6 +128,7 @@
    "key": "smith",
    "health": 150,
    "tile": 90,
+   "build_tile": 83,
    "size": 3,
    "owner": 0,
    "cost": {
@@ -148,6 +155,7 @@
    "key": "stable",
    "health": 140,
    "tile": 91,
+   "build_tile": 84,
    "size": 3,
    "owner": 0,
    "cost": {
@@ -173,13 +181,16 @@
    "key": "tower",
    "health": 160,
    "tile": 92,
+   "build_tile": 85,
    "size": 3,
    "owner": 0,
    "cost": {
     "money": 1400,
     "wood": 300
    },
-   "produces": null,
+   "produces": [
+    6
+   ],
    "build_ticks": 150,
    "note": "цены/время и меню приведены к мастер-документу (04 §2.1, 09 §5.3-6.2)",
    "vision": 3,
@@ -198,6 +209,7 @@
    "key": "palace",
    "health": 250,
    "tile": 93,
+   "build_tile": 79,
    "size": 3,
    "owner": 0,
    "cost": null,
@@ -214,11 +226,12 @@
    "key": "hut",
    "health": 80,
    "tile": 110,
+   "build_tile": 109,
    "size": 2,
    "owner": 0,
    "cost": {
-    "money": 500,
-    "wood": 300
+    "money": 300,
+    "wood": 250
    },
    "produces": null,
    "build_ticks": 80,
@@ -234,6 +247,7 @@
    "key": "main_kungi",
    "health": 200,
    "tile": 100,
+   "build_tile": 79,
    "size": 3,
    "owner": 1,
    "cost": null,
@@ -259,6 +273,7 @@
    "key": "fort_kungi",
    "health": 160,
    "tile": 101,
+   "build_tile": 94,
    "size": 3,
    "owner": 1,
    "cost": {
@@ -292,6 +307,7 @@
    "key": "sawmill_kungi",
    "health": 132,
    "tile": 102,
+   "build_tile": 95,
    "size": 3,
    "owner": 1,
    "cost": {
@@ -316,13 +332,16 @@
    "key": "shrine",
    "health": 130,
    "tile": 103,
+   "build_tile": 96,
    "size": 3,
    "owner": 1,
    "cost": {
     "money": 800,
     "wood": 500
    },
-   "produces": null,
+   "produces": [
+    14
+   ],
    "build_ticks": 150,
    "note": "данные кунгов приведены к мастер-документу (04 §2.1, 09 §5.3-6.2)",
    "vision": 3,
@@ -340,6 +359,7 @@
    "key": "smith_kungi",
    "health": 150,
    "tile": 104,
+   "build_tile": 97,
    "size": 3,
    "owner": 1,
    "cost": {
@@ -365,6 +385,7 @@
    "key": "pen",
    "health": 140,
    "tile": 105,
+   "build_tile": 98,
    "size": 3,
    "owner": 1,
    "cost": {
@@ -389,13 +410,16 @@
    "key": "tower_kungi",
    "health": 160,
    "tile": 106,
+   "build_tile": 99,
    "size": 3,
    "owner": 1,
    "cost": {
     "money": 1400,
     "wood": 300
    },
-   "produces": null,
+   "produces": [
+    15
+   ],
    "build_ticks": 150,
    "note": "данные кунгов приведены к мастер-документу (04 §2.1, 09 §5.3-6.2)",
    "vision": 3,
@@ -413,6 +437,7 @@
    "key": "palace_kungi",
    "health": 250,
    "tile": 107,
+   "build_tile": 79,
    "size": 3,
    "owner": 1,
    "cost": null,
@@ -428,11 +453,12 @@
    "key": "shack",
    "health": 80,
    "tile": 112,
+   "build_tile": 111,
    "size": 2,
    "owner": 1,
    "cost": {
-    "money": 500,
-    "wood": 300
+    "money": 300,
+    "wood": 250
    },
    "produces": null,
    "build_ticks": 80,

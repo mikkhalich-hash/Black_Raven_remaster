@@ -121,7 +121,7 @@
       "icon": 32,
       "key": "tower",
       "branch": "development",
-      "min_level": 2
+      "min_level": 3
      },
      null,
      {
@@ -134,261 +134,57 @@
   },
   "1": {
    "main": [
-    {
-     "kind": "move",
-     "name": "Идти",
-     "icon": 1
-    },
-    {
-     "kind": "harvest_menu",
-     "name": "Добывать",
-     "icon": 18
-    },
-    {
-     "kind": "repair",
-     "name": "Ремонт",
-     "icon": 39
-    },
-    {
-     "kind": "page",
-     "name": "Постройки",
-     "icon": 20,
-     "arg": 4
-    },
-    {
-     "kind": "page",
-     "name": "Постройки+",
-     "icon": 21,
-     "requires": "sawmill",
-     "arg": 5
-    },
-    {
-     "kind": "shield",
-     "name": "Щит",
-     "icon": 4,
-     "icon_base": 4,
-     "branch": "shield"
-    }
+    { "kind": "move", "name": "Идти", "icon": 1 },
+    { "kind": "deliver", "name": "Нести на склад", "icon": 22 },
+    { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
+    { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
+    { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill", "arg": 5 },
+    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
    ],
    "pages": {
-    "2": [
-     {
-      "kind": "harvest",
-      "name": "Лес",
-      "icon": 18,
-      "arg": 0
-     },
-     {
-      "kind": "harvest",
-      "name": "Шахта",
-      "icon": 19,
-      "arg": 1
-     },
-     {
-      "kind": "back",
-      "name": "Назад",
-      "icon": 2
-     },
-     null,
-     null,
-     null
-    ],
     "4": [
-     {
-      "kind": "build",
-      "name": "Изба",
-      "icon": 26,
-      "key": "hut"
-     },
-     {
-      "kind": "build",
-      "name": "Крепость",
-      "icon": 27,
-      "key": "fort"
-     },
-     {
-      "kind": "build",
-      "name": "Лесопилка",
-      "icon": 28,
-      "key": "sawmill"
-     },
+     { "kind": "build", "name": "Изба", "icon": 26, "key": "hut" },
+     { "kind": "build", "name": "Крепость", "icon": 27, "key": "fort" },
+     { "kind": "build", "name": "Лесопилка", "icon": 28, "key": "sawmill" },
      null,
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ],
     "5": [
-     {
-      "kind": "build",
-      "name": "Церковь",
-      "icon": 29,
-      "key": "church",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Кузня",
-      "icon": 30,
-      "key": "smith",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Конюшня",
-      "icon": 31,
-      "key": "stable",
-      "branch": "development",
-      "min_level": 2
-     },
-     {
-      "kind": "build",
-      "name": "Башня",
-      "icon": 32,
-      "key": "tower",
-      "branch": "development",
-      "min_level": 2
-     },
+     { "kind": "build", "name": "Церковь", "icon": 29, "key": "church", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Кузня", "icon": 30, "key": "smith", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Конюшня", "icon": 31, "key": "stable", "branch": "development", "min_level": 2 },
+     { "kind": "build", "name": "Башня", "icon": 32, "key": "tower", "branch": "development", "min_level": 3 },
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ]
    }
   },
   "2": {
    "main": [
-    {
-     "kind": "move",
-     "name": "Идти",
-     "icon": 1
-    },
-    {
-     "kind": "harvest_menu",
-     "name": "Добывать",
-     "icon": 18
-    },
-    {
-     "kind": "repair",
-     "name": "Ремонт",
-     "icon": 39
-    },
-    {
-     "kind": "page",
-     "name": "Постройки",
-     "icon": 20,
-     "arg": 4
-    },
-    {
-     "kind": "page",
-     "name": "Постройки+",
-     "icon": 21,
-     "requires": "sawmill",
-     "arg": 5
-    },
-    {
-     "kind": "shield",
-     "name": "Щит",
-     "icon": 4,
-     "icon_base": 4,
-     "branch": "shield"
-    }
+    { "kind": "move", "name": "Идти", "icon": 1 },
+    { "kind": "deliver", "name": "Нести на склад", "icon": 22 },
+    { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
+    { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
+    { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill", "arg": 5 },
+    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
    ],
    "pages": {
-    "2": [
-     {
-      "kind": "harvest",
-      "name": "Лес",
-      "icon": 18,
-      "arg": 0
-     },
-     {
-      "kind": "harvest",
-      "name": "Шахта",
-      "icon": 19,
-      "arg": 1
-     },
-     {
-      "kind": "back",
-      "name": "Назад",
-      "icon": 2
-     },
-     null,
-     null,
-     null
-    ],
     "4": [
-     {
-      "kind": "build",
-      "name": "Изба",
-      "icon": 26,
-      "key": "hut"
-     },
-     {
-      "kind": "build",
-      "name": "Крепость",
-      "icon": 27,
-      "key": "fort"
-     },
-     {
-      "kind": "build",
-      "name": "Лесопилка",
-      "icon": 28,
-      "key": "sawmill"
-     },
+     { "kind": "build", "name": "Изба", "icon": 26, "key": "hut" },
+     { "kind": "build", "name": "Крепость", "icon": 27, "key": "fort" },
+     { "kind": "build", "name": "Лесопилка", "icon": 28, "key": "sawmill" },
      null,
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ],
     "5": [
-     {
-      "kind": "build",
-      "name": "Церковь",
-      "icon": 29,
-      "key": "church",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Кузня",
-      "icon": 30,
-      "key": "smith",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Конюшня",
-      "icon": 31,
-      "key": "stable",
-      "branch": "development",
-      "min_level": 2
-     },
-     {
-      "kind": "build",
-      "name": "Башня",
-      "icon": 32,
-      "key": "tower",
-      "branch": "development",
-      "min_level": 2
-     },
+     { "kind": "build", "name": "Церковь", "icon": 29, "key": "church", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Кузня", "icon": 30, "key": "smith", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Конюшня", "icon": 31, "key": "stable", "branch": "development", "min_level": 2 },
+     { "kind": "build", "name": "Башня", "icon": 32, "key": "tower", "branch": "development", "min_level": 3 },
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ]
    }
   },
@@ -705,7 +501,7 @@
       "icon": 41,
       "key": "tower_kungi",
       "branch": "development",
-      "min_level": 2
+      "min_level": 3
      },
      null,
      {
@@ -718,261 +514,57 @@
   },
   "10": {
    "main": [
-    {
-     "kind": "move",
-     "name": "Идти",
-     "icon": 1
-    },
-    {
-     "kind": "harvest_menu",
-     "name": "Добывать",
-     "icon": 18
-    },
-    {
-     "kind": "repair",
-     "name": "Ремонт",
-     "icon": 39
-    },
-    {
-     "kind": "page",
-     "name": "Постройки",
-     "icon": 20,
-     "arg": 4
-    },
-    {
-     "kind": "page",
-     "name": "Постройки+",
-     "icon": 21,
-     "requires": "sawmill_kungi",
-     "arg": 5
-    },
-    {
-     "kind": "shield",
-     "name": "Щит",
-     "icon": 4,
-     "icon_base": 4,
-     "branch": "shield"
-    }
+    { "kind": "move", "name": "Идти", "icon": 1 },
+    { "kind": "deliver", "name": "Нести на склад", "icon": 22 },
+    { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
+    { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
+    { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill_kungi", "arg": 5 },
+    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
    ],
    "pages": {
-    "2": [
-     {
-      "kind": "harvest",
-      "name": "Лес",
-      "icon": 18,
-      "arg": 0
-     },
-     {
-      "kind": "harvest",
-      "name": "Шахта",
-      "icon": 19,
-      "arg": 1
-     },
-     {
-      "kind": "back",
-      "name": "Назад",
-      "icon": 2
-     },
-     null,
-     null,
-     null
-    ],
     "4": [
-     {
-      "kind": "build",
-      "name": "Амбар",
-      "icon": 43,
-      "key": "shack"
-     },
-     {
-      "kind": "build",
-      "name": "Крепость",
-      "icon": 36,
-      "key": "fort_kungi"
-     },
-     {
-      "kind": "build",
-      "name": "Лесопилка",
-      "icon": 37,
-      "key": "sawmill_kungi"
-     },
+     { "kind": "build", "name": "Амбар", "icon": 43, "key": "shack" },
+     { "kind": "build", "name": "Крепость", "icon": 36, "key": "fort_kungi" },
+     { "kind": "build", "name": "Лесопилка", "icon": 37, "key": "sawmill_kungi" },
      null,
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ],
     "5": [
-     {
-      "kind": "build",
-      "name": "Светлица",
-      "icon": 38,
-      "key": "shrine",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Кузница",
-      "icon": 39,
-      "key": "smith_kungi",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Столовая",
-      "icon": 40,
-      "key": "pen",
-      "branch": "development",
-      "min_level": 2
-     },
-     {
-      "kind": "build",
-      "name": "Башня Тьмы",
-      "icon": 41,
-      "key": "tower_kungi",
-      "branch": "development",
-      "min_level": 2
-     },
+     { "kind": "build", "name": "Светлица", "icon": 38, "key": "shrine", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Кузница", "icon": 39, "key": "smith_kungi", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Столовая", "icon": 40, "key": "pen", "branch": "development", "min_level": 2 },
+     { "kind": "build", "name": "Башня Тьмы", "icon": 41, "key": "tower_kungi", "branch": "development", "min_level": 3 },
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ]
    }
   },
   "11": {
    "main": [
-    {
-     "kind": "move",
-     "name": "Идти",
-     "icon": 1
-    },
-    {
-     "kind": "harvest_menu",
-     "name": "Добывать",
-     "icon": 18
-    },
-    {
-     "kind": "repair",
-     "name": "Ремонт",
-     "icon": 39
-    },
-    {
-     "kind": "page",
-     "name": "Постройки",
-     "icon": 20,
-     "arg": 4
-    },
-    {
-     "kind": "page",
-     "name": "Постройки+",
-     "icon": 21,
-     "requires": "sawmill_kungi",
-     "arg": 5
-    },
-    {
-     "kind": "shield",
-     "name": "Щит",
-     "icon": 4,
-     "icon_base": 4,
-     "branch": "shield"
-    }
+    { "kind": "move", "name": "Идти", "icon": 1 },
+    { "kind": "deliver", "name": "Нести на склад", "icon": 22 },
+    { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
+    { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
+    { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill_kungi", "arg": 5 },
+    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
    ],
    "pages": {
-    "2": [
-     {
-      "kind": "harvest",
-      "name": "Лес",
-      "icon": 18,
-      "arg": 0
-     },
-     {
-      "kind": "harvest",
-      "name": "Шахта",
-      "icon": 19,
-      "arg": 1
-     },
-     {
-      "kind": "back",
-      "name": "Назад",
-      "icon": 2
-     },
-     null,
-     null,
-     null
-    ],
     "4": [
-     {
-      "kind": "build",
-      "name": "Амбар",
-      "icon": 43,
-      "key": "shack"
-     },
-     {
-      "kind": "build",
-      "name": "Крепость",
-      "icon": 36,
-      "key": "fort_kungi"
-     },
-     {
-      "kind": "build",
-      "name": "Лесопилка",
-      "icon": 37,
-      "key": "sawmill_kungi"
-     },
+     { "kind": "build", "name": "Амбар", "icon": 43, "key": "shack" },
+     { "kind": "build", "name": "Крепость", "icon": 36, "key": "fort_kungi" },
+     { "kind": "build", "name": "Лесопилка", "icon": 37, "key": "sawmill_kungi" },
      null,
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ],
     "5": [
-     {
-      "kind": "build",
-      "name": "Светлица",
-      "icon": 38,
-      "key": "shrine",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Кузница",
-      "icon": 39,
-      "key": "smith_kungi",
-      "branch": "development",
-      "min_level": 1
-     },
-     {
-      "kind": "build",
-      "name": "Столовая",
-      "icon": 40,
-      "key": "pen",
-      "branch": "development",
-      "min_level": 2
-     },
-     {
-      "kind": "build",
-      "name": "Башня Тьмы",
-      "icon": 41,
-      "key": "tower_kungi",
-      "branch": "development",
-      "min_level": 2
-     },
+     { "kind": "build", "name": "Светлица", "icon": 38, "key": "shrine", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Кузница", "icon": 39, "key": "smith_kungi", "branch": "development", "min_level": 1 },
+     { "kind": "build", "name": "Столовая", "icon": 40, "key": "pen", "branch": "development", "min_level": 2 },
+     { "kind": "build", "name": "Башня Тьмы", "icon": 41, "key": "tower_kungi", "branch": "development", "min_level": 3 },
      null,
-     {
-      "kind": "back",
-      "name": "Выход",
-      "icon": 2
-     }
+     { "kind": "back", "name": "Выход", "icon": 2 }
     ]
    }
   },

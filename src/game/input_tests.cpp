@@ -11,6 +11,7 @@
 #include "game/camera.h"
 #include "game/selection.h"
 #include "game/session.h"
+#include "ui/hud.h"
 #include "ui/settings.h"
 #include "ui/ui_config.h"
 
@@ -310,6 +311,101 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                     SDL_SetRenderLogicalPresentation(
                         ren, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
                 }
+
+                // 7. Клик по кнопке «?» (helpButtonRect): открывает справку,
+                // а повторный клик закрывает её без потери выделения.
+                {
+                    gApp.selection = {w1.id};
+                    gApp.boxActive = false;
+                    gApp.boxDragging = false;
+
+                    const SDL_FRect hr = helpButtonRect();
+                    SDL_Event openHelp{};
+                    openHelp.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    openHelp.button.button = SDL_BUTTON_LEFT;
+                    openHelp.button.x = hr.x + hr.w * 0.5f;
+                    openHelp.button.y = hr.y + hr.h * 0.5f;
+                    SDL_PushEvent(&openHelp);
+
+                    SDL_Event openHelpUp{};
+                    openHelpUp.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                    openHelpUp.button.button = SDL_BUTTON_LEFT;
+                    openHelpUp.button.x = openHelp.button.x;
+                    openHelpUp.button.y = openHelp.button.y;
+                    SDL_PushEvent(&openHelpUp);
+
+                    while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+                    const bool openedCleanly =
+                        session.helpVisible() && !gApp.boxActive &&
+                        gApp.selection.size() == 1 &&
+                        gApp.selection[0] == w1.id;
+
+                    // Второй клик в пустую точку экрана закрывает оверлей справки,
+                    // не сбрасывая выделение юнита на карте.
+                    SDL_Event closeHelp{};
+                    closeHelp.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    closeHelp.button.button = SDL_BUTTON_LEFT;
+                    closeHelp.button.x = 200.0f;
+                    closeHelp.button.y = 200.0f;
+                    SDL_PushEvent(&closeHelp);
+
+                    while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+                    check("кнопка «?»: открывает и закрывает справку без сброса выбора",
+                          openedCleanly && !session.helpVisible() &&
+                              gApp.selection.size() == 1 &&
+                              gApp.selection[0] == w1.id);
+                }
+
+                // 8. Клик ЛКМ по индикатору wbarLedRect(0) (тревога):
+                // переносит камеру в (sim.ledX[0], sim.ledY[0]) и не
+                // сбрасывает текущее выделение отряда.
+                esim.led[0] = 60;
+                esim.ledX[0] = 48;
+                esim.ledY[0] = 42;
+                ecam.x = 0.0f;
+                ecam.y = 0.0f;
+                gApp.selection = {w1.id, w2.id};
+                gApp.boxActive = false;
+                gApp.boxDragging = false;
+
+                const SDL_FRect led0 = wbarLedRect(0);
+                SDL_Event clickLedDown{};
+                clickLedDown.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                clickLedDown.button.button = SDL_BUTTON_LEFT;
+                clickLedDown.button.clicks = 1;
+                clickLedDown.button.x = led0.x + led0.w * 0.5f;
+                clickLedDown.button.y = led0.y + led0.h * 0.5f;
+                SDL_PushEvent(&clickLedDown);
+
+                SDL_Event clickLedUp{};
+                clickLedUp.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                clickLedUp.button.button = SDL_BUTTON_LEFT;
+                clickLedUp.button.clicks = 1;
+                clickLedUp.button.x = clickLedDown.button.x;
+                clickLedUp.button.y = clickLedDown.button.y;
+                SDL_PushEvent(&clickLedUp);
+
+                while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+
+                const float panelS =
+                    float(kHeight) / float(gUi.panel.spriteHeight);
+                const float viewW =
+                    float(kWidth) - float(gUi.panel.spriteWidth) * panelS;
+                const float viewH = float(kHeight - gUi.bottom.height);
+                const int ledCamCellX = int(
+                    ecam.screenToWorldX(viewW * 0.5f, content.map) /
+                    float(Tileset::kTileSide));
+                const int ledCamCellY = int(
+                    ecam.screenToWorldY(viewH * 0.5f, content.map) /
+                    float(Tileset::kTileSide));
+
+                check("индикатор WBAR[0]: клик ЛКМ переносит камеру и сохраняет отряд",
+                      std::abs(ledCamCellX - 48) <= 1 &&
+                          std::abs(ledCamCellY - 42) <= 1 &&
+                          !gApp.boxActive &&
+                          gApp.selection.size() == 2 &&
+                          gApp.selection[0] == w1.id &&
+                          gApp.selection[1] == w2.id);
             }
         }
         if (ren) SDL_DestroyRenderer(ren);

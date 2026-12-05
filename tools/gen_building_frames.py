@@ -51,6 +51,8 @@ BLOCKS = [
     ("build_cone_towers", 12, 29, 3),
     ("build_granaries", 0, 32, 3), ("build_smelters", 3, 32, 3),
     ("build_sun_temple", 6, 32, 3),
+    ("build_stakes_3x3", 9, 33, 3),
+    ("build_stakes_2x2", 12, 33, 2),
 ]
 
 

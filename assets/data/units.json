@@ -29,7 +29,7 @@
    "cost": null,
    "hire_ticks": 100,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 400 золота, 100 тиков)",
    "attack_range": 1,
    "vision": 2,
    "corpse_view": 3,
@@ -37,8 +37,8 @@
    "corpse_rot_ticks": 240,
    "carry_wood": 1,
    "carry_money": 2,
-   "hire_cost": 50,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 400,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 1,
@@ -71,9 +71,7 @@
    "vision": 2,
    "corpse_view": 3,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 240,
-   "hire_cost": 50,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 240
   },
   {
    "id": 2,
@@ -106,9 +104,7 @@
    "vision": 2,
    "corpse_view": 3,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 240,
-   "hire_cost": 50,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 240
   },
   {
    "id": 3,
@@ -135,15 +131,17 @@
    "attack_reload": 6,
    "cost": null,
    "hire_ticks": 120,
-   "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "requires": [
+    "sawmill"
+   ],
+   "note": "цена, время и требование здания приведены к мастер-документу (04 §2.2, 09 §5.3)",
    "attack_range": 4,
    "vision": 3,
    "corpse_view": 3,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 150,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами",
+   "hire_cost": 450,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)",
    "hire_wood": 50
   },
   {
@@ -172,14 +170,14 @@
    "cost": null,
    "hire_ticks": 120,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 400 золота, 120 тиков)",
    "attack_range": 1,
    "vision": 2,
    "corpse_view": 3,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 150,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 400,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 5,
@@ -207,14 +205,14 @@
    "cost": null,
    "hire_ticks": 140,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 800 золота, 140 тиков)",
    "attack_range": 5,
    "vision": 2,
    "corpse_view": 3,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 300,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 800,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 6,
@@ -242,7 +240,7 @@
    "cost": null,
    "hire_ticks": 150,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 900 золота, 150 тиков)",
    "raise_dead": {
     "mana": 60,
     "range": 1
@@ -252,8 +250,8 @@
    "corpse_view": 3,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 400,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 900,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 7,
@@ -283,15 +281,17 @@
    "attack_reload": 31,
    "cost": null,
    "hire_ticks": 200,
-   "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "requires": [
+    "smith"
+   ],
+   "note": "цена, время и требование здания приведены к мастер-документу (04 §2.2, 09 §5.3)",
    "attack_range": 8,
    "vision": 5,
    "corpse_view": 16,
    "leaves_corpse": true,
    "corpse_rot_ticks": 80,
-   "hire_cost": 500,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами",
+   "hire_cost": 900,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)",
    "hire_wood": 200
   },
   {
@@ -319,15 +319,17 @@
    "attack_reload": null,
    "cost": null,
    "hire_ticks": 140,
-   "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "requires": [
+    "stable"
+   ],
+   "note": "цена, время и требование здания приведены к мастер-документу (04 §2.2, 09 §5.3)",
    "attack_range": 1,
    "vision": 3,
    "corpse_view": 3,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 200,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 850,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 9,
@@ -353,9 +355,9 @@
    "shot_damage": null,
    "attack_reload": null,
    "cost": null,
-   "hire_ticks": 120,
+   "hire_ticks": 100,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 400 золота, 100 тиков)",
    "attack_range": 1,
    "vision": 2,
    "corpse_view": 7,
@@ -363,8 +365,8 @@
    "corpse_rot_ticks": 240,
    "carry_wood": 10,
    "carry_money": 11,
-   "hire_cost": 50,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 400,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 10,
@@ -397,9 +399,7 @@
    "vision": 2,
    "corpse_view": 7,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 240,
-   "hire_cost": 50,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 240
   },
   {
    "id": 11,
@@ -432,9 +432,7 @@
    "vision": 2,
    "corpse_view": 7,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 240,
-   "hire_cost": 50,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 240
   },
   {
    "id": 12,
@@ -461,15 +459,17 @@
    "attack_reload": 9,
    "cost": null,
    "hire_ticks": 120,
-   "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "requires": [
+    "sawmill_kungi"
+   ],
+   "note": "цена, время и требование здания приведены к мастер-документу (04 §2.2, 09 §5.3)",
    "attack_range": 4,
    "vision": 2,
    "corpse_view": 7,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 150,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами",
+   "hire_cost": 450,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)",
    "hire_wood": 50
   },
   {
@@ -498,14 +498,14 @@
    "cost": null,
    "hire_ticks": 120,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 400 золота, 120 тиков)",
    "attack_range": 1,
    "vision": 2,
    "corpse_view": 7,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 150,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 400,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 14,
@@ -531,9 +531,9 @@
    "shot_damage": null,
    "attack_reload": null,
    "cost": null,
-   "hire_ticks": 120,
+   "hire_ticks": 140,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 800 золота, 140 тиков)",
    "raise_dead": {
     "mana": 60,
     "range": 1
@@ -543,8 +543,8 @@
    "corpse_view": 7,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 300,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 800,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 15,
@@ -570,9 +570,9 @@
    "shot_damage": null,
    "attack_reload": null,
    "cost": null,
-   "hire_ticks": 120,
+   "hire_ticks": 150,
    "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 900 золота, 150 тиков)",
    "raise_dead": {
     "mana": 60,
     "range": 1
@@ -582,8 +582,8 @@
    "corpse_view": 7,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 400,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 900,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 16,
@@ -612,16 +612,18 @@
    "shot_damage": 73,
    "attack_reload": 31,
    "cost": null,
-   "hire_ticks": 120,
-   "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "hire_ticks": 200,
+   "requires": [
+    "smith_kungi"
+   ],
+   "note": "цена, время и требование здания приведены к мастер-документу (04 §2.2, 09 §5.3)",
    "attack_range": 8,
    "vision": 5,
    "corpse_view": 16,
    "leaves_corpse": true,
    "corpse_rot_ticks": 80,
-   "hire_cost": 500,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами",
+   "hire_cost": 900,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)",
    "hire_wood": 200
   },
   {
@@ -648,16 +650,18 @@
    "shot_damage": null,
    "attack_reload": null,
    "cost": null,
-   "hire_ticks": 120,
-   "requires": [],
-   "note": "цена найма в оригинале задаётся кнопками меню, не таблицей по типам",
+   "hire_ticks": 140,
+   "requires": [
+    "pen"
+   ],
+   "note": "цена, время и требование здания приведены к мастер-документу (04 §2.2, 09 §5.3)",
    "attack_range": 1,
    "vision": 3,
    "corpse_view": 7,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 200,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "hire_cost": 850,
+   "hire_cost_source": "04_ЭКОНОМИКА §2.2 (bvTB_*)"
   },
   {
    "id": 18,
@@ -690,9 +694,7 @@
    "vision": 2,
    "corpse_view": 13,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 90,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 90
   },
   {
    "id": 19,
@@ -725,9 +727,7 @@
    "vision": 2,
    "corpse_view": 15,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 90,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 90
   },
   {
    "id": 20,
@@ -760,9 +760,7 @@
    "vision": 2,
    "corpse_view": 14,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 90,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 90
   },
   {
    "id": 21,
@@ -795,9 +793,7 @@
    "vision": 2,
    "corpse_view": 11,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 90,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 90
   },
   {
    "id": 22,
@@ -830,9 +826,7 @@
    "vision": 2,
    "corpse_view": 3,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 240,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 240
   },
   {
    "id": 23,
@@ -865,9 +859,7 @@
    "vision": 2,
    "corpse_view": 7,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 240,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 240
   },
   {
    "id": 24,
@@ -900,9 +892,7 @@
    "vision": 4,
    "corpse_view": 10,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 2,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 2
   },
   {
    "id": 25,
@@ -935,9 +925,7 @@
    "vision": 4,
    "corpse_view": 10,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 2,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 2
   },
   {
    "id": 26,
@@ -972,9 +960,7 @@
    "vision": 4,
    "corpse_view": 10,
    "leaves_corpse": true,
-   "corpse_rot_ticks": 2,
-   "hire_cost": 100,
-   "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
+   "corpse_rot_ticks": 2
   },
   {
    "id": 27,
@@ -1007,7 +993,7 @@
    "corpse_view": 3,
    "leaves_corpse": true,
    "corpse_rot_ticks": 240,
-   "hire_cost": 100,
+   "hire_cost": 950,
    "hire_cost_source": "не в оригинале: bVhome (WLIG.ASM: 297) содержит цены построек и исследований, а не найма; цена введена нами"
   }
  ]

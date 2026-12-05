@@ -130,6 +130,21 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             sim.research[i].horse = s.horse;
             sim.research[i].cleric = s.maxCleric;
             sim.research[i].wizard = s.maxWizard;
+            // В оригинале ветки «Развитие» не было: доступ к продвинутым
+            // зданиям задавался hmaxB2/kmaxB2. Чтобы не ломать экономику
+            // 32 оригинальных миссий лишними 3500 золота, стартовый уровень
+            // development выводится из maxB2 (0->0, 1->1, 2->2, 3..4->3).
+            // [ОТСТУПЛЕНИЕ ОТ ОРИГИНАЛА / АРХИТЕКТУРНАЯ ПРЕДПОСЫЛКА]
+            // В оригинале ветки development не было: доступ к продвинутым
+            // постройкам задавался hmaxB2/kmaxB2 (0..4) и наличием лесопилки.
+            // В PC-ремастере ветка development (уровни 1..3) требует
+            // 500 + 1000 + 2000 = 3500 золота и 540 тиков. Чтобы не ломать
+            // экономику 32 оригинальных миссий, стартовый уровень выводится
+            // из maxB2: 0->0, 1->1, 2->2, 3..4->3.
+            // Для кастомных карт без LEVEL ветку можно изучать с нуля.
+            // При появлении явного поля development в JSON уровня приоритет
+            // следует отдавать ему, оставляя формулу ниже как fallback.
+            sim.research[i].development = (s.maxB2 >= 3) ? 3 : s.maxB2;
         }
     }
 
@@ -295,6 +310,19 @@ void orderStop(SimState& state, int unitId) {
     UnitState* u = state.findUnit(unitId);
     if (!u) return;
     if (u->harvestX >= 0) cancelHarvest(state, unitId);
+    if (u->stashedCarryType >= 0) {
+        u->type = (u->baseType >= 0) ? u->baseType
+                                   : ((u->stashedCarryType >= 9) ? 9 : 0);
+        u->baseType = -1;
+        u->stashedCarryType = -1;
+        u->stashedCarryKind = -1;
+        u->stashedCarryAmount = 0;
+        u->stashedHarvestX = -1;
+        u->stashedHarvestY = -1;
+        u->stashedHarvestOriginX = -1;
+        u->stashedHarvestOriginY = -1;
+        u->stashedHarvestMine = false;
+    }
     u->path.clear();
     u->pathIndex = 0;
     u->targetX = -1;
@@ -324,10 +352,14 @@ void updateBurningBuildings(SimState& state, const Content& content) {
         if (info->key == "mine") continue;   // шахты не горят
         if (b.buildProgress > 0) continue;
         if (b.hp * 4 >= info->health * 3) continue;   // >= 75%
+        state.led[5] = 100;
+        state.ledX[5] = b.cx;
+        state.ledY[5] = b.cy;
         --b.hp;
         if (b.hp <= 0) {
             b.hp = 0;
             b.alive = false;
+            state.led[2] = 100;
             state.razedBuildings.push_back(b);
             spawnBuildingExplosion(state, content, b);
             for (UnitState& other : state.units)
@@ -345,6 +377,8 @@ void updateBurningBuildings(SimState& state, const Content& content) {
 
 void stepSim(SimState& state, const Content& content,
              const FogState* playerFog) {
+    for (int i = 0; i < 6; ++i)
+        if (state.led[i] > 0) --state.led[i];
     state.events.clear();
     state.soundEvents.clear();
     state.rebuildOccupancy();

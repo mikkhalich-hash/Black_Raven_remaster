@@ -506,8 +506,16 @@ std::string loadGame(SimState& state, Content& content,
                 s.items().size() > 4 ? s.items()[4].asInt() : 0,
                 s.items().size() > 5 ? s.items()[5].asInt() : 0,
                 s.items().size() > 6 ? s.items()[6].asInt() : 0};
-            state.research[side] = SideResearch{v[1], v[2], v[0], v[3], v[4],
-                                               v[5], v[6]};
+            // Восстанавливаем по именам полей в порядке сериализации:
+            // archer, blade, shield, horse, cleric, wizard, development.
+            SideResearch& r = state.research[side];
+            r.archer = v[0];
+            r.blade = v[1];
+            r.shield = v[2];
+            r.horse = v[3];
+            r.cleric = v[4];
+            r.wizard = v[5];
+            r.development = v[6];
         }
     }
     if (const json::Value* rt = field(*payload, "researchTicks")) {

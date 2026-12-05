@@ -54,6 +54,9 @@ public:
     // Обрабатывает одно событие; при выходе ставит running = false.
     void handleEvent(const SDL_Event& rawEv, bool& running);
 
+    // Открыт ли оверлей справки по горячим клавишам (F1 / кнопка «?»).
+    bool helpVisible() const { return helpVisible_; }
+
 private:
     // Разбор событий по типам.
     void handleMouseDown(const SDL_Event& ev);

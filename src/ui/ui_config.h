@@ -47,6 +47,8 @@ struct UiButtons {
     int attack = 71;
     int spellCleric = 45;
     int spellWizard = 48;
+    int infoPeople = 77;
+    int infoFood = 78;
     int back = 2;
 };
 
@@ -65,6 +67,18 @@ struct UiQueueBadge {
     std::string align = "bottom_left"; // bottom_left, bottom_right, top_left, top_right
 };
 
+// Геометрия 6 индикаторов outLED в пикселях panel.png (62x192).
+struct UiWbarLeds {
+    int x = 1;
+    int y = 160;
+    int cellW = 15;
+    int cellH = 15;
+    int gapX = 1;
+    int gapY = 1;
+    int cols = 3;
+    int rows = 2;
+};
+
 // Геометрия правой панели (координаты внутри panel.png 62x192).
 struct UiPanel {
     std::string sprite = "assets/sprites/ui/panel.png";
@@ -76,6 +90,7 @@ struct UiPanel {
     UiButtonGrid unitButtons;      // меню юнита (крестьянин и т.п.)
     UiButtonGrid buildingButtons;  // меню здания (найм, исследования)
     UiQueueBadge queueBadge;       // счётчик очереди на кнопке найма
+    UiWbarLeds wbarLeds;           // 6 индикаторов outLED внизу панели
     UiRect portrait{6, 62, 37, 46};
     UiRect healthBar{35, 41, 4, 18};
     UiRect manaBar{40, 41, 4, 18};

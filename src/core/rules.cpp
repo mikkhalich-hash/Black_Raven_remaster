@@ -73,6 +73,13 @@ std::string loadRulesFiles(const std::string& unitsPath,
     u.hireTicks = fieldInt(item, "hire_ticks", 100);
     u.hireCost = fieldInt(item, "hire_cost", 0);
     u.hireWood = fieldInt(item, "hire_wood", 0);
+        if (const json::Value* req = item.find("requires");
+            req && req->isArray()) {
+            for (const json::Value& r : req->items()) {
+                const std::string key = r.asString();
+                if (!key.empty()) u.requiredBuildings.push_back(key);
+            }
+        }
         u.vision = fieldInt(item, "vision", 2);
         if (const json::Value* lc = item.find("leaves_corpse"))
             u.leavesCorpse = lc->asBool(true);
@@ -141,6 +148,7 @@ std::string loadRulesFiles(const std::string& unitsPath,
         b.key = fieldStr(item, "key");
         b.health = fieldInt(item, "health", 0);
         b.tile = fieldInt(item, "tile", 0);
+    b.buildTile = fieldInt(item, "build_tile", -1);
     b.icon = fieldInt(item, "icon", -1);
         b.owner = fieldInt(item, "owner", 0);
         b.vision = fieldInt(item, "vision", 3);

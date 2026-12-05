@@ -337,6 +337,8 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
     const UnitSprite* sp = content.catalog.byId(u->type);
     if (!sp || sp->role != "worker") return false;
 
+    if (u->carryAmount > 0 || u->carryKind >= 0) dropCargo(state, unitId);
+
     const int sx = u->x / kCellUnits;
     const int sy = u->y / kCellUnits;
 
@@ -397,6 +399,8 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
     if (!sp || sp->role != "worker") return false;
 
     if (fog && !fogSeen(*fog, cellX, cellY)) return false;
+
+    if (u->carryAmount > 0 || u->carryKind >= 0) dropCargo(state, unitId);
 
     int tx = cellX;
     int ty = cellY;
@@ -545,7 +549,7 @@ int orderGroupHarvest(SimState& state, const Content& content,
     return 0;
 }
 
-void cancelHarvest(SimState& state, int unitId) {
+void stopHarvestLoop(SimState& state, int unitId) {
     UnitState* u = state.findUnit(unitId);
     if (!u) return;
     // Замах от рубки не должен оставаться: иначе юнит идёт с
@@ -555,9 +559,6 @@ void cancelHarvest(SimState& state, int unitId) {
     // Если рабочий был внутри шахты, его надо вывести наружу: иначе он
     // останется невидимым и будет «ходить» из клетки рудника.
     if (u->inside) exitMineToFreeCell(state, *u);
-    dropCarryView(*u);
-    u->carryKind = -1;
-    u->carryAmount = 0;
     u->harvestPhase = 0;
     u->harvestTimer = 0;
     u->harvestX = -1;
@@ -569,6 +570,53 @@ void cancelHarvest(SimState& state, int unitId) {
     if (u->action == UnitAction::Harvest) u->action = UnitAction::Idle;
 }
 
+void dropCargo(SimState& state, int unitId) {
+    UnitState* u = state.findUnit(unitId);
+    if (!u) return;
+    stopHarvestLoop(state, unitId);
+    dropCarryView(*u);
+    u->carryKind = -1;
+    u->carryAmount = 0;
+}
+
+void cancelHarvest(SimState& state, int unitId) {
+    dropCargo(state, unitId);
+}
+
+bool orderDeliverCargo(SimState& state, const Content& content, int unitId) {
+    UnitState* u = state.findUnit(unitId);
+    if (!u || !u->alive) return false;
+
+    const bool hasCargo = (u->carryKind >= 0 && u->carryAmount > 0) ||
+                          u->type == 1 || u->type == 2 ||
+                          u->type == 10 || u->type == 11;
+    if (!hasCargo) return false;
+
+    const bool isGold = (u->carryKind == content.resources.moneyIndex &&
+                         content.resources.moneyIndex >= 0) ||
+                        u->type == 2 || u->type == 11;
+    if (u->carryKind < 0)
+        u->carryKind = isGold ? content.resources.moneyIndex
+                              : content.resources.woodIndex;
+    if (u->carryAmount <= 0)
+        u->carryAmount = isGold ? content.resources.moneyPerTrip
+                                : content.resources.woodPerTrip;
+    u->harvestMine = isGold;
+    u->harvestPhase = 2;
+    u->harvestTimer = 0;
+
+    int bx = -1;
+    int by = -1;
+    int bsize = 3;
+    if (!findNearestDropoff(state, content, u->owner, u->x / kCellUnits,
+                            u->y / kCellUnits, isGold, &bx, &by, &bsize)) {
+        u->action = UnitAction::Idle;
+        return true;
+    }
+    moveOrderInternal(state, unitId, bx, by, true);
+    return true;
+}
+
 // Один шаг добычи. Описание состояний — в sim.h (поля harvest*).
 void updateHarvest(SimState& state, const Content& content,
                    const FogState* playerFog) {
@@ -578,7 +626,8 @@ void updateHarvest(SimState& state, const Content& content,
     for (UnitState& u : state.units) {
         // Приказ активен, пока задан источник; действие при ходьбе — Move,
         // поэтому ориентируемся на harvestX, а не на action.
-        if (!u.alive || u.harvestX < 0) continue;
+        const bool delivering = (u.harvestPhase == 2 && u.carryKind >= 0);
+        if (!u.alive || (u.harvestX < 0 && !delivering)) continue;
         const FogState* unitFog =
             (u.owner == state.playerSide) ? playerFog : nullptr;
 
@@ -768,6 +817,9 @@ void updateHarvest(SimState& state, const Content& content,
                     --b.stock;
                     if (b.stock <= 0) {
                         b.alive = false;     // шахта выработана
+                        state.led[2] = 100;
+                        state.ledX[2] = b.cx;
+                        state.ledY[2] = b.cy;
                         state.razedBuildings.push_back(b);
                         state.soundEvents.push_back(2); // DESTRY
                         state.events.push_back("шахта выработана");
@@ -867,30 +919,52 @@ void updateHarvest(SimState& state, const Content& content,
 
             u.harvestPhase = 0;
             // Дерево могло быть срублено, пока рабочий нёс груз.
-            if (!u.harvestMine &&
-                !isForestTile(content, content.map, u.harvestX, u.harvestY)) {
-                if (!assignReachableForest(state, content, u, unitFog)) {
-                    u.harvestX = -1;
-                    u.harvestY = -1;
-                    u.harvestOriginX = -1;
-                    u.harvestOriginY = -1;
-                    u.action = UnitAction::Idle;
-                    continue;
+            if (!u.harvestMine) {
+                const bool validTree =
+                    (u.harvestX >= 0 && u.harvestY >= 0 &&
+                     isForestTile(content, content.map, u.harvestX, u.harvestY));
+                if (!validTree ||
+                    !moveOrderInternal(state, u.id, u.harvestX, u.harvestY,
+                                       true)) {
+                    if (!assignReachableForest(state, content, u, unitFog)) {
+                        u.harvestX = -1;
+                        u.harvestY = -1;
+                        u.harvestOriginX = -1;
+                        u.harvestOriginY = -1;
+                        u.action = UnitAction::Idle;
+                        continue;
+                    }
                 }
-            } else if (!u.harvestMine &&
-                       !moveOrderInternal(state, u.id, u.harvestX, u.harvestY,
-                                          true)) {
-                if (!assignReachableForest(state, content, u, unitFog)) {
-                    u.harvestX = -1;
-                    u.harvestY = -1;
-                    u.harvestOriginX = -1;
-                    u.harvestOriginY = -1;
-                    u.action = UnitAction::Idle;
-                    continue;
+            } else {
+                // Для золота: если исходная шахта не задана, выработана или
+                // недоступна — ищем ближайшую действующую шахту.
+                bool validMine = false;
+                if (u.harvestX >= 0 && u.harvestY >= 0 &&
+                    isMineTile(content, content.map, u.harvestX, u.harvestY)) {
+                    for (const BuildingState& b : state.buildings) {
+                        if (b.alive && b.cx == u.harvestX && b.cy == u.harvestY &&
+                            b.stock > 0) {
+                            validMine = true;
+                            break;
+                        }
+                    }
                 }
-            }
-            if (u.harvestMine)
+                if (!validMine) {
+                    int mx = -1;
+                    int my = -1;
+                    if (!findDropBuilding(state, content, 2, "mine",
+                                          u.x / kCellUnits, u.y / kCellUnits,
+                                          &mx, &my, nullptr, unitFog)) {
+                        u.harvestX = -1;
+                        u.harvestY = -1;
+                        u.action = UnitAction::Idle;
+                        continue;
+                    }
+                    u.harvestX = mx;
+                    u.harvestY = my;
+                }
                 moveOrderInternal(state, u.id, u.harvestX, u.harvestY, true);
+            }
         }
     }
 }

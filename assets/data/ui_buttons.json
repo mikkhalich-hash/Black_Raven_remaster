@@ -13,6 +13,8 @@
   "harvest_mine": 19,
   "build": 20,
   "build_extra": 21,
+  "deliver_cargo": 22,
+  "drop_cargo": 23,
   "repair": 39,
   "attack": 71,
   "hold": 3,
@@ -23,6 +25,8 @@
   "spell_scorpion": 58,
   "spell_lightning": 49,
   "spell_stenogryz": 59,
+  "info_people": 77,
+  "info_food": 78,
   "back": 2
  },
  "levels": {

@@ -57,6 +57,17 @@
    "offset_y": 5,
    "align": "bottom_left"
   },
+  "wbar_leds": {
+   "note": "Положение и размеры сетки 6 индикаторов outLED в пикселях panel.png (62x192)",
+   "x": 1,
+   "y": 160,
+   "cell_w": 15,
+   "cell_h": 15,
+   "gap_x": 1,
+   "gap_y": 1,
+   "cols": 3,
+   "rows": 2
+  },
   "portrait": {
    "x": 4,
    "y": 39,

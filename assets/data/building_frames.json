@@ -9,7 +9,7 @@
     "79": {
      "name": "build_stakes_3x3",
      "x": 9,
-     "y": 32,
+     "y": 33,
      "size": 3,
      "tiles": [
       [
@@ -32,7 +32,7 @@
     "108": {
      "name": "build_stakes_2x2",
      "x": 12,
-     "y": 32,
+     "y": 33,
      "size": 2,
      "tiles": [
       [
@@ -784,7 +784,7 @@
     "79": {
      "name": "build_stakes_3x3",
      "x": 9,
-     "y": 32,
+     "y": 33,
      "size": 3,
      "tiles": [
       [
@@ -807,7 +807,7 @@
     "108": {
      "name": "build_stakes_2x2",
      "x": 12,
-     "y": 32,
+     "y": 33,
      "size": 2,
      "tiles": [
       [
@@ -1563,7 +1563,7 @@
     "79": {
      "name": "build_stakes_3x3",
      "x": 9,
-     "y": 32,
+     "y": 33,
      "size": 3,
      "tiles": [
       [
@@ -1586,7 +1586,7 @@
     "108": {
      "name": "build_stakes_2x2",
      "x": 12,
-     "y": 32,
+     "y": 33,
      "size": 2,
      "tiles": [
       [

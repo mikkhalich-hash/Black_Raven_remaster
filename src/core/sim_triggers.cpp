@@ -118,7 +118,8 @@ void checkLevelEnd(SimState& state, const Content& content) {
 
     const int workerType = (player == 0) ? 0 : 9;
     const UnitStats* workerSt = content.rules.unit(workerType);
-    const int workerCost = workerSt ? workerSt->hireCost : 50;
+    const int workerCost =
+        (workerSt && workerSt->hireCost > 0) ? workerSt->hireCost : 400;
     const int moneyIdx = content.resources.moneyIndex;
     const int playerMoney =
         (moneyIdx >= 0 && std::size_t(player) < state.pools.size())

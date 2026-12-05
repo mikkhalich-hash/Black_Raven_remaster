@@ -43,6 +43,8 @@ CmdKind commandKind(const std::string& kind) {
     if (kind == "page") return CmdKind::Page;
     if (kind == "path") return CmdKind::Path;
     if (kind == "wall") return CmdKind::Wall;
+    if (kind == "deliver") return CmdKind::Deliver;
+    if (kind == "drop_cargo") return CmdKind::DropCargo;
     return CmdKind::None;
 }
 
@@ -63,6 +65,8 @@ std::string defaultCommandLabel(const CmdButton& b) {
         case CmdKind::Path: return "Дорога";
         case CmdKind::Wall: return "Частокол";
         case CmdKind::Shield: return "Защита";
+        case CmdKind::Deliver: return "Нести на склад";
+        case CmdKind::DropCargo: return "Бросить груз";
         case CmdKind::Info:
             return b.infoKind == 1 ? "Население" : "Пища";
         default: return {};
@@ -268,6 +272,29 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         }
     };
 
+    auto missingRequirement = [&](const br::UnitStats* st) -> std::string {
+        if (!st) return {};
+        for (const std::string& key : st->requiredBuildings) {
+            bool found = false;
+            const char* needName = key.c_str();
+            for (const br::BuildingState& bs : sim.buildings) {
+                if (!bs.alive || bs.owner != side || bs.buildProgress > 0)
+                    continue;
+                const br::BuildingInfo* info = content.rules.building(bs.type);
+                if (info && info->key == key) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                for (const br::BuildingInfo& bi : content.rules.buildings)
+                    if (bi.key == key) needName = bi.name.c_str();
+                return std::string("нужно: ") + needName;
+            }
+        }
+        return {};
+    };
+
     auto addAction = [&](const br::MenuAction& a) {
         CmdButton b;
         b.kind = commandKind(a.kind);
@@ -283,21 +310,64 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         }
         if (a.iconBase >= 0 && branch >= 0)
             b.icon = a.iconBase + branchLevel;
+
+        // hTOWER/kTOWER: в крепости доступны только первые N слотов найма.
+        if (b.kind == CmdKind::Hire && content.limits.valid &&
+            (side == 0 || side == 1)) {
+            const int towerCap = content.limits.sides[side].tower;
+            int fortSlotRank = 0;
+            if (a.arg == 4 || a.arg == 13) fortSlotRank = 1;
+            else if (a.arg == 3 || a.arg == 12) fortSlotRank = 2;
+            else if (a.arg == 8 || a.arg == 17) fortSlotRank = 3;
+            else if (a.arg == 7 || a.arg == 16) fortSlotRank = 4;
+            if (fortSlotRank > 0 && towerCap > 0 && fortSlotRank > towerCap) {
+                out.push_back(CmdButton{});
+                return;
+            }
+        }
+
         bool reqOk = true;
         if (!a.requiredBuilding.empty()) {
             reqOk = false;
             for (const br::BuildingState& bs : sim.buildings) {
-                if (!bs.alive || bs.owner != side) continue;
+                if (!bs.alive || bs.owner != side || bs.buildProgress > 0)
+                    continue;
                 const br::BuildingInfo* info = content.rules.building(bs.type);
                 if (info && info->key == a.requiredBuilding) { reqOk = true; break; }
             }
         }
-        // Если нужно здание, а его нет — кнопки в меню нет (как в оригинале).
-        if (!reqOk) return;
+        // Для найма сохраняем фиксированный слот и показываем причину блокировки;
+        // остальные команды без требуемого здания просто скрываем.
+        if (!reqOk) {
+            if (b.kind == CmdKind::Hire || b.kind == CmdKind::Page)
+                out.push_back(CmdButton{});
+            return;
+        }
         const bool techOk =
             a.minLevel <= 0 || (branch >= 0 && branchLevel >= a.minLevel);
-        b.enabled = techOk;
-        if (!techOk) b.disabledReason = "не изучено";
+        b.enabled = reqOk && techOk;
+        if (!reqOk) {
+            std::string reqName = a.requiredBuilding;
+            for (const br::BuildingInfo& bi : content.rules.buildings) {
+                if (bi.key == a.requiredBuilding) { reqName = bi.name; break; }
+            }
+            b.disabledReason = "нужна постройка: " + reqName;
+        } else if (!techOk) {
+            b.disabledReason = "не изучено";
+        }
+
+        if (b.kind == CmdKind::HarvestMenu) {
+            for (int id : selection) {
+                const br::UnitState* u = sim.findUnit(id);
+                if (u && u->alive &&
+                    (u->carryAmount > 0 || u->type == 1 || u->type == 2 ||
+                     u->type == 10 || u->type == 11)) {
+                    b.enabled = false;
+                    b.disabledReason = "руки заняты грузом";
+                    break;
+                }
+            }
+        }
 
         if (a.kind.empty()) {
             b.enabled = false;   // пустой слот
@@ -341,16 +411,16 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                     int b1Rank = 0;
                     if (bi.key == "hut" || bi.key == "shack") b1Rank = 1;
                     else if (bi.key == "sawmill" ||
-                             bi.key == "lumber_mill")
+                             bi.key == "sawmill_kungi")
                         b1Rank = 2;
 
                     int b2Rank = 0;
-                    if (bi.key == "church" || bi.key == "temple") b2Rank = 1;
-                    else if (bi.key == "smith" || bi.key == "forge")
+                    if (bi.key == "church" || bi.key == "shrine") b2Rank = 1;
+                    else if (bi.key == "smith" || bi.key == "smith_kungi")
                         b2Rank = 2;
-                    else if (bi.key == "stable" || bi.key == "kennel")
+                    else if (bi.key == "stable" || bi.key == "pen")
                         b2Rank = 3;
-                    else if (bi.key == "tower" || bi.key == "watchtower")
+                    else if (bi.key == "tower" || bi.key == "tower_kungi")
                         b2Rank = 4;
 
                     if (b1Rank > 0 && lim.maxB1 < b1Rank) return;
@@ -383,6 +453,11 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             b.money = st->hireCost;
             b.wood = st->hireWood;
             if (b.name.empty()) b.name = st->name;
+            const std::string missing = missingRequirement(st);
+            if (!missing.empty()) {
+                b.enabled = false;
+                b.disabledReason = missing;
+            }
             checkCost(b);
             out.push_back(b);
             return;
@@ -593,11 +668,13 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                     cb.disabledReason = "идёт производство";
                     continue;
                 }
-                std::string why;
-                if (!br::canQueueProduce(sim, content, bstate->id, cb.arg,
-                                         &why, true)) {
-                    cb.enabled = false;
-                    cb.disabledReason = why;
+                if (cb.enabled) {
+                    std::string why;
+                    if (!br::canQueueProduce(sim, content, bstate->id, cb.arg,
+                                             &why, true)) {
+                        cb.enabled = false;
+                        cb.disabledReason = why;
+                    }
                 }
                 if (bstate->produceType == cb.arg) {
                     const br::UnitStats* ust = content.rules.unit(cb.arg);
@@ -724,13 +801,13 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
     // Информационное меню (Изба / Амбар): две широкие строки «Пища: XX» и
     // «Люди: YY» поверх верхних двух рядов без квадратных рамок кнопок.
     bool isInfoMenu = false;
-    std::string foodLine;
-    std::string peopleLine;
-    for (const CmdButton& b : buttons) {
-        if (b.kind != CmdKind::Info) continue;
+    int foodIdx = -1;
+    int peopleIdx = -1;
+    for (std::size_t i = 0; i < buttons.size(); ++i) {
+        if (buttons[i].kind != CmdKind::Info) continue;
         isInfoMenu = true;
-        if (b.infoKind == 1 && peopleLine.empty()) peopleLine = b.name;
-        else if (b.infoKind == 0 && foodLine.empty()) foodLine = b.name;
+        if (buttons[i].infoKind == 1 && peopleIdx < 0) peopleIdx = int(i);
+        else if (buttons[i].infoKind == 0 && foodIdx < 0) foodIdx = int(i);
     }
     if (isInfoMenu) {
         const float boxX = px0 + float(cellX[0] + 1) * s;
@@ -738,49 +815,83 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
             float(cellX[1] - cellX[0]) * s + cellSize * s;
         const float boxH = cellSize * s;
 
-        auto drawInfoRow = [&](int rowIdx, const std::string& line) {
-            if (line.empty()) return;
+        // Извлекаем двузначное число из конца строки ("Пища: 05" -> "05").
+        auto extractValue = [](const std::string& line) -> std::string {
+            const std::size_t colon = line.find(':');
+            if (colon == std::string::npos) return line;
+            std::size_t pos = colon + 1;
+            while (pos < line.size() && line[pos] == ' ') ++pos;
+            return line.substr(pos);
+        };
+
+        auto drawInfoRow = [&](int rowIdx, int btnIdx, bool isPeople) {
+            if (btnIdx < 0) return;
+            const std::string& line = buttons[std::size_t(btnIdx)].name;
             const float boxY = float(cellY[rowIdx]) * s;
             const SDL_FRect box{boxX, boxY, boxW, boxH};
 
-            // Заливаем цветом пергамента panel.png и обводим тёмной рамкой,
-            // чтобы центральная перегородка слотов не разрезала текст.
-            SDL_SetRenderDrawColor(ren, 255, 255, 165, 255);
-            SDL_RenderFillRect(ren, &box);
+            if (gBtnSheet) {
+                // В листе кнопок (240x240, 10x10 тайлов по 24 px) в 7-й строке
+                // (y = 168) последние 3 тайла (x = 168..240, 72 px) образуют
+                // две плашки по 36x24 px: «Люди» (168..204) и «Пища:» (204..240).
+                const int cell = gUi.panel.buttonSprite;
+                const int cols = gUi.panel.buttonColumns;
+                const int baseTile = gUi.buttons.infoPeople; // 77
+                const float sheetX =
+                    float((baseTile % cols) * cell) + (isPeople ? 0.0f : 36.0f);
+                const float sheetY = float((baseTile / cols) * cell);
+                const SDL_FRect src{sheetX, sheetY, 36.0f, float(cell)};
 
-            // Толщина рамки в масштабе панели (~1.5 пикселя спрайта panel.png).
-            const int borderPx = std::max(3, int(s * 1.5f + 0.5f));
-            SDL_SetRenderDrawColor(ren, 20, 18, 12, 255);
-            for (int t = 0; t < borderPx; ++t) {
-                const float d = float(t);
-                const SDL_FRect frame{box.x + d, box.y + d,
-                                      box.w - d * 2.0f, box.h - d * 2.0f};
-                SDL_RenderRect(ren, &frame);
+                // Левая часть плашки — спрайт из листа, правая — поле под число.
+                const float labelW = std::min(boxW * 0.68f, 36.0f * s);
+                const SDL_FRect dstLabel{boxX, boxY, labelW, boxH};
+                SDL_RenderTexture(ren, gBtnSheet, &src, &dstLabel);
+
+                const SDL_FRect dstVal{boxX + labelW, boxY,
+                                       boxW - labelW, boxH};
+                SDL_SetRenderDrawColor(ren, 255, 255, 165, 255);
+                SDL_RenderFillRect(ren, &dstVal);
+                SDL_SetRenderDrawColor(ren, 20, 18, 12, 255);
+                SDL_RenderRect(ren, &box);
+
+                const std::string val = extractValue(line);
+                int textScale = 2;
+                if (float(font.textWidth(val, textScale)) > dstVal.w - 4.0f)
+                    textScale = 1;
+                const float tw = float(font.textWidth(val, textScale));
+                const float th = float(br::FontAtlas::textHeight(textScale));
+                font.draw(ren, dstVal.x + (dstVal.w - tw) * 0.5f,
+                          dstVal.y + (dstVal.h - th) * 0.5f, textScale, val,
+                          SDL_Color{15, 15, 15, 255});
+            } else {
+                SDL_SetRenderDrawColor(ren, 255, 255, 165, 255);
+                SDL_RenderFillRect(ren, &box);
+                SDL_SetRenderDrawColor(ren, 20, 18, 12, 255);
+                SDL_RenderRect(ren, &box);
+                int textScale = 2;
+                if (float(font.textWidth(line, textScale)) > boxW - 12.0f)
+                    textScale = 1;
+                const float tw = float(font.textWidth(line, textScale));
+                const float th = float(br::FontAtlas::textHeight(textScale));
+                font.draw(ren, boxX + (boxW - tw) * 0.5f,
+                          boxY + (boxH - th) * 0.5f, textScale, line,
+                          SDL_Color{15, 15, 15, 255});
             }
-
-            int textScale = 2;
-            if (float(font.textWidth(line, textScale)) > boxW - 12.0f)
-                textScale = 1;
-            const float tw = float(font.textWidth(line, textScale));
-            const float th = float(br::FontAtlas::textHeight(textScale));
-            const float tx = boxX + (boxW - tw) * 0.5f;
-            const float ty = boxY + (boxH - th) * 0.5f;
-
-            font.draw(ren, tx, ty, textScale, line,
-                      SDL_Color{15, 15, 15, 255});
         };
 
-        drawInfoRow(0, foodLine);
-        drawInfoRow(1, peopleLine);
-        // Заполняем прямоугольники слотов, чтобы клик по плашкам
-        // «Пища» / «Люди» перехватывался панелью и не закрывал меню избы.
-        for (std::size_t i = 0; i < buttons.size() && i < 6; ++i) {
-            const int col = int(i) % 2;
-            const int row = int(i) / 2;
-            rects.push_back(SDL_FRect{px0 + float(cellX[col]) * s,
-                                      float(cellY[row]) * s,
-                                      cellSize * s, cellSize * s});
-        }
+        drawInfoRow(0, foodIdx, false);
+        drawInfoRow(1, peopleIdx, true);
+
+        // Привязываем прямоугольники попадания мыши к широким плашкам
+        // обоих рядов, чтобы клик по второй строке перехватывался панелью
+        // и не снимал выделение избы.
+        rects.resize(buttons.size(), SDL_FRect{0, 0, 0, 0});
+        if (foodIdx >= 0 && std::size_t(foodIdx) < rects.size())
+            rects[std::size_t(foodIdx)] =
+                SDL_FRect{boxX, float(cellY[0]) * s, boxW, boxH};
+        if (peopleIdx >= 0 && std::size_t(peopleIdx) < rects.size())
+            rects[std::size_t(peopleIdx)] =
+                SDL_FRect{boxX, float(cellY[1]) * s, boxW, boxH};
         return rects;
     }
 
@@ -1086,7 +1197,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             font.draw(ren, bx0, panelY + 38.0f, 1, state,
                       SDL_Color{150, 200, 255, 255});
             font.draw(ren, bx0, panelY + 52.0f, 1,
-                      "1 — крестьянин, 2 — лучник, 3 — мечник",
+                      "ЛКМ — заказ +1, Shift+ЛКМ — +5, ПКМ — отмена",
                       SDL_Color{140, 140, 140, 255});
         } else {
             font.draw(ren, bx0, panelY + 24.0f, 1, "здание не найдено",
@@ -1238,6 +1349,164 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                                    : panel.unitButtons;
     gCommandRects = drawCommands(ren, font, units, *tileAtlasRef, gCommands,
                                  grid, px0, s);
+
+    // 6 индикаторов outLED внизу правой панели WBAR.
+    {
+        static const char* kLedHints[6] = {
+            "Тревога: атакованы ваши войска или здания",
+            "Постройка здания завершена",
+            "Здание разрушено или шахта истощена",
+            "Боевой контакт",
+            "Юнит обучен или исследование завершено",
+            "Пожар: здание повреждено (< 75% HP), нужен ремонт"};
+        constexpr SDL_Color kLedBrightOrange{255, 140, 0, 185};
+        constexpr SDL_Color kLedBorderOrange{255, 175, 40, 235};
+
+        float rawMx = 0.0f;
+        float rawMy = 0.0f;
+        SDL_GetMouseState(&rawMx, &rawMy);
+        float mx = rawMx;
+        float my = rawMy;
+        if (!SDL_RenderCoordinatesFromWindow(ren, rawMx, rawMy, &mx, &my)) {
+            mx = rawMx;
+            my = rawMy;
+        }
+        const bool mouseOverWindow = SDL_GetMouseFocus() != nullptr;
+        int hoveredLed = -1;
+
+        const UiWbarLeds& wl = gUi.panel.wbarLeds;
+        const int totalLeds = std::min(6, std::max(0, wl.cols * wl.rows));
+        for (int idx = 0; idx < totalLeds; ++idx) {
+            const SDL_FRect cell = wbarLedRect(idx);
+            if (sim.led[idx] > 0 && ((sim.tick & 2) == 0)) {
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_ADD);
+                SDL_SetRenderDrawColor(ren, kLedBrightOrange.r,
+                                       kLedBrightOrange.g,
+                                       kLedBrightOrange.b,
+                                       kLedBrightOrange.a);
+                SDL_RenderFillRect(ren, &cell);
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(ren, kLedBorderOrange.r,
+                                       kLedBorderOrange.g,
+                                       kLedBorderOrange.b,
+                                       kLedBorderOrange.a);
+                SDL_RenderRect(ren, &cell);
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            }
+            if (mouseOverWindow && mx >= cell.x && mx <= cell.x + cell.w &&
+                my >= cell.y && my <= cell.y + cell.h)
+                hoveredLed = idx;
+        }
+
+        if (hoveredLed >= 0) {
+            const std::string tip = kLedHints[hoveredLed];
+            const float padX = 6.0f;
+            const float padY = 4.0f;
+            const float boxW = float(font.textWidth(tip, 1)) + padX * 2.0f;
+            const float boxH = float(br::FontAtlas::textHeight(1)) + padY * 2.0f;
+            const SDL_FRect cell = wbarLedRect(hoveredLed);
+            const float bx = SDL_clamp(cell.x - boxW - 6.0f, 4.0f,
+                                       float(kWidth) - boxW - 4.0f);
+            const float by = SDL_clamp(cell.y + (cell.h - boxH) * 0.5f, 4.0f,
+                                       float(kHeight) - boxH - 4.0f);
+            const SDL_FRect box{bx, by, boxW, boxH};
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 24, 26, 36, 245);
+            SDL_RenderFillRect(ren, &box);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            SDL_SetRenderDrawColor(ren, 255, 175, 40, 255);
+            SDL_RenderRect(ren, &box);
+            font.draw(ren, bx + padX, by + padY, 1, tip,
+                      SDL_Color{235, 235, 235, 255});
+        }
+    }
+
+    drawHelpButton(ren, font);
+}
+
+SDL_FRect wbarLedRect(int idx) {
+    const UiPanel& panel = gUi.panel;
+    const UiWbarLeds& wl = panel.wbarLeds;
+    const float s = float(kHeight) / float(panel.spriteHeight);
+    const float px0 = float(kWidth) - float(panel.spriteWidth) * s;
+    const int cols = (wl.cols > 0) ? wl.cols : 3;
+    const int col = idx % cols;
+    const int row = idx / cols;
+    return SDL_FRect{
+        px0 + float(wl.x + col * (wl.cellW + wl.gapX)) * s,
+        float(wl.y + row * (wl.cellH + wl.gapY)) * s,
+        float(wl.cellW) * s, float(wl.cellH) * s};
+}
+
+SDL_FRect helpButtonRect() {
+    const UiPanel& panel = gUi.panel;
+    const float s = float(kHeight) / float(panel.spriteHeight);
+    const float panelW2 = float(panel.spriteWidth) * s;
+    const float px0 = float(kWidth) - panelW2;
+    const float size = 24.0f;
+    // Размещаем кнопку в правом нижнем углу панели (в свободной зоне под сеткой).
+    return SDL_FRect{px0 + panelW2 - size - 8.0f, float(kHeight) - size - 8.0f,
+                     size, size};
+}
+
+void drawHelpButton(SDL_Renderer* ren, br::FontAtlas& font) {
+    const SDL_FRect r = helpButtonRect();
+    float rawMx = 0.0f;
+    float rawMy = 0.0f;
+    const SDL_MouseButtonFlags mb = SDL_GetMouseState(&rawMx, &rawMy);
+    float mx = rawMx;
+    float my = rawMy;
+    if (!SDL_RenderCoordinatesFromWindow(ren, rawMx, rawMy, &mx, &my)) {
+        mx = rawMx;
+        my = rawMy;
+    }
+    const bool hovered = (SDL_GetMouseFocus() != nullptr) &&
+                         mx >= r.x && mx <= r.x + r.w &&
+                         my >= r.y && my <= r.y + r.h;
+    const bool pressed = hovered && ((mb & SDL_BUTTON_LMASK) != 0);
+
+    SDL_SetRenderDrawColor(ren, pressed ? 130 : (hovered ? 95 : 52),
+                           pressed ? 105 : (hovered ? 82 : 56),
+                           pressed ? 30 : (hovered ? 30 : 76), 255);
+    SDL_RenderFillRect(ren, &r);
+
+    SDL_SetRenderDrawColor(ren, hovered ? 255 : 225,
+                           hovered ? 245 : 185,
+                           hovered ? 140 : 60, 255);
+    SDL_RenderRect(ren, &r);
+    if (hovered) {
+        const SDL_FRect inner{r.x + 1.5f, r.y + 1.5f, r.w - 3.0f, r.h - 3.0f};
+        SDL_RenderRect(ren, &inner);
+    }
+
+    const int scale = 2;
+    const int tw = font.textWidth("?", scale);
+    const int th = br::FontAtlas::textHeight(scale);
+    const float shift = pressed ? 1.0f : 0.0f;
+    font.draw(ren, r.x + (r.w - float(tw)) * 0.5f + shift,
+              r.y + (r.h - float(th)) * 0.5f + shift, scale, "?",
+              SDL_Color{255, 235, 115, 255});
+
+    if (hovered) {
+        const std::string tip = "Справка (F1)";
+        const float padX = 6.0f;
+        const float padY = 4.0f;
+        const float boxW = float(font.textWidth(tip, 1)) + padX * 2.0f;
+        const float boxH = float(br::FontAtlas::textHeight(1)) + padY * 2.0f;
+        const float bx = SDL_clamp(r.x - boxW - 6.0f, 4.0f,
+                                   float(kWidth) - boxW - 4.0f);
+        const float by = SDL_clamp(r.y + (r.h - boxH) * 0.5f, 4.0f,
+                                   float(kHeight) - boxH - 4.0f);
+        const SDL_FRect box{bx, by, boxW, boxH};
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 24, 26, 36, 245);
+        SDL_RenderFillRect(ren, &box);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+        SDL_RenderRect(ren, &box);
+        font.draw(ren, bx + padX, by + padY, 1, tip,
+                  SDL_Color{235, 235, 235, 255});
+    }
 }
 
 void drawMissionBanner(SDL_Renderer* ren, br::FontAtlas& font,
@@ -1367,6 +1636,7 @@ namespace {
 
 std::string primaryKeyName(const br::KeyBinding& b, const char* fallback) {
     if (b.keys.empty()) return fallback;
+    if (b.keys.front() == SDL_SCANCODE_GRAVE) return "~";
     const char* name = SDL_GetScancodeName(b.keys.front());
     return (name && *name) ? std::string(name) : std::string(fallback);
 }
@@ -1409,11 +1679,46 @@ void drawMouseIcon(SDL_Renderer* ren, float x, float y, int part) {
     SDL_RenderLine(ren, x + 1.0f, y + 6.5f, x + 9.0f, y + 6.5f);
 }
 
+// Рисует пиксельную крестовину из 4 клавиш со стрелками (15x15 px).
+void drawArrowsIcon(SDL_Renderer* ren, float x, float y) {
+    auto drawMiniCap = [&](float kx, float ky, int dir) {
+        const SDL_FRect cap{kx, ky, 5.0f, 5.0f};
+        SDL_SetRenderDrawColor(ren, 75, 82, 110, 255);
+        SDL_RenderFillRect(ren, &cap);
+        SDL_SetRenderDrawColor(ren, 220, 185, 50, 255);
+        SDL_RenderRect(ren, &cap);
+        // Стрелка-точка/штрих в центре мини-клавиши
+        SDL_SetRenderDrawColor(ren, 255, 240, 145, 255);
+        if (dir == 0) {
+            // Вверх
+            SDL_RenderPoint(ren, kx + 2.0f, ky + 1.0f);
+            SDL_RenderLine(ren, kx + 1.0f, ky + 2.0f, kx + 3.0f, ky + 2.0f);
+        } else if (dir == 1) {
+            // Вниз
+            SDL_RenderLine(ren, kx + 1.0f, ky + 2.0f, kx + 3.0f, ky + 2.0f);
+            SDL_RenderPoint(ren, kx + 2.0f, ky + 3.0f);
+        } else if (dir == 2) {
+            // Влево
+            SDL_RenderPoint(ren, kx + 1.0f, ky + 2.0f);
+            SDL_RenderLine(ren, kx + 2.0f, ky + 1.0f, kx + 2.0f, ky + 3.0f);
+        } else {
+            // Вправо
+            SDL_RenderLine(ren, kx + 2.0f, ky + 1.0f, kx + 2.0f, ky + 3.0f);
+            SDL_RenderPoint(ren, kx + 3.0f, ky + 2.0f);
+        }
+    };
+    drawMiniCap(x + 5.0f, y + 2.0f, 0);   // верх
+    drawMiniCap(x + 5.0f, y + 8.0f, 1);   // низ
+    drawMiniCap(x + 0.0f, y + 8.0f, 2);   // лево
+    drawMiniCap(x + 10.0f, y + 8.0f, 3);  // право
+}
+
 // Возвращает ширину одного бейджа клавиши или кнопки мыши.
 float keyBadgeWidth(br::FontAtlas& font, const std::string& k) {
     if (k.empty()) return 0.0f;
     const bool isMouse = (k == "ЛКМ" || k == "ПКМ" || k == "СКМ" || k == "Колесо");
-    const float iconW = isMouse ? 14.0f : 0.0f;
+    const bool isArrows = (k == "Стрелки");
+    const float iconW = isMouse ? 14.0f : (isArrows ? 18.0f : 0.0f);
     const float padX = 6.0f;
     return float(font.textWidth(k, 1)) + padX * 2.0f + iconW;
 }
@@ -1466,6 +1771,9 @@ float drawKeyBadges(SDL_Renderer* ren, br::FontAtlas& font, float x, float y,
         if (mousePart >= 0) {
             drawMouseIcon(ren, curX + padX - 1.0f, topY, mousePart);
             textX += 14.0f;
+        } else if (k == "Стрелки") {
+            drawArrowsIcon(ren, curX + padX - 1.0f, topY);
+            textX += 18.0f;
         }
         font.draw(ren, textX, y, 1, k, SDL_Color{255, 240, 145, 255});
         curX += bw + gap;

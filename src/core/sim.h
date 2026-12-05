@@ -187,6 +187,17 @@ struct UnitState {
     int buildTicksLeft = 0;
     int buildId = -1;   // id строящегося здания (-1 — ещё нет)
     int repairBuildingId = -1;  // id ремонтируемого здания
+
+    // Отложенный на время стройки груз: если рабочий шёл с брёвнами/мешком,
+    // на стройке он кладёт груз, а после окончания относит в ближайшее здание.
+    int stashedCarryType = -1;
+    int stashedCarryKind = -1;
+    int stashedCarryAmount = 0;
+    int stashedHarvestX = -1;
+    int stashedHarvestY = -1;
+    int stashedHarvestOriginX = -1;
+    int stashedHarvestOriginY = -1;
+    bool stashedHarvestMine = false;
 };
 
 // Здание в симуляции.
@@ -301,6 +312,12 @@ struct SimState {
     // События за последний тик: «юнит N погиб». Очищается в начале шага;
     // игра печатает их в консоль.
     std::vector<std::string> events;
+    // Индикаторы WBAR: [0] тревога, [1] стройка, [2] разрушение,
+    // [3] бой, [4] найм/исследование, [5] пожар. Значение — тики свечения.
+    int led[6] = {0, 0, 0, 0, 0, 0};
+    // Координаты последнего события для каждого индикатора (в клетках).
+    int ledX[6] = {-1, -1, -1, -1, -1, -1};
+    int ledY[6] = {-1, -1, -1, -1, -1, -1};
     // Звуки за последний тик (id эффекта из sounds.json).
     std::vector<int> soundEvents;
 
@@ -620,6 +637,15 @@ int orderGroupHarvest(SimState& state, const Content& content,
 // Прекращает добычу и возвращает обычный вид (снимает «с грузом»).
 void cancelHarvest(SimState& state, int unitId);
 
+// Останавливает цикл добычи, но сохраняет груз в руках рабочего (при движении).
+void stopHarvestLoop(SimState& state, int unitId);
+
+// Отправляет рабочего с грузом сдать его на ближайший принимающий склад.
+bool orderDeliverCargo(SimState& state, const Content& content, int unitId);
+
+// Сбрасывает груз из рук рабочего и возвращает обычный вид.
+void dropCargo(SimState& state, int unitId);
+
 // Приказ построить здание.
 //
 // Логика:
@@ -681,6 +707,12 @@ bool canQueueProduce(const SimState& state, const Content& content,
 // Выход: true, если заказ отменён.
 bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
                         std::string* reason = nullptr);
+
+// Отменяет строящееся здание (кнопка «Отмена» в меню недостроенного здания).
+// На стадии досок возвращается 100% затрат, на стадии каркаса — 80%.
+// Рабочие освобождаются, а площадка попадает в razedBuildings.
+bool cancelBuildingConstruction(SimState& state, const Content& content,
+                                int buildingId);
 
 // Можно ли ставить здание в этой клетке (без оплаты).
 //

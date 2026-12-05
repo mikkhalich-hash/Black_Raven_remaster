@@ -31,7 +31,21 @@ int approach(int value, int target, int step) {
 //
 // Вход: u — юнит (меняется); nx, ny — клетка, к центру которой идём;
 //       speedPixels — сколько пикселей за тик; grid — проходимость.
-void moveToward(UnitState& u, int nx, int ny, int speedPixels, const PathGrid& grid) {
+bool enemyInCell(const SimState& state, int x, int y, int owner, int ignoreId) {
+    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+         idx = state.nextUnitInCell(idx)) {
+        const UnitState& other = state.units[std::size_t(idx)];
+        if (!other.alive || other.inside || other.id == ignoreId) continue;
+        if (other.owner != owner &&
+            other.x / kCellUnits == x && other.y / kCellUnits == y)
+            return true;
+    }
+    return false;
+}
+
+void moveToward(UnitState& u, int nx, int ny, int speedPixels,
+                const SimState& state) {
+    const PathGrid& grid = state.grid;
     const int tx = cellCenter(nx);
     const int ty = cellCenter(ny);
     const int step = speedPixels * kSubPixel;
@@ -44,11 +58,15 @@ void moveToward(UnitState& u, int nx, int ny, int speedPixels, const PathGrid& g
 
     if (u.x != tx) {
         const int nxp = approach(u.x, tx, step);
-        if (grid.free(cellOf(nxp), cellOf(u.y))) u.x = nxp;
+        const int gx = cellOf(nxp), gy = cellOf(u.y);
+        if (grid.free(gx, gy) && !enemyInCell(state, gx, gy, u.owner, u.id))
+            u.x = nxp;
     }
     if (u.y != ty) {
         const int nyp = approach(u.y, ty, step);
-        if (grid.free(cellOf(u.x), cellOf(nyp))) u.y = nyp;
+        const int gx = cellOf(u.x), gy = cellOf(nyp);
+        if (grid.free(gx, gy) && !enemyInCell(state, gx, gy, u.owner, u.id))
+            u.y = nyp;
     }
 
     // Направление — по реальному смещению за тик. Если юнит не сдвинулся,
@@ -107,7 +125,8 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
     // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
     // указанной клетки и сам вернётся к лесу или к шахте.
     if (!keepHarvest) {
-        if (u->harvestX >= 0) cancelHarvest(state, unitId);
+        if (u->harvestX >= 0 || u->harvestPhase != 0)
+            stopHarvestLoop(state, unitId);
         // Ручной приказ движения/атаки снимает ремонт, стройку и
         // приказ по зданию, иначе updateRepair снова «приклеит» юнита.
         u->repairBuildingId = -1;
@@ -153,8 +172,9 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
     if (path.empty()) {
         int bestX = -1;
         int bestY = -1;
+        std::size_t bestLen = static_cast<std::size_t>(-1);
         for (int r = 1; r <= 6 && bestX < 0; ++r) {
-            for (int dy = -r; dy <= r && bestX < 0; ++dy) {
+            for (int dy = -r; dy <= r; ++dy) {
                 for (int dx = -r; dx <= r; ++dx) {
                     if (std::abs(dx) != r && std::abs(dy) != r) continue;
                     const int nx = x + dx;
@@ -162,10 +182,12 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                     if (!grid.free(nx, ny)) continue;
                     std::vector<int> alt = findPath(grid, sx, sy, nx, ny);
                     if (alt.empty()) continue;
-                    bestX = nx;
-                    bestY = ny;
-                    path = std::move(alt);
-                    break;
+                    if (alt.size() < bestLen) {
+                        bestLen = alt.size();
+                        bestX = nx;
+                        bestY = ny;
+                        path = std::move(alt);
+                    }
                 }
             }
         }
@@ -323,7 +345,7 @@ void updateMovement(SimState& state, const Content& content) {
         }
 
         const int before = u.x + u.y;
-        moveToward(u, nx, ny, effectiveSpeed(state, content, u), state.grid);
+        moveToward(u, nx, ny, effectiveSpeed(state, content, u), state);
         if (cellOf(u.x) != cx || cellOf(u.y) != cy) {
             state.rebuildOccupancy();
         }

@@ -129,6 +129,11 @@ int run_fight(br::Content& content, std::uint32_t simSeed) {
             return 0;
         }();
 
+        // Изолируем дуэль: иначе новая логика ближнего боя может
+        // переключить атакующего на другого врага рядом.
+        for (br::UnitState& u : sim.units)
+            if (u.owner == 1 && u.id != foe) u.alive = false;
+
         for (int id : mine) br::orderAttack(sim, id, foe);
         std::printf("бой: %zu своих атакуют юнит %d (здоровье %d)\n",
                     mine.size(), foe, foeHpStart);
@@ -991,13 +996,23 @@ int run_economy(br::Content& content, std::uint32_t simSeed) {
                 check("клик по кайме рудника даёт добычу", okRim && atCenter);
             }
 
-            // Приказ движения снимает добычу: рабочий не должен возвращаться.
+            // Приказ движения останавливает цикл добычи, но сохраняет груз в руках.
             br::orderHarvestAt(s7, content, workerId, forestX, forestY, false);
+            if (br::UnitState* wu = s7.findUnit(workerId)) {
+                wu->type = 2;
+                wu->baseType = 0;
+                wu->carryKind = content.resources.moneyIndex;
+                wu->carryAmount = 100;
+            }
             br::orderMove(s7, workerId, 30, 30);
-            bool harvestCleared = true;
-            for (const br::UnitState& u : s7.units)
-                if (u.id == workerId && u.harvestX >= 0) harvestCleared = false;
-            check("приказ идти отменяет добычу", harvestCleared);
+            const br::UnitState* afterMove = s7.findUnit(workerId);
+            check("приказ идти снимает цикл добычи, но сохраняет золото",
+                  afterMove && afterMove->harvestX < 0 &&
+                      afterMove->carryAmount == 100 && afterMove->type == 2);
+
+            br::dropCargo(s7, workerId);
+            check("dropCargo сбрасывает груз",
+                  afterMove && afterMove->carryAmount == 0 && afterMove->type == 0);
 
             // Стоп тоже снимает всё.
             br::orderHarvestAt(s7, content, workerId, forestX, forestY, false);
@@ -1215,14 +1230,31 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
         check("лес списан", s8.pools[0].amount(0, 1) < woodBefore);
 
         const std::size_t before = s8.buildings.size();
-        for (int t = 0; t < 4000; ++t) br::stepSim(s8, content);
+        int midTile = -1;
+        for (int t = 0; t < 4000; ++t) {
+            br::stepSim(s8, content);
+            if (s8.newBuildings.size() == 2 && midTile < 0) {
+                br::MapData snap = map;
+                br::SimState tmp = s8;
+                br::Content tmpContent = content;
+                tmpContent.map = snap;
+                applyNewBuildings(tmp, tmpContent);
+                midTile = tmpContent.map.tile(std::uint16_t(cx),
+                                              std::uint16_t(cy)) &
+                          0x7F;
+            }
+        }
         std::printf("  зданий: было %zu, стало %zu, новых записей %zu\n", before,
                     s8.buildings.size(), s8.newBuildings.size());
         check("здание появилось", s8.buildings.size() == before + 1);
         check("запись для карты создана", !s8.newBuildings.empty());
         check("последняя запись — готовая",
               !s8.newBuildings.empty() && s8.newBuildings.back().stage < 0);
-        check("стадии стройки были", s8.newBuildings.size() > 1);
+        check("стадии стройки были (материалы + каркас)",
+              s8.newBuildings.size() == 3 &&
+                  s8.newBuildings[0].stage == 0 &&
+                  s8.newBuildings[1].stage == 1 &&
+                  midTile == 109);
         bool tileWritten = false;
         if (!s8.newBuildings.empty()) {
             const br::NewBuilding& nb = s8.newBuildings.back();
@@ -1250,6 +1282,231 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
         const int by0 = s8.buildings.back().cy;
         check("занятая площадка запрещена",
               !br::canPlaceBuilding(s8, content, hutId, bx0, by0));
+
+        // 3. Крестьянин с брёвнами строит здание -> снимает груз на стройке ->
+        //    после постройки поднимает брёвна, сдаёт в здание и возвращается к лесу.
+        {
+            br::SimState s9 = br::initSim(content, simSeed);
+            s9.pools[0].add(0, content.resources.moneyIndex, 5000);
+            s9.pools[0].add(0, content.resources.woodIndex, 5000);
+            int workerWithLogs = -1;
+            for (const br::UnitState& u : s9.units)
+                if (u.alive && u.owner == 0 && content.catalog.byId(u.type) &&
+                    content.catalog.byId(u.type)->role == "worker")
+                    workerWithLogs = u.id;
+            check("есть рабочий для стройки с грузом", workerWithLogs >= 0);
+
+            int bx = -1;
+            int by = -1;
+            for (int y = 4; y < s9.grid.height - 4 && bx < 0; ++y)
+                for (int x = 4; x < s9.grid.width - 4 && bx < 0; ++x)
+                    if (br::canPlaceBuilding(s9, content, hutId, x, y, 0)) {
+                        bx = x;
+                        by = y;
+                    }
+            check("найдена площадка с дорогой", bx >= 0);
+
+            br::UnitState* wu = s9.findUnit(workerWithLogs);
+            if (wu && bx >= 0) {
+                // Даём крестьянину брёвна и активный район рубки.
+                wu->baseType = wu->type;
+                wu->type = 1;
+                wu->carryKind = content.resources.woodIndex;
+                wu->carryAmount = content.resources.woodPerTrip;
+                wu->harvestMine = false;
+                wu->harvestPhase = 2;
+                wu->harvestX = -1;
+                wu->harvestY = -1;
+                wu->harvestOriginX = wu->x / br::kCellUnits;
+                wu->harvestOriginY = wu->y / br::kCellUnits;
+
+                const bool okBuild =
+                    br::orderBuild(s9, content, workerWithLogs, hutId, bx, by);
+                check("orderBuild с брёвнами принят", okBuild);
+                check("в пути к стройке крестьянин ещё с брёвнами",
+                      wu->type == 1 && wu->stashedCarryType == 1);
+
+                bool lostLogsWhileBuilding = false;
+                bool pickedLogsAfterBuild = false;
+                bool returnedToForest = false;
+                int woodAfterBuild = -1;
+                int woodAfterDrop = -1;
+
+                for (int t = 0; t < 6000; ++t) {
+                    br::stepSim(s9, content);
+                    const br::UnitState* u = s9.findUnit(workerWithLogs);
+                    if (!u) break;
+                    if (u->action == br::UnitAction::Build && u->type == 0)
+                        lostLogsWhileBuilding = true;
+                    if (u->buildType < 0 && u->harvestPhase == 2 &&
+                        u->type == 1 && !pickedLogsAfterBuild) {
+                        pickedLogsAfterBuild = true;
+                        woodAfterBuild = s9.pools[0].amount(
+                            0, content.resources.woodIndex);
+                    }
+                    if (pickedLogsAfterBuild && u->harvestPhase == 0 &&
+                        u->type == 0 && u->harvestX >= 0) {
+                        returnedToForest = true;
+                        woodAfterDrop = s9.pools[0].amount(
+                            0, content.resources.woodIndex);
+                        break;
+                    }
+                }
+                check("на стройке брёвна сняты (анимация работы)",
+                      lostLogsWhileBuilding);
+                check("после стройки брёвна подняты", pickedLogsAfterBuild);
+                check("брёвна сданы в здание (лес вырос)",
+                      woodAfterDrop > woodAfterBuild);
+                check("рабочий вернулся рубить лес", returnedToForest);
+            }
+        }
+
+        // 4. Встречный кунг ИИ не проходит сквозь отряд и вступает в бой,
+        //    а юнит игрока при ручном приказе движения не отвлекается на врага.
+        {
+            br::SimState s10 = br::initSim(content, simSeed);
+            s10.units.clear();
+
+            br::UnitState human;
+            human.id = 1;
+            human.type = 4;   // мечник игрока
+            human.owner = 0;
+            human.x = 10 * br::kCellUnits + br::kCellUnits / 2;
+            human.y = 10 * br::kCellUnits + br::kCellUnits / 2;
+            human.hp = 100;
+            human.alive = true;
+
+            br::UnitState kung;
+            kung.id = 2;
+            kung.type = 13;   // кунг-воин ИИ
+            kung.owner = 1;
+            kung.x = 14 * br::kCellUnits + br::kCellUnits / 2;
+            kung.y = 10 * br::kCellUnits + br::kCellUnits / 2;
+            kung.hp = 100;
+            kung.alive = true;
+
+            s10.units.push_back(human);
+            s10.units.push_back(kung);
+            s10.rebuildOccupancy();
+
+            // Отправляем обоих навстречу друг другу без приказа атаки.
+            br::orderMove(s10, 1, 16, 10);
+            br::orderMove(s10, 2, 8, 10);
+
+            bool humanMovedWithoutAutoAttack = false;
+            for (int t = 0; t < 120; ++t) {
+                br::stepSim(s10, content);
+                const br::UnitState* h = s10.findUnit(1);
+                if (h && h->action == br::UnitAction::Move && h->targetId < 0)
+                    humanMovedWithoutAutoAttack = true;
+            }
+
+            const br::UnitState* hAfter = s10.findUnit(1);
+            const br::UnitState* kAfter = s10.findUnit(2);
+            check("юниты не прошли сквозь друг друга",
+                  hAfter && kAfter &&
+                      (hAfter->x / br::kCellUnits != kAfter->x / br::kCellUnits ||
+                       hAfter->y / br::kCellUnits != kAfter->y / br::kCellUnits));
+            check("встречный кунг ИИ вступил в бой",
+                  kAfter && (kAfter->targetId == 1 || kAfter->hp < 100));
+            check("боец игрока при orderMove не срывается в автоатаку на ходу",
+                  humanMovedWithoutAutoAttack);
+
+            // Проверяем ручной отвод мечника игрока назад на свободной клетке:
+            // он должен выполнить orderMove, не переключаясь в автоатаку.
+            int retreatStartX = -1;
+            if (hAfter) {
+                if (br::UnitState* kEdit = s10.findUnit(2)) kEdit->alive = false;
+                int sx = -1;
+                int sy = -1;
+                for (int y = 5; y < s10.grid.height - 5 && sx < 0; ++y)
+                    for (int x = 6; x < s10.grid.width - 5 && sx < 0; ++x)
+                        if (s10.grid.free(x, y) && s10.grid.free(x - 1, y)) {
+                            sx = x;
+                            sy = y;
+                        }
+                if (sx >= 0) {
+                    retreatStartX = sx;
+                    br::UnitState* hEdit = s10.findUnit(1);
+                    if (hEdit) {
+                        hEdit->x = sx * br::kCellUnits + br::kCellUnits / 2;
+                        hEdit->y = sy * br::kCellUnits + br::kCellUnits / 2;
+                    }
+                    s10.rebuildOccupancy();
+                    br::orderMove(s10, 1, sx - 1, sy);
+                    for (int t = 0; t < 80; ++t) br::stepSim(s10, content);
+                    hAfter = s10.findUnit(1);
+                }
+            }
+            check("мечник игрока выполнил отход по orderMove",
+                  hAfter && retreatStartX >= 0 &&
+                      (hAfter->x / br::kCellUnits) < retreatStartX);
+        }
+
+        // 5. Двое строителей работают над одной площадкой и не создают
+        //    второе здание; после завершения оба прекращают стройку.
+        {
+            br::SimState s11 = br::initSim(content, simSeed);
+            s11.pools[0].add(0, content.resources.moneyIndex, 10000);
+            s11.pools[0].add(0, content.resources.woodIndex, 10000);
+            std::vector<int> builders;
+            for (const br::UnitState& u : s11.units) {
+                if (!u.alive || u.owner != 0) continue;
+                const br::UnitSprite* sp = content.catalog.byId(u.type);
+                if (sp && sp->role == "worker") builders.push_back(u.id);
+                if (builders.size() >= 2) break;
+            }
+            check("найдены двое строителей", builders.size() == 2);
+
+            int jx = -1;
+            int jy = -1;
+            for (int y = 4; y < s11.grid.height - 4 && jx < 0; ++y)
+                for (int x = 4; x < s11.grid.width - 4 && jx < 0; ++x)
+                    if (br::canPlaceBuilding(s11, content, hutId, x, y, 0)) {
+                        jx = x;
+                        jy = y;
+                    }
+            check("найдена площадка для совместной стройки", jx >= 0);
+
+            if (builders.size() == 2 && jx >= 0) {
+                const std::size_t buildingsBefore = s11.buildings.size();
+                bool orderedBoth = true;
+                for (int id : builders)
+                    orderedBoth = orderedBoth &&
+                                  br::orderBuild(s11, content, id, hutId, jx, jy);
+                check("оба приказа стройки приняты", orderedBoth);
+
+                bool built = false;
+                for (int t = 0; t < 6000; ++t) {
+                    br::stepSim(s11, content);
+                    for (const br::BuildingState& b : s11.buildings)
+                        if (b.alive && b.type == hutId && b.cx == jx &&
+                            b.cy == jy && b.buildProgress == 0) {
+                            built = true;
+                            break;
+                        }
+                    if (built) break;
+                }
+                // Даём второму строителю тик на выход из стройки.
+                if (built)
+                    for (int t = 0; t < 5; ++t) br::stepSim(s11, content);
+                int sameSite = 0;
+                for (const br::BuildingState& b : s11.buildings)
+                    if (b.alive && b.type == hutId && b.cx == jx && b.cy == jy)
+                        ++sameSite;
+                check("совместная стройка создала одно здание",
+                      built && sameSite == 1 &&
+                          s11.buildings.size() == buildingsBefore + 1);
+                bool bothStopped = true;
+                for (int id : builders) {
+                    const br::UnitState* u = s11.findUnit(id);
+                    if (!u || u->buildType >= 0 ||
+                        u->action == br::UnitAction::Build)
+                        bothStopped = false;
+                }
+                check("после стройки оба строителя остановлены", bothStopped);
+            }
+        }
 
         std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
         return fails ? 1 : 0;
@@ -1870,17 +2127,17 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             const float step = 24.0f + 2.0f;
             const float headerH = 20.0f;
             // Те же заголовки разделов, что и в экране: перед строками 0, 2,
-            // 8, 11, 13 и 14.
+            // 9, 12, 14 и 15 (7 веток исследований занимают строки 2..8).
             auto yFor = [&](int row) {
                 float y = y0;
                 for (int i = 0; i < row; ++i) {
-                    if (i == 0 || i == 2 || i == 8 || i == 11 || i == 13 ||
-                        i == 14)
+                    if (i == 0 || i == 2 || i == 9 || i == 12 || i == 14 ||
+                        i == 15)
                         y += headerH;
                     y += step;
                 }
-                if (row == 0 || row == 2 || row == 8 || row == 11 || row == 13 ||
-                    row == 14)
+                if (row == 0 || row == 2 || row == 9 || row == 12 || row == 14 ||
+                    row == 15)
                     y += headerH;
                 return y;
             };
@@ -1903,7 +2160,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             pushClick(minusX, rowY);     // «−» золото
             pushClick(minusX, rowY);     // «−» ещё раз
             // Закрываем экран, иначе цикл не завершится.
-            pushClick(x0 + 30.0f, yFor(14) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(15) + 12.0f);
             Camera cam;
             br::DebugRequest req;
             bool fogOn = true;
@@ -1919,7 +2176,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
 
             // «Построить здание» → запрос, а не постройка сразу.
             br::DebugRequest req2;
-            pushClick(x0 + 30.0f, yFor(12) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(13) + 12.0f);
             const std::size_t bldBefore = sim.buildings.size();
             bool fogOn2 = true;
             br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
@@ -1931,7 +2188,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
 
             // «Закрыть» закрывает экран (без запроса).
             br::DebugRequest req3;
-            pushClick(x0 + 30.0f, yFor(14) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(15) + 12.0f);
             bool fogOn3 = true;
             br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
                              fogOn3, req3);
@@ -1975,6 +2232,8 @@ int run_limits(br::Content& content, std::uint32_t simSeed) {
     const int side = content.mission.human;
     content.limits.sides[side].archer = 2;
     content.limits.sides[side].blade = 1;
+    // Тест проверяет именно требование лесопилки, а не лимит крепости.
+    content.limits.sides[side].tower = 4;
     br::SimState sim = br::initSim(content);
     ++total;
     if (sim.valid && sim.research[side].archer == 2 &&
@@ -1988,7 +2247,7 @@ int run_limits(br::Content& content, std::uint32_t simSeed) {
         buildCommands(sim, content, sel, fortId, side);
     auto hasType = [&](const std::vector<CmdButton>& v, int type) {
         for (const CmdButton& b : v)
-            if (b.unitType == type) return true;
+            if (b.unitType == type && b.enabled) return true;
         return false;
     };
     ++total;

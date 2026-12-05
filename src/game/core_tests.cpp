@@ -422,6 +422,15 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("юниты: существо 3x2 считается крупным", big && big->big);
         const UnitStats* archer = content.rules.unit(3);
         check("правила: у лучника цена в лесе", archer && archer->hireWood == 50);
+        check("правила: лучник стоит 450 и требует лесопилку",
+              archer && archer->hireCost == 450 &&
+                  !archer->requiredBuildings.empty() &&
+                  archer->requiredBuildings.front() == "sawmill");
+        const UnitStats* worker = content.rules.unit(0);
+        check("правила: рабочий стоит 400", worker && worker->hireCost == 400);
+        const UnitStats* carried = content.rules.unit(1);
+        check("правила: у варианта с грузом нет цены найма",
+              carried && carried->hireCost == 0);
         check("правила: каденция лучника 7", archer && archer->attackTicks == 7);
         check("трупы: таблица покрывает 27 типов",
               content.corpses.typeToView.size() >= 27);
@@ -630,8 +639,11 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             const std::pair<int, int> s[1] = {{moneyIdx, curCash}};
             sim.pools[0].spend(0, s);
         }
-        // Денег хватает на 1 ожидающий в очереди + 1 новый заказ (100 золота).
-        sim.pools[0].add(0, moneyIdx, 100);
+        // Денег хватает на 1 ожидающий в очереди + 1 новый заказ.
+        const int workerCost = content.rules.unit(0)
+                                   ? content.rules.unit(0)->hireCost
+                                   : 400;
+        sim.pools[0].add(0, moneyIdx, workerCost * 2);
         int buildingId = -1;
         for (BuildingState& b : sim.buildings) {
             if (!b.alive || b.owner != content.mission.human || b.type < 0)
@@ -679,7 +691,7 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
 
             // Списываем золото так, чтобы на ещё один дозаказ уже не хватало:
             // кнопка темнеет (enabled=false), но queued=2 и progress остаются.
-            const std::pair<int, int> spendHalf[1] = {{moneyIdx, 60}};
+            const std::pair<int, int> spendHalf[1] = {{moneyIdx, workerCost}};
             sim.pools[0].spend(0, spendHalf);
             const std::vector<CmdButton> cmdsLowGold =
                 buildCommands(sim, content, {}, buildingId,
@@ -1590,14 +1602,17 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             sim.pools[0].spend(0, clearCash);
         }
         // Денег хватает на рабочего — поражения быть не должно.
-        sim.pools[0].add(0, moneyIdx, 50);
+        const int workerCost = content.rules.unit(0)
+                                   ? content.rules.unit(0)->hireCost
+                                   : 400;
+        sim.pools[0].add(0, moneyIdx, workerCost);
         sim.tick = 1;
         stepSim(sim, content);
         check("софтлок: с деньгами на рабочего игра продолжается",
               sim.outcome == MissionOutcome::None);
 
         // Забираем деньги: нанять некого и не на что.
-        const std::pair<int, int> spendAll[1] = {{moneyIdx, 50}};
+        const std::pair<int, int> spendAll[1] = {{moneyIdx, workerCost}};
         sim.pools[0].spend(0, spendAll);
         stepSim(sim, content);
         check("софтлок: без юнитов и денег наступает поражение",
@@ -2697,6 +2712,376 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                   wAfter && !wAfter->inside &&
                       wAfter->x / kCellUnits == 10 &&
                       wAfter->y / kCellUnits == 10);
+        }
+    }
+
+    // 43. Крестьянин с золотом: сохранение груза при orderMove, сдача и меню.
+    {
+        SimState sim = initSim(content, simSeed);
+        const int side = 0;
+        const int moneyIdx = content.resources.moneyIndex;
+        const int moneyBefore = sim.pools[side].amount(side, moneyIdx);
+
+        int workerId = -1;
+        for (UnitState& u : sim.units) {
+            if (!u.alive || u.owner != side) continue;
+            const UnitSprite* sp = content.catalog.byId(u.type);
+            if (sp && sp->role == "worker") {
+                workerId = u.id;
+                u.baseType = u.type;
+                u.type = 2;   // крестьянин с мешком золота
+                u.carryKind = moneyIdx;
+                u.carryAmount = 100;
+                u.harvestMine = true;
+                u.harvestPhase = 2;
+                break;
+            }
+        }
+        check("груз: найден рабочий для проверки", workerId >= 0);
+        if (workerId >= 0) {
+            // Для шести слотов нужна лесопилка: страница «Постройки+» иначе скрыта.
+            bool hasSawmill = false;
+            for (const BuildingState& b : sim.buildings)
+                if (b.alive && b.owner == side) {
+                    const BuildingInfo* bi = content.rules.building(b.type);
+                    if (bi && (bi->key == "sawmill" ||
+                               bi->key == "sawmill_kungi"))
+                        hasSawmill = true;
+                }
+            if (!hasSawmill) {
+                for (const BuildingInfo& bi : content.rules.buildings)
+                    if (bi.key == "sawmill") {
+                        BuildingState saw;
+                        saw.id = sim.nextBuildingId++;
+                        saw.type = bi.id;
+                        saw.owner = side;
+                        saw.cx = 8;
+                        saw.cy = 8;
+                        saw.size = bi.size;
+                        saw.hp = bi.health;
+                        saw.buildProgress = 0;
+                        saw.alive = true;
+                        sim.buildings.push_back(saw);
+                        break;
+                    }
+            }
+
+            // Меню типа 2: 6 кнопок, включая Deliver (22) и DropCargo (23).
+            const std::vector<CmdButton> btns =
+                buildCommands(sim, content, {workerId}, -1, side);
+            check("меню крестьянина с золотом: 6 слотов, сдача, сброс и постройки",
+                  btns.size() == 6 &&
+                      btns[1].kind == CmdKind::Deliver && btns[1].enabled &&
+                      btns[2].kind == CmdKind::DropCargo && btns[2].enabled &&
+                      btns[3].kind == CmdKind::Page && btns[3].arg == 4 &&
+                      btns[3].enabled);
+            // Ремонт готового здания с золотом в руках запрещён.
+            for (const BuildingState& b : sim.buildings) {
+                if (b.alive && b.owner == side && b.type >= 0 &&
+                    b.buildProgress == 0) {
+                    std::string why;
+                    check("груз: ремонт с золотом в руках запрещён",
+                          !orderRepair(sim, content, workerId, b.id, &why));
+                    break;
+                }
+            }
+
+            // Приказ идти не уничтожает золото в руках.
+            orderMove(sim, workerId, 25, 25);
+            const UnitState* w = sim.findUnit(workerId);
+            check("груз: при orderMove золото в руках сохранено",
+                  w && w->type == 2 && w->carryAmount == 100 &&
+                      w->harvestX < 0);
+
+            // Отправка на склад с помощью orderDeliverCargo начисляет золото.
+            check("груз: orderDeliverCargo принят",
+                  orderDeliverCargo(sim, content, workerId));
+            for (int t = 0; t < 1500; ++t) {
+                stepSim(sim, content);
+                if (sim.pools[side].amount(side, moneyIdx) > moneyBefore) break;
+            }
+            w = sim.findUnit(workerId);
+            check("груз: золото сдано на склад, вид вернулся в обычного рабочего",
+                  sim.pools[side].amount(side, moneyIdx) == moneyBefore + 100 &&
+                      w && w->type == 0 && w->carryAmount == 0);
+        }
+    }
+
+    // 44. Совместная стройка и дубликаты при подходе издали.
+    {
+        Content coopContent = content;
+        coopContent.map.width = 24;
+        coopContent.map.height = 24;
+        coopContent.map.tiles.assign(24 * 24, 1);
+
+        int fortId = -1;
+        int fortTile = -1;
+        for (const BuildingInfo& bi : coopContent.rules.buildings) {
+            if (bi.key == "fort") {
+                fortId = bi.id;
+                fortTile = bi.tile;
+                break;
+            }
+        }
+
+        if (fortId >= 0) {
+            // Дорога рядом с площадкой (12, 12) для 3x3 здания.
+            coopContent.map.tiles[12 * 24 + 14] = 7;
+
+            SimState sim = initSim(coopContent, simSeed);
+            sim.units.clear();
+            sim.buildings.clear();
+            sim.pools[0].add(0, coopContent.resources.moneyIndex, 10000);
+            sim.pools[0].add(0, coopContent.resources.woodIndex, 10000);
+
+            // Сценарий А: w1 начинает стройку, w2 подключается через orderRepair.
+            UnitState w1;
+            w1.id = sim.nextUnitId++;
+            w1.type = 0;
+            w1.owner = 0;
+            w1.x = 10 * kCellUnits + kCellUnits / 2;
+            w1.y = 12 * kCellUnits + kCellUnits / 2;
+            w1.hp = 50;
+            w1.alive = true;
+            sim.units.push_back(w1);
+
+            UnitState w2 = w1;
+            w2.id = sim.nextUnitId++;
+            w2.x = 9 * kCellUnits + kCellUnits / 2;
+            sim.units.push_back(w2);
+
+            const bool started =
+                orderBuild(sim, coopContent, w1.id, fortId, 12, 12);
+            for (int t = 0; t < 20; ++t) {
+                stepSim(sim, coopContent);
+                applyNewBuildings(sim, coopContent);
+            }
+
+            const int bldId =
+                sim.buildings.empty() ? -1 : sim.buildings.back().id;
+            const bool joined =
+                bldId >= 0 && orderRepair(sim, coopContent, w2.id, bldId);
+
+            for (int t = 0; t < 2000; ++t) {
+                stepSim(sim, coopContent);
+                applyNewBuildings(sim, coopContent);
+            }
+
+            const BuildingState* bAfter = sim.findBuilding(bldId);
+            const UnitState* u1 = sim.findUnit(w1.id);
+            const UnitState* u2 = sim.findUnit(w2.id);
+            const int centerTile = coopContent.map.tile(12, 12) & 0x7F;
+
+            check("совместная стройка: оба рабочих приняли приказ",
+                  started && joined);
+            check("совместная стройка: тайлы замка не откатились в стройплощадку",
+                  bAfter && bAfter->buildProgress == 0 &&
+                      centerTile == (fortTile & 0x7F) &&
+                      u1 && u1->buildId < 0 && u1->action == UnitAction::Idle &&
+                      u2 && u2->buildId < 0 && u2->action == UnitAction::Idle);
+
+            // Сценарий Б: wFar идёт строить издали (buildId == -1), а в клетке
+            // уже есть строящееся здание — дубликат BuildingState не создаётся.
+            coopContent.map.tiles[5 * 24 + 7] = 7;
+            UnitState wNear = w1;
+            wNear.id = sim.nextUnitId++;
+            wNear.x = 3 * kCellUnits + kCellUnits / 2;
+            wNear.y = 5 * kCellUnits + kCellUnits / 2;
+            sim.units.push_back(wNear);
+
+            UnitState wFar = w1;
+            wFar.id = sim.nextUnitId++;
+            wFar.x = 18 * kCellUnits + kCellUnits / 2;
+            wFar.y = 18 * kCellUnits + kCellUnits / 2;
+            sim.units.push_back(wFar);
+
+            const std::size_t bldCountBefore = sim.buildings.size();
+            orderBuild(sim, coopContent, wFar.id, fortId, 5, 5);
+            orderBuild(sim, coopContent, wNear.id, fortId, 5, 5);
+            for (int t = 0; t < 2500; ++t) {
+                stepSim(sim, coopContent);
+                applyNewBuildings(sim, coopContent);
+            }
+            const UnitState* uFar = sim.findUnit(wFar.id);
+            const int centerTileB = coopContent.map.tile(5, 5) & 0x7F;
+            check("совместная стройка издали: дубликат здания не создан",
+                  sim.buildings.size() == bldCountBefore + 1 &&
+                      centerTileB == (fortTile & 0x7F) &&
+                      uFar && uFar->buildId < 0 &&
+                      uFar->action == UnitAction::Idle);
+        }
+    }
+
+    // 45. Отмена стройки: 100% на досках, 80% на каркасе, рабочий свободен.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        int fortId = -1;
+        const BuildingInfo* fort = nullptr;
+        for (const BuildingInfo& bi : content.rules.buildings)
+            if (bi.key == "fort") {
+                fortId = bi.id;
+                fort = &bi;
+                break;
+            }
+        if (fortId >= 0 && fort) {
+            const int side = 0;
+            const int total =
+                (fort->buildTicks > 0 ? fort->buildTicks : 100) *
+                kBuildTimeScale;
+
+            BuildingState boards;
+            boards.id = sim.nextBuildingId++;
+            boards.type = fortId;
+            boards.owner = side;
+            boards.cx = 12;
+            boards.cy = 12;
+            boards.size = 3;
+            boards.hp = fort->health;
+            boards.buildProgress = total;
+            boards.alive = true;
+            sim.buildings.push_back(boards);
+
+            UnitState worker;
+            worker.id = sim.nextUnitId++;
+            worker.type = 0;
+            worker.owner = side;
+            worker.alive = true;
+            worker.buildId = boards.id;
+            worker.buildType = fortId;
+            worker.buildTicksLeft = total;
+            sim.units.push_back(worker);
+
+            const int moneyBefore = sim.pools[side].amount(
+                side, content.resources.moneyIndex);
+            const int woodBefore = sim.pools[side].amount(
+                side, content.resources.woodIndex);
+            check("отмена стройки: доски — принято",
+                  cancelBuildingConstruction(sim, content, boards.id));
+            const UnitState* released = sim.findUnit(worker.id);
+            check("отмена стройки: доски — возврат 100% и рабочий свободен",
+                  sim.pools[side].amount(side, content.resources.moneyIndex) ==
+                          moneyBefore + fort->costMoney &&
+                      sim.pools[side].amount(side, content.resources.woodIndex) ==
+                          woodBefore + fort->costWood &&
+                      released && released->buildId < 0 &&
+                      released->action == UnitAction::Idle);
+
+            BuildingState frame;
+            frame.id = sim.nextBuildingId++;
+            frame.type = fortId;
+            frame.owner = side;
+            frame.cx = 5;
+            frame.cy = 5;
+            frame.size = 3;
+            frame.hp = fort->health;
+            frame.buildProgress = total / 4;
+            frame.alive = true;
+            sim.buildings.push_back(frame);
+
+            const int moneyBefore80 = sim.pools[side].amount(
+                side, content.resources.moneyIndex);
+            const int woodBefore80 = sim.pools[side].amount(
+                side, content.resources.woodIndex);
+            check("отмена стройки: каркас — принято",
+                  cancelBuildingConstruction(sim, content, frame.id));
+            check("отмена стройки: каркас — возврат 80%",
+                  sim.pools[side].amount(side, content.resources.moneyIndex) ==
+                          moneyBefore80 + (fort->costMoney * 80) / 100 &&
+                      sim.pools[side].amount(side, content.resources.woodIndex) ==
+                          woodBefore80 + (fort->costWood * 80) / 100);
+        }
+    }
+
+    // 46. Достраивание недостроенного здания рабочим с грузом через orderRepair:
+    // груз откладывается на стройке, здание достраивается, груз сдаётся на склад.
+    {
+        Content resumeContent = content;
+        resumeContent.map.width = 20;
+        resumeContent.map.height = 20;
+        resumeContent.map.tiles.assign(20 * 20, 1);
+
+        int hutId = -1;
+        const BuildingInfo* hut = nullptr;
+        for (const BuildingInfo& bi : resumeContent.rules.buildings) {
+            if (bi.key == "hut") {
+                hutId = bi.id;
+                hut = &bi;
+                break;
+            }
+        }
+        if (hutId >= 0 && hut) {
+            SimState sim = initSim(resumeContent, simSeed);
+            sim.units.clear();
+            sim.buildings.clear();
+
+            const int side = 0;
+            const int moneyIdx = resumeContent.resources.moneyIndex;
+            const int moneyBefore = sim.pools[side].amount(side, moneyIdx);
+
+            // Склад для приёма золота после завершения достройки.
+            BuildingState mainBld;
+            mainBld.id = sim.nextBuildingId++;
+            mainBld.type = 0;
+            mainBld.owner = side;
+            mainBld.cx = 4;
+            mainBld.cy = 10;
+            mainBld.size = 3;
+            mainBld.hp = 200;
+            mainBld.buildProgress = 0;
+            mainBld.alive = true;
+            sim.buildings.push_back(mainBld);
+
+            // Недостроенная изба в (12, 10).
+            BuildingState site;
+            site.id = sim.nextBuildingId++;
+            site.type = hutId;
+            site.owner = side;
+            site.cx = 12;
+            site.cy = 10;
+            site.size = 2;
+            site.hp = hut->health;
+            site.buildProgress = 30;
+            site.alive = true;
+            sim.buildings.push_back(site);
+
+            // Крестьянин с мешком золота (тип 2).
+            UnitState w;
+            w.id = sim.nextUnitId++;
+            w.baseType = 0;
+            w.type = 2;
+            w.owner = side;
+            w.x = 10 * kCellUnits + kCellUnits / 2;
+            w.y = 10 * kCellUnits + kCellUnits / 2;
+            w.hp = 50;
+            w.alive = true;
+            w.carryKind = moneyIdx;
+            w.carryAmount = 100;
+            w.harvestMine = true;
+            w.harvestPhase = 2;
+            sim.units.push_back(w);
+
+            std::string why;
+            const bool ok =
+                orderRepair(sim, resumeContent, w.id, site.id, &why);
+            check("достройка с грузом: orderRepair принят", ok);
+
+            for (int t = 0; t < 1500; ++t) {
+                stepSim(sim, resumeContent);
+                applyNewBuildings(sim, resumeContent);
+                if (sim.pools[side].amount(side, moneyIdx) > moneyBefore) break;
+            }
+
+            const BuildingState* siteAfter = sim.findBuilding(site.id);
+            const UnitState* wAfter = sim.findUnit(w.id);
+            check("достройка с грузом: здание достроено и золото сдано",
+                  siteAfter && siteAfter->buildProgress == 0 &&
+                      sim.pools[side].amount(side, moneyIdx) ==
+                          moneyBefore + 100 &&
+                      wAfter && wAfter->type == 0 &&
+                      wAfter->carryAmount == 0);
         }
     }
 

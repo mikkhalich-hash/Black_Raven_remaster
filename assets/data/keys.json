@@ -74,6 +74,9 @@
   "help": [
    "F1"
   ],
+  "briefing": [
+   "F2"
+  ],
   "save_game": [
    "F5"
   ],

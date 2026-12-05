@@ -4,6 +4,23 @@
 //
 // Зависимости: core/sim_internal.h, core/sim.h, core/rules.h, core/tech.h,
 //   core/resources.h.
+// ============================================================================
+// ПАМЯТКА ДЛЯ РАЗРАБОТКИ (ОТСТУПЛЕНИЯ ОТ ОРИГИНАЛА И ПРЕДПОСЫЛКИ)
+// ============================================================================
+// 1. Цены и требования юнитов/зданий загружаются из assets/data/units.json
+//    и buildings.json. В оригинале цены найма были зашиты в кнопки меню.
+// 2. Очередь найма до 99 юнитов; ресурсы бронируются проверкой canAfford,
+//    а не списываются заранее за всю очередь.
+// 3. Недоступные слоты найма/подменю сохраняют позицию в сетке 2x3, чтобы
+//    кнопка «Щит» оставалась в 6-м слоте.
+// 4. Ветка development добавлена в Главный дом; её стартовый уровень
+//    синхронизируется с maxB2 в initSim.
+// 5. При проверке стройки размер площадки берётся из BuildingInfo::size,
+//    а не из кода кнопки (исправление mayBLT).
+// 6. Следующая сессия: проверить kmaxB1/kmaxB2 в level_json.cpp и экономику
+//    миссий при ценах 400..900 и избе 300/250.
+// ============================================================================
+
 #include "core/sim_internal.h"
 
 #include <cstdlib>
@@ -150,6 +167,100 @@ bool withinWallRangeOfBuilding(const SimState& state, int side, int cx,
     return false;
 }
 
+// Сохраняет груз рабочего на время постройки/достройки здания.
+void stashWorkerCargo(UnitState& u, const Content& content) {
+    const bool carrying = (u.carryKind >= 0 && u.carryAmount > 0) ||
+                          u.type == 1 || u.type == 2 ||
+                          u.type == 10 || u.type == 11;
+    if (carrying) {
+        const bool isGold = (u.carryKind == content.resources.moneyIndex &&
+                             content.resources.moneyIndex >= 0) ||
+                            u.type == 2 || u.type == 11;
+        u.stashedCarryType = u.type;
+        u.stashedCarryKind =
+            (u.carryKind >= 0)
+                ? u.carryKind
+                : (isGold ? content.resources.moneyIndex
+                          : content.resources.woodIndex);
+        u.stashedCarryAmount = u.carryAmount > 0 ? u.carryAmount : 100;
+        u.stashedHarvestX = u.harvestX;
+        u.stashedHarvestY = u.harvestY;
+        u.stashedHarvestOriginX =
+            (u.harvestOriginX >= 0) ? u.harvestOriginX : u.harvestX;
+        u.stashedHarvestOriginY =
+            (u.harvestOriginY >= 0) ? u.harvestOriginY : u.harvestY;
+        u.stashedHarvestMine = u.harvestMine || isGold;
+    } else {
+        u.stashedCarryType = -1;
+        u.stashedCarryKind = -1;
+        u.stashedCarryAmount = 0;
+        u.stashedHarvestX = -1;
+        u.stashedHarvestY = -1;
+        u.stashedHarvestOriginX = -1;
+        u.stashedHarvestOriginY = -1;
+        u.stashedHarvestMine = false;
+    }
+}
+
+bool hasReadyBuildingKey(const SimState& state, const Content& content,
+                         int side, const std::string& key) {
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side || b.buildProgress > 0) continue;
+        const BuildingInfo* bi = content.rules.building(b.type);
+        if (bi && bi->key == key) return true;
+    }
+    return false;
+}
+
+// hTOWER/kTOWER: сколько слотов вооружения доступно в крепости.
+bool isUnitAllowedByFortCap(const Content& content, int side, int unitType) {
+    if (!content.limits.valid || (side != 0 && side != 1)) return true;
+    const int towerCap = content.limits.sides[side].tower;
+    if (towerCap <= 0) return true;
+    int rank = 0;
+    if (unitType == 4 || unitType == 13) rank = 1;
+    else if (unitType == 3 || unitType == 12) rank = 2;
+    else if (unitType == 8 || unitType == 17) rank = 3;
+    else if (unitType == 7 || unitType == 16) rank = 4;
+    return rank == 0 || rank <= towerCap;
+}
+
+// hmaxB1/hmaxB2 и уровень ветки development для продвинутых зданий.
+bool isBuildingAllowedForSide(const SimState& state, const Content& content,
+                              const BuildingInfo& info, int side,
+                              std::string* reason) {
+    if (side != 0 && side != 1) return true;
+    int b1Rank = 0;
+    if (info.key == "hut" || info.key == "shack") b1Rank = 1;
+    else if (info.key == "sawmill" || info.key == "sawmill_kungi") b1Rank = 2;
+
+    int b2Rank = 0;
+    if (info.key == "church" || info.key == "shrine") b2Rank = 1;
+    else if (info.key == "smith" || info.key == "smith_kungi") b2Rank = 2;
+    else if (info.key == "stable" || info.key == "pen") b2Rank = 3;
+    else if (info.key == "tower" || info.key == "tower_kungi") b2Rank = 4;
+
+    if (content.limits.valid) {
+        const SideLimits& lim = content.limits.sides[side];
+        if ((b1Rank > 0 && lim.maxB1 < b1Rank) ||
+            (b2Rank > 0 && lim.maxB2 < b2Rank)) {
+            if (reason) *reason = "постройка недоступна в этой миссии";
+            return false;
+        }
+    }
+    if (b2Rank > 0) {
+        const int dev = researchIndex(content.tech, "development");
+        if (dev >= 0) {
+            const int needLevel = (b2Rank >= 4) ? 3 : (b2Rank >= 3 ? 2 : 1);
+            if (researchLevel(state, side, dev) < needLevel) {
+                if (reason) *reason = "не изучено";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 // Сколько уровней изучено. Описание — в sim.h.
@@ -226,6 +337,15 @@ void updateResearch(SimState& state) {
             --left;
             if (left > 0) continue;
             addResearchLevel(state, side, b);
+            if (side == state.playerSide) {
+                state.led[4] = 100;
+                for (const BuildingState& bld : state.buildings)
+                    if (bld.alive && bld.owner == side && bld.type >= 0) {
+                        state.ledX[4] = bld.cx;
+                        state.ledY[4] = bld.cy;
+                        break;
+                    }
+            }
             state.events.push_back(std::string("исследование готово: ") +
                                    kBranchIds[b]);
         }
@@ -291,6 +411,16 @@ bool startProduction(SimState& state, const Content& content, BuildingState& b,
         return false;
     }
     const int side = b.owner & 1;
+    if (!isUnitAllowedByFortCap(content, side, unitType)) {
+        if (reason) *reason = "недоступно в этой миссии (уровень крепости)";
+        return false;
+    }
+    for (const std::string& req : st->requiredBuildings) {
+        if (!hasReadyBuildingKey(state, content, side, req)) {
+            if (reason) *reason = "требуется здание: " + req;
+            return false;
+        }
+    }
     const std::vector<std::pair<int, int>> costs = hireCosts(content, *st);
     if (!costs.empty()) {
         int missing = -1;
@@ -324,12 +454,26 @@ bool canQueueProduce(const SimState& state, const Content& content,
     if (!st) return fail("неизвестный юнит");
     if (!content.catalog.byId(unitType)) return fail("нет спрайта юнита");
 
+    // hTOWER/kTOWER: крепость на раннем уровне не готовит продвинутых юнитов.
+    if (!isUnitAllowedByFortCap(content, b->owner & 1, unitType))
+        return fail("недоступно в этой миссии (уровень крепости)");
+
     if (const BuildingInfo* bi = content.rules.building(b->type);
         bi && !bi->produces.empty()) {
         bool allowed = false;
         for (int t : bi->produces)
             if (t == unitType) allowed = true;
         if (!allowed) return fail("этот юнит здесь не готовят");
+    }
+
+    // Технологические требования из units.json проверяются и в симуляции,
+    // а не только фильтрацией кнопок в HUD.
+    for (const std::string& req : st->requiredBuildings) {
+        if (!hasReadyBuildingKey(state, content, b->owner & 1, req)) {
+            const std::string why = "требуется здание: " + req;
+            if (reason) *reason = why;
+            return false;
+        }
     }
 
     // Во время активного заказа в очередь добавляется только текущий тип юнита.
@@ -414,6 +558,79 @@ bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
     return true;
 }
 
+// Отменяет строящееся здание, освобождает строителей и возвращает ресурсы:
+// 100% на стадии досок, 80% на стадии каркаса.
+bool cancelBuildingConstruction(SimState& state, const Content& content,
+                                int buildingId) {
+    BuildingState* b = state.findBuilding(buildingId);
+    if (!b || !b->alive || b->buildProgress <= 0) return false;
+
+    const BuildingInfo* info = content.rules.building(b->type);
+    if (!info) return false;
+
+    const int total =
+        (info->buildTicks > 0 ? info->buildTicks : 100) * kBuildTimeScale;
+    const bool stageBoards = (b->buildProgress * 2 > total);
+    const int refundPercent = stageBoards ? 100 : 80;
+
+    const int side = b->owner & 1;
+    if (side >= 0 && std::size_t(side) < state.pools.size()) {
+        if (content.resources.moneyIndex >= 0 && info->costMoney > 0)
+            state.pools[std::size_t(side)].add(
+                side, content.resources.moneyIndex,
+                (info->costMoney * refundPercent) / 100);
+        if (content.resources.woodIndex >= 0 && info->costWood > 0)
+            state.pools[std::size_t(side)].add(
+                side, content.resources.woodIndex,
+                (info->costWood * refundPercent) / 100);
+    }
+
+    // Снимаем приказ стройки со всех рабочих и возвращаем отложенный груз.
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.buildId != buildingId) continue;
+        u.attackPhase = 0;
+        u.buildType = -1;
+        u.buildId = -1;
+        u.buildTicksLeft = 0;
+        u.targetX = -1;
+        u.targetY = -1;
+        u.path.clear();
+        u.pathIndex = 0;
+        if (u.stashedCarryType >= 0) {
+            if (u.baseType < 0)
+                u.baseType = (u.stashedCarryType >= 9 &&
+                              u.stashedCarryType <= 11) ? 9 : 0;
+            u.type = u.stashedCarryType;
+            u.carryKind = u.stashedCarryKind;
+            u.carryAmount = u.stashedCarryAmount;
+            u.harvestMine = u.stashedHarvestMine;
+            u.harvestX = u.stashedHarvestX;
+            u.harvestY = u.stashedHarvestY;
+            u.harvestOriginX = u.stashedHarvestOriginX;
+            u.harvestOriginY = u.stashedHarvestOriginY;
+            u.harvestPhase = 2;
+            u.harvestTimer = 0;
+            u.stashedCarryType = -1;
+            u.stashedCarryKind = -1;
+            u.stashedCarryAmount = 0;
+            u.stashedHarvestX = -1;
+            u.stashedHarvestY = -1;
+            u.stashedHarvestOriginX = -1;
+            u.stashedHarvestOriginY = -1;
+            u.stashedHarvestMine = false;
+        }
+        u.action = UnitAction::Idle;
+    }
+
+    b->alive = false;
+    b->hp = 0;
+    b->buildProgress = 0;
+    state.razedBuildings.push_back(*b);
+    state.events.push_back("стройка отменена (возврат " +
+                           std::to_string(refundPercent) + "%)");
+    return true;
+}
+
 // Один шаг производства: таймер, появление юнита, запуск следующего заказа.
 void updateProduce(SimState& state, const Content& content) {
     for (BuildingState& b : state.buildings) {
@@ -467,6 +684,11 @@ void updateProduce(SimState& state, const Content& content) {
         }
         state.units.push_back(u);
         state.events.push_back("готов юнит " + std::to_string(u.id));
+        if (u.owner == state.playerSide) {
+            state.led[4] = 100;
+            state.ledX[4] = sx;
+            state.ledY[4] = sy;
+        }
 
         b.produceType = -1;
         b.produceTicksLeft = 0;
@@ -504,6 +726,8 @@ bool canPlaceBuilding(const SimState& state, const Content& content,
     }
 
     if (side >= 0) {
+        if (!isBuildingAllowedForSide(state, content, *info, side, nullptr))
+            return false;
         if (!hasPerimeterRoad(content.map, cx, cy, info->size, side))
             return false;
         if (!checkBuildingLimits(state, content, *info, side, nullptr))
@@ -530,6 +754,8 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     if (!info || info->tile <= 0) return fail("неизвестное здание");
 
     const int side = u->owner & 1;
+    if (!isBuildingAllowedForSide(state, content, *info, side, reason))
+        return false;
     if (!checkBuildingLimits(state, content, *info, side, reason))
         return false;
 
@@ -574,6 +800,11 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     u->buildTicksLeft = totalBuildTicks;
     u->repairBuildingId = -1;
     u->targetId = -1;
+
+    // Если рабочий уже нёс груз (лес или золото) — запоминаем его до вызова
+    // moveOrderInternal (который вызовет cancelHarvest), чтобы рабочий дошёл
+    // с грузом до площадки, положил его на время стройки, а затем сдал.
+    stashWorkerCargo(*u, content);
     u->harvestX = -1;
     u->retaliateId = -1;
     u->action = UnitAction::Build;
@@ -583,6 +814,10 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
         x->action = UnitAction::Build;
         x->buildType = buildType;
         x->buildTicksLeft = totalBuildTicks;
+        if (x->stashedCarryType >= 0) {
+            if (x->baseType < 0) x->baseType = x->type;
+            x->type = x->stashedCarryType;
+        }
     }
     return true;
 }
@@ -700,6 +935,41 @@ bool orderBuildPath(SimState& state, const Content& content, int side,
 //
 // Вход: state; content.
 void updateBuild(SimState& state, const Content& content) {
+    auto abandonBuild = [](UnitState& x) {
+        x.attackPhase = 0;
+        x.buildType = -1;
+        x.buildId = -1;
+        x.buildTicksLeft = 0;
+        x.targetX = -1;
+        x.targetY = -1;
+        if (x.stashedCarryType >= 0) {
+            if (x.baseType < 0)
+                x.baseType = (x.stashedCarryType >= 9 &&
+                              x.stashedCarryType <= 11) ? 9 : 0;
+            x.type = x.stashedCarryType;
+            x.carryKind = x.stashedCarryKind;
+            x.carryAmount = x.stashedCarryAmount;
+            x.harvestMine = x.stashedHarvestMine;
+            x.harvestX = x.stashedHarvestX;
+            x.harvestY = x.stashedHarvestY;
+            x.harvestOriginX = x.stashedHarvestOriginX;
+            x.harvestOriginY = x.stashedHarvestOriginY;
+            x.harvestPhase = 2;
+            x.harvestTimer = 0;
+            x.path.clear();
+            x.pathIndex = 0;
+            x.stashedCarryType = -1;
+            x.stashedCarryKind = -1;
+            x.stashedCarryAmount = 0;
+            x.stashedHarvestX = -1;
+            x.stashedHarvestY = -1;
+            x.stashedHarvestOriginX = -1;
+            x.stashedHarvestOriginY = -1;
+            x.stashedHarvestMine = false;
+        }
+        x.action = UnitAction::Idle;
+    };
+
     for (UnitState& u : state.units) {
         // Признак стройки — buildType: пока рабочий идёт, действие равно
         // Move, иначе система движения его не поведёт.
@@ -714,6 +984,11 @@ void updateBuild(SimState& state, const Content& content) {
 
         const int cx = u.targetX;
         const int cy = u.targetY;
+        if (cx < 0 || cy < 0 || cx >= state.grid.width ||
+            cy >= state.grid.height) {
+            abandonBuild(u);
+            continue;
+        }
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
         const int dx = ux > cx ? ux - cx : cx - ux;
@@ -726,50 +1001,98 @@ void updateBuild(SimState& state, const Content& content) {
             continue;
         }
         snapToCellCenter(u);
+        const int targetPxX = (info->size == 2) ? (cx * kCellUnits) : cellCenter(cx);
+        const int targetPxY = (info->size == 2) ? (cy * kCellUnits) : cellCenter(cy);
+        u.direction = dirBetween(targetPxX - u.x, targetPxY - u.y);
+        // В момент начала стройки снимаем брёвна/мешок, чтобы пошла анимация работы.
+        if (u.stashedCarryType >= 0 && u.type == u.stashedCarryType) {
+            u.type = (u.baseType >= 0) ? u.baseType
+                                       : ((u.type >= 9 && u.type <= 11) ? 9 : 0);
+        }
         if (u.action != UnitAction::Build) u.action = UnitAction::Build;
 
-        // Сколько стадий показывает стройка: у 3x3 их шесть (тайлы 80..85
-        // или 94..99), у 2x2 — одна (109/111), как в оригинале.
-        const int stages = info->size >= 3 ? 6 : 1;
+        // Две стадии стройки: 0 — площадка с материалами (79 / 108),
+        // 1 — недостроенное здание (80..85 / 94..99 / 109 / 111).
+        const int stages = 2;
         const int total =
             (info->buildTicks > 0 ? info->buildTicks : 100) * kBuildTimeScale;
 
         // Первый тик стройки: здание появляется сразу, но с прогрессом —
         // так видно стадии, и в него нельзя встать.
         if (u.buildId < 0) {
-            BuildingState b;
-            b.id = state.nextBuildingId++;
-            b.type = u.buildType;
-            b.owner = u.owner & 1;
-            b.cx = cx;
-            b.cy = cy;
-            b.size = info->size;
-            b.hp = info->health > 0 ? info->health : 100;
-            b.buildProgress = u.buildTicksLeft > 0 ? u.buildTicksLeft : total;
-            if (info->key == "mine") b.stock = content.resources.mineStockTrips;
-            state.buildings.push_back(b);
-            u.buildId = b.id;
-
-            int cells[9][2];
-            const int n = buildingCells(info->size, cells);
-            for (int i = 0; i < n; ++i) {
-                const int x = cx + cells[i][0];
-                const int y = cy + cells[i][1];
-                if (x < 0 || y < 0 || x >= state.grid.width ||
-                    y >= state.grid.height)
-                    continue;
-                state.grid.blocked[std::size_t(y) * std::size_t(state.grid.width) +
-                                   std::size_t(x)] = 1;
+            // Проверяем, не заложил ли уже другой рабочий здание в этой клетке,
+            // пока текущий рабочий шёл издалека.
+            BuildingState* existing = nullptr;
+            for (BuildingState& eb : state.buildings) {
+                if (eb.alive && eb.cx == cx && eb.cy == cy) {
+                    existing = &eb;
+                    break;
+                }
             }
+            if (existing) {
+                if (existing->buildProgress > 0 &&
+                    existing->type == u.buildType &&
+                    existing->owner == (u.owner & 1)) {
+                    u.buildId = existing->id;
+                    u.buildTicksLeft = existing->buildProgress;
+                } else {
+                    // Здание в этой клетке уже достроено (или площадка занята
+                    // другим) — дубликат не создаём и возвращаем 100% затрат.
+                    const int side = u.owner & 1;
+                    if (side >= 0 && std::size_t(side) < state.pools.size()) {
+                        if (content.resources.moneyIndex >= 0 &&
+                            info->costMoney > 0)
+                            state.pools[std::size_t(side)].add(
+                                side, content.resources.moneyIndex,
+                                info->costMoney);
+                        if (content.resources.woodIndex >= 0 &&
+                            info->costWood > 0)
+                            state.pools[std::size_t(side)].add(
+                                side, content.resources.woodIndex,
+                                info->costWood);
+                    }
+                    abandonBuild(u);
+                    continue;
+                }
+            }
+        }
+        if (u.buildId < 0) {
+                BuildingState b;
+                b.id = state.nextBuildingId++;
+                b.type = u.buildType;
+                b.owner = u.owner & 1;
+                b.cx = cx;
+                b.cy = cy;
+                b.size = info->size;
+                b.hp = info->health > 0 ? info->health : 100;
+                b.buildProgress =
+                    u.buildTicksLeft > 0 ? u.buildTicksLeft : total;
+                if (info->key == "mine")
+                    b.stock = content.resources.mineStockTrips;
+                state.buildings.push_back(b);
+                u.buildId = b.id;
 
-            NewBuilding nb;
-            nb.type = b.type;
-            nb.owner = b.owner;
-            nb.cx = cx;
-            nb.cy = cy;
-            nb.size = info->size;
-            nb.stage = 0;
-            state.newBuildings.push_back(nb);
+                int cells[9][2];
+                const int n = buildingCells(info->size, cells);
+                for (int i = 0; i < n; ++i) {
+                    const int x = cx + cells[i][0];
+                    const int y = cy + cells[i][1];
+                    if (x < 0 || y < 0 || x >= state.grid.width ||
+                        y >= state.grid.height)
+                        continue;
+                    state.grid.blocked[std::size_t(y) *
+                                           std::size_t(state.grid.width) +
+                                       std::size_t(x)] = 1;
+                }
+
+                NewBuilding nb;
+                nb.type = b.type;
+                nb.owner = b.owner;
+                nb.cx = cx;
+                nb.cy = cy;
+                nb.size = info->size;
+                nb.stage = 0;
+                state.newBuildings.push_back(nb);
         }
 
         BuildingState* site = state.findBuilding(u.buildId);
@@ -780,26 +1103,34 @@ void updateBuild(SimState& state, const Content& content) {
             continue;
         }
 
+        // Здание достроил другой рабочий. Последний строитель
+        // (buildTicksLeft == 0) должен ещё записать финальный тайл.
+        if (site->buildProgress <= 0 && u.buildTicksLeft > 0) {
+            abandonBuild(u);
+            continue;
+        }
+
         if (u.buildTicksLeft > 0) {
             const int before = site->buildProgress;
             --u.buildTicksLeft;
             if (site->buildProgress > 0) --site->buildProgress;
+            // Синхронизируем таймер помощника с общим прогрессом здания.
+            if (u.buildTicksLeft > site->buildProgress)
+                u.buildTicksLeft = site->buildProgress;
             u.attackPhase = ((total - u.buildTicksLeft) % 8) < 3 ? 1 : 0;
 
             // Смена стадии — сообщаем игре, чтобы она переписала тайл.
-            const int stageBefore =
-                stages > 1 ? (stages - 1) - (before * stages / total) : 0;
-            const int stageNow = stages > 1
-                                     ? (stages - 1) - (site->buildProgress * stages / total)
-                                     : 0;
-            if (stageNow != stageBefore) {
+            const int stageBefore = (before * stages <= total) ? 1 : 0;
+            const int stageNow =
+                (site->buildProgress * stages <= total) ? 1 : 0;
+            if (site->buildProgress > 0 && stageNow != stageBefore) {
                 NewBuilding nb;
                 nb.type = site->type;
                 nb.owner = site->owner;
                 nb.cx = cx;
                 nb.cy = cy;
                 nb.size = info->size;
-                nb.stage = stageNow < 0 ? 0 : (stageNow >= stages ? stages - 1 : stageNow);
+                nb.stage = stageNow;
                 state.newBuildings.push_back(nb);
             }
             continue;
@@ -818,13 +1149,75 @@ void updateBuild(SimState& state, const Content& content) {
         nb.stage = -1;
         state.newBuildings.push_back(nb);
         state.events.push_back("здание построено: " + info->name);
+        if (site->owner == state.playerSide) {
+            state.led[1] = 100;
+            state.ledX[1] = cx;
+            state.ledY[1] = cy;
+        }
 
-        u.action = UnitAction::Idle;
+        // Остальные строители этой площадки могли ещё идти к ней.
+        // Снимаем их приказ, иначе они создадут вторую стройку на том же месте.
+        for (UnitState& other : state.units) {
+            if (&other == &u) continue;
+            if (other.buildId == site->id ||
+                (other.buildId < 0 && other.buildType == site->type &&
+                 (other.owner & 1) == (site->owner & 1) &&
+                 ((other.targetX == cx && other.targetY == cy) ||
+                  (other.targetX < 0 && other.targetY < 0)))) {
+                // Второй строитель больше не нужен — возвращаем его оплату.
+                const int otherSide = other.owner & 1;
+                if (otherSide >= 0 &&
+                    std::size_t(otherSide) < state.pools.size()) {
+                    if (content.resources.moneyIndex >= 0 &&
+                        info->costMoney > 0)
+                        state.pools[std::size_t(otherSide)].add(
+                            otherSide, content.resources.moneyIndex,
+                            info->costMoney);
+                    if (content.resources.woodIndex >= 0 &&
+                        info->costWood > 0)
+                        state.pools[std::size_t(otherSide)].add(
+                            otherSide, content.resources.woodIndex,
+                            info->costWood);
+                }
+                abandonBuild(other);
+            }
+        }
+
         u.buildType = -1;
         u.buildId = -1;
         u.buildTicksLeft = 0;
         u.targetX = -1;
         u.targetY = -1;
+
+        // Если перед стройкой рабочий нёс груз — поднимает его, относит
+        // в ближайшее доступное здание и возвращается к добыче.
+        if (u.stashedCarryType >= 0) {
+            if (u.baseType < 0)
+                u.baseType = (u.stashedCarryType >= 9 && u.stashedCarryType <= 11) ? 9 : 0;
+            u.type = u.stashedCarryType;
+            u.carryKind = u.stashedCarryKind;
+            u.carryAmount = u.stashedCarryAmount;
+            u.harvestMine = u.stashedHarvestMine;
+            u.harvestX = u.stashedHarvestX;
+            u.harvestY = u.stashedHarvestY;
+            u.harvestOriginX = u.stashedHarvestOriginX;
+            u.harvestOriginY = u.stashedHarvestOriginY;
+            u.harvestPhase = 2;   // фаза 2: нести груз к ближайшему зданию
+            u.harvestTimer = 0;
+            u.path.clear();
+            u.pathIndex = 0;
+            u.action = UnitAction::Idle;   // updateHarvest сам направит к ближайшему складу
+
+            u.stashedCarryType = -1;
+            u.stashedCarryKind = -1;
+            u.stashedCarryAmount = 0;
+            u.stashedHarvestX = -1;
+            u.stashedHarvestY = -1;
+            u.stashedHarvestOriginX = -1;
+            u.stashedHarvestOriginY = -1;
+        } else {
+            u.action = UnitAction::Idle;
+        }
     }
 }
 
@@ -848,26 +1241,41 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     if (!info || info->key == "mine" || info->health <= 0)
         return fail("это здание нельзя чинить");
 
-    // Недостроенное здание: возобновляем стройку без повторного списания ресурсов.
+    // Недостроенное здание: возобновляем стройку без повторного списания
+    // ресурсов; груз в руках откладывается на время достройки.
     if (b->buildProgress > 0) {
-        if (u->harvestX >= 0) cancelHarvest(state, unitId);
+        stashWorkerCargo(*u, content);
+        u->harvestX = -1;
         u->targetId = -1;
         u->targetBuildingId = -1;
         u->repairBuildingId = -1;
+        u->retaliateId = -1;
         const int remTicks = b->buildProgress;
         const int bType = b->type;
         const int bId = b->id;
         const int bx = b->cx;
         const int by = b->cy;
         moveOrderInternal(state, unitId, bx, by, false);
-        u->action = UnitAction::Build;
-        u->buildType = bType;
-        u->buildId = bId;
-        u->buildTicksLeft = remTicks;
-        u->targetX = bx;
-        u->targetY = by;
+        if (UnitState* x = state.findUnit(unitId)) {
+            x->action = UnitAction::Build;
+            x->buildType = bType;
+            x->buildId = bId;
+            x->buildTicksLeft = remTicks;
+            x->targetX = bx;
+            x->targetY = by;
+            if (x->stashedCarryType >= 0) {
+                if (x->baseType < 0) x->baseType = x->type;
+                x->type = x->stashedCarryType;
+            }
+        }
         return true;
     }
+
+    // Починка готового здания с золотом или деревом в руках запрещена.
+    const bool carrying = (u->carryKind >= 0 && u->carryAmount > 0) ||
+                          u->type == 1 || u->type == 2 ||
+                          u->type == 10 || u->type == 11;
+    if (carrying) return fail("сначала сдайте или бросьте груз");
 
     if (b->hp >= info->health) return fail("здание не повреждено");
 

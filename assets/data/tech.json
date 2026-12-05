@@ -186,24 +186,24 @@
    "time": 50
   },
   "smithy": {
-   "money": 800,
-   "wood": 500,
-   "time": 75
-  },
-  "stable": {
    "money": 900,
    "wood": 400,
    "time": 60
   },
-  "church": {
+  "stable": {
    "money": 1000,
    "wood": 400,
    "time": 60
   },
+  "church": {
+   "money": 800,
+   "wood": 500,
+   "time": 75
+  },
   "tower": {
    "money": 1400,
    "wood": 300,
-   "time": 100
+   "time": 75
   }
  },
  "notes": {

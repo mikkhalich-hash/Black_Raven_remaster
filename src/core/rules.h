@@ -51,6 +51,7 @@ struct UnitStats {
     int hireTicks = 100;       // время найма (hcTIME, WLib4.ASM)
     int hireCost = 0;          // цена найма в деньгах (наше дополнение)
     int hireWood = 0;          // цена найма в лесе (лучники, катапульты)
+    std::vector<std::string> requiredBuildings;  // ключи необходимых зданий
     int vision = 2;            // радиус видимости в клетках (sight + 2)
     bool leavesCorpse = true;  // оставляет ли труп
     int corpseRotTicks = 0;    // сколько тиков труп разлагается всего
@@ -76,6 +77,7 @@ struct BuildingInfo {
     std::string key;     // латинский ключ: hut, fort, sawmill, mine...
     int health = 0;      // прочность (bHEALT)
     int tile = 0;        // номер тайла центра (78..112), 0 — неизвестен
+    int buildTile = -1;  // тайл недостроенного каркаса, -1 — нет
     int icon = -1;       // иконка в листе кнопок (-1 — брать тайл)
     int size = 3;        // сторона в клетках: 3 или 2
     int owner = 0;       // 0 — люди, 1 — кунги, 2 — нейтральный

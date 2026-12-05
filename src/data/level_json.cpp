@@ -348,11 +348,13 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         add("kBLADE", intField(*params, "kBLADE", 0));
         add("kmaxC", intField(*params, "kmaxC", 0));
         add("kmaxW", intField(*params, "kmaxW", 0));
-        // В JSON лимиты зданий заданы только для людей. Симметрично
-        // переносим их на кунгов, иначе в их кампании строить нечего.
-        add("kmaxB1", intField(*params, "hmaxB1", 0));
-        add("kmaxB2", intField(*params, "hmaxB2", 0));
-        add("kWALL", intField(*params, "hWALL", 0));
+        // [АРХИТЕКТУРНАЯ ПРЕДПОСЫЛКА / ОТСТУПЛЕНИЕ ОТ ОРИГИНАЛА]
+        // В оригинале лимиты зданий задавались одним набором hmaxB1/hmaxB2/hWALL
+        // для активной стороны. JSON ремастера поддерживает раздельные поля кунгов
+        // kmaxB1/kmaxB2/kWALL; сначала читаем их, затем откатываемся к общим h*.
+        add("kmaxB1", intField(*params, "kmaxB1", intField(*params, "hmaxB1", 0)));
+        add("kmaxB2", intField(*params, "kmaxB2", intField(*params, "hmaxB2", 0)));
+        add("kWALL", intField(*params, "kWALL", intField(*params, "hWALL", 0)));
         add("levMAX", intField(*params, "levMAX", 1));
         add("levDEL", intField(*params, "levDEL", 100));
         add("lev1ST", intField(*params, "lev1ST", 150));

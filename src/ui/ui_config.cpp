@@ -154,6 +154,26 @@ std::string loadUi(const std::string& path, UiConfig& out) {
                         fieldStr(*qb, "align", out.panel.queueBadge.align);
                 }
             }
+            if (const br::json::Value* wl = p->find("wbar_leds")) {
+                if (wl->isObject()) {
+                    out.panel.wbarLeds.x =
+                        fieldInt(*wl, "x", out.panel.wbarLeds.x);
+                    out.panel.wbarLeds.y =
+                        fieldInt(*wl, "y", out.panel.wbarLeds.y);
+                    out.panel.wbarLeds.cellW =
+                        fieldInt(*wl, "cell_w", out.panel.wbarLeds.cellW);
+                    out.panel.wbarLeds.cellH =
+                        fieldInt(*wl, "cell_h", out.panel.wbarLeds.cellH);
+                    out.panel.wbarLeds.gapX =
+                        fieldInt(*wl, "gap_x", out.panel.wbarLeds.gapX);
+                    out.panel.wbarLeds.gapY =
+                        fieldInt(*wl, "gap_y", out.panel.wbarLeds.gapY);
+                    out.panel.wbarLeds.cols =
+                        fieldInt(*wl, "cols", out.panel.wbarLeds.cols);
+                    out.panel.wbarLeds.rows =
+                        fieldInt(*wl, "rows", out.panel.wbarLeds.rows);
+                }
+            }
             panel.portrait = fieldRect(*p, "portrait", panel.portrait);
             panel.healthBar = fieldRect(*p, "health_bar", panel.healthBar);
             panel.manaBar = fieldRect(*p, "mana_bar", panel.manaBar);
@@ -263,6 +283,8 @@ std::string loadButtons(const std::string& path, UiButtons& out) {
             out.attack = fieldInt(*ic, "attack", out.attack);
             out.spellCleric = fieldInt(*ic, "spell_cleric", out.spellCleric);
             out.spellWizard = fieldInt(*ic, "spell_wizard", out.spellWizard);
+            out.infoPeople = fieldInt(*ic, "info_people", out.infoPeople);
+            out.infoFood = fieldInt(*ic, "info_food", out.infoFood);
             out.back = fieldInt(*ic, "back", out.back);
         }
     }

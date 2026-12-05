@@ -100,8 +100,11 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
     check("выпущено 10 юнитов", produced == 10);
     check("очередь пуста", b && b->produceType < 0 && b->queue.empty());
     // Первый заказ оплачен до снимка moneyBefore; после него выпущено ещё 9.
+    const int queueUnitCost =
+        content.rules.unit(0) ? content.rules.unit(0)->hireCost : 400;
     check("деньги списаны за 9 следующих",
-          sim.pools[std::size_t(side)].amount(side, money) == moneyBefore - 9 * 50);
+          sim.pools[std::size_t(side)].amount(side, money) ==
+              moneyBefore - 9 * queueUnitCost);
 
     std::printf("итог: %s\n", fails == 0 ? "очередь работает" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
