@@ -117,7 +117,7 @@ target_link_libraries(blackraven PRIVATE brrender brdata)
 
 # ---- редактор ----
 add_executable(braeditor src/editor/main.cpp)
-target_link_libraries(braeditor PRIVATE brrender)
+target_link_libraries(braeditor PRIVATE brrender brdata)
 
 # ---- SDL3.dll рядом с исполняемыми файлами ----
 if(SDL3_DLL AND EXISTS "${SDL3_DLL}")

@@ -53,6 +53,9 @@ struct PanelFrame {
 
 PanelFrame panelFrame();
 
+// Игровая область без правой панели и нижней полосы HUD.
+SDL_FRect gameViewportRect();
+
 // Что делает кнопка панели команд.
 enum class CmdKind {
     None = 0,

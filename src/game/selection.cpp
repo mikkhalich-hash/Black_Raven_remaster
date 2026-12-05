@@ -68,12 +68,8 @@ int assignGroup(int index, const br::SimState& sim,
     if (index < 0 || index >= 10) return 0;
     gApp.groups[std::size_t(index)].clear();
     for (int id : selection) {
-        for (const br::UnitState& u : sim.units) {
-            if (u.id == id && u.alive) {
-                gApp.groups[std::size_t(index)].push_back(id);
-                break;
-            }
-        }
+        if (const br::UnitState* u = sim.findUnit(id); u && u->alive)
+            gApp.groups[std::size_t(index)].push_back(id);
     }
     return int(gApp.groups[std::size_t(index)].size());
 }
@@ -82,12 +78,8 @@ std::vector<int> selectGroup(int index, const br::SimState& sim) {
     std::vector<int> out;
     if (index < 0 || index >= 10) return out;
     for (int id : gApp.groups[std::size_t(index)]) {
-        for (const br::UnitState& u : sim.units) {
-            if (u.id == id && u.alive) {
-                out.push_back(id);
-                break;
-            }
-        }
+        if (const br::UnitState* u = sim.findUnit(id); u && u->alive)
+            out.push_back(id);
     }
     gApp.groups[std::size_t(index)] = out;
     return out;
@@ -97,14 +89,9 @@ int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
                            const Camera& cam, const br::MapData& map, int side,
                            int anchorId, float viewRight, float viewBottom,
                            std::vector<int>& selection) {
-    int targetType = -1;
-    for (const br::UnitState& u : sim.units) {
-        if (u.id == anchorId && u.alive && u.owner == side) {
-            targetType = u.type;
-            break;
-        }
-    }
-    if (targetType < 0) return 0;
+    const br::UnitState* anchor = sim.findUnit(anchorId);
+    if (!anchor || !anchor->alive || anchor->owner != side) return 0;
+    const int targetType = anchor->type;
 
     auto isWorker = [&](int type) {
         const br::UnitSprite* sp = content.catalog.byId(type);
@@ -203,9 +190,13 @@ int selectInBox(const br::SimState& sim, const Camera& cam, const br::MapData& m
     } else {
         // В группе не должно оставаться чужих юнитов.
         bool foreign = false;
-        for (int id : selection)
-            for (const br::UnitState& u : sim.units)
-                if (u.id == id && u.owner != side) foreign = true;
+        for (int id : selection) {
+            if (const br::UnitState* u = sim.findUnit(id);
+                u && u->owner != side) {
+                foreign = true;
+                break;
+            }
+        }
         if (foreign) selection.clear();
     }
 

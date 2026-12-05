@@ -90,7 +90,8 @@ Uint8 parseMouseButton(const std::string& s) {
 bool KeyBinding::anyDown(const bool* state) const {
     if (!state) return false;
     for (SDL_Scancode sc : keys)
-        if (state[sc]) return true;
+        if (sc >= 0 && sc < SDL_SCANCODE_COUNT && state[sc])
+            return true;
     return false;
 }
 

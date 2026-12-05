@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "core/assets.h"
 #include "render/font.h"
 
 namespace br {
@@ -31,7 +32,7 @@ struct MissionEntry {
 constexpr int kMissionVisibleRows = 14;
 
 // Сканирует каталог миссий. Выход: список, отсортированный по id.
-std::vector<MissionEntry> listMissions();
+std::vector<MissionEntry> listMissions(const AssetManifest* manifest = nullptr);
 
 // Прямоугольники видимых строк (одна раскладка для отрисовки и мыши).
 //

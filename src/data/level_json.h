@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/assets.h"
 #include "core/level_file.h"
 #include "core/map.h"
 
@@ -31,9 +32,17 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
 //        по кампании, затем по номеру миссии.
 std::string scanLevels(const std::string& dir, std::vector<LevelFile>& out);
 
+// Сканирует уровни с учётом модов.
+std::string scanLevels(const AssetManifest& manifest,
+                       std::vector<LevelFile>& out);
+
 // Собирает путь level_<campaign>_<NN>.json для номера 1..99.
 std::string levelPath(const std::string& dir, const std::string& campaign,
                       int number);
+
+// Путь к уровню с учётом модов.
+std::string levelPath(const AssetManifest& manifest,
+                      const std::string& campaign, int number);
 
 }  // namespace data
 }  // namespace br

@@ -233,7 +233,6 @@ std::string jsonString(const std::string& json, const std::string& key);
 // Выход:
 //   значение или fallback.
 // Ошибки: не сообщаются.
-// Ограничение: отрицательные числа не поддерживаются — в наших данных их нет.
 int jsonInt(const std::string& json, const std::string& key, int fallback = -1);
 
 // Записывает тайлы здания в карту (для построенных в игре зданий).

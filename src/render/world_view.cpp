@@ -151,6 +151,28 @@ void applyDestroyedBuildings(br::SimState& sim, br::Content& content) {
         {25, 24, 23},
     };
     for (const br::BuildingState& b : sim.razedBuildings) {
+        if (b.canceled) {
+            const int lo = -1;
+            const int hi = (b.size >= 3) ? 1 : 0;
+            for (int dy = lo; dy <= hi; ++dy) {
+                for (int dx = lo; dx <= hi; ++dx) {
+                    const int x = b.cx + dx;
+                    const int y = b.cy + dy;
+                    if (x < 0 || y < 0 || x >= content.map.width ||
+                        y >= content.map.height)
+                        continue;
+                    content.map.tiles[std::size_t(y) * content.map.width +
+                                      std::size_t(x)] = 1;
+                    if (sim.grid.width > 0) {
+                        const int gi = y * sim.grid.width + x;
+                        if (gi >= 0 &&
+                            std::size_t(gi) < sim.grid.blocked.size())
+                            sim.grid.blocked[std::size_t(gi)] = 0;
+                    }
+                }
+            }
+            continue;
+        }
         if (b.size >= 3) {
             for (int dy = -1; dy <= 1; ++dy) {
                 for (int dx = -1; dx <= 1; ++dx) {

@@ -42,6 +42,12 @@ PanelFrame panelFrame() {
     return pf;
 }
 
+SDL_FRect gameViewportRect() {
+    const float w = std::max(64.0f, panelFrame().x);
+    const float h = std::max(64.0f, float(kHeight - gUi.bottom.height));
+    return SDL_FRect{0.0f, 0.0f, w, h};
+}
+
 namespace {
 
 // Строка из unit_menu.json -> команда панели.
@@ -2015,6 +2021,17 @@ float drawKeyBadges(SDL_Renderer* ren, br::FontAtlas& font, float x, float y,
 
 void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,
                      const br::KeyConfig& keys) {
+    auto mouseButtonLabel = [](Uint8 btn, const char* fallback) {
+        if (btn == SDL_BUTTON_LEFT) return std::string("ЛКМ");
+        if (btn == SDL_BUTTON_RIGHT) return std::string("ПКМ");
+        if (btn == SDL_BUTTON_MIDDLE) return std::string("СКМ");
+        return std::string(fallback);
+    };
+    const std::string btnSelect = mouseButtonLabel(keys.mouseSelect, "ЛКМ");
+    const std::string btnOrder = mouseButtonLabel(keys.mouseOrder, "ПКМ");
+    const std::string btnPan =
+        mouseButtonLabel(Uint8(gUi.camera.panButton), "СКМ");
+
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 185);
     const SDL_FRect full{0.0f, 0.0f, float(kWidth), float(kHeight)};
@@ -2031,12 +2048,12 @@ void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,
     groupAssignBadges.push_back("1..9, 0");
 
     const std::vector<Row> left = {
-        {{"ЛКМ", "Рамка"}, "Выделить юнита / отряд"},
-        {{"Shift", "ЛКМ"}, "Добавить / убрать из отряда"},
-        {{"ПКМ"}, "Приказ (идти / бой / добыча)"},
-        {{"Shift", "ЛКМ"}, "Заказать сразу 5 юнитов"},
-        {{"ПКМ"}, "Отменить последний заказ найма"},
-        {{"СКМ"}, "Панорамирование камеры"},
+        {{btnSelect, "Рамка"}, "Выделить юнита / отряд"},
+        {{"Shift", btnSelect}, "Добавить / убрать из отряда"},
+        {{btnOrder}, "Приказ (идти / бой / добыча)"},
+        {{"Shift", btnSelect}, "Заказать сразу 5 юнитов"},
+        {{btnOrder}, "Отменить последний заказ найма"},
+        {{btnPan}, "Панорамирование камеры"},
         {{"Колесо", primaryKeyName(keys.zoomIn, "+"),
           primaryKeyName(keys.zoomOut, "-")}, "Масштаб (зум)"},
         {{primaryKeyName(keys.camUp, "W"), primaryKeyName(keys.camLeft, "A"),

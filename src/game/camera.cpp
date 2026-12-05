@@ -15,11 +15,11 @@ namespace {
 // Размер видимой игровой области экрана (без правой панели WBAR и нижней полосы HUD),
 // чтобы при прокрутке до края карты крайние тайлы не уходили под интерфейс.
 float viewportWidth() {
-    return std::max(64.0f, float(kWidth) - panelFrame().w);
+    return gameViewportRect().w;
 }
 
 float viewportHeight() {
-    return std::max(64.0f, float(kHeight - gUi.bottom.height));
+    return gameViewportRect().h;
 }
 
 // Горизонтальный отступ центрирования: если карта уже окна, картинку

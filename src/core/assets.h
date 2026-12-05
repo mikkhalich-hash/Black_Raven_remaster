@@ -63,6 +63,14 @@ bool assetExists(const std::string& path);
 //        пустая строка, если имени нет в манифесте.
 std::string resolveAsset(const AssetManifest& manifest, const std::string& name);
 
+// Разрешает произвольный относительный путь с приоритетом модов.
+std::string resolveRelativeAsset(const AssetManifest& manifest,
+                                 const std::string& relPath);
+
+// Все существующие каталоги для относительного пути: root, затем mods.
+std::vector<std::string> resolveAssetDirs(const AssetManifest& manifest,
+                                          const std::string& relDir);
+
 // Сообщения о том, чего не хватает.
 //
 // Логика: по списку имён проверяется наличие разрешённого файла.

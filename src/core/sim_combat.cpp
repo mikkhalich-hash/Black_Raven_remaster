@@ -77,6 +77,18 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
         target.alive = false;
         target.action = UnitAction::Dead;
         target.targetId = -1;
+        target.targetBuildingId = -1;
+        target.attackCellX = -1;
+        target.attackCellY = -1;
+        target.attackPhase = 0;
+        target.attackTicksLeft = 0;
+        target.buildType = -1;
+        target.buildId = -1;
+        target.buildTicksLeft = 0;
+        target.repairBuildingId = -1;
+        target.harvestX = -1;
+        target.harvestY = -1;
+        target.inside = false;
         // Труп: вид по типу юнита, время — первая фаза гниения.
         target.corpseView = corpseViewForType(state.corpses, target.type);
         target.corpseTicks = corpsePhaseTicks(state.corpses, target.corpseView);
@@ -660,6 +672,7 @@ void updateRaise(SimState& state, const Content& content) {
         const int cellY = corpse->y / kCellUnits;
         const int owner = u.owner;
         const int corpseId = corpse->id;
+        const int casterId = u.id;
         corpse->corpseView = -1;
         corpse->corpseTicks = 0;
 
@@ -682,8 +695,10 @@ void updateRaise(SimState& state, const Content& content) {
         state.events.push_back("труп " + std::to_string(corpseId) +
                                " оживлён: скелет " +
                                std::to_string(raised.id));
-        u.action = UnitAction::Idle;
-        u.raiseTargetId = -1;
+        if (UnitState* caster = state.findUnit(casterId)) {
+            caster->action = UnitAction::Idle;
+            caster->raiseTargetId = -1;
+        }
     }
 }
 

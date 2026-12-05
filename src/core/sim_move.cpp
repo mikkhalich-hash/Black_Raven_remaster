@@ -325,14 +325,21 @@ void updateMovement(SimState& state, const Content& content) {
         const bool enteringNewCell = (nx != cx || ny != cy);
         if (enteringNewCell &&
             blockingUnitAt(state, nx, ny, u.owner, u.id)) {
+            const bool blockedByEnemy =
+                enemyInCell(state, nx, ny, u.owner, u.id);
             if (++u.stuckTicks > 15) {
-                u.stuckTicks = 0;
                 if (u.targetX >= 0 && u.targetY >= 0) {
                     const bool keep = (u.harvestX >= 0 || u.buildType >= 0 ||
                                        u.repairBuildingId >= 0 ||
                                        u.targetBuildingId >= 0);
-                    if (!moveOrderInternal(state, u.id, u.targetX, u.targetY,
-                                           keep)) {
+                    if (moveOrderInternal(state, u.id, u.targetX, u.targetY,
+                                          keep)) {
+                        u.stuckTicks = 0;
+                    } else if (!blockedByEnemy && u.stuckTicks <= 100) {
+                        // Союзник временно перекрыл узкий проход — ждём.
+                        u.stuckTicks = 16;
+                    } else {
+                        u.stuckTicks = 0;
                         if (state.grid.free(cx, cy)) snapToCellCenter(u);
                         u.targetX = -1;
                         u.targetY = -1;

@@ -130,7 +130,11 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                                     trackCatalog_);
                     br::applySettings(settings_, &music_, &sound_);
                     br::saveSettings("settings.json", settings_);
-                    sim_.aiDifficult = settings_.difficult ? 1 : 0;
+                    sim_.aiDifficult =
+                        (settings_.difficult ||
+                         content_.levelFile.difficult > 0)
+                            ? 1
+                            : 0;
                     if (settings_.musicMode == 2) {
                         music_.stop();
                     } else if (settings_.musicMode == 0 &&
@@ -506,10 +510,12 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
     const bool insideMap = cx >= 0 && cy >= 0 && cx < int(map_.width) &&
                            cy < int(map_.height);
     const int tileNum = insideMap ? int(br::resolveTile(map_, cx, cy)) : -1;
-    std::printf("клик %s: экран (%d,%d) -> клетка (%d,%d), тайл %d\n",
-                ev.button.button == keyCfg_.mouseSelect ? "ЛКМ"
-                : (ev.button.button == keyCfg_.mouseOrder ? "ПКМ" : "др."),
-                int(ev.button.x), int(ev.button.y), cx, cy, tileNum);
+    if (gDebugCells) {
+        std::printf("клик %s: экран (%d,%d) -> клетка (%d,%d), тайл %d\n",
+                    ev.button.button == keyCfg_.mouseSelect ? "ЛКМ"
+                    : (ev.button.button == keyCfg_.mouseOrder ? "ПКМ" : "др."),
+                    int(ev.button.x), int(ev.button.y), cx, cy, tileNum);
+    }
 
     // ПКМ по кнопке найма отменяет последний заказ (или текущий с возвратом).
     if (ev.button.button == keyCfg_.mouseOrder &&

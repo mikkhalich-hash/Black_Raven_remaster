@@ -114,6 +114,35 @@ std::string resolveAsset(const AssetManifest& manifest, const std::string& name)
     return manifest.root + "/" + *rel;
 }
 
+std::string resolveRelativeAsset(const AssetManifest& manifest,
+                                 const std::string& relPath) {
+    if (!safeRelative(relPath)) return relPath;
+    for (auto it = manifest.mods.rbegin(); it != manifest.mods.rend(); ++it) {
+        if (!safeModId(*it)) continue;
+        const std::string candidate =
+            manifest.modsDir + "/" + *it + "/" + relPath;
+        if (assetExists(candidate)) return candidate;
+    }
+    return manifest.root + "/" + relPath;
+}
+
+std::vector<std::string> resolveAssetDirs(const AssetManifest& manifest,
+                                          const std::string& relDir) {
+    std::vector<std::string> dirs;
+    if (!safeRelative(relDir)) return dirs;
+
+    const std::string base = manifest.root + "/" + relDir;
+    if (assetExists(base)) dirs.push_back(base);
+
+    for (const std::string& modId : manifest.mods) {
+        if (!safeModId(modId)) continue;
+        const std::string modDir =
+            manifest.modsDir + "/" + modId + "/" + relDir;
+        if (assetExists(modDir)) dirs.push_back(modDir);
+    }
+    return dirs;
+}
+
 std::vector<std::string> missingAssets(const AssetManifest& manifest,
                                        const std::vector<std::string>& names) {
     std::vector<std::string> out;

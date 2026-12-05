@@ -337,8 +337,6 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
     const UnitSprite* sp = content.catalog.byId(u->type);
     if (!sp || sp->role != "worker") return false;
 
-    if (u->carryAmount > 0 || u->carryKind >= 0) dropCargo(state, unitId);
-
     const int sx = u->x / kCellUnits;
     const int sy = u->y / kCellUnits;
 
@@ -355,6 +353,18 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
     } else if (!findNearestSource(content, state.grid, sx, sy, 48, false,
                                   &tx, &ty, nullptr, fog)) {
         return false;
+    }
+
+    if (u->carryAmount > 0 || u->carryKind >= 0 ||
+        u->type == 1 || u->type == 2 || u->type == 10 || u->type == 11) {
+        if (orderDeliverCargo(state, content, unitId)) {
+            u->harvestX = tx;
+            u->harvestY = ty;
+            u->harvestOriginX = mine ? -1 : tx;
+            u->harvestOriginY = mine ? -1 : ty;
+            u->harvestMine = mine;
+            return true;
+        }
     }
 
     u->harvestPhase = 0;
@@ -400,8 +410,6 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
 
     if (fog && !fogSeen(*fog, cellX, cellY)) return false;
 
-    if (u->carryAmount > 0 || u->carryKind >= 0) dropCargo(state, unitId);
-
     int tx = cellX;
     int ty = cellY;
     bool ok = false;
@@ -426,6 +434,18 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
         }
     }
     if (!ok) return false;
+
+    if (u->carryAmount > 0 || u->carryKind >= 0 ||
+        u->type == 1 || u->type == 2 || u->type == 10 || u->type == 11) {
+        if (orderDeliverCargo(state, content, unitId)) {
+            u->harvestX = tx;
+            u->harvestY = ty;
+            u->harvestOriginX = cellX;
+            u->harvestOriginY = cellY;
+            u->harvestMine = mine;
+            return true;
+        }
+    }
 
     u->harvestPhase = 0;
     u->harvestX = tx;
@@ -873,9 +893,12 @@ void updateHarvest(SimState& state, const Content& content,
             int bx = -1;
             int by = -1;
             int bsize = 3;
+            const bool cargoIsGold =
+                (u.carryKind == rd.moneyIndex && rd.moneyIndex >= 0) ||
+                u.type == 2 || u.type == 11;
             const bool found = findNearestDropoff(
                 state, content, u.owner, u.x / kCellUnits, u.y / kCellUnits,
-                u.harvestMine, &bx, &by, &bsize);
+                cargoIsGold, &bx, &by, &bsize);
             if (!found) {
                 // Склада нет (главное/лесопилка уничтожены): стоим с грузом,
                 // не изображая бесконечную ходьбу на месте.

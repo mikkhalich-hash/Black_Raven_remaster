@@ -19,6 +19,7 @@
 #include <string>
 
 #include "core/json.h"
+#include "core/assets.h"
 #include "core/file_io.h"
 #include "core/map.h"
 #include "core/sprites.h"
@@ -354,10 +355,15 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    const std::string kManifestPath = "assets/manifest.json";
+    br::AssetManifest bootManifest;
+    br::loadManifest(kManifestPath, bootManifest);
+    if (!o.modsList.empty()) bootManifest.mods = o.modsList;
+
     // --list-levels: каталог кампании без запуска окна и звука.
     if (o.listLevels) {
         std::vector<br::LevelFile> levels;
-        const std::string err = br::data::scanLevels("assets/levels", levels);
+        const std::string err = br::data::scanLevels(bootManifest, levels);
         if (!err.empty()) {
             std::printf("%s\n", err.c_str());
             return 1;
@@ -375,12 +381,15 @@ int main(int argc, char** argv) {
     // --level N: путь собирается из номера и кампании.
     std::string levelPath = o.levelPath;
     if (levelPath.empty() && o.levelNumber > 0) {
-        levelPath = br::data::levelPath("assets/levels", o.campaign,
+        levelPath = br::data::levelPath(bootManifest, o.campaign,
                                         o.levelNumber);
     }
     // Настройки интерфейса: окно, шрифт, геометрия панели (ui/ui_config).
     {
-        const std::string uiErr = loadUi("assets/data/ui.json", gUi);
+        std::string uiPath = br::resolveAsset(bootManifest, "ui");
+        if (uiPath.empty())
+            uiPath = br::resolveRelativeAsset(bootManifest, "data/ui.json");
+        const std::string uiErr = loadUi(uiPath, gUi);
         if (!uiErr.empty())
             std::printf("ui: %s (значения по умолчанию)\n", uiErr.c_str());
     }
@@ -405,7 +414,7 @@ int main(int argc, char** argv) {
     br::Content content;
     {
         const std::string cErr = br::data::loadGameContent(
-            "assets/manifest.json",
+            kManifestPath,
             levelPath.empty() ? o.mapPath : levelPath, content, o.modsList);
         if (!cErr.empty()) {
             std::printf("%s\n", cErr.c_str());
@@ -652,7 +661,8 @@ int main(int argc, char** argv) {
     }
 
     if (!o.missionsShot.empty()) {
-        const std::vector<br::MissionEntry> list = br::listMissions();
+        const std::vector<br::MissionEntry> list =
+                    br::listMissions(&content.manifest);
         br::drawMissionSelect(ren, hudFont, list, 0);
         if (!saveShot(ren, o.missionsShot.c_str())) return 1;
         std::printf("кадр миссий: сохранён\n");
@@ -771,7 +781,11 @@ int main(int argc, char** argv) {
     if (!o.noMusic) {
         br::json::Value tracks;
         std::string tracksErr;
-        if (br::json::parseFile("assets/data/tracks.json", tracks, tracksErr)) {
+        std::string tracksPath = br::resolveAsset(content.manifest, "tracks");
+        if (tracksPath.empty())
+            tracksPath =
+                br::resolveRelativeAsset(content.manifest, "data/tracks.json");
+        if (br::json::parseFile(tracksPath, tracks, tracksErr)) {
             if (const br::json::Value* list = tracks.find("tracks")) {
                 for (const br::json::Value& t : list->items()) {
                     const br::json::Value* f = t.find("wav");
@@ -842,7 +856,7 @@ int main(int argc, char** argv) {
         // Всегда перечитываем с диска: content.map.tiles мог быть изменён
         // пнями, руинами, дорогами и постройками прошлой партии.
         const std::string err = br::data::loadGameContent(
-            "assets/manifest.json", mapPath, content, o.modsList);
+            kManifestPath, mapPath, content, o.modsList);
         if (!err.empty()) {
             std::printf("%s\n", err.c_str());
             return false;
@@ -887,8 +901,8 @@ int main(int argc, char** argv) {
     bool hasBgBattle = false;
     {
         const std::string bgPath =
-            br::data::levelPath("assets/levels", "human", 13);
-        if (br::data::loadGameContent("assets/manifest.json", bgPath,
+            br::data::levelPath(content.manifest, "human", 13);
+        if (br::data::loadGameContent(kManifestPath, bgPath,
                                       bgContent, o.modsList).empty()) {
             const bool bgColor =
                 o.colorTiles && !bgContent.tilesetColorPath.empty();
@@ -1042,7 +1056,7 @@ int main(int argc, char** argv) {
 
             if (hasProgress && choice == 0) {
                 const std::string resumePath = br::data::levelPath(
-                    "assets/levels", progress.lastCampaign,
+                    content.manifest, progress.lastCampaign,
                     progress.lastLevel);
                 if (reloadForMap(resumePath)) {
                     skipMenu = true;
@@ -1064,7 +1078,7 @@ int main(int argc, char** argv) {
                 const std::string chosenCampaign =
                     (sideChoice == 1) ? "kung" : "human";
                 const std::string firstPath = br::data::levelPath(
-                    "assets/levels", chosenCampaign, 1);
+                    content.manifest, chosenCampaign, 1);
                 if (reloadForMap(firstPath)) {
                     progress.lastCampaign = chosenCampaign;
                     progress.lastLevel = 1;
@@ -1133,7 +1147,7 @@ int main(int argc, char** argv) {
                     needReload = false;
                 } else if (rc == 3) {
                     const std::string nextPath = br::data::levelPath(
-                        "assets/levels", content.levelFile.campaign,
+                        content.manifest, content.levelFile.campaign,
                         content.levelFile.number + 1);
                     if (reloadForMap(nextPath)) {
                         skipMenu = true;
@@ -1144,7 +1158,8 @@ int main(int argc, char** argv) {
             }
             if (choice == idx + 2) {
                 std::printf("меню: ветка «Миссии»\n");
-                const std::vector<br::MissionEntry> list = br::listMissions();
+                const std::vector<br::MissionEntry> list =
+                    br::listMissions(&content.manifest);
                 const int midx = br::runMissionSelect(ren, hudFont, list, -1);
                 if (midx >= 0 &&
                     reloadForMap(list[std::size_t(midx)].mapPath)) {
@@ -1241,7 +1256,7 @@ int main(int argc, char** argv) {
         if (rc == 2) skipMenu = true;   // «Заново» — сразу миссия
         if (rc == 3) {
             const std::string nextPath = br::data::levelPath(
-                "assets/levels", content.levelFile.campaign,
+                content.manifest, content.levelFile.campaign,
                 content.levelFile.number + 1);
             if (reloadForMap(nextPath)) {
                 skipMenu = true;

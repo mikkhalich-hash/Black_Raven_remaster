@@ -123,14 +123,6 @@ json::Value unitJson(const UnitState& u) {
     put(o, "buildTicks", jnum(u.buildTicksLeft));
     put(o, "buildId", jnum(u.buildId));
     put(o, "repairBuilding", jnum(u.repairBuildingId));
-    put(o, "stashedCarryType", jnum(u.stashedCarryType));
-    put(o, "stashedCarryKind", jnum(u.stashedCarryKind));
-    put(o, "stashedCarryAmount", jnum(u.stashedCarryAmount));
-    put(o, "stashedHarvestX", jnum(u.stashedHarvestX));
-    put(o, "stashedHarvestY", jnum(u.stashedHarvestY));
-    put(o, "stashedHarvestOriginX", jnum(u.stashedHarvestOriginX));
-    put(o, "stashedHarvestOriginY", jnum(u.stashedHarvestOriginY));
-    put(o, "stashedHarvestMine", jbool(u.stashedHarvestMine));
     // Отложенный на время стройки груз.
     put(o, "stashedCarryType", jnum(u.stashedCarryType));
     put(o, "stashedCarryKind", jnum(u.stashedCarryKind));
@@ -167,6 +159,7 @@ json::Value buildingJson(const BuildingState& b) {
     for (int t : b.queue) queue.arr.push_back(jnum(t));
     put(o, "queue", std::move(queue));
     put(o, "alive", jbool(b.alive));
+    put(o, "canceled", jbool(b.canceled));
     return o;
 }
 
@@ -265,17 +258,12 @@ std::string saveGame(const SimState& state, const Content& content,
     put(payload, "razed", std::move(razed));
 
     json::Value pools = jarr();
-    for (const ResourcePool& pool : state.pools) {
-        json::Value side = jarr();
-        for (int k = 0; k < pool.kindCount(); ++k)
-            side.arr.push_back(jnum(pool.amount(0, k)));
-        pools.arr.push_back(std::move(side));
-    }
-    // Второй проход по сторонам: amount(side, kind) требует номер стороны.
     for (std::size_t side = 0; side < state.pools.size(); ++side) {
+        json::Value sideArr = jarr();
         for (int k = 0; k < state.pools[side].kindCount(); ++k)
-            pools.arr[side].arr[std::size_t(k)] =
-                jnum(state.pools[side].amount(int(side), k));
+            sideArr.arr.push_back(
+                jnum(state.pools[side].amount(int(side), k)));
+        pools.arr.push_back(std::move(sideArr));
     }
     put(payload, "pools", std::move(pools));
 
@@ -404,6 +392,9 @@ std::string loadGame(SimState& state, Content& content,
     json::Value root;
     std::string err;
     if (!json::parseFile(path, root, err)) return path + ": " + err;
+    const json::Value* fmt = field(root, "format");
+    if (!fmt || fmt->asString() != "blackraven.save/1")
+        return path + ": неподдерживаемый формат сохранения";
     const json::Value* payload = field(root, "payload");
     if (!payload) return path + ": нет payload";
     const std::uint32_t crc =
@@ -612,17 +603,6 @@ std::string loadGame(SimState& state, Content& content,
                 getInt(o, "stashedHarvestOriginY", -1);
             u.stashedHarvestMine =
                 getBool(o, "stashedHarvestMine", false);
-            u.stashedCarryType = getInt(o, "stashedCarryType", -1);
-            u.stashedCarryKind = getInt(o, "stashedCarryKind", -1);
-            u.stashedCarryAmount = getInt(o, "stashedCarryAmount", 0);
-            u.stashedHarvestX = getInt(o, "stashedHarvestX", -1);
-            u.stashedHarvestY = getInt(o, "stashedHarvestY", -1);
-            u.stashedHarvestOriginX =
-                getInt(o, "stashedHarvestOriginX", -1);
-            u.stashedHarvestOriginY =
-                getInt(o, "stashedHarvestOriginY", -1);
-            u.stashedHarvestMine =
-                getBool(o, "stashedHarvestMine", false);
             u.aiRole = AiRole(getInt(o, "aiRole", int(AiRole::Guard)));
             u.homeX = getInt(o, "homeX", -1);
             u.homeY = getInt(o, "homeY", -1);
@@ -652,6 +632,7 @@ std::string loadGame(SimState& state, Content& content,
                 for (const json::Value& t : q->items())
                     b.queue.push_back(t.asInt());
             b.alive = getBool(o, "alive", true);
+            b.canceled = getBool(o, "canceled", false);
             state.buildings.push_back(b);
         }
     }
@@ -670,6 +651,7 @@ std::string loadGame(SimState& state, Content& content,
             b.buildProgress = getInt(o, "progress");
             b.stock = getInt(o, "stock");
             b.alive = false;
+            b.canceled = getBool(o, "canceled", false);
             state.razedBuildings.push_back(b);
         }
     }

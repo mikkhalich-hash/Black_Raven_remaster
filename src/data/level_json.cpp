@@ -406,12 +406,52 @@ std::string scanLevels(const std::string& dir, std::vector<LevelFile>& out) {
     return {};
 }
 
+std::string scanLevels(const AssetManifest& manifest,
+                       std::vector<LevelFile>& out) {
+    out.clear();
+    const std::vector<std::string> dirs =
+        resolveAssetDirs(manifest, "levels");
+    if (dirs.empty()) return "каталог уровней не найден";
+
+    for (const std::string& dir : dirs) {
+        std::vector<LevelFile> batch;
+        if (!scanLevels(dir, batch).empty()) continue;
+        for (LevelFile& lf : batch) {
+            bool replaced = false;
+            for (LevelFile& existing : out) {
+                if (existing.campaign == lf.campaign &&
+                    existing.number == lf.number) {
+                    existing = std::move(lf);
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) out.push_back(std::move(lf));
+        }
+    }
+    std::sort(out.begin(), out.end(),
+              [](const LevelFile& a, const LevelFile& b) {
+                  if (a.campaign != b.campaign)
+                      return a.campaign < b.campaign;
+                  return a.number < b.number;
+              });
+    return {};
+}
+
 std::string levelPath(const std::string& dir, const std::string& campaign,
                       int number) {
     char name[64];
     std::snprintf(name, sizeof(name), "level_%s_%02d.json", campaign.c_str(),
                   number);
     return (std::filesystem::path(dir) / name).string();
+}
+
+std::string levelPath(const AssetManifest& manifest,
+                      const std::string& campaign, int number) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "level_%s_%02d.json", campaign.c_str(),
+                  number);
+    return resolveRelativeAsset(manifest, std::string("levels/") + name);
 }
 
 }  // namespace data

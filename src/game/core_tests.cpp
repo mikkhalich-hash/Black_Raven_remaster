@@ -22,6 +22,7 @@
 #include "data/savegame.h"
 #include "render/font.h"
 #include "game/state.h"
+#include "game/keys.h"
 #include "core/sim_ai.h"
 #include "render/world_view.h"
 #include "ui/debug_menu.h"
@@ -2372,6 +2373,7 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             razed.buildProgress = 2;
             razed.stock = 4;
             razed.alive = false;
+            razed.canceled = true;
             sim.razedBuildings.push_back(razed);
 
             const int unitId = u.id;
@@ -2397,7 +2399,8 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
                 loaded.razedBuildings[0].cx == 20 &&
                 loaded.razedBuildings[0].cy == 21 &&
                 loaded.razedBuildings[0].buildProgress == 2 &&
-                loaded.razedBuildings[0].stock == 4;
+                loaded.razedBuildings[0].stock == 4 &&
+                loaded.razedBuildings[0].canceled;
             check("сейв: очередь руин восстановлена", razedOk);
             std::filesystem::remove(std::filesystem::u8path(path));
         }
@@ -3063,13 +3066,17 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             check("отмена стройки: доски — принято",
                   cancelBuildingConstruction(sim, content, boards.id));
             const UnitState* released = sim.findUnit(worker.id);
+            const bool markedCanceled =
+                !sim.razedBuildings.empty() &&
+                sim.razedBuildings.back().canceled;
             check("отмена стройки: доски — возврат 100% и рабочий свободен",
                   sim.pools[side].amount(side, content.resources.moneyIndex) ==
                           moneyBefore + fort->costMoney &&
                       sim.pools[side].amount(side, content.resources.woodIndex) ==
                           woodBefore + fort->costWood &&
                       released && released->buildId < 0 &&
-                      released->action == UnitAction::Idle);
+                      released->action == UnitAction::Idle &&
+                      markedCanceled);
 
             BuildingState frame;
             frame.id = sim.nextBuildingId++;
@@ -3343,10 +3350,17 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
             const UnitSprite& u = content.catalog.units[i];
             if (content.catalog.byId(u.id) != &u) catalogOk = false;
         }
+        bool buildingsOk = !content.rules.buildings.empty();
+        for (std::size_t i = 0; i < content.rules.buildings.size(); ++i) {
+            const BuildingInfo& b = content.rules.buildings[i];
+            if (content.rules.building(b.id) != &b) buildingsOk = false;
+        }
         check("каталог: O(1)-поиск unit/byId возвращает исходные записи",
-              rulesOk && catalogOk &&
+              rulesOk && catalogOk && buildingsOk &&
                   content.rules.unit(-1) == nullptr &&
-                  content.catalog.byId(-1) == nullptr);
+                  content.catalog.byId(-1) == nullptr &&
+                  content.rules.building(-1) == nullptr &&
+                  content.rules.building(9999) == nullptr);
     }
 
     // 49б. Отсечение невыданных id и приоритет штурма здания.
@@ -3401,6 +3415,156 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("ИИ: воин на штурме здания не срывается на рабочего",
               attAfter && attAfter->targetBuildingId == targetBld.id &&
                   attAfter->targetId < 0);
+    }
+
+    // 50. Гибель рабочего сбрасывает состояние стройки/добычи; viewport.
+    {
+        SimState ds = initSim(content, simSeed);
+        ds.units.clear();
+        UnitState w;
+        w.id = ds.nextUnitId++;
+        w.type = 0;
+        w.owner = 0;
+        w.x = 8 * kCellUnits + kCellUnits / 2;
+        w.y = 10 * kCellUnits + kCellUnits / 2;
+        w.hp = 1;
+        w.alive = true;
+        w.buildType = 5;
+        w.buildId = 7;
+        w.buildTicksLeft = 10;
+        w.repairBuildingId = 8;
+        w.harvestX = 9;
+        const int wId = w.id;
+        ds.units.push_back(w);
+        UnitState killer;
+        killer.id = ds.nextUnitId++;
+        killer.type = 13;
+        killer.owner = 1;
+        killer.x = 8 * kCellUnits + kCellUnits / 2;
+        killer.y = 9 * kCellUnits + kCellUnits / 2;
+        killer.hp = 100;
+        killer.alive = true;
+        ds.units.push_back(killer);
+        ds.rebuildOccupancy();
+        orderAttack(ds, killer.id, wId);
+        for (int t = 0; t < 100; ++t) {
+            stepSim(ds, content);
+            const UnitState* cur = ds.findUnit(wId);
+            if (cur && !cur->alive) break;
+        }
+        const UnitState* dead = ds.findUnit(wId);
+        check("смерть строителя: поля стройки и добычи сброшены",
+              dead && !dead->alive && dead->buildId < 0 &&
+                  dead->buildType < 0 && dead->repairBuildingId < 0 &&
+                  dead->harvestX < 0 && !dead->inside);
+
+        const SDL_FRect vp = gameViewportRect();
+        check("hud: gameViewportRect согласован с панелью",
+              vp.x == 0.0f && vp.y == 0.0f &&
+                  vp.w == std::max(64.0f, panelFrame().x) &&
+                  vp.h == std::max(64.0f,
+                                   float(kHeight - gUi.bottom.height)));
+    }
+
+    // 51. Моды через AssetManifest: путь уровня и keys.json.
+    {
+        const std::string modsDir = "core_test_manifest_mods";
+        const std::string modRoot = modsDir + "/mymod";
+        const std::string modLevels = modRoot + "/levels";
+        const std::string modData = modRoot + "/data";
+        std::error_code ec;
+        std::filesystem::create_directories(
+            std::filesystem::u8path(modLevels), ec);
+        std::filesystem::create_directories(
+            std::filesystem::u8path(modData), ec);
+
+        std::string base;
+        if (std::FILE* lf =
+                openFileUtf8("assets/levels/level_human_01.json", "rb")) {
+            char buf[4096];
+            std::size_t n = 0;
+            while ((n = std::fread(buf, 1, sizeof buf, lf)) > 0)
+                base.append(buf, n);
+            std::fclose(lf);
+        }
+        auto writeText = [](const std::string& path,
+                            const std::string& text) {
+            std::FILE* f = openFileUtf8(path, "wb");
+            if (!f) return false;
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+            return true;
+        };
+        const bool copied =
+            !base.empty() &&
+            writeText(modLevels + "/level_human_01.json", base);
+        writeText(modData + "/keys.json",
+                  "{\"bindings\":{\"stop\":[\"K\"]}}");
+
+        AssetManifest m;
+        m.root = "assets";
+        m.modsDir = modsDir;
+        m.mods = {"mymod"};
+        const std::string resolved = data::levelPath(m, "human", 1);
+        check("моды: levelPath находит уровень в моде",
+              copied &&
+                  resolved == modLevels + "/level_human_01.json");
+
+        std::vector<LevelFile> scanned;
+        const std::string scanErr = data::scanLevels(m, scanned);
+        bool foundHuman1 = false;
+        for (const LevelFile& lf : scanned)
+            if (lf.campaign == "human" && lf.number == 1)
+                foundHuman1 = true;
+        check("моды: scanLevels читает уровни из мода",
+              copied && scanErr.empty() && foundHuman1);
+
+        const std::string keysPath =
+            resolveRelativeAsset(m, "data/keys.json");
+        KeyConfig kc = defaultKeys();
+        std::vector<std::string> warns;
+        const std::string kErr = loadKeys(keysPath, kc, &warns);
+        check("моды: keys.json из мода переопределил stop",
+              keysPath == modData + "/keys.json" && kErr.empty() &&
+                  kc.stop.matches(SDL_SCANCODE_K));
+        std::filesystem::remove_all(std::filesystem::u8path(modsDir), ec);
+    }
+
+    // 52. Клик по ресурсу рабочим с грузом сохраняет груз.
+    {
+        SimState sim = initSim(content, simSeed);
+        const int moneyIdx = content.resources.moneyIndex;
+        const int moneyBefore = sim.pools[0].amount(0, moneyIdx);
+        int workerId = -1;
+        for (UnitState& u : sim.units) {
+            if (!u.alive || u.owner != 0) continue;
+            const UnitSprite* sp = content.catalog.byId(u.type);
+            if (sp && sp->role == "worker") {
+                workerId = u.id;
+                u.baseType = u.type;
+                u.type = 2;
+                u.carryKind = moneyIdx;
+                u.carryAmount = 100;
+                u.harvestMine = true;
+                u.harvestPhase = 2;
+                break;
+            }
+        }
+        if (workerId >= 0 &&
+            orderHarvest(sim, content, workerId, false)) {
+            const UnitState* wu = sim.findUnit(workerId);
+            const bool keptCargo = wu && wu->carryAmount == 100 &&
+                                   wu->harvestPhase == 2 &&
+                                   !wu->harvestMine;
+            for (int t = 0; t < 1500; ++t) {
+                stepSim(sim, content);
+                if (sim.pools[0].amount(0, moneyIdx) > moneyBefore) break;
+            }
+            check("добыча: клик по лесу с золотом сначала сдаёт груз",
+                  keptCargo &&
+                      sim.pools[0].amount(0, moneyIdx) ==
+                          moneyBefore + 100);
+        }
     }
 
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");

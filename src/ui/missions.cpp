@@ -46,16 +46,20 @@ std::size_t scrollFor(int sel, std::size_t count) {
 
 }  // namespace
 
-std::vector<MissionEntry> listMissions() {
+std::vector<MissionEntry> listMissions(const AssetManifest* manifest) {
     std::vector<MissionEntry> out;
 
-    // Сначала кампания ремастера: 32 JSON-уровня.
+    // Сначала кампания ремастера: JSON-уровни (с учётом модов).
     {
         std::vector<LevelFile> levels;
-        if (data::scanLevels("assets/levels", levels).empty()) {
+        const std::string err =
+            manifest ? data::scanLevels(*manifest, levels)
+                     : data::scanLevels("assets/levels", levels);
+        if (err.empty()) {
             for (const LevelFile& lf : levels) {
                 MissionEntry entry;
-                entry.id = std::string(lf.campaign) + "_" + std::to_string(lf.number);
+                entry.id = std::string(lf.campaign) + "_" +
+                           std::to_string(lf.number);
                 const std::string who =
                     lf.campaign == "human" ? "люди" : "кунги";
                 const std::string num =
@@ -68,19 +72,38 @@ std::vector<MissionEntry> listMissions() {
     }
 
     std::error_code ec;
-    if (!std::filesystem::is_directory(kMissionsDir, ec)) return out;
-    for (const auto& e : std::filesystem::directory_iterator(kMissionsDir, ec)) {
-        if (!e.is_regular_file()) continue;
-        const std::string path = e.path().string();
-        if (path.size() < 5 || path.substr(path.size() - 5) != ".json") continue;
-        Mission m;
-        if (!loadMission(path, m).empty()) continue;
-        if (m.id.empty()) continue;
-        MissionEntry entry;
-        entry.id = m.id;
-        entry.name = m.name.empty() ? m.id : m.name;
-        entry.mapPath = std::string(kMapsDir) + "/" + m.id + ".brmap";
-        out.push_back(std::move(entry));
+    const std::vector<std::string> missionDirs =
+        manifest ? resolveAssetDirs(*manifest, "data/missions")
+                 : std::vector<std::string>{kMissionsDir};
+    for (const std::string& dir : missionDirs) {
+        if (!std::filesystem::is_directory(dir, ec)) continue;
+        for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+            if (!e.is_regular_file()) continue;
+            const std::string path = e.path().string();
+            if (path.size() < 5 ||
+                path.substr(path.size() - 5) != ".json")
+                continue;
+            Mission m;
+            if (!loadMission(path, m).empty()) continue;
+            if (m.id.empty()) continue;
+            MissionEntry entry;
+            entry.id = m.id;
+            entry.name = m.name.empty() ? m.id : m.name;
+            entry.mapPath =
+                manifest
+                    ? resolveRelativeAsset(*manifest,
+                                           "data/maps/" + m.id + ".brmap")
+                    : (std::string(kMapsDir) + "/" + m.id + ".brmap");
+            bool replaced = false;
+            for (MissionEntry& ex : out) {
+                if (ex.id == entry.id) {
+                    ex = std::move(entry);
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) out.push_back(std::move(entry));
+        }
     }
     std::sort(out.begin(), out.end(),
               [](const MissionEntry& a, const MissionEntry& b) {

@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "data/game_content.h"
 #include "core/json.h"
 #include "core/content.h"
 #include "core/map.h"
@@ -510,10 +511,29 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     }
 
     if (gCursorX >= 0 && gCursorY >= 0) {
-        const SDL_FRect r{float(gCursorX) * scale - cam.x + offX,
-                          float(gCursorY) * scale - cam.y + offY, scale, scale};
-        SDL_SetRenderDrawColor(ren, 255, 255, 0, 220);
-        SDL_RenderRect(ren, &r);
+        if (gEdit.mode == 2 && gEdit.buildType >= 0 &&
+            gEdit.buildType < buildingCount()) {
+            const BuildingBrush& bb =
+                gBuildings[std::size_t(gEdit.buildType)];
+            const int bsize = bb.size;
+            const float x0 = float(gCursorX - 1) * scale - cam.x + offX;
+            const float y0 = float(gCursorY - 1) * scale - cam.y + offY;
+            const SDL_FRect r{x0, y0, float(bsize) * scale,
+                              float(bsize) * scale};
+            SDL_SetRenderDrawColor(ren, 120, 255, 160, 230);
+            SDL_RenderRect(ren, &r);
+            const SDL_FRect center{float(gCursorX) * scale - cam.x + offX,
+                                   float(gCursorY) * scale - cam.y + offY,
+                                   scale, scale};
+            SDL_SetRenderDrawColor(ren, 255, 255, 0, 220);
+            SDL_RenderRect(ren, &center);
+        } else {
+            const SDL_FRect r{float(gCursorX) * scale - cam.x + offX,
+                              float(gCursorY) * scale - cam.y + offY,
+                              scale, scale};
+            SDL_SetRenderDrawColor(ren, 255, 255, 0, 220);
+            SDL_RenderRect(ren, &r);
+        }
     }
 
     // Слой 2: здания и юниты вместе, снизу вверх по нижней границе.
@@ -551,8 +571,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
             SDL_RenderFillRect(ren, &paperRect);
         }
         // Внешний спрайт рисуем как есть, встроенный — в цвете чернил.
-        if (ext) SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
-        else SDL_SetTextureColorMod(units.texture(), Uint8((pal.ink >> 16) & 0xFF),
+        SDL_Texture* unitTex = units.texture(u.owner);
+        if (ext) SDL_SetTextureColorMod(unitTex, 255, 255, 255);
+        else SDL_SetTextureColorMod(unitTex, Uint8((pal.ink >> 16) & 0xFF),
                                     Uint8((pal.ink >> 8) & 0xFF),
                                     Uint8(pal.ink & 0xFF));
 
@@ -562,7 +583,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
             : 0;
         const SDL_FRect dst{px - (uh - scale) / 2.0f, py + scale - uh, uh, uh};
         const SDL_FRect src = units.srcRect(u.type, frame);
-        SDL_RenderTexture(ren, units.texture(), &src, &dst);
+        SDL_RenderTexture(ren, unitTex, &src, &dst);
     }
     SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
 
@@ -630,8 +651,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                                 pal.y + row * kPalCell + 1.0f,
                                 kPalCell - 2.0f, kPalCell - 2.0f};
             const SDL_FRect src = units.srcRect(t, 0);
-            SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
-            SDL_RenderTexture(ren, units.texture(), &src, &dst);
+            SDL_Texture* palTex = units.texture(gEdit.unitSide);
+            SDL_SetTextureColorMod(palTex, 255, 255, 255);
+            SDL_RenderTexture(ren, palTex, &src, &dst);
             if (t == gEdit.unitType) {
                 SDL_SetRenderDrawColor(ren, 255, 220, 0, 255);
                 SDL_RenderRect(ren, &dst);
@@ -640,7 +662,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
     }
 
-    // Свойства миссии: набор тайлов, сторона игрока, музыка и её режим.
+    // Свойства миссии.
     // Каждая строка — кнопка: клик меняет значение.
     if (gMetaOk && gFont.valid()) {
         SDL_FRect rows[4];
@@ -665,6 +687,42 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
             SDL_RenderRect(ren, &rows[i]);
             gFont.draw(ren, rows[i].x + 4.0f, rows[i].y + 3.0f, 2, texts[i],
                        SDL_Color{230, 232, 240, 255});
+        }
+    }
+
+    if (gFont.valid()) {
+        const float infoX = float(kWidth - kPanel + 10);
+        float infoY = 516.0f;
+        const char* modeTitle = (gEdit.mode == 0) ? "Режим: Местность"
+                              : (gEdit.mode == 1) ? "Режим: Юниты"
+                                                  : "Режим: Здания";
+        gFont.draw(ren, infoX, infoY, 1, modeTitle,
+                   SDL_Color{150, 210, 255, 255});
+        infoY += 16.0f;
+        if (gEdit.mode == 0) {
+            gFont.draw(ren, infoX, infoY, 1,
+                       "Тайл: " + std::to_string(gEdit.brush),
+                       SDL_Color{230, 232, 240, 255});
+        } else if (gEdit.mode == 1) {
+            if (const br::UnitSprite* d = catalog.byId(gEdit.unitType)) {
+                gFont.draw(ren, infoX, infoY, 1,
+                           d->name + " (" + std::to_string(d->id) + ")",
+                           SDL_Color{255, 230, 110, 255});
+                infoY += 14.0f;
+                gFont.draw(ren, infoX, infoY, 1,
+                           "Скор: " + std::to_string(d->moveSpeed) +
+                               "  Сторона: " +
+                               std::to_string(gEdit.unitSide),
+                           SDL_Color{210, 215, 230, 255});
+            }
+        } else if (gEdit.mode == 2 && gEdit.buildType >= 0 &&
+                   gEdit.buildType < buildingCount()) {
+            const BuildingBrush& bb =
+                gBuildings[std::size_t(gEdit.buildType)];
+            gFont.draw(ren, infoX, infoY, 1,
+                       bb.name + " (" + std::to_string(bb.size) + "x" +
+                           std::to_string(bb.size) + ")",
+                       SDL_Color{255, 230, 110, 255});
         }
     }
 
@@ -748,7 +806,8 @@ int main(int argc, char** argv) {
     br::Content content;
     {
         const std::string cErr =
-            br::loadContent("assets/manifest.json", mapPath, content, modsList);
+            br::data::loadGameContent("assets/manifest.json", mapPath, content,
+                                      modsList);
         if (!cErr.empty()) {
             std::printf("%s\n", cErr.c_str());
             return 1;
@@ -1094,7 +1153,7 @@ int main(int argc, char** argv) {
                                               : -1;
                             if (t >= 0) {
                                 gEdit.unitType = t;
-                                // Сведения о типе — в консоль: шрифта в окне пока нет.
+                                // Подробные сведения о типе — в консоль.
                                 if (const br::UnitSprite* d = catalog.byId(t)) {
                                     std::printf("%s: кадров %d, шаг %d тиков (%.1f fps), "
                                                 "скорость %d (диаг. %d), %d тактов/пиксель\n",

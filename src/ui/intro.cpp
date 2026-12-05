@@ -7,10 +7,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <string>
 #include <vector>
 
+#include "core/file_io.h"
 #include "game/camera.h"
 
 namespace br {
@@ -64,12 +64,12 @@ SDL_Color zxColor(int idx, bool bright) {
 
 std::vector<std::array<std::string, 16>> loadIntroSlides() {
     std::vector<std::array<std::string, 16>> slides(36);
-    std::ifstream in("assets/intro/WFLICTXT.DAT", std::ios::binary);
-    if (!in.is_open()) return slides;
+    std::FILE* f = openFileUtf8("assets/intro/WFLICTXT.DAT", "rb");
+    if (!f) return slides;
 
     std::vector<std::uint8_t> raw(7488, 10);
-    in.read(reinterpret_cast<char*>(raw.data()),
-            std::streamsize(raw.size()));
+    std::fread(raw.data(), 1, raw.size(), f);
+    std::fclose(f);
 
     for (int s = 0; s < 36; ++s) {
         for (int row = 0; row < 16; ++row) {
@@ -116,11 +116,15 @@ std::vector<std::string> loadFinaleLines(bool isKung) {
     std::vector<std::string> lines;
     const char* path = isKung ? "assets/intro/WVICTORC.DAT"
                               : "assets/intro/WVICTHUM.DAT";
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) return lines;
+    std::FILE* f = openFileUtf8(path, "rb");
+    if (!f) return lines;
 
-    std::vector<std::uint8_t> raw((std::istreambuf_iterator<char>(in)),
-                                  std::istreambuf_iterator<char>());
+    std::vector<std::uint8_t> raw;
+    std::uint8_t chunk[1024];
+    std::size_t n = 0;
+    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0)
+        raw.insert(raw.end(), chunk, chunk + n);
+    std::fclose(f);
     for (std::size_t off = 0; off + 12 <= raw.size(); off += 12) {
         if (raw[off] >= 126) break;
         std::string line;

@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "core/assets.h"
 #include "core/file_io.h"
 #include "core/units.h"
 #include "data/level_json.h"
@@ -89,8 +90,12 @@ int GameSession::run() {
     keyCfg_ = br::defaultKeys();
     {
         std::vector<std::string> keyWarnings;
+        std::string keysPath = br::resolveAsset(content_.manifest, "keys");
+        if (keysPath.empty())
+            keysPath =
+                br::resolveRelativeAsset(content_.manifest, "data/keys.json");
         const std::string kerr =
-            br::loadKeys("assets/data/keys.json", keyCfg_, &keyWarnings);
+            br::loadKeys(keysPath, keyCfg_, &keyWarnings);
         if (!kerr.empty())
             std::printf("клавиши: %s (значения по умолчанию)\n", kerr.c_str());
         for (const std::string& w : keyWarnings)
@@ -131,6 +136,7 @@ int GameSession::run() {
     }
     std::printf("кадров отрисовано: %llu\n",
                 static_cast<unsigned long long>(frames_));
+    sound_.shutdown();
     if (crosshairCursor_) {
         SDL_SetCursor(SDL_GetDefaultCursor());
         SDL_DestroyCursor(crosshairCursor_);
@@ -144,6 +150,10 @@ int GameSession::run() {
 }
 
 void GameSession::update() {
+    const std::uint64_t now = SDL_GetPerformanceCounter();
+    const double dtSec = double(now - lastCounter_) / kFreq_;
+    lastCounter_ = now;
+
     const bool wantCrosshair =
         !pauseMenu_.visible() && !endMenu_.visible() && !briefingVisible_ &&
         (gApp.pendingOrder > 0 || gApp.pendingSpell >= 0 ||
@@ -215,11 +225,8 @@ void GameSession::update() {
     clampCamera(cam_, map_);
 
     // Симуляция: фиксированный шаг, независимо от частоты кадров.
-    const std::uint64_t now = SDL_GetPerformanceCounter();
-    // Скорость игры из настроек: 50/100/200 %.
     const double speed = double(settings_.gameSpeed) / 100.0;
-    accumulator_ += double(now - lastCounter_) / kFreq_ * speed;
-    lastCounter_ = now;
+    accumulator_ += dtSec * speed;
     if (accumulator_ > 0.5) accumulator_ = 0.5;   // защита от рывка
     bool stepped = false;
     while (accumulator_ >= kStep) {
@@ -252,7 +259,7 @@ void GameSession::update() {
         if (win && content_.levelFile.fromJson &&
             content_.levelFile.number >= 1) {
             const std::string nextPath = br::data::levelPath(
-                "assets/levels", content_.levelFile.campaign,
+                content_.manifest, content_.levelFile.campaign,
                 content_.levelFile.number + 1);
             hasNext = br::fileExistsUtf8(nextPath);
         }
@@ -264,13 +271,12 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
     HoverTarget res;
 
     // 1. Проверка попадания в интерфейс (правая панель, нижняя полоса, миникарта).
-    const float panelLeft = panelFrame().x;
-    const float bottomTop = float(kHeight - gUi.bottom.height);
+    const SDL_FRect vp = gameViewportRect();
     const SDL_FRect resBox = resourcesBarRect();
     const bool inResBox =
         (resBox.w > 0.0f && mx >= resBox.x && mx <= resBox.x + resBox.w &&
          my >= resBox.y && my <= resBox.y + resBox.h);
-    if (mx >= panelLeft || my >= bottomTop || inResBox ||
+    if (mx >= vp.w || my >= vp.h || inResBox ||
         minimapContains(gUi.minimap, kWidth, kHeight, mx, my)) {
         return res;
     }

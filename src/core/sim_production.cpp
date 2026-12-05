@@ -645,6 +645,7 @@ bool cancelBuildingConstruction(SimState& state, const Content& content,
     }
 
     b->alive = false;
+    b->canceled = true;
     b->hp = 0;
     b->buildProgress = 0;
     state.razedBuildings.push_back(*b);

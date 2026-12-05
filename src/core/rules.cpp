@@ -42,6 +42,12 @@ const UnitStats* Rules::unit(int id) const {
 }
 
 const BuildingInfo* Rules::building(int id) const {
+    if (id >= 0 && std::size_t(id) < buildingIndexById.size()) {
+        const int idx = buildingIndexById[std::size_t(id)];
+        if (idx >= 0 && std::size_t(idx) < buildings.size() &&
+            buildings[std::size_t(idx)].id == id)
+            return &buildings[std::size_t(idx)];
+    }
     for (const BuildingInfo& b : buildings)
         if (b.id == id) return &b;
     return nullptr;
@@ -219,6 +225,15 @@ std::string loadRulesFiles(const std::string& unitsPath,
         out.buildings.push_back(std::move(b));
     }
     if (out.buildings.empty()) return buildingsPath + ": пустой список";
+
+    out.buildingIndexById.assign(256, -1);
+    for (std::size_t i = 0; i < out.buildings.size(); ++i) {
+        const int id = out.buildings[i].id;
+        if (id < 0) continue;
+        if (std::size_t(id) >= out.buildingIndexById.size())
+            out.buildingIndexById.resize(std::size_t(id) + 1, -1);
+        out.buildingIndexById[std::size_t(id)] = int(i);
+    }
 
     // tech.json читается один раз в loadTech (Content::tech): дублирующий
     // разбор здесь больше не нужен.
