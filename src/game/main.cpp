@@ -874,7 +874,7 @@ int main(int argc, char** argv) {
     bool skipMenu = false;
     bool needReload = false;
 
-    // Стартовые заставки перед меню отключены: сразу открывается живая битва.
+    br::showSplashScreen(ren, gUi.screens.resolve("CROW1.png"), 2500);
 
     // Живая демо-битва под главным меню (миссия 13 людей, обе стороны — ИИ).
     br::Content bgContent = content;
@@ -904,6 +904,22 @@ int main(int argc, char** argv) {
                 bgSim.aiAlert = 1;
                 bgSim.playerSide = -1;
                 bgCam.zoom = 3;
+                // Выравниваем базовые технологии сторон в демо-битве.
+                bgSim.research[0] = bgSim.research[1];
+                int keepHum = 0;
+                int keepKung = 0;
+                std::vector<br::UnitState> filteredUnits;
+                for (const br::UnitState& u : bgSim.units) {
+                    const br::UnitSprite* sp =
+                        bgContent.catalog.byId(u.type);
+                    if (sp && sp->role == "worker") continue;
+                    if (u.owner == 0 && keepHum++ >= 8) continue;
+                    if (u.owner == 1 && keepKung++ >= 12) continue;
+                    filteredUnits.push_back(u);
+                }
+                bgSim.units = std::move(filteredUnits);
+                bgSim.rebuildOccupancy();
+
                 float focusPxX =
                     float(bgContent.map.width) * 16.0f * 0.5f;
                 float focusPxY =
@@ -932,7 +948,8 @@ int main(int argc, char** argv) {
                 bgCam.x = focusPxX * float(bgCam.zoom) -
                           float(kWidth) * 0.5f;
                 bgCam.y = focusPxY * float(bgCam.zoom) -
-                          float(kHeight) * 0.5f;
+                          float(kHeight) * 0.5f +
+                          1.0f * 16.0f * float(bgCam.zoom);
                 const float maxCamX = std::max(
                     0.0f, float(bgContent.map.width) * 16.0f *
                               float(bgCam.zoom) - float(kWidth));
@@ -951,9 +968,16 @@ int main(int argc, char** argv) {
         if (!skipMenu) {
             const bool hasProgress =
                 (progress.humanUnlocked > 1 || progress.kungUnlocked > 1);
+            const std::vector<br::data::SaveSlotInfo> allSlots =
+                br::data::listSaveSlots();
+            bool hasSaves = false;
+            for (const auto& s : allSlots)
+                if (s.exists) hasSaves = true;
+
             std::vector<br::MenuItem> items;
             if (hasProgress) items.push_back({"Продолжить"});
             items.push_back({"Новая игра"});
+            items.push_back({"Загрузить", hasSaves});
             items.push_back({"Миссии"});
             items.push_back({"Настройки"});
             items.push_back({"Выход"});
@@ -982,7 +1006,8 @@ int main(int argc, char** argv) {
                 const int waterPhase = (bgSim.tick / 12) % br::kWaterPhases;
                 drawScene(ren, bgAtlas, bgUnitAtlas, bgContent.catalog,
                           bgContent.map, bgSim, {}, bgCam, waterPhase,
-                          bgSim.tick, bgContent.rules, nullptr,
+                          bgSim.tick, bgContent.rules,
+                          corpseOk ? &corpses : nullptr,
                           bgContent.corpses, &bgFog, false,
                           bgContent.buildings, bgContent.buildingMask,
                           bgContent.buildingFrames, nullptr,
@@ -1009,16 +1034,98 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (choice == idx) {
-                // «Новая игра» всегда начинает людей с 1-й миссии.
-                const std::string firstPath =
-                    br::data::levelPath("assets/levels", "human", 1);
+                // Новая игра: выбор стороны.
+                const std::vector<br::MenuItem> sideItems = {
+                    {"Люди"}, {"Кунги"}, {"Назад"}};
+                const int sideChoice = br::runMenu(
+                    ren, hudFont, "НОВАЯ ИГРА", "Выберите сторону",
+                    sideItems, true,
+                    hasBgBattle ? std::function<void()>(drawMenuBg)
+                                : nullptr);
+                if (sideChoice < 0 || sideChoice == 2) continue;
+
+                const std::string chosenCampaign =
+                    (sideChoice == 1) ? "kung" : "human";
+                const std::string firstPath = br::data::levelPath(
+                    "assets/levels", chosenCampaign, 1);
                 if (reloadForMap(firstPath)) {
+                    progress.lastCampaign = chosenCampaign;
+                    progress.lastLevel = 1;
+                    br::saveProgress("progress.json", progress);
                     skipMenu = true;
                     needReload = false;
                 }
                 continue;
             }
             if (choice == idx + 1) {
+                // Загрузка сохранения из главного меню.
+                std::vector<br::MenuItem> loadItems;
+                std::vector<std::string> foundPaths;
+                for (const auto& s : allSlots) {
+                    if (!s.exists) continue;
+                    loadItems.push_back({s.title, true});
+                    foundPaths.push_back(s.path);
+                }
+                if (loadItems.empty()) continue;
+                loadItems.push_back({"Назад", true});
+
+                const int lChoice = br::runMenu(
+                    ren, hudFont, "ЗАГРУЗИТЬ ИГРУ", "", loadItems, true,
+                    hasBgBattle ? std::function<void()>(drawMenuBg)
+                                : nullptr);
+                if (lChoice < 0 ||
+                    std::size_t(lChoice) >= foundPaths.size())
+                    continue;
+
+                gApp = AppState{};
+                buildPreview = BuildPreview{};
+                const std::string lerr = br::data::loadGame(
+                    sim, content, foundPaths[std::size_t(lChoice)], &fog,
+                    gApp.groups);
+                if (!lerr.empty()) {
+                    std::printf("загрузка: %s\n", lerr.c_str());
+                    continue;
+                }
+
+                const bool colorPng =
+                    o.colorTiles && !content.tilesetColorPath.empty();
+                if (!(colorPng && atlas.buildColor(
+                                      ren, content.tilesetColorPath,
+                                      content.tileRects))) {
+                    atlas.build(ren, content.tiles, content.terrain,
+                                o.colorTiles);
+                }
+                applyNewBuildings(sim, content);
+                applyDestroyedBuildings(sim, content);
+                sim.rebuildOccupancy();
+
+                playerSide = sim.playerSide;
+                enemySide = (playerSide == 0) ? 1 : 0;
+                if (!o.cameraGiven)
+                    centerCameraOnPlayer(cam, map, sim, playerSide);
+
+                GameSession session(
+                    ren, atlas, unitAtlas, corpses, corpseOk, effectAtlas,
+                    hudFont, hudFontOk, sim, content, map, rules, catalog,
+                    cam, fog, buildPreview, music, trackFiles, trackIndex,
+                    trackCatalog, playerSide, enemySide, settings, o);
+                const int rc = session.run();
+                if (rc == 0) return 0;
+                if (rc == 2) {
+                    skipMenu = true;
+                    needReload = false;
+                } else if (rc == 3) {
+                    const std::string nextPath = br::data::levelPath(
+                        "assets/levels", content.levelFile.campaign,
+                        content.levelFile.number + 1);
+                    if (reloadForMap(nextPath)) {
+                        skipMenu = true;
+                        needReload = false;
+                    }
+                }
+                continue;
+            }
+            if (choice == idx + 2) {
                 std::printf("меню: ветка «Миссии»\n");
                 const std::vector<br::MissionEntry> list = br::listMissions();
                 const int midx = br::runMissionSelect(ren, hudFont, list, -1);
@@ -1029,7 +1136,7 @@ int main(int argc, char** argv) {
                 }
                 continue;
             }
-            if (choice == idx + 2) {
+            if (choice == idx + 3) {
                 const bool sc = br::runSettings(ren, hudFont, settings, &music,
                                                 nullptr, trackCatalog);
                 br::saveSettings("settings.json", settings);

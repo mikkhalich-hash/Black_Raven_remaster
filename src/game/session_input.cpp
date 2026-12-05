@@ -101,11 +101,11 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                 break;
             case br::PauseResult::SaveGame:
                 pauseMenu_.close();
-                quickSave();
+                saveToSlotMenu();
                 break;
             case br::PauseResult::LoadGame:
                 pauseMenu_.close();
-                quickLoad();
+                loadFromSlotMenu();
                 break;
             case br::PauseResult::Briefing:
                 pauseMenu_.close();
@@ -1189,7 +1189,10 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
             std::printf("стройка: отменено\n");
         } else {
             // Esc — пауза, а не выход из игры.
-            pauseMenu_.open(br::fileExistsUtf8("quicksave.json"));
+            bool anySave = false;
+            for (const auto& s : br::data::listSaveSlots())
+                if (s.exists) anySave = true;
+            pauseMenu_.open(anySave);
         }
     } else if (keyCfg_.nextTrack.matches(sc)) {
         if (!trackFiles_.empty() && music_.init()) {
@@ -1334,26 +1337,39 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
 }
 
 void GameSession::quickSave() {
+    std::string usedPath;
     const std::string err =
-        br::data::saveGame(sim_, content_, "quicksave.json", &fog_,
-                           gApp.groups);
+        br::data::quickSaveRotate(sim_, content_, &fog_, gApp.groups,
+                                  &usedPath);
     if (err.empty()) {
-        showStatusBanner("Игра сохранена (quicksave.json)",
+        showStatusBanner("Быстрое сохранение (" + usedPath + ")",
                          SDL_Color{140, 245, 140, 255}, 2500);
+        std::printf("сохранено: %s\n", usedPath.c_str());
     } else {
         showStatusBanner("Ошибка сохранения: " + err,
                          SDL_Color{255, 120, 120, 255}, 3000);
+        std::printf("сейв: %s\n", err.c_str());
     }
-    std::printf(err.empty() ? "сохранено: quicksave.json\n"
-                            : "сейв: %s\n",
-                err.c_str());
 }
 
 void GameSession::quickLoad() {
+    const std::string oldTileset = content_.tilesetId;
+    std::string usedPath;
     const std::string err =
-        br::data::loadGame(sim_, content_, "quicksave.json", &fog_,
-                           gApp.groups);
+        br::data::quickLoadLatest(sim_, content_, &fog_, gApp.groups,
+                                  &usedPath);
     if (err.empty()) {
+        // Смена биома требует пересборки атласа тайлов.
+        if (content_.tilesetId != oldTileset) {
+            const bool colorPng =
+                opts_.colorTiles && !content_.tilesetColorPath.empty();
+            if (!(colorPng &&
+                  atlas_.buildColor(ren_, content_.tilesetColorPath,
+                                    content_.tileRects))) {
+                atlas_.build(ren_, content_.tiles, content_.terrain,
+                             opts_.colorTiles);
+            }
+        }
         applyNewBuildings(sim_, content_);
         applyDestroyedBuildings(sim_, content_);
         sim_.rebuildOccupancy();
@@ -1362,12 +1378,90 @@ void GameSession::quickLoad() {
         gApp.cmdPage = 0;
         buildPreview_ = BuildPreview{};
         centerCameraOnPlayer(cam_, map_, sim_, playerSide_);
-        showStatusBanner("Игра загружена (quicksave.json)",
+        showStatusBanner("Загружено (" + usedPath + ")",
                          SDL_Color{140, 245, 140, 255}, 2500);
-        std::printf("загружено: quicksave.json (тик %d)\n", sim_.tick);
+        std::printf("загружено: %s (тик %d)\n", usedPath.c_str(), sim_.tick);
     } else {
         showStatusBanner("Ошибка загрузки: " + err,
                          SDL_Color{255, 120, 120, 255}, 3000);
         std::printf("загрузка: %s\n", err.c_str());
+    }
+}
+
+void GameSession::saveToSlotMenu() {
+    const std::vector<br::data::SaveSlotInfo> allSlots =
+        br::data::listSaveSlots();
+    std::vector<br::MenuItem> items;
+    std::vector<std::string> paths;
+    for (const auto& s : allSlots) {
+        if (s.isQuick) continue;
+        items.push_back({s.title, true});
+        paths.push_back(s.path);
+    }
+    items.push_back({"Назад", true});
+
+    const int choice =
+        br::runMenu(ren_, hudFont_, "СОХРАНИТЬ ИГРУ",
+                    "Выберите слот (1..8)", items, true, nullptr);
+    if (choice < 0 || std::size_t(choice) >= paths.size()) return;
+
+    const std::string& target = paths[std::size_t(choice)];
+    const std::string err =
+        br::data::saveGame(sim_, content_, target, &fog_, gApp.groups);
+    if (err.empty()) {
+        showStatusBanner("Сохранено в " + target,
+                         SDL_Color{140, 245, 140, 255}, 2500);
+        std::printf("сохранено: %s\n", target.c_str());
+    } else {
+        showStatusBanner("Ошибка сохранения: " + err,
+                         SDL_Color{255, 120, 120, 255}, 3000);
+    }
+}
+
+void GameSession::loadFromSlotMenu() {
+    const std::vector<br::data::SaveSlotInfo> allSlots =
+        br::data::listSaveSlots();
+    std::vector<br::MenuItem> items;
+    std::vector<std::string> paths;
+    for (const auto& s : allSlots) {
+        if (!s.exists) continue;
+        items.push_back({s.title, true});
+        paths.push_back(s.path);
+    }
+    items.push_back({"Назад", true});
+
+    const int choice = br::runMenu(ren_, hudFont_, "ЗАГРУЗИТЬ ИГРУ", "",
+                                   items, true, nullptr);
+    if (choice < 0 || std::size_t(choice) >= paths.size()) return;
+
+    const std::string& target = paths[std::size_t(choice)];
+    const std::string oldTileset = content_.tilesetId;
+    const std::string err =
+        br::data::loadGame(sim_, content_, target, &fog_, gApp.groups);
+    if (err.empty()) {
+        if (content_.tilesetId != oldTileset) {
+            const bool colorPng =
+                opts_.colorTiles && !content_.tilesetColorPath.empty();
+            if (!(colorPng &&
+                  atlas_.buildColor(ren_, content_.tilesetColorPath,
+                                    content_.tileRects))) {
+                atlas_.build(ren_, content_.tiles, content_.terrain,
+                             opts_.colorTiles);
+            }
+        }
+        applyNewBuildings(sim_, content_);
+        applyDestroyedBuildings(sim_, content_);
+        sim_.rebuildOccupancy();
+        gApp.selection.clear();
+        gApp.selectedBuilding = -1;
+        gApp.cmdPage = 0;
+        buildPreview_ = BuildPreview{};
+        centerCameraOnPlayer(cam_, map_, sim_, playerSide_);
+        showStatusBanner("Загружено (" + target + ")",
+                         SDL_Color{140, 245, 140, 255}, 2500);
+        std::printf("загружено: %s (тик %d)\n", target.c_str(), sim_.tick);
+    } else {
+        showStatusBanner("Ошибка загрузки: " + err,
+                         SDL_Color{255, 120, 120, 255}, 3000);
     }
 }

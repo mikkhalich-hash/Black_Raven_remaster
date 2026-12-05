@@ -66,6 +66,8 @@ private:
     // Быстрое сохранение/загрузка (F5/F6 и меню паузы).
     void quickSave();
     void quickLoad();
+    void saveToSlotMenu();
+    void loadFromSlotMenu();
 
     // Можно ли отдавать приказы (миссия ещё идёт).
     bool ordersAllowed() const {

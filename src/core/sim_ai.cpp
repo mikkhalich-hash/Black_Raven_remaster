@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/rules.h"
@@ -526,20 +527,40 @@ void updateAI(SimState& state, const Content& content) {
 
     // Демо-осада замка: люди держат крепость, кунги штурмуют.
     if (state.playerSide < 0) {
+        std::vector<std::pair<int, int>> fortifications;
         int castleX = -1;
         int castleY = -1;
         for (const BuildingState& b : state.buildings) {
             if (!b.alive || b.owner != 0) continue;
             const BuildingInfo* bi = content.rules.building(b.type);
-            if (bi && (bi->key == "fort" || bi->key == "main")) {
-                castleX = b.cx;
-                castleY = b.cy;
-                if (bi->key == "fort") break;
+            if (bi && (bi->key == "fort" || bi->key == "tower" ||
+                       bi->key == "main")) {
+                fortifications.emplace_back(b.cx, b.cy);
+                if (castleX < 0 || bi->key == "fort") {
+                    castleX = b.cx;
+                    castleY = b.cy;
+                }
             }
         }
         if (castleX < 0) {
             castleX = state.grid.width / 2;
             castleY = state.grid.height / 2;
+        }
+        if (fortifications.empty())
+            fortifications.emplace_back(castleX, castleY);
+        for (int dy = -10; dy <= 10; ++dy) {
+            for (int dx = -10; dx <= 10; ++dx) {
+                const int wx = castleX + dx;
+                const int wy = castleY + dy;
+                if (wx < 0 || wy < 0 || wx >= int(content.map.width) ||
+                    wy >= int(content.map.height))
+                    continue;
+                if ((content.map.tile(std::uint16_t(wx),
+                                      std::uint16_t(wy)) &
+                     0x7F) == 66) {
+                    fortifications.emplace_back(wx, wy);
+                }
+            }
         }
 
         int defenders = 0;
@@ -549,18 +570,34 @@ void updateAI(SimState& state, const Content& content) {
             if (roleOf(content, u.type) == "worker") {
                 u.alive = false;
                 u.hp = 0;
+                u.corpseView = -1;
+                u.corpseTicks = 0;
                 continue;
             }
             if (u.owner == 0) {
                 ++defenders;
-                if (u.homeX < 0 ||
-                    chebyshev(u.homeX, u.homeY, castleX, castleY) > 7) {
-                    u.homeX = std::clamp(
-                        castleX + randomBelow(state, 9) - 4, 2,
-                        std::max(2, state.grid.width - 3));
-                    u.homeY = std::clamp(
-                        castleY + randomBelow(state, 9) - 4, 2,
-                        std::max(2, state.grid.height - 3));
+                if (u.homeX < 0 || u.homeY < 0 ||
+                    !state.grid.free(u.homeX, u.homeY)) {
+                    const auto& fort = fortifications[std::size_t(
+                        randomBelow(state, int(fortifications.size())))];
+                    for (int attempt = 0; attempt < 10; ++attempt) {
+                        const int px = std::clamp(
+                            fort.first + randomBelow(state, 7) - 3, 2,
+                            std::max(2, state.grid.width - 3));
+                        const int py = std::clamp(
+                            fort.second + randomBelow(state, 7) - 3, 2,
+                            std::max(2, state.grid.height - 3));
+                        if (state.grid.free(px, py)) {
+                            u.homeX = px;
+                            u.homeY = py;
+                            break;
+                        }
+                    }
+                }
+                if (u.homeX >= 0 &&
+                    chebyshev(u.x / kCellUnits, u.y / kCellUnits, u.homeX,
+                              u.homeY) > 12) {
+                    orderStop(state, u.id);
                 }
                 if (isPriestUnit(content, u.type))
                     u.aiRole = AiRole::ClericGuard;
@@ -574,26 +611,48 @@ void updateAI(SimState& state, const Content& content) {
                     u.aiRole = AiRole::ClericAttack;
                 else if (isWizardUnit(content, u.type))
                     u.aiRole = AiRole::WizardAttack;
-                else
+                else {
                     u.aiRole = AiRole::Attacker;
+                    // Не сбрасываем текущую атаку каждый тик: новый приказ
+                    // только свободному бойцу или при гибели его цели.
+                    if (u.action != UnitAction::Idle) {
+                        if (u.targetId < 0) continue;
+                        const UnitState* tgt = state.findUnit(u.targetId);
+                        if (tgt && tgt->alive) continue;
+                    }
+                    if (u.action == UnitAction::Idle && u.targetId < 0 &&
+                        u.targetBuildingId < 0) {
+                        const int foe = nearestEnemyUnit(
+                            state, 1, u.x / kCellUnits, u.y / kCellUnits,
+                            32);
+                        if (foe >= 0)
+                            orderAttack(state, u.id, foe);
+                        else
+                            orderMove(state, u.id, castleX, castleY);
+                    }
+                }
             }
         }
 
-        // Патрулирование защитников вдоль стен замка в паузах между боями.
-        if ((state.tick % 80) == 20) {
+        // Патрулирование защитников вдоль укреплений в паузах между боями:
+        // раз в 12 тиков свободным бойцам гарнизона назначается новая точка
+        // у случайного укрепления (крепость, башня, частокол).
+        if ((state.tick % 12) == 2) {
             for (UnitState& u : state.units) {
                 if (!u.alive || u.owner != 0) continue;
                 if (u.action != UnitAction::Idle || u.targetId >= 0) continue;
-                if (randomBelow(state, 2) != 0) continue;
 
+                const auto& fort = fortifications[std::size_t(
+                    randomBelow(state, int(fortifications.size())))];
                 for (int attempt = 0; attempt < 8; ++attempt) {
-                    const int dx = randomBelow(state, 13) - 6;
-                    const int dy = randomBelow(state, 13) - 6;
-                    if (std::abs(dx) <= 2 && std::abs(dy) <= 2) continue;
+                    const int dx = randomBelow(state, 7) - 3;
+                    const int dy = randomBelow(state, 7) - 3;
                     const int px = std::clamp(
-                        castleX + dx, 2, std::max(2, state.grid.width - 3));
+                        fort.first + dx, 2,
+                        std::max(2, state.grid.width - 3));
                     const int py = std::clamp(
-                        castleY + dy, 2, std::max(2, state.grid.height - 3));
+                        fort.second + dy, 2,
+                        std::max(2, state.grid.height - 3));
                     if (!state.grid.free(px, py)) continue;
                     u.homeX = px;
                     u.homeY = py;
@@ -602,13 +661,30 @@ void updateAI(SimState& state, const Content& content) {
             }
         }
 
-        if ((state.tick % 160) == 10) {
+        constexpr int kMaxDemoDefenders = 8;
+        constexpr int kMaxDemoAttackers = 12;
+        const bool isInitialSpawn = (state.tick == 5);
+        if (isInitialSpawn || (state.tick % 280) == 20) {
+            // Подбор класса под роль в осаде.
+            auto rollDemoUnitType = [&](int side) -> int {
+                const int roll = randomBelow(state, 100);
+                if (side == 0) {
+                    if (roll < 42) return 3;   // лучник
+                    if (roll < 72) return 4;   // мечник
+                    if (roll < 86) return 8;   // всадник
+                    if (roll < 94) return 5;   // священник
+                    return 6;                  // волшебник
+                }
+                if (roll < 55) return 13;      // кунг-воин
+                if (roll < 80) return 12;      // кунг-лучник
+                if (roll < 92) return 17;      // кунг-всадник
+                return (roll < 96) ? 14 : 15;  // некромант или варлок
+            };
+
             auto spawnNear = [&](int side, int anchorX, int anchorY,
                                  int count, AiRole baseRole) {
                 for (int k = 0; k < count; ++k) {
-                    int unitType = rollWaveUnitType(state, side);
-                    if (unitType == 7) unitType = 4;
-                    if (unitType == 16) unitType = 13;
+                    const int unitType = rollDemoUnitType(side);
                     const UnitStats* st = content.rules.unit(unitType);
                     if (!st) continue;
 
@@ -651,11 +727,14 @@ void updateAI(SimState& state, const Content& content) {
                 }
             };
 
-            if (defenders < 10) {
-                spawnNear(0, castleX, castleY, std::min(3, 10 - defenders),
-                          AiRole::Guard);
+            if (defenders < kMaxDemoDefenders) {
+                const int batch =
+                    isInitialSpawn
+                        ? (kMaxDemoDefenders - defenders)
+                        : std::min(4, kMaxDemoDefenders - defenders);
+                spawnNear(0, castleX, castleY, batch, AiRole::Guard);
             }
-            if (attackers < 18) {
+            if (attackers < kMaxDemoAttackers) {
                 const int angle = randomBelow(state, 4);
                 const int offX = (angle == 0) ? 14 : (angle == 1 ? -14 : 0);
                 const int offY = (angle == 2) ? 14 : (angle == 3 ? -14 : 0);
@@ -663,8 +742,11 @@ void updateAI(SimState& state, const Content& content) {
                     castleX + offX, 4, std::max(4, state.grid.width - 5));
                 const int sy = std::clamp(
                     castleY + offY, 4, std::max(4, state.grid.height - 5));
-                spawnNear(1, sx, sy, std::min(5, 18 - attackers),
-                          AiRole::Attacker);
+                const int batch =
+                    isInitialSpawn
+                        ? (kMaxDemoAttackers - attackers)
+                        : std::min(4, kMaxDemoAttackers - attackers);
+                spawnNear(1, sx, sy, batch, AiRole::Attacker);
             }
         }
     }

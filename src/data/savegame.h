@@ -40,5 +40,32 @@ std::string loadGame(SimState& state, Content& content,
 // CRC32 (IEEE 802.3) — для проверки целостности сейва.
 std::uint32_t crc32(const std::string& data);
 
+// --- 2 быстрых и 8 основных слотов сохранения ---
+
+constexpr int kMainSaveSlots = 8;
+constexpr int kQuickSaveSlots = 2;
+
+struct SaveSlotInfo {
+    std::string path;
+    std::string title;
+    bool exists = false;
+    bool isQuick = false;
+    bool isLatestQuick = false;
+    int tick = 0;
+};
+
+std::string mainSavePath(int index);
+
+std::string quickSaveRotate(const SimState& state, const Content& content,
+                            const FogState* fog,
+                            const std::vector<int>* groups,
+                            std::string* outUsedPath = nullptr);
+
+std::string quickLoadLatest(SimState& state, Content& content, FogState* fog,
+                            std::vector<int>* groups,
+                            std::string* outUsedPath = nullptr);
+
+std::vector<SaveSlotInfo> listSaveSlots();
+
 }  // namespace data
 }  // namespace br

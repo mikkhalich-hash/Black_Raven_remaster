@@ -179,7 +179,6 @@
  "screens": {
   "dir": "assets/art/screens",
   "startup": [
-   { "image": "COPPER.png", "duration_ms": 1800 },
    { "image": "CROW1.png", "duration_ms": 2400 },
    { "image": "W_WORLD.png", "duration_ms": 2200 }
   ],
@@ -187,7 +186,7 @@
   "victory_human": "W_END_H.png",
   "victory_kung": "W_END_K.png",
   "briefing_human": [
-   "CASTLE.png", "WARRIOR.png", "ARCER.png", "O_HOLYPL.png",
+   "CASTLE.png", "WARRIOR.png", "ARCER.png", "O_HOLYPL.png","COPPER.png",
    "SPIDER.png", "SWORD.png", "HORSE.png", "KNIGHTS.png",
    "TWOTOWER.png", "DRAGON1.png", "MAP.png", "PRINCE.png",
    "CHESS.png", "HELLFIRE.png", "LADY.png", "TZAR.png"

@@ -267,6 +267,54 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     }
     std::remove(path.c_str());
 
+    // Ротация двух быстрых слотов и реестр 8 основных слотов.
+    {
+        std::remove("quicksave_1.json");
+        std::remove("quicksave_2.json");
+        std::remove("quicksave_meta.json");
+
+        SimState qSim = initSim(content, simSeed);
+        qSim.tick = 100;
+        std::string used1;
+        check("быстрый сейв 1 -> quicksave_1.json",
+              data::quickSaveRotate(qSim, content, nullptr, nullptr, &used1)
+                      .empty() &&
+                  used1 == "quicksave_1.json");
+
+        qSim.tick = 250;
+        std::string used2;
+        check("быстрый сейв 2 -> quicksave_2.json",
+              data::quickSaveRotate(qSim, content, nullptr, nullptr, &used2)
+                      .empty() &&
+                  used2 == "quicksave_2.json");
+
+        SimState qLoaded;
+        Content qCopy = content;
+        std::string loadedPath;
+        check("быстрая загрузка выбирает последний слот",
+              data::quickLoadLatest(qLoaded, qCopy, nullptr, nullptr,
+                                    &loadedPath)
+                      .empty() &&
+                  loadedPath == "quicksave_2.json" && qLoaded.tick == 250);
+
+        qSim.tick = 400;
+        std::string used3;
+        check("быстрый сейв 3 по кругу -> quicksave_1.json",
+              data::quickSaveRotate(qSim, content, nullptr, nullptr, &used3)
+                      .empty() &&
+                  used3 == "quicksave_1.json");
+
+        const std::vector<data::SaveSlotInfo> slots = data::listSaveSlots();
+        check("реестр содержит 2 быстрых + 8 основных слотов",
+              slots.size() == 10 &&
+                  data::mainSavePath(0) == "save_slot1.json" &&
+                  data::mainSavePath(7) == "save_slot8.json");
+
+        std::remove("quicksave_1.json");
+        std::remove("quicksave_2.json");
+        std::remove("quicksave_meta.json");
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "сейвы работают" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }

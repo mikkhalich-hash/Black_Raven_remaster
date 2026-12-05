@@ -3239,7 +3239,8 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         demo.playerSide = -1;
         demo.units.clear();
 
-        for (int t = 0; t < 30; ++t) stepSim(demo, content);
+        // На 5-м тике должен сработать начальный спавн.
+        for (int t = 0; t < 10; ++t) stepSim(demo, content);
         int defenders = 0;
         int attackers = 0;
         bool allAttackersAdvance = true;
@@ -3257,7 +3258,18 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         check("демо-битва: миссия не завершается поражением при playerSide=-1",
               demo.outcome == MissionOutcome::None);
         check("демо-битва: спавнятся защитники замка и штурмующие кунги",
-              defenders > 0 && attackers > 0 && allAttackersAdvance);
+              defenders == 8 && attackers == 12 && allAttackersAdvance);
+
+        for (int t = 0; t < 300; ++t) stepSim(demo, content);
+        int defendersAfter = 0;
+        int attackersAfter = 0;
+        for (const UnitState& u : demo.units) {
+            if (!u.alive) continue;
+            if (u.owner == 0) ++defendersAfter;
+            if (u.owner == 1) ++attackersAfter;
+        }
+        check("демо-битва: лимит вялотекущей битвы соблюдён (<=8 и <=12)",
+              defendersAfter <= 8 && attackersAfter <= 12);
 
         for (UnitState& u : demo.units)
             if (u.owner != 0) u.alive = false;
@@ -3278,6 +3290,45 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         }
         check("демо-битва: защитники патрулируют вдоль стен замка",
               patrolOrdered);
+
+        // Классы демо-волн: серия прогонов с разными зёрнами.
+        int humBowOrMelee = 0;
+        int humTotal = 0;
+        bool humTypesValid = true;
+        int kungMeleeOrBow = 0;
+        int kungTotal = 0;
+        bool kungTypesValid = true;
+
+        for (std::uint32_t s = 1; s <= 12; ++s) {
+            SimState classSim = initSim(content, simSeed + s);
+            classSim.aiEnabled = 1;
+            classSim.aiAlert = 1;
+            classSim.playerSide = -1;
+            classSim.units.clear();
+            for (int t = 0; t < 6; ++t) stepSim(classSim, content);
+            for (const UnitState& u : classSim.units) {
+                if (!u.alive) continue;
+                if (u.owner == 0) {
+                    ++humTotal;
+                    if (u.type == 3 || u.type == 4) ++humBowOrMelee;
+                    if (u.type != 3 && u.type != 4 && u.type != 5 &&
+                        u.type != 6 && u.type != 8)
+                        humTypesValid = false;
+                } else if (u.owner == 1) {
+                    ++kungTotal;
+                    if (u.type == 12 || u.type == 13) ++kungMeleeOrBow;
+                    if (u.type != 12 && u.type != 13 && u.type != 14 &&
+                        u.type != 15 && u.type != 17)
+                        kungTypesValid = false;
+                }
+            }
+        }
+        check("демо-битва: классы людей из {3,4,5,6,8}, преобладают лучники/пехота",
+              humTotal > 0 && humTypesValid &&
+                  humBowOrMelee * 2 >= humTotal);
+        check("демо-битва: классы кунгов из {12,13,14,15,17}, преобладают воины/стрелки",
+              kungTotal > 0 && kungTypesValid &&
+                  kungMeleeOrBow * 2 >= kungTotal);
     }
 
     // 49. O(1)-индексы каталога юнитов и правил.

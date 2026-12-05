@@ -6,11 +6,15 @@
 #include <string>
 #include <vector>
 
+#include "core/assets.h"
+#include "core/building_frames.h"
 #include "core/file_io.h"
 #include "core/json.h"
 #include "core/map.h"
 #include "core/path.h"
 #include "core/resources.h"
+#include "core/tile_rects.h"
+#include "core/tileset.h"
 
 namespace br {
 namespace data {
@@ -434,6 +438,46 @@ std::string loadGame(SimState& state, Content& content,
             content.levelFile.end =
                 parseEndCondition(content.levelFile.endCondition);
         }
+
+        // Синхронизируем набор тайлов и рамки зданий под биом сохранения.
+        const int biome =
+            (content.levelFile.biome >= 1 && content.levelFile.biome <= 4)
+                ? content.levelFile.biome
+                : 1;
+        const std::string nextTsId =
+            "w" + std::to_string(biome) + "land";
+        if (content.tilesetId != nextTsId) {
+            content.tilesetId = nextTsId;
+            const std::string tsPath = resolveAsset(
+                content.manifest, "tileset_w" + std::to_string(biome));
+            if (!tsPath.empty() && assetExists(tsPath)) {
+                loadTileset(tsPath, content.tiles);
+                content.tilesetPath = tsPath;
+            }
+            const char* colorAsset =
+                (biome == 1) ? "tileset_w1_color"
+                : (biome == 2) ? "tileset_w2_color"
+                : (biome == 3) ? "tileset_w3_color"
+                               : "tileset_w4_color";
+            const std::string colorPath =
+                resolveAsset(content.manifest, colorAsset);
+            content.tilesetColorPath =
+                (!colorPath.empty() && assetExists(colorPath)) ? colorPath
+                                                               : std::string();
+            std::string rectsPath = content.tileRectsPath;
+            if (rectsPath.empty())
+                rectsPath = resolveAsset(content.manifest, "tile_rects");
+            if (!rectsPath.empty() && assetExists(rectsPath)) {
+                content.tileRectsPath = rectsPath;
+                loadTileRects(rectsPath, content.tilesetId,
+                              content.tileRects);
+            }
+            const std::string fp =
+                resolveAsset(content.manifest, "building_frames");
+            if (!fp.empty() && assetExists(fp))
+                loadBuildingFrames(fp, content.tilesetId,
+                                   content.buildingFrames);
+        }
     }
 
     const json::Value* mapJson = field(*payload, "map");
@@ -788,6 +832,139 @@ std::string loadGame(SimState& state, Content& content,
         }
     }
     return {};
+}
+
+namespace {
+
+constexpr const char* kQuickMetaPath = "quicksave_meta.json";
+
+std::string quickSavePath(int slotIdx) {
+    return "quicksave_" + std::to_string((slotIdx & 1) + 1) + ".json";
+}
+
+int readLastQuickSlot() {
+    json::Value root;
+    std::string err;
+    if (json::parseFile(kQuickMetaPath, root, err) && root.isObject()) {
+        const int slot = getInt(root, "last_slot", -1);
+        if (slot == 0 || slot == 1) return slot;
+    }
+    int bestSlot = -1;
+    int bestTick = -1;
+    for (int i = 0; i < kQuickSaveSlots; ++i) {
+        const std::string p = quickSavePath(i);
+        if (!fileExistsUtf8(p)) continue;
+        json::Value r;
+        if (json::parseFile(p, r, err)) {
+            if (const json::Value* pl = field(r, "payload")) {
+                const int t = getInt(*pl, "tick", 0);
+                if (t >= bestTick) {
+                    bestTick = t;
+                    bestSlot = i;
+                }
+            }
+        }
+    }
+    return bestSlot;
+}
+
+void writeLastQuickSlot(int slotIdx) {
+    std::FILE* f = openFileUtf8(kQuickMetaPath, "wb");
+    if (!f) return;
+    const std::string text =
+        "{\n  \"last_slot\": " + std::to_string(slotIdx & 1) + "\n}\n";
+    std::fwrite(text.data(), 1, text.size(), f);
+    std::fclose(f);
+}
+
+void fillSlotSummary(SaveSlotInfo& info, const std::string& prefix) {
+    info.exists = fileExistsUtf8(info.path);
+    if (!info.exists) {
+        info.title = prefix + ": [пусто]";
+        return;
+    }
+    json::Value root;
+    std::string err;
+    if (json::parseFile(info.path, root, err)) {
+        if (const json::Value* pl = field(root, "payload")) {
+            info.tick = getInt(*pl, "tick", 0);
+            std::string lvlName;
+            if (const json::Value* lv = field(*pl, "level")) {
+                if (const json::Value* nm = field(*lv, "name"))
+                    lvlName = nm->asString();
+            }
+            info.title = prefix + ": " +
+                         (lvlName.empty() ? info.path : lvlName) +
+                         " (тик " + std::to_string(info.tick) + ")";
+            return;
+        }
+    }
+    info.title = prefix + ": " + info.path;
+}
+
+}  // namespace
+
+std::string mainSavePath(int index) {
+    const int clamped =
+        (index < 0) ? 0 : (index >= kMainSaveSlots ? kMainSaveSlots - 1 : index);
+    return "save_slot" + std::to_string(clamped + 1) + ".json";
+}
+
+std::string quickSaveRotate(const SimState& state, const Content& content,
+                            const FogState* fog,
+                            const std::vector<int>* groups,
+                            std::string* outUsedPath) {
+    const int last = readLastQuickSlot();
+    const int next = (last < 0) ? 0 : ((last + 1) % kQuickSaveSlots);
+    const std::string target = quickSavePath(next);
+    const std::string err = saveGame(state, content, target, fog, groups);
+    if (err.empty()) {
+        writeLastQuickSlot(next);
+        if (outUsedPath) *outUsedPath = target;
+    }
+    return err;
+}
+
+std::string quickLoadLatest(SimState& state, Content& content, FogState* fog,
+                            std::vector<int>* groups,
+                            std::string* outUsedPath) {
+    const int last = readLastQuickSlot();
+    if (last >= 0 && fileExistsUtf8(quickSavePath(last))) {
+        const std::string target = quickSavePath(last);
+        if (outUsedPath) *outUsedPath = target;
+        return loadGame(state, content, target, fog, groups);
+    }
+    for (int i = 0; i < kQuickSaveSlots; ++i) {
+        const std::string p = quickSavePath(i);
+        if (fileExistsUtf8(p)) {
+            if (outUsedPath) *outUsedPath = p;
+            return loadGame(state, content, p, fog, groups);
+        }
+    }
+    return "нет быстрых сохранений";
+}
+
+std::vector<SaveSlotInfo> listSaveSlots() {
+    std::vector<SaveSlotInfo> out;
+    out.reserve(kQuickSaveSlots + kMainSaveSlots);
+    const int latestQuick = readLastQuickSlot();
+    for (int i = 0; i < kQuickSaveSlots; ++i) {
+        SaveSlotInfo info;
+        info.path = quickSavePath(i);
+        info.isQuick = true;
+        info.isLatestQuick = (i == latestQuick);
+        fillSlotSummary(info, "Быстрый " + std::to_string(i + 1));
+        if (info.exists && info.isLatestQuick) info.title += " [последний]";
+        out.push_back(std::move(info));
+    }
+    for (int i = 0; i < kMainSaveSlots; ++i) {
+        SaveSlotInfo info;
+        info.path = mainSavePath(i);
+        info.isQuick = false;
+        fillSlotSummary(info, "Слот " + std::to_string(i + 1));
+        out.push_back(std::move(info));
+    }
+    return out;
 }
 
 }  // namespace data

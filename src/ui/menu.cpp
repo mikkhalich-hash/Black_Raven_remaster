@@ -11,7 +11,7 @@ namespace br {
 
 namespace {
 
-constexpr float kRowW = 320.0f;
+constexpr float kRowW = 380.0f;
 constexpr float kRowH = 26.0f;
 constexpr float kRowGap = 6.0f;
 
@@ -160,6 +160,8 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
                   SDL_Color{255, 220, 60, 255});
     }
 
+    const int itemScale = 2;
+    const float itemH = float(br::FontAtlas::textHeight(itemScale));
     for (std::size_t i = 0; i < items.size(); ++i) {
         const SDL_FRect& row = rects[i];
         const bool sel = int(i) == selected;
@@ -172,15 +174,15 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
                 ? SDL_Color{90, 90, 90, 255}
                 : (sel ? SDL_Color{0, 0, 0, 255}
                        : SDL_Color{230, 230, 230, 255});
+        const float textY = row.y + (kRowH - itemH) / 2.0f;
         if (retroWindow) {
             const std::string line =
                 std::to_string(i + 1) + " * " + items[i].label;
-            font.draw(ren, row.x + 14.0f, row.y + (kRowH - 8.0f) / 2.0f, 1,
-                      line, color);
+            font.draw(ren, row.x + 14.0f, textY, itemScale, line, color);
         } else {
-            const int lw = font.textWidth(items[i].label, 1);
+            const int lw = font.textWidth(items[i].label, itemScale);
             font.draw(ren, row.x + (kRowW - float(lw)) / 2.0f,
-                      row.y + (kRowH - 8.0f) / 2.0f, 1, items[i].label,
+                      textY, itemScale, items[i].label,
                       color);
         }
     }
