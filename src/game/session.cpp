@@ -489,6 +489,7 @@ void GameSession::render() {
     // Считаем перед отрисовкой: слой render не должен знать про gApp.
     groupBadges_ = unitGroupBadges(sim_);
 
+    const HoverTarget hover = findHoverTarget();
     drawScene(ren_, atlas_, unitAtlas_, catalog_, map_, sim_, gApp.selection, cam_,
               waterPhase, sim_.tick, rules_, corpseOk_ ? &corpses_ : nullptr,
               content_.corpses, &fog_, fogEnabled_,
@@ -498,8 +499,8 @@ void GameSession::render() {
               &content_.effects, &groupBadges_,
               gApp.selectedBuilding,
               settings_.showUnitStanceBadges,
-              settings_.showUnselectedStanceBadges);
-    const HoverTarget hover = findHoverTarget();
+              settings_.showUnselectedStanceBadges,
+              hover.unitId, hover.buildingId);
 
     if (hudFontOk_)
         drawHud(ren_, hudFont_, sim_, gApp.selection, catalog_, rules_,

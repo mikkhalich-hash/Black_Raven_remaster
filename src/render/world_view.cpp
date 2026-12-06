@@ -318,6 +318,40 @@ void drawCornerSelection(SDL_Renderer* ren, float x, float y, float w,
     SDL_RenderFillRect(ren, &brV);
 }
 
+// Пунктирные уголки — «мягкое» наведение, чтобы не путать с выделением.
+void drawDashedCornerSelection(SDL_Renderer* ren, float x, float y, float w,
+                               float h, float len, float thickness,
+                               SDL_Color color) {
+    if (len <= 0.0f || thickness <= 0.0f) return;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, color.a);
+    const float dash = std::max(3.0f, thickness * 2.0f);
+    const float gap = std::max(2.0f, thickness);
+    auto dashesH = [&](float sx, float sy) {
+        for (float t = 0.0f; t < len; t += dash + gap) {
+            const float d = std::min(dash, len - t);
+            const SDL_FRect r{sx + t, sy, d, thickness};
+            SDL_RenderFillRect(ren, &r);
+        }
+    };
+    auto dashesV = [&](float sx, float sy) {
+        for (float t = 0.0f; t < len; t += dash + gap) {
+            const float d = std::min(dash, len - t);
+            const SDL_FRect r{sx, sy + t, thickness, d};
+            SDL_RenderFillRect(ren, &r);
+        }
+    };
+    dashesH(x, y);
+    dashesV(x, y);
+    dashesH(x + w - len, y);
+    dashesV(x + w - thickness, y);
+    dashesH(x, y + h - thickness);
+    dashesV(x, y + h - len);
+    dashesH(x + w - len, y + h - thickness);
+    dashesV(x + w - thickness, y + h - len);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
 SDL_Color healthGradientColor(float ratio) {
     ratio = SDL_clamp(ratio, 0.0f, 1.0f);
     auto mix = [](SDL_Color a, SDL_Color b, float t) {
@@ -451,7 +485,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const std::vector<int>* unitGroups,
                int selectedBuilding,
                bool showUnitStanceBadges,
-               bool showUnselectedStanceBadges) {
+               bool showUnselectedStanceBadges,
+               int hoveredUnitId, int hoveredBuildingId) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
@@ -569,6 +604,24 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                     SDL_RenderFillRect(ren, &fill);
                 }
             }
+            break;
+        }
+    }
+
+    // Наведение на здание: пунктирные уголки, если оно не выделено.
+    if (hoveredBuildingId >= 0 && hoveredBuildingId != selectedBuilding) {
+        for (const br::BuildingState& b : sim.buildings) {
+            if (!b.alive || b.id != hoveredBuildingId) continue;
+            if (fog && fogEnabled && !br::fogSeen(*fog, b.cx, b.cy)) break;
+            const float bx = float(b.cx - 1) * scale - cam.x + offX;
+            const float by = float(b.cy - 1) * scale - cam.y + offY;
+            const float bw = (b.size == 2 ? 2.0f : 3.0f) * scale;
+            const float bh = bw;
+            if (bx + bw >= 0 && by + bh >= 0 && bx <= kWidth && by <= kHeight)
+                drawDashedCornerSelection(
+                    ren, bx - 1.0f, by - 1.0f, bw + 2.0f, bh + 2.0f,
+                    std::max(8.0f, bw * 0.22f), 2.0f,
+                    SDL_Color{235, 235, 235, 210});
             break;
         }
     }
@@ -745,6 +798,11 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             drawCornerSelection(ren, px - 1.0f, py - 1.0f,
                                 scale + 2.0f, scale + 2.0f, markColor);
         }
+        if (u.id == hoveredUnitId && !selected)
+            drawDashedCornerSelection(ren, px - 1.0f, py - 1.0f,
+                                      scale + 2.0f, scale + 2.0f,
+                                      std::max(4.0f, scale * 0.28f), 2.0f,
+                                      SDL_Color{235, 235, 235, 210});
         if (showUnitStanceBadges && u.owner == sim.playerSide &&
             (selected || showUnselectedStanceBadges)) {
             drawUnitStanceBadge(ren, px, py, scale, u.stance);

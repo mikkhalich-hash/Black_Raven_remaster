@@ -121,4 +121,5 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const std::vector<int>* unitGroups = nullptr,
                int selectedBuilding = -1,
                bool showUnitStanceBadges = true,
-               bool showUnselectedStanceBadges = true);
+               bool showUnselectedStanceBadges = true,
+               int hoveredUnitId = -1, int hoveredBuildingId = -1);
