@@ -1423,24 +1423,32 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
 
         const float goldTextW = float(font.textWidth(goldStr, tScale));
         const float woodTextW = float(font.textWidth(woodStr, tScale));
-        const float boxW = padX * 2.0f + iconSz + iconTextGap + goldTextW +
-                           groupGap + iconSz + iconTextGap + woodTextW;
+        const float contentW = padX * 2.0f + iconSz + iconTextGap + goldTextW +
+                               groupGap + iconSz + iconTextGap + woodTextW;
         const float boxH = rowH + padY * 2.0f;
 
         const SDL_FRect mmRect = gUi.minimap.rectFor(kWidth, kHeight);
         const float panelTopY =
             gUi.minimap.enabled ? std::min(py0, mmRect.y - 3.0f) : py0;
 
+        float boxW = contentW;
         float boxX = 0.0f;
         float boxY = 0.0f;
-        if (panelTopY >= boxH + 8.0f && boxW <= pf.w + 24.0f) {
-            // Плашка прижата к верху панели (или радара над ней), а не висит
+        if (gUi.minimap.enabled && mmRect.w > 0.0f &&
+            mmRect.y - boxH >= 4.0f) {
+            // Плашка приклеена к радару: тот же левый край и ширина, низ
+            // вплотную к его рамке.
+            boxW = std::max(contentW, mmRect.w);
+            boxX = mmRect.x;
+            boxY = mmRect.y - boxH;
+        } else if (panelTopY >= boxH + 8.0f && contentW <= pf.w + 24.0f) {
+            // Радара нет — плашка прижата к верху панели, а не висит
             // посреди свободного места между панелью и краем экрана.
-            boxX = std::min(float(kWidth) - boxW - 4.0f,
-                            pf.x + (pf.w - boxW) * 0.5f);
+            boxX = std::min(float(kWidth) - contentW - 4.0f,
+                            pf.x + (pf.w - contentW) * 0.5f);
             boxY = std::max(4.0f, panelTopY - boxH - 6.0f);
         } else {
-            boxX = std::max(4.0f, px0 - boxW - float(rb.offsetFromPanel));
+            boxX = std::max(4.0f, px0 - contentW - float(rb.offsetFromPanel));
             boxY = float(rb.y);
         }
 
@@ -1453,7 +1461,8 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         SDL_SetRenderDrawColor(ren, 225, 185, 60, 255);
         SDL_RenderRect(ren, &box);
 
-        float curX = boxX + padX;
+        // Иконки и цифры — по центру плашки (к радару она шире текста).
+        float curX = boxX + (boxW - contentW) * 0.5f + padX;
         const float iconY = boxY + (boxH - iconSz) * 0.5f;
         const float textY = boxY + (boxH - textH) * 0.5f;
 
