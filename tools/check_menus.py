@@ -10,9 +10,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "assets", "data")
 ICON_MAX = 79
 
-KINDS = {"move", "attack", "stop", "shield", "spell", "harvest",
+KINDS = {"move", "attack", "stop", "shield", "hold", "spell", "harvest",
          "harvest_menu", "repair", "build_menu", "build", "research",
-         "hire", "page", "back", "cancel", "info", "path", "wall"}
+         "hire", "page", "back", "cancel", "info", "path", "wall",
+         "deliver", "drop_cargo"}
 
 
 def load(name):

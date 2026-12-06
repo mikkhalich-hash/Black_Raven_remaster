@@ -79,6 +79,7 @@ enum class CmdKind {
     Wall = 18,
     Deliver = 19,
     DropCargo = 20,
+    Hold = 21,     // «Держать»: удерживать позицию (UnitStance::Hold)
 };
 
 // Кнопка панели команд: что делает, иконка, цена.

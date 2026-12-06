@@ -66,6 +66,7 @@ CmdKind commandKind(const std::string& kind) {
     if (kind == "attack") return CmdKind::Attack;
     if (kind == "stop") return CmdKind::Stop;
     if (kind == "shield") return CmdKind::Shield;
+    if (kind == "hold") return CmdKind::Hold;
     if (kind == "spell") return CmdKind::Spell;
     if (kind == "info") return CmdKind::Info;
     if (kind == "page") return CmdKind::Page;
@@ -93,6 +94,7 @@ std::string defaultCommandLabel(const CmdButton& b) {
         case CmdKind::Path: return "Дорога";
         case CmdKind::Wall: return "Частокол";
         case CmdKind::Shield: return "Защита";
+        case CmdKind::Hold: return "Держать";
         case CmdKind::Deliver: return "Нести на склад";
         case CmdKind::DropCargo: return "Бросить груз";
         case CmdKind::Info:
@@ -814,7 +816,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
     }
     for (CmdButton& cb : out) {
         if (cb.kind == CmdKind::Move && anyMoveOnly) cb.active = true;
-        if (cb.kind == CmdKind::Shield && anyHold) cb.active = true;
+        if (cb.kind == CmdKind::Hold && anyHold) cb.active = true;
     }
     return out;
 }

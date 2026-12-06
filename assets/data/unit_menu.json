@@ -32,13 +32,7 @@
      "requires": "sawmill",
      "arg": 5
     },
-    {
-     "kind": "shield",
-     "name": "Щит",
-     "icon": 4,
-     "icon_base": 4,
-     "branch": "shield"
-    }
+        { "kind": "hold", "name": "Держать", "icon": 23 }
    ],
    "pages": {
     "2": [
@@ -139,7 +133,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill", "arg": 5 },
-    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
+        { "kind": "hold", "name": "Держать", "icon": 23 }
    ],
    "pages": {
     "4": [
@@ -167,7 +161,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill", "arg": 5 },
-    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
+        { "kind": "hold", "name": "Держать", "icon": 23 }
    ],
    "pages": {
     "4": [
@@ -208,13 +202,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "4": [
    {
@@ -236,13 +224,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "5": [
    {
@@ -279,13 +261,7 @@
     "min_level": 3,
     "arg": 18
    },
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "6": [
    {
@@ -346,13 +322,7 @@
     "icon": 71
    },
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "8": [
    {
@@ -374,13 +344,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "9": {
    "main": [
@@ -412,13 +376,7 @@
      "requires": "sawmill_kungi",
      "arg": 5
     },
-    {
-     "kind": "shield",
-     "name": "Щит",
-     "icon": 4,
-     "icon_base": 4,
-     "branch": "shield"
-    }
+        { "kind": "hold", "name": "Держать", "icon": 23 }
    ],
    "pages": {
     "2": [
@@ -519,7 +477,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill_kungi", "arg": 5 },
-    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
+        { "kind": "hold", "name": "Держать", "icon": 23 }
    ],
    "pages": {
     "4": [
@@ -547,7 +505,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill_kungi", "arg": 5 },
-    { "kind": "shield", "name": "Щит", "icon": 4, "icon_base": 4, "branch": "shield" }
+        { "kind": "hold", "name": "Держать", "icon": 23 }
    ],
    "pages": {
     "4": [
@@ -588,13 +546,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "13": [
    {
@@ -616,13 +568,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "14": [
    {
@@ -659,13 +605,7 @@
     "min_level": 3,
     "arg": 21
    },
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "15": [
    {
@@ -726,13 +666,7 @@
     "icon": 71
    },
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "17": [
    {
@@ -754,13 +688,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "18": [
    {
@@ -780,13 +708,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "19": [
    {
@@ -806,13 +728,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "20": [
    {
@@ -832,13 +748,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "21": [
    {
@@ -858,13 +768,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "24": [
    {
@@ -884,13 +788,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "25": [
    {
@@ -910,13 +808,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "26": [
    {
@@ -936,13 +828,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ],
   "27": [
    {
@@ -964,13 +850,7 @@
    },
    null,
    null,
-   {
-    "kind": "shield",
-    "name": "Щит",
-    "icon": 4,
-    "icon_base": 4,
-    "branch": "shield"
-   }
+      { "kind": "hold", "name": "Держать", "icon": 23 }
   ]
  }
 }

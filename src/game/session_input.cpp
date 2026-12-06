@@ -170,6 +170,8 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
         for (int id : gApp.selection) br::orderStop(sim_, id);
         std::printf("стой: приказ отдан\n");
     } else if (cb.kind == CmdKind::Shield) {
+        std::printf("щит: пассивная защита, уровень — в исследованиях\n");
+    } else if (cb.kind == CmdKind::Hold) {
         bool anyHold = false;
         for (int id : gApp.selection) {
             const br::UnitState* u = sim_.findUnit(id);
@@ -195,8 +197,8 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
                 u->action = br::UnitAction::Idle;
             }
         }
-        std::printf(anyHold ? "щит: удержание выключено\n"
-                            : "щит: держать позицию\n");
+        std::printf(anyHold ? "держать: обычный режим\n"
+                            : "держать: держать позицию\n");
     } else if (cb.kind == CmdKind::Spell) {
         gApp.pendingSpell = cb.arg;
         gApp.pendingOrder = 0;
