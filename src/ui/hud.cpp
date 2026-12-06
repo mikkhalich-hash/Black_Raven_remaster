@@ -1426,17 +1426,25 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         const float textH = float(br::FontAtlas::textHeight(tScale));
         const float rowH = std::max(iconSz, textH);
         const float padX = 6.0f;
-        const float padY = 4.0f;
+        float padY = 4.0f;
+        float rowGap = 3.0f;
         const float iconTextGap = 4.0f;
-        const float groupGap = 10.0f;
 
         const float goldTextW = float(font.textWidth(goldStr, tScale));
         const float woodTextW = float(font.textWidth(woodStr, tScale));
-        const float contentW = padX * 2.0f + iconSz + iconTextGap + goldTextW +
-                               groupGap + iconSz + iconTextGap + woodTextW;
-        const float boxH = rowH + padY * 2.0f;
+        const float maxTextW = std::max(goldTextW, woodTextW);
+        const float contentW = padX * 2.0f + iconSz + iconTextGap + maxTextW;
+        float boxH = rowH * 2.0f + rowGap + padY * 2.0f;
 
         const SDL_FRect mmRect = gUi.minimap.rectFor(kWidth, kHeight);
+        // Двухстрочная плашка выше: над радаром на 720p остаётся 50 px,
+        // поэтому при нехватке места поля чуть сжимаются.
+        if (gUi.minimap.enabled && mmRect.w > 0.0f &&
+            mmRect.y - boxH < 4.0f) {
+            padY = 2.0f;
+            rowGap = 2.0f;
+            boxH = rowH * 2.0f + rowGap + padY * 2.0f;
+        }
         const float panelTopY =
             gUi.minimap.enabled ? std::min(py0, mmRect.y - 3.0f) : py0;
 
@@ -1460,6 +1468,8 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             boxX = std::max(4.0f, px0 - contentW - float(rb.offsetFromPanel));
             boxY = float(rb.y);
         }
+        boxX = SDL_clamp(boxX, 4.0f,
+                         std::max(4.0f, float(kWidth) - boxW - 2.0f));
 
         const SDL_FRect box{boxX, boxY, boxW, boxH};
         gResourcesBarRect = box;
@@ -1470,29 +1480,35 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         SDL_SetRenderDrawColor(ren, 225, 185, 60, 255);
         SDL_RenderRect(ren, &box);
 
-        // Иконки и цифры — по центру плашки (к радару она шире текста).
-        float curX = boxX + (boxW - contentW) * 0.5f + padX;
-        const float iconY = boxY + (boxH - iconSz) * 0.5f;
-        const float textY = boxY + (boxH - textH) * 0.5f;
+        // Две строки: сверху золото, снизу дерево.
+        const float startX =
+            boxX + std::max(padX, (boxW - contentW) * 0.5f + padX);
+        const float row1Y = boxY + padY;
+        const float row2Y = row1Y + rowH + rowGap;
 
+        // Строка 1: золото.
         if (gResTilesTex) {
             const SDL_FRect srcGold{float(rb.goldSrcX), 0.0f,
                                     float(rb.srcSize), float(rb.srcSize)};
-            const SDL_FRect dstGold{curX, iconY, iconSz, iconSz};
+            const SDL_FRect dstGold{startX, row1Y + (rowH - iconSz) * 0.5f,
+                                    iconSz, iconSz};
             SDL_RenderTexture(ren, gResTilesTex, &srcGold, &dstGold);
         }
-        curX += iconSz + iconTextGap;
-        font.draw(ren, curX, textY, tScale, goldStr, gUi.colors.gold);
-        curX += goldTextW + groupGap;
+        font.draw(ren, startX + iconSz + iconTextGap,
+                  row1Y + (rowH - textH) * 0.5f, tScale, goldStr,
+                  gUi.colors.gold);
 
+        // Строка 2: дерево.
         if (gResTilesTex) {
             const SDL_FRect srcWood{float(rb.woodSrcX), 0.0f,
                                     float(rb.srcSize), float(rb.srcSize)};
-            const SDL_FRect dstWood{curX, iconY, iconSz, iconSz};
+            const SDL_FRect dstWood{startX, row2Y + (rowH - iconSz) * 0.5f,
+                                    iconSz, iconSz};
             SDL_RenderTexture(ren, gResTilesTex, &srcWood, &dstWood);
         }
-        curX += iconSz + iconTextGap;
-        font.draw(ren, curX, textY, tScale, woodStr, gUi.colors.wood);
+        font.draw(ren, startX + iconSz + iconTextGap,
+                  row2Y + (rowH - textH) * 0.5f, tScale, woodStr,
+                  gUi.colors.wood);
 
         // Всплывающая подсказка при наведении на плашку ресурсов.
         float rawMx = 0.0f;

@@ -158,8 +158,10 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
     } else if (cb.kind == CmdKind::Attack) {
         for (int id : gApp.selection) {
             br::UnitState* u = sim_.findUnit(id);
-            if (u && u->alive && u->owner == playerSide_)
+            if (u && u->alive && u->owner == playerSide_) {
                 u->stance = br::UnitStance::Normal;
+                u->revertMoveOnlyOnArrive = false;
+            }
         }
         gApp.pendingOrder = 2;
         gApp.pendingRepair = false;
