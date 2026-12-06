@@ -200,7 +200,7 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null,
    null
   ],
@@ -222,7 +222,7 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null,
    null
   ],
@@ -321,7 +321,7 @@
     "name": "Кулак",
     "icon": 71
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null
   ],
   "8": [
@@ -342,7 +342,7 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null,
    null
   ],
@@ -544,7 +544,7 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null,
    null
   ],
@@ -566,7 +566,7 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null,
    null
   ],
@@ -665,7 +665,7 @@
     "name": "Кулак",
     "icon": 71
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null
   ],
   "17": [
@@ -686,7 +686,7 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null,
    null
   ],
@@ -848,7 +848,7 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   { "kind": "shield", "branch": "shield" },
    null,
    null
   ]

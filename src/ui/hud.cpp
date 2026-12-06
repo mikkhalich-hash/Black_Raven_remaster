@@ -348,8 +348,11 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             branch = br::researchIndex(content.tech, a.branch);
             if (branch >= 0) branchLevel = br::researchLevel(sim, side, branch);
         }
-        if (a.iconBase >= 0 && branch >= 0)
-            b.icon = a.iconBase + branchLevel;
+        if (branch >= 0) {
+            const int baseIcon =
+                (a.iconBase >= 0) ? a.iconBase : branchIcon(a.branch);
+            if (baseIcon >= 0) b.icon = baseIcon + branchLevel;
+        }
 
         // hTOWER/kTOWER: в крепости доступны только первые N слотов найма.
         if (b.kind == CmdKind::Hire && content.limits.valid &&
@@ -588,6 +591,14 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 b.enabled = false;
                 b.disabledReason = "не разведано";
             }
+            out.push_back(b);
+            return;
+        }
+        if (b.kind == CmdKind::Shield) {
+            const int lvl =
+                (branch >= 0) ? branchLevel : br::researchLevel(sim, side, 2);
+            if (b.name.empty())
+                b.name = "Защита (ур. " + std::to_string(lvl) + ")";
             out.push_back(b);
             return;
         }
@@ -987,8 +998,10 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
             mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
         if (overButton) hoveredIndex = int(i);
 
-        const bool hovered = overButton && buttons[i].enabled;
+        const bool isPassive = (buttons[i].kind == CmdKind::Shield);
+        const bool hovered = !isPassive && overButton && buttons[i].enabled;
         const bool active =
+            !isPassive &&
             buttons[i].enabled &&
             (buttons[i].active || commandAwaitsTarget(buttons[i]));
         const bool pressed = (hovered && lmbDown && !gApp.boxActive) || active;
@@ -1631,6 +1644,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         for (std::size_t i = 0; i < 6 && i < gCommands.size(); ++i) {
             if (gCommands[i].kind == CmdKind::None) continue;
             if (gCommands[i].kind == CmdKind::Info) continue;
+            if (gCommands[i].kind == CmdKind::Shield) continue;
             const char* name = kDefaultSlots[i];
             if (keys && !keys->commandSlots[i].empty()) {
                 const char* n =
