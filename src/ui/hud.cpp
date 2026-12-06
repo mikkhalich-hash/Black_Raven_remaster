@@ -1315,16 +1315,23 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         SDL_RenderFillRect(ren, &hp);
 
         const int g = groupOfUnit(u->id);
-        if (g >= 0)
-            font.draw(ren, x0 + 19.0f, panelY + 18.0f, 1, std::to_string((g + 1) % 10),
+        if (g >= 0) {
+            const std::string gStr = std::to_string((g + 1) % 10);
+            const float gx = x0 + float(bottom.squadSize) -
+                             float(font.textWidth(gStr, 1)) - 1.0f;
+            const float gy = panelY + float(bottom.squadY + bottom.squadSize) -
+                             float(br::FontAtlas::textHeight(1)) - 1.0f;
+            font.draw(ren, gx, gy, 1, gStr,
                       SDL_Color{255, 230, 60, 255});
+        }
         ++shown;
     }
     if (shown == 0)
         font.draw(ren, float(bottom.textX), panelY + 24.0f, 1, "отряд не выбран",
                   SDL_Color{150, 150, 150, 255});
     else
-        font.draw(ren, float(bottom.textX), panelY + 44.0f, 1,
+        font.draw(ren, float(bottom.textX),
+                  panelY + float(bottom.hpY + bottom.hpH) + 3.0f, 1,
                   "выбрано " + std::to_string(selection.size()),
                   SDL_Color{150, 150, 150, 255});
 

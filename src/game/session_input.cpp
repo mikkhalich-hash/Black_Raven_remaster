@@ -543,6 +543,38 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             }
             return;
         }
+
+        // Клик по иконкам выделенного отряда в нижней панели.
+        const UiBottom& bottom = gUi.bottom;
+        const float bottomY = float(kHeight - bottom.height);
+        if (ev.button.y >= bottomY && !gApp.selection.empty()) {
+            const float step = float(bottom.squadSize + bottom.squadGap);
+            const float sz = float(bottom.squadSize);
+            const float y0 = bottomY + float(bottom.squadY);
+            int shown = 0;
+            for (int id : gApp.selection) {
+                if (shown >= 8) break;
+                const br::UnitState* u = sim_.findUnit(id);
+                if (!u) continue;
+                const float x0 = float(bottom.squadX) + float(shown) * step;
+                if (ev.button.x >= x0 && ev.button.x <= x0 + sz &&
+                    ev.button.y >= y0 && ev.button.y <= y0 + sz) {
+                    const bool shift =
+                        (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+                    if (shift) {
+                        gApp.selection.erase(
+                            std::remove(gApp.selection.begin(),
+                                        gApp.selection.end(), id),
+                            gApp.selection.end());
+                    } else {
+                        gApp.selection = {id};
+                    }
+                    releaseUnselectedMoveOnly();
+                    return;
+                }
+                ++shown;
+            }
+        }
     }
 
     // Средняя кнопка мыши — панорамирование камеры (PC-управление).
