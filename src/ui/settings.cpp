@@ -18,7 +18,8 @@ namespace {
 constexpr const char* kRows[13] = {
     "Громкость музыки", "Громкость эффектов", "Скорость игры",
     "Сложность", "Режим музыки", "Трек плеера", "Клавиши команд",
-    "Камера и мышь", "Значки режимов", "Значки невыделенных",
+    "Камера и мышь", "Показывать значки режимов",
+    "Показывать значки режимов у невыделенных юнитов",
     "Экран", "Разрешение окна", "Масштаб интерфейса"};
 constexpr int kRowCount = 13;
 constexpr float kRowW = 500.0f;
@@ -146,7 +147,7 @@ int sliderPercentAt(const SDL_FRect& slider, float mouseX, bool fine) {
 const char* sectionTitleBefore(int row) {
     if (row == 0) return "ЗВУК И ИГРА";
     if (row == 6) return "УПРАВЛЕНИЕ";
-    if (row == 8) return "ИНТЕРФЕЙС";
+    if (row == 8) return "ВИД ЮНИТОВ";
     if (row == 10) return "ЭКРАН";
     return nullptr;
 }
