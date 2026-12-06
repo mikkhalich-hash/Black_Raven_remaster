@@ -32,7 +32,7 @@
      "requires": "sawmill",
      "arg": 5
     },
-        { "kind": "hold", "name": "Держать", "icon": 23 }
+    { "kind": "hold", "name": "Держать", "icon": 3 }
    ],
    "pages": {
     "2": [
@@ -133,7 +133,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill", "arg": 5 },
-        { "kind": "hold", "name": "Держать", "icon": 23 }
+    { "kind": "hold", "name": "Держать", "icon": 3 }
    ],
    "pages": {
     "4": [
@@ -161,7 +161,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill", "arg": 5 },
-        { "kind": "hold", "name": "Держать", "icon": 23 }
+    { "kind": "hold", "name": "Держать", "icon": 3 }
    ],
    "pages": {
     "4": [
@@ -196,13 +196,13 @@
     "branch": "archer"
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "4": [
    {
@@ -218,13 +218,13 @@
     "branch": "blade"
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "5": [
    {
@@ -261,7 +261,7 @@
     "min_level": 3,
     "arg": 18
    },
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   { "kind": "hold", "name": "Держать", "icon": 3 }
   ],
   "6": [
    {
@@ -298,7 +298,7 @@
     "min_level": 3,
     "arg": 12
    },
-   null
+   { "kind": "hold", "name": "Держать", "icon": 3 }
   ],
   "7": [
    {
@@ -312,7 +312,7 @@
     "icon": 44
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
@@ -322,7 +322,7 @@
     "icon": 71
    },
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "8": [
    {
@@ -338,13 +338,13 @@
     "branch": "blade"
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "9": {
    "main": [
@@ -376,7 +376,7 @@
      "requires": "sawmill_kungi",
      "arg": 5
     },
-        { "kind": "hold", "name": "Держать", "icon": 23 }
+    { "kind": "hold", "name": "Держать", "icon": 3 }
    ],
    "pages": {
     "2": [
@@ -477,7 +477,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill_kungi", "arg": 5 },
-        { "kind": "hold", "name": "Держать", "icon": 23 }
+    { "kind": "hold", "name": "Держать", "icon": 3 }
    ],
    "pages": {
     "4": [
@@ -505,7 +505,7 @@
     { "kind": "drop_cargo", "name": "Бросить груз", "icon": 23 },
     { "kind": "page", "name": "Постройки", "icon": 20, "arg": 4 },
     { "kind": "page", "name": "Постройки+", "icon": 21, "requires": "sawmill_kungi", "arg": 5 },
-        { "kind": "hold", "name": "Держать", "icon": 23 }
+    { "kind": "hold", "name": "Держать", "icon": 3 }
    ],
    "pages": {
     "4": [
@@ -540,13 +540,13 @@
     "branch": "archer"
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "13": [
    {
@@ -562,13 +562,13 @@
     "branch": "blade"
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "14": [
    {
@@ -605,7 +605,7 @@
     "min_level": 3,
     "arg": 21
    },
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   { "kind": "hold", "name": "Держать", "icon": 3 }
   ],
   "15": [
    {
@@ -642,7 +642,7 @@
     "min_level": 3,
     "arg": 15
    },
-   null
+   { "kind": "hold", "name": "Держать", "icon": 3 }
   ],
   "16": [
    {
@@ -656,7 +656,7 @@
     "icon": 44
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
@@ -666,7 +666,7 @@
     "icon": 71
    },
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "17": [
    {
@@ -682,13 +682,13 @@
     "branch": "blade"
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "18": [
    {
@@ -702,13 +702,13 @@
     "icon": 25
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "19": [
    {
@@ -722,13 +722,13 @@
     "icon": 25
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "20": [
    {
@@ -742,13 +742,13 @@
     "icon": 25
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "21": [
    {
@@ -762,13 +762,13 @@
     "icon": 25
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "24": [
    {
@@ -782,13 +782,13 @@
     "icon": 25
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "25": [
    {
@@ -802,13 +802,13 @@
     "icon": 25
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "26": [
    {
@@ -822,13 +822,13 @@
     "icon": 44
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ],
   "27": [
    {
@@ -844,13 +844,13 @@
     "branch": "blade"
    },
    {
-    "kind": "stop",
+    "kind": "hold",
     "name": "Держать",
     "icon": 3
    },
    null,
    null,
-      { "kind": "hold", "name": "Держать", "icon": 23 }
+   null
   ]
  }
 }
