@@ -2239,6 +2239,38 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                 kWidth = savedW;
                 kHeight = savedH;
             }
+
+            // 6. Строки 8/9: переключатели значков получили кнопки «<»/«>».
+            {
+                br::GameSettings t;
+                t.showUnitStanceBadges = true;
+                t.showUnselectedStanceBadges = true;
+                const std::vector<br::SettingsRowRect> rws =
+                    br::settingsLayout();
+                auto clickPlus = [&](int row) {
+                    SDL_Event e{};
+                    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    e.button.button = SDL_BUTTON_LEFT;
+                    e.button.x = rws[std::size_t(row)].plus.x + 2.0f;
+                    e.button.y = rws[std::size_t(row)].plus.y + 2.0f;
+                    SDL_PushEvent(&e);
+                };
+                clickPlus(8);  // значки режимов -> выкл
+                clickPlus(8);  // значки режимов -> вкл
+                clickPlus(9);  // значки невыделенных -> выкл
+                const SDL_FRect doneR = br::settingsDoneRect();
+                SDL_Event doneEv{};
+                doneEv.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                doneEv.button.button = SDL_BUTTON_LEFT;
+                doneEv.button.x = doneR.x + 2.0f;
+                doneEv.button.y = doneR.y + 2.0f;
+                SDL_PushEvent(&doneEv);
+                br::runSettings(ren, font, t, nullptr, nullptr);
+                if (!t.showUnitStanceBadges || t.showUnselectedStanceBadges) {
+                    std::printf("настройки: кнопки значков 8/9 не сработали\n");
+                    ok = false;
+                }
+            }
         }
     }
     SDL_DestroyRenderer(ren);

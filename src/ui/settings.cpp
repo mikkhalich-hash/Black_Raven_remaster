@@ -22,9 +22,10 @@ constexpr const char* kRows[13] = {
     "Экран", "Разрешение окна", "Масштаб интерфейса"};
 constexpr int kRowCount = 13;
 constexpr float kRowW = 500.0f;
-constexpr float kRowH = 22.0f;
-constexpr float kRowGap = 3.0f;
-constexpr float kBtn = 20.0f;
+constexpr float kRowH = 20.0f;
+constexpr float kRowGap = 2.0f;
+constexpr float kBtn = 18.0f;
+constexpr float kHeaderH = 15.0f;
 
 constexpr int kResCount = 6;
 constexpr int kResW[kResCount] = {800, 1024, 1280, 1366, 1600, 1920};
@@ -71,9 +72,9 @@ std::string rowValue(const GameSettings& s, int row,
         return list;
     }
     if (row == 8)
-        return s.showUnitStanceBadges ? "[x] Вкл" : "[ ] Выкл";
+        return s.showUnitStanceBadges ? "Вкл" : "Выкл";
     if (row == 9)
-        return s.showUnselectedStanceBadges ? "[x] Вкл" : "[ ] Выкл";
+        return s.showUnselectedStanceBadges ? "Вкл" : "Выкл";
     if (row == 10) return s.fullscreen ? "На весь экран" : "Оконный";
     if (row == 11) {
         if (s.fullscreen) return "Рабочий стол";
@@ -142,17 +143,27 @@ int sliderPercentAt(const SDL_FRect& slider, float mouseX, bool fine) {
     return SDL_clamp(snapped, 0, 100);
 }
 
+const char* sectionTitleBefore(int row) {
+    if (row == 0) return "ЗВУК И ИГРА";
+    if (row == 6) return "УПРАВЛЕНИЕ";
+    if (row == 8) return "ИНТЕРФЕЙС";
+    if (row == 10) return "ЭКРАН";
+    return nullptr;
+}
+
 }  // namespace
 
 std::vector<SettingsRowRect> settingsLayout() {
     std::vector<SettingsRowRect> rows;
-    float y = float(kHeight) * 0.14f;
+    float y = float(kHeight) * 0.10f;
     const float x0 = (float(kWidth) - kRowW) / 2.0f;
     for (int i = 0; i < kRowCount; ++i) {
+        if (sectionTitleBefore(i)) y += kHeaderH;
         SettingsRowRect r;
         r.row = SDL_FRect{x0, y, kRowW, kRowH};
-        r.minus = SDL_FRect{x0 + kRowW - 2.0f * kBtn - 8.0f, y + 3.0f, kBtn, kBtn};
-        r.plus = SDL_FRect{x0 + kRowW - kBtn - 4.0f, y + 3.0f, kBtn, kBtn};
+        const float btnY = y + (kRowH - kBtn) / 2.0f;
+        r.minus = SDL_FRect{x0 + kRowW - 2.0f * kBtn - 8.0f, btnY, kBtn, kBtn};
+        r.plus = SDL_FRect{x0 + kRowW - kBtn - 4.0f, btnY, kBtn, kBtn};
         const float sliderW = 140.0f;
         const float sliderH = 12.0f;
         r.slider = SDL_FRect{r.minus.x - sliderW - 56.0f,
@@ -166,7 +177,7 @@ std::vector<SettingsRowRect> settingsLayout() {
 SDL_FRect settingsDoneRect() {
     const float w = 160.0f;
     const float h = 30.0f;
-    return SDL_FRect{(float(kWidth) - w) / 2.0f, float(kHeight) * 0.84f, w, h};
+    return SDL_FRect{(float(kWidth) - w) / 2.0f, float(kHeight) * 0.85f, w, h};
 }
 
 std::string loadSettings(const std::string& path, GameSettings& out) {
@@ -373,12 +384,19 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
     const int titleScale = 2;
     const std::string title = "НАСТРОЙКИ";
     const int tw = font.textWidth(title, titleScale);
-    font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, kHeight * 0.06f,
+    font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, kHeight * 0.04f,
               titleScale, title, SDL_Color{255, 220, 60, 255});
 
     const std::vector<SettingsRowRect> rows = settingsLayout();
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const SettingsRowRect& r = rows[i];
+        if (const char* sec = sectionTitleBefore(int(i))) {
+            font.draw(ren, r.row.x + 4.0f, r.row.y - kHeaderH + 4.0f, 1, sec,
+                      SDL_Color{200, 170, 70, 255});
+            SDL_SetRenderDrawColor(ren, 90, 80, 45, 200);
+            SDL_RenderLine(ren, r.row.x, r.row.y - 2.0f,
+                           r.row.x + r.row.w, r.row.y - 2.0f);
+        }
         const bool cur = int(i) == sel;
         const bool rowDisabled =
             (i == 9 && !settings.showUnitStanceBadges) ||
@@ -391,7 +409,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
             cur ? SDL_Color{0, 0, 0, 255}
                 : (rowDisabled ? SDL_Color{110, 110, 110, 255}
                                : SDL_Color{230, 230, 230, 255});
-        font.draw(ren, r.row.x + 10.0f, r.row.y + 7.0f, 1, kRows[i], c);
+        font.draw(ren, r.row.x + 10.0f, r.row.y + 6.0f, 1, kRows[i], c);
 
         if (i == 0 || i == 1) {
             const int vol = (i == 0) ? settings.musicVolume
@@ -424,7 +442,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         }
 
         // Значение перед кнопками, по правому краю.
-        const bool hasStepBtns = (i <= 5 || i >= 10);
+        const bool hasStepBtns = (i <= 5 || i >= 8);
         const float rightEdge = hasStepBtns ? (r.minus.x - 12.0f)
                                             : (r.row.x + r.row.w - 12.0f);
         const float maxValW =
@@ -435,7 +453,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         const std::string val =
             font.fitText(rowValue(settings, int(i), tracks), maxValW, 1, 4);
         const int vw = font.textWidth(val, 1);
-        font.draw(ren, rightEdge - float(vw), r.row.y + 7.0f, 1, val, c);
+        font.draw(ren, rightEdge - float(vw), r.row.y + 6.0f, 1, val, c);
 
         if (!hasStepBtns) continue;
 
@@ -568,14 +586,14 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                         target = nextVal;
                         syncPlayback(int(i), false);
                         changed = true;
-                    } else if ((i <= 5 || i >= 10) &&
+                    } else if ((i <= 5 || i >= 8) &&
                                inside(rows[i].minus, ev.button.x,
                                       ev.button.y)) {
                         sel = int(i);
                         changeValue(settings, int(i), -1, volStep, tracks);
                         syncPlayback(int(i));
                         changed = true;
-                    } else if ((i <= 5 || i >= 10) &&
+                    } else if ((i <= 5 || i >= 8) &&
                                inside(rows[i].plus, ev.button.x,
                                       ev.button.y)) {
                         sel = int(i);
