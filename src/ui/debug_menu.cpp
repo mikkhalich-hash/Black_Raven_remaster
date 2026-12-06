@@ -29,10 +29,11 @@ constexpr int kRowKill = 11;
 constexpr int kRowBuildType = 12;
 constexpr int kRowBuild = 13;
 constexpr int kRowFog = 14;
-constexpr int kRowFinaleHuman = 15;
-constexpr int kRowFinaleKung = 16;
-constexpr int kRowClose = 17;
-constexpr int kRows = 18;
+constexpr int kRowGodMode = 15;
+constexpr int kRowFinaleHuman = 16;
+constexpr int kRowFinaleKung = 17;
+constexpr int kRowClose = 18;
+constexpr int kRows = 19;
 
 // Порядок и id веток должны совпадать с assets/data/tech.json (core/tech.cpp).
 constexpr const char* kTechIds[7] = {"archer", "blade",         "shield",
@@ -240,6 +241,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
         } else if (row == kRowFog) {
             fogEnabled = !fogEnabled;
             changed = true;
+        } else if (row == kRowGodMode) {
+            sim.godMode = !sim.godMode;
+            changed = true;
         } else if (row == kRowFinaleHuman) {
             req.finaleCamp = 1;
             running = false;
@@ -284,6 +288,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
             buildType = buildables[std::size_t(idx)];
         } else if (row == kRowFog) {
             fogEnabled = !fogEnabled;
+            changed = true;
+        } else if (row == kRowGodMode) {
+            sim.godMode = !sim.godMode;
             changed = true;
         }
     };
@@ -396,6 +403,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
             } else if (i == kRowFog) {
                 label = std::string("Туман войны: ") +
                         (fogEnabled ? "ВКЛ" : "ВЫКЛ");
+            } else if (i == kRowGodMode) {
+                label = std::string("Бессмертие: ") +
+                        (sim.godMode ? "ВКЛ" : "ВЫКЛ");
             } else if (i == kRowFinaleHuman) {
                 label = "Финал: Люди";
             } else if (i == kRowFinaleKung) {

@@ -296,8 +296,74 @@ void drawTargetOutline(SDL_Renderer* ren, const Camera& cam,
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
-void drawHoverOutline(SDL_Renderer* ren, const Camera& cam,
-                      const br::MapData& map, int cx, int cy, int size,
+void drawCornerSelection(SDL_Renderer* ren, float x, float y, float w,
+                         float h, SDL_Color color) {
+    const float len = std::max(4.0f, std::min(w, h) * 0.28f);
+    SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, color.a);
+    const SDL_FRect tlH{x, y, len, 2.0f};
+    const SDL_FRect tlV{x, y, 2.0f, len};
+    const SDL_FRect trH{x + w - len, y, len, 2.0f};
+    const SDL_FRect trV{x + w - 2.0f, y, 2.0f, len};
+    const SDL_FRect blH{x, y + h - 2.0f, len, 2.0f};
+    const SDL_FRect blV{x, y + h - len, 2.0f, len};
+    const SDL_FRect brH{x + w - len, y + h - 2.0f, len, 2.0f};
+    const SDL_FRect brV{x + w - 2.0f, y + h - len, 2.0f, len};
+    SDL_RenderFillRect(ren, &tlH);
+    SDL_RenderFillRect(ren, &tlV);
+    SDL_RenderFillRect(ren, &trH);
+    SDL_RenderFillRect(ren, &trV);
+    SDL_RenderFillRect(ren, &blH);
+    SDL_RenderFillRect(ren, &blV);
+    SDL_RenderFillRect(ren, &brH);
+    SDL_RenderFillRect(ren, &brV);
+}
+
+SDL_Color healthGradientColor(float ratio) {
+    ratio = SDL_clamp(ratio, 0.0f, 1.0f);
+    auto mix = [](SDL_Color a, SDL_Color b, float t) {
+        return SDL_Color{
+            Uint8(float(a.r) + (float(b.r) - float(a.r)) * t),
+            Uint8(float(a.g) + (float(b.g) - float(a.g)) * t),
+            Uint8(float(a.b) + (float(b.b) - float(a.b)) * t), 255};
+    };
+    const SDL_Color red{220, 55, 55, 255};
+    const SDL_Color yellow{230, 200, 40, 255};
+    const SDL_Color green{60, 200, 60, 255};
+    if (ratio < 0.4f) return mix(red, yellow, ratio / 0.4f);
+    if (ratio < 0.9f) return mix(yellow, green, (ratio - 0.4f) / 0.5f);
+    return green;
+}
+
+void drawUnitStanceBadge(SDL_Renderer* ren, float px, float py, float scale,
+                         br::UnitStance stance) {
+    if (stance == br::UnitStance::Normal) return;
+    const float sz = std::clamp(scale * 0.24f, 7.0f, 12.0f);
+    const float bx = px + 1.0f;
+    const float by = py + scale - sz - 1.0f;
+    const SDL_FRect bg{bx, by, sz, sz};
+
+    SDL_SetRenderDrawColor(ren, 16, 20, 28, 235);
+    SDL_RenderFillRect(ren, &bg);
+
+    if (stance == br::UnitStance::MoveOnly) {
+        SDL_SetRenderDrawColor(ren, 70, 210, 255, 255);
+        SDL_RenderRect(ren, &bg);
+        const float midY = by + sz * 0.5f;
+        SDL_RenderLine(ren, bx + 2.0f, midY, bx + sz - 3.0f, midY);
+        SDL_RenderLine(ren, bx + sz - 4.0f, midY - 2.0f, bx + sz - 2.0f,
+                       midY);
+        SDL_RenderLine(ren, bx + sz - 4.0f, midY + 2.0f, bx + sz - 2.0f,
+                       midY);
+    } else if (stance == br::UnitStance::Hold) {
+        SDL_SetRenderDrawColor(ren, 255, 200, 65, 255);
+        SDL_RenderRect(ren, &bg);
+        const SDL_FRect shield{bx + 2.0f, by + 2.0f, sz - 4.0f,
+                               sz - 4.0f};
+        SDL_RenderFillRect(ren, &shield);
+    }
+}
+
+void drawHoverOutline(SDL_Renderer* ren, const Camera& cam,                      const br::MapData& map, int cx, int cy, int size,
                       SDL_Color color) {
     const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
 
@@ -383,7 +449,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                br::FontAtlas* hudFont, br::EffectAtlas* effectAtlas,
                const br::EffectsData* effects,
                const std::vector<int>* unitGroups,
-               int selectedBuilding) {
+               int selectedBuilding,
+               bool showUnitStanceBadges,
+               bool showUnselectedStanceBadges) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
@@ -441,10 +509,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
 
             if (bx + bw >= 0 && by + bh >= 0 && bx <= kWidth && by <= kHeight) {
                 const SDL_FRect mark{bx - 1.0f, by - 1.0f, bw + 2.0f, bh + 2.0f};
-                SDL_SetRenderDrawColor(ren, 255, 230, 60, 255);
-                SDL_RenderRect(ren, &mark);
-                const SDL_FRect inner{bx, by, bw, bh};
-                SDL_RenderRect(ren, &inner);
+                drawCornerSelection(ren, mark.x, mark.y, mark.w, mark.h,
+                                    SDL_Color{255, 230, 60, 255});
 
                 const br::BuildingInfo* bi = rules.building(b.type);
                 const int maxHp = (bi && bi->health > 0) ? bi->health : 0;
@@ -497,17 +563,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                     float fillW = barW * ratio;
                     if (fillW < 1.0f && b.hp > 0) fillW = 1.0f;
                     const SDL_FRect fill{barX, curBarY, fillW, 5.0f};
-                    Uint8 r = 60, g = 200, bl = 60;
-                    if (ratio < 0.35f) {
-                        r = 220;
-                        g = 60;
-                        bl = 60;
-                    } else if (ratio < 0.7f) {
-                        r = 230;
-                        g = 200;
-                        bl = 40;
-                    }
-                    SDL_SetRenderDrawColor(ren, r, g, bl, 255);
+                    const SDL_Color hpCol = healthGradientColor(ratio);
+                    SDL_SetRenderDrawColor(ren, hpCol.r, hpCol.g, hpCol.b,
+                                           255);
                     SDL_RenderFillRect(ren, &fill);
                 }
             }
@@ -656,11 +714,21 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                 float fillW = barW * ratio;
                 if (fillW < 1.0f && u.hp > 0) fillW = 1.0f;
                 const SDL_FRect fill{barX, barY, fillW, 4.0f};
-                Uint8 r = 60, g = 200, b = 60;
-                if (ratio < 0.35f) { r = 220; g = 60; b = 60; }
-                else if (ratio < 0.7f) { r = 230; g = 200; b = 40; }
-                SDL_SetRenderDrawColor(ren, r, g, b, 255);
+                const SDL_Color hc = healthGradientColor(ratio);
+                SDL_SetRenderDrawColor(ren, hc.r, hc.g, hc.b, 255);
                 SDL_RenderFillRect(ren, &fill);
+
+                if (st->mana > 0) {
+                    const float mR = SDL_clamp(
+                        float(u.mana) / float(st->mana), 0.0f, 1.0f);
+                    const SDL_FRect mBack{barX, barY - 4.0f, barW, 3.0f};
+                    SDL_SetRenderDrawColor(ren, 10, 16, 32, 230);
+                    SDL_RenderFillRect(ren, &mBack);
+                    const SDL_FRect mFill{barX, barY - 4.0f,
+                                          barW * mR, 3.0f};
+                    SDL_SetRenderDrawColor(ren, 80, 200, 255, 255);
+                    SDL_RenderFillRect(ren, &mFill);
+                }
             }
         }
 
@@ -668,9 +736,18 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         const bool selected =
             std::find(selection.begin(), selection.end(), u.id) != selection.end();
         if (selected) {
-            const SDL_FRect mark{px - 1.0f, py - 1.0f, scale + 2.0f, scale + 2.0f};
-            SDL_SetRenderDrawColor(ren, 255, 230, 60, 255);
-            SDL_RenderRect(ren, &mark);
+            SDL_Color markColor{255, 230, 60, 255};
+            if (u.stance == br::UnitStance::MoveOnly)
+                markColor = SDL_Color{70, 210, 255, 255};
+            else if (u.action == br::UnitAction::Attack ||
+                     u.targetId >= 0 || u.targetBuildingId >= 0)
+                markColor = SDL_Color{255, 130, 20, 255};
+            drawCornerSelection(ren, px - 1.0f, py - 1.0f,
+                                scale + 2.0f, scale + 2.0f, markColor);
+        }
+        if (showUnitStanceBadges && u.owner == sim.playerSide &&
+            (selected || showUnselectedStanceBadges)) {
+            drawUnitStanceBadge(ren, px, py, scale, u.stance);
         }
 
         // Номер контрольной группы — в левом нижнем углу спрайта, поверх
@@ -701,6 +778,67 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         }
     }
     SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
+
+    // Путевые точки первого выделенного юнита: линии и маркеры 1, 2, 3...
+    if (hudFont && !selection.empty()) {
+        const br::UnitState* lead = nullptr;
+        for (int id : selection) {
+            const br::UnitState* cand = sim.findUnit(id);
+            if (cand && cand->alive && cand->owner == sim.playerSide &&
+                (!cand->waypoints.empty() ||
+                 (cand->action == br::UnitAction::Move &&
+                  cand->targetX >= 0 && cand->targetY >= 0))) {
+                lead = cand;
+                break;
+            }
+        }
+        if (lead && !lead->waypoints.empty()) {
+            std::vector<std::pair<int, int>> pts;
+            if (lead->action == br::UnitAction::Move &&
+                lead->targetX >= 0 && lead->targetY >= 0)
+                pts.emplace_back(lead->targetX, lead->targetY);
+            for (const auto& wp : lead->waypoints) pts.push_back(wp);
+
+            const bool passive =
+                (lead->stance == br::UnitStance::MoveOnly);
+            const SDL_Color lineCol =
+                passive ? SDL_Color{70, 210, 255, 220}
+                        : SDL_Color{130, 245, 130, 220};
+            float prevX =
+                (float(lead->x) / float(br::kSubPixel)) *
+                    float(cam.zoom) - cam.x + offX;
+            float prevY =
+                (float(lead->y) / float(br::kSubPixel)) *
+                    float(cam.zoom) - cam.y + offY;
+
+            for (std::size_t i = 0; i < pts.size(); ++i) {
+                const float wx =
+                    (float(pts[i].first) + 0.5f) * scale - cam.x + offX;
+                const float wy =
+                    (float(pts[i].second) + 0.5f) * scale - cam.y + offY;
+                SDL_SetRenderDrawColor(ren, lineCol.r, lineCol.g, lineCol.b,
+                                       lineCol.a);
+                SDL_RenderLine(ren, prevX, prevY, wx, wy);
+
+                const std::string num = std::to_string(i + 1);
+                const float bw =
+                    float(hudFont->textWidth(num, 1)) + 6.0f;
+                const float bh =
+                    float(br::FontAtlas::textHeight(1)) + 4.0f;
+                const SDL_FRect badge{wx - bw * 0.5f, wy - bh * 0.5f,
+                                      bw, bh};
+                SDL_SetRenderDrawColor(ren, 18, 22, 30, 235);
+                SDL_RenderFillRect(ren, &badge);
+                SDL_SetRenderDrawColor(ren, lineCol.r, lineCol.g,
+                                       lineCol.b, 255);
+                SDL_RenderRect(ren, &badge);
+                hudFont->draw(ren, badge.x + 3.0f, badge.y + 2.0f, 1,
+                              num, SDL_Color{255, 245, 160, 255});
+                prevX = wx;
+                prevY = wy;
+            }
+        }
+    }
 
     // Снаряды: летят от стрелка к цели (визуально, см. ShotEffect).
     if (effectAtlas && effectAtlas->valid() && effects) {

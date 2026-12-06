@@ -14,6 +14,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,9 @@ struct KeyConfig {
     // Группы отрядов 1..9, 0 (10 слотов): цифра выбирает, с модификатором — назначает.
     KeyBinding groupSlots[10];
 
+    // Слоты 1..6 правой панели команд (R, T, Y, U, I, O).
+    KeyBinding commandSlots[6];
+
     // Модификатор назначения группы (по умолчанию Ctrl).
     SDL_Keymod groupModifier = SDL_KMOD_CTRL;
 
@@ -96,5 +100,15 @@ std::string loadKeys(const std::string& path, KeyConfig& out,
 //
 // Вход: нет. Выход: заполненная конфигурация.
 KeyConfig defaultKeys();
+
+// Применяет пользовательские клавиши 6 слотов панели из настроек.
+void applyCustomCommandKeys(KeyConfig& cfg,
+                            const std::array<std::string, 6>& keyNames);
+
+// Применяет клавиши камеры (WASD) и кнопки мыши из настроек.
+void applyCustomControlKeys(KeyConfig& cfg,
+                            const std::array<std::string, 4>& cameraKeys,
+                            const std::string& mouseSelect,
+                            const std::string& mouseOrder);
 
 }  // namespace br

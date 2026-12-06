@@ -5,6 +5,7 @@
 // Зависимости: core, game/keys, game/selection.
 #include "game/cli_tests.h"
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -1916,6 +1917,15 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.musicAutoNext = true;
     a.musicShuffle = true;
     a.musicLoop = false;
+    a.commandKeys = {"Q", "E", "R", "T", "F", "G"};
+    a.showUnitStanceBadges = false;
+    a.showUnselectedStanceBadges = false;
+    a.cameraKeys = {"I", "K", "J", "L"};
+    a.mouseSelect = "MIDDLE";
+    a.mouseOrder = "RIGHT";
+    a.fullscreen = true;
+    a.resolution = 4;
+    a.uiScale = 125;
     if (!br::saveSettings("build/settings_test.json", a)) return 1;
     br::GameSettings b;
     const std::string err = br::loadSettings("build/settings_test.json", b);
@@ -1925,7 +1935,13 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     }
     if (b.musicVolume != 30 || b.soundVolume != 70 || b.gameSpeed != 200 ||
         b.musicMode != 2 || b.musicTrack != 4 ||
-        !b.musicAutoNext || !b.musicShuffle || b.musicLoop) {
+        !b.musicAutoNext || !b.musicShuffle || b.musicLoop ||
+        b.commandKeys != a.commandKeys || b.cameraKeys != a.cameraKeys ||
+        b.mouseSelect != a.mouseSelect || b.mouseOrder != a.mouseOrder ||
+        b.showUnitStanceBadges != a.showUnitStanceBadges ||
+        b.showUnselectedStanceBadges != a.showUnselectedStanceBadges ||
+        b.fullscreen != a.fullscreen || b.resolution != a.resolution ||
+        b.uiScale != a.uiScale) {
         std::printf("настройки: файл не совпал\n");
         return 1;
     }
@@ -1947,8 +1963,13 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     {
         br::FontAtlas font;
         if (font.load(ren, "assets/data/wfont.fnt")) {
+            const int savedW = kWidth;
+            const int savedH = kHeight;
             br::GameSettings g;
             g.musicVolume = 50;
+            g.fullscreen = false;
+            g.resolution = 2;
+            g.uiScale = 100;
             const std::vector<br::SettingsRowRect> rows = br::settingsLayout();
             SDL_Event plus{};
             plus.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -1965,6 +1986,8 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             SDL_PushEvent(&back);
             br::runSettings(ren, font, g, nullptr, nullptr);
             ok = (g.musicVolume == 55);
+            kWidth = savedW;
+            kHeight = savedH;
 
             // 3. Экран выбора мелодии: клики по галочкам и 2-му треку.
             const std::vector<br::MusicTrackInfo> testTracks = {
@@ -2017,6 +2040,204 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                 std::printf(
                     "настройки: runTrackSelect не применил трек или галочки\n");
                 ok = false;
+            }
+
+            {
+                g.commandKeys = {"R", "T", "Y", "U", "I", "O"};
+                constexpr float kListW = 520.0f;
+                constexpr float kItemH = 30.0f;
+                constexpr float kItemGap = 6.0f;
+                const float x0 = (float(kWidth) - kListW) / 2.0f;
+                const float y0 = float(kHeight) * 0.25f;
+
+                SDL_Event clickSlot0{};
+                clickSlot0.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                clickSlot0.button.button = SDL_BUTTON_LEFT;
+                clickSlot0.button.x = x0 + 20.0f;
+                clickSlot0.button.y = y0 + 10.0f;
+                SDL_PushEvent(&clickSlot0);
+
+                SDL_Event keyT{};
+                keyT.type = SDL_EVENT_KEY_DOWN;
+                keyT.key.scancode = SDL_SCANCODE_T;
+                SDL_PushEvent(&keyT);
+
+                SDL_Event clickSlot2{};
+                clickSlot2.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                clickSlot2.button.button = SDL_BUTTON_LEFT;
+                clickSlot2.button.x = x0 + 20.0f;
+                clickSlot2.button.y =
+                    y0 + 2.0f * (kItemH + kItemGap) + 10.0f;
+                SDL_PushEvent(&clickSlot2);
+
+                SDL_Event keyZ{};
+                keyZ.type = SDL_EVENT_KEY_DOWN;
+                keyZ.key.scancode = SDL_SCANCODE_Z;
+                SDL_PushEvent(&keyZ);
+
+                const float btnW = 190.0f;
+                const float btnGap = 24.0f;
+                const float btnsX =
+                    (float(kWidth) - (btnW * 2.0f + btnGap)) / 2.0f;
+                const float btnsY = float(kHeight) * 0.78f;
+                SDL_Event clickDone{};
+                clickDone.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                clickDone.button.button = SDL_BUTTON_LEFT;
+                clickDone.button.x = btnsX + btnW + btnGap + 20.0f;
+                clickDone.button.y = btnsY + 10.0f;
+                SDL_PushEvent(&clickDone);
+
+                const bool keysChanged =
+                    br::runCommandKeys(ren, font, g);
+                const std::array<std::string, 6> expectedSwap = {
+                    "T", "R", "Z", "U", "I", "O"};
+                if (!keysChanged || g.commandKeys != expectedSwap) {
+                    std::printf("настройки: runCommandKeys swap не совпал\n");
+                    ok = false;
+                }
+
+                SDL_Event clickReset{};
+                clickReset.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                clickReset.button.button = SDL_BUTTON_LEFT;
+                clickReset.button.x = btnsX + 20.0f;
+                clickReset.button.y = btnsY + 10.0f;
+                SDL_PushEvent(&clickReset);
+                SDL_PushEvent(&clickDone);
+                br::runCommandKeys(ren, font, g);
+                const std::array<std::string, 6> expectedDefault = {
+                    "R", "T", "Y", "U", "I", "O"};
+                if (g.commandKeys != expectedDefault) {
+                    std::printf(
+                        "настройки: сброс по умолчанию не сработал\n");
+                    ok = false;
+                }
+
+                // Камера/мышь: I в слот «вверх», СКМ как кнопка выбора.
+                g.cameraKeys = {"W", "S", "A", "D"};
+                g.mouseSelect = "LEFT";
+                g.mouseOrder = "RIGHT";
+                constexpr float kCamListW = 560.0f;
+                const float cx0 = (float(kWidth) - kCamListW) / 2.0f;
+                SDL_Event camSlot0{};
+                camSlot0.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                camSlot0.button.button = SDL_BUTTON_LEFT;
+                camSlot0.button.x = cx0 + 20.0f;
+                camSlot0.button.y = y0 + 10.0f;
+                SDL_PushEvent(&camSlot0);
+                SDL_Event keyI{};
+                keyI.type = SDL_EVENT_KEY_DOWN;
+                keyI.key.scancode = SDL_SCANCODE_I;
+                SDL_PushEvent(&keyI);
+
+                SDL_Event mouseRow{};
+                mouseRow.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                mouseRow.button.button = SDL_BUTTON_LEFT;
+                mouseRow.button.x = cx0 + 20.0f;
+                mouseRow.button.y =
+                    y0 + 4.0f * (kItemH + kItemGap) + 10.0f;
+                SDL_PushEvent(&mouseRow);
+                SDL_Event midBtn{};
+                midBtn.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                midBtn.button.button = SDL_BUTTON_MIDDLE;
+                SDL_PushEvent(&midBtn);
+                SDL_PushEvent(&clickDone);
+
+                const bool controlsChanged =
+                    br::runControlKeys(ren, font, g);
+                const std::array<std::string, 4> expectedCam = {
+                    "I", "S", "A", "D"};
+                if (!controlsChanged || g.cameraKeys != expectedCam ||
+                    g.mouseSelect != "MIDDLE" ||
+                    g.mouseOrder != "RIGHT") {
+                    std::printf("настройки: камера/мышь не применились\n");
+                    ok = false;
+                }
+
+                SDL_Event camReset{};
+                camReset.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                camReset.button.button = SDL_BUTTON_LEFT;
+                camReset.button.x = btnsX + 20.0f;
+                camReset.button.y = btnsY + 10.0f;
+                SDL_PushEvent(&camReset);
+                SDL_PushEvent(&clickDone);
+                br::runControlKeys(ren, font, g);
+                if (g.cameraKeys != std::array<std::string, 4>{
+                                        "W", "S", "A", "D"} ||
+                    g.mouseSelect != "LEFT" || g.mouseOrder != "RIGHT") {
+                    std::printf("настройки: сброс камеры/мыши не сработал\n");
+                    ok = false;
+                }
+            }
+
+            // 4. Панель WBAR не растёт вместе с разрешением: меняется только
+            // обзор карты (логические kWidth/kHeight выставляются напрямую).
+            {
+                kWidth = 1280;
+                kHeight = 720;
+                const PanelFrame pf720 = panelFrame();
+                const SDL_FRect vp720 = gameViewportRect();
+                kWidth = 1920;
+                kHeight = 1080;
+                const PanelFrame pf1080 = panelFrame();
+                const SDL_FRect vp1080 = gameViewportRect();
+                kWidth = 640;
+                kHeight = 480;
+                const PanelFrame pfLow = panelFrame();
+                kWidth = savedW;
+                kHeight = savedH;
+                if (pf720.scale != 3.0f || pf1080.scale != 3.0f ||
+                    pfLow.scale != 2.0f || pf720.w != pf1080.w ||
+                    vp1080.w <= vp720.w || vp1080.h <= vp720.h) {
+                    std::printf(
+                        "настройки: масштаб панели зависит от разрешения\n");
+                    ok = false;
+                }
+            }
+
+            // 5. applyDisplaySettings: логический экран сжимается от uiScale,
+            // а презентация и размеры окна настраиваются согласованно.
+            {
+                SDL_Window* dw = SDL_CreateWindow("display-test", 1280, 720,
+                                                  SDL_WINDOW_HIDDEN);
+                SDL_Renderer* dren =
+                    dw ? SDL_CreateRenderer(dw, nullptr) : nullptr;
+                if (!dw || !dren) {
+                    std::printf("настройки: нет окна для проверки экрана\n");
+                    ok = false;
+                } else {
+                    br::GameSettings dg;
+                    dg.fullscreen = false;
+                    dg.resolution = 2;
+                    dg.uiScale = 100;
+                    br::applyDisplaySettings(dw, dren, dg, true);
+                    const int lw100 = kWidth;
+                    const int lh100 = kHeight;
+                    int pw = 0;
+                    int ph = 0;
+                    SDL_RendererLogicalPresentation mode =
+                        SDL_LOGICAL_PRESENTATION_DISABLED;
+                    SDL_GetRenderLogicalPresentation(dren, &pw, &ph, &mode);
+                    const float want100 = (lh100 >= 600) ? 3.0f : 2.0f;
+                    if (lw100 < 640 || lh100 < 480 ||
+                        panelFrame().scale != want100 || pw != lw100 ||
+                        ph != lh100 ||
+                        mode != SDL_LOGICAL_PRESENTATION_LETTERBOX) {
+                        std::printf("настройки: applyDisplaySettings 100%%\n");
+                        ok = false;
+                    }
+                    dg.uiScale = 150;
+                    br::applyDisplaySettings(dw, dren, dg, false);
+                    const float want150 = (kHeight >= 600) ? 3.0f : 2.0f;
+                    if (kWidth >= lw100 || kHeight >= lh100 ||
+                        panelFrame().scale != want150) {
+                        std::printf("настройки: applyDisplaySettings 150%%\n");
+                        ok = false;
+                    }
+                    SDL_DestroyRenderer(dren);
+                    SDL_DestroyWindow(dw);
+                }
+                kWidth = savedW;
+                kHeight = savedH;
             }
         }
     }
@@ -2196,17 +2417,17 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             const float step = 24.0f + 2.0f;
             const float headerH = 20.0f;
             // Те же заголовки разделов, что и в экране: перед строками 0, 2,
-            // 9, 12, 14 и 15 (7 веток исследований занимают строки 2..8).
+            // 9, 12, 14 и 18 (7 веток исследований занимают строки 2..8).
             auto yFor = [&](int row) {
                 float y = y0;
                 for (int i = 0; i < row; ++i) {
                     if (i == 0 || i == 2 || i == 9 || i == 12 || i == 14 ||
-                        i == 17)
+                        i == 18)
                         y += headerH;
                     y += step;
                 }
                 if (row == 0 || row == 2 || row == 9 || row == 12 || row == 14 ||
-                    row == 17)
+                    row == 18)
                     y += headerH;
                 return y;
             };
@@ -2228,8 +2449,9 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             pushClick(plusX, rowY);      // «+» золото
             pushClick(minusX, rowY);     // «−» золото
             pushClick(minusX, rowY);     // «−» ещё раз
+            pushClick(x0 + 30.0f, yFor(15) + 12.0f);   // «Бессмертие: ВКЛ»
             // Закрываем экран, иначе цикл не завершится.
-            pushClick(x0 + 30.0f, yFor(17) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(18) + 12.0f);
             Camera cam;
             br::DebugRequest req;
             bool fogOn = true;
@@ -2239,7 +2461,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             const int moneyAfter = sim.pools[std::size_t(side)].amount(
                 side, sim.pools[std::size_t(side)].kindOfRole("money"));
             ++total;
-            if (moneyAfter == moneyBefore - 100) ++ok;
+            if (moneyAfter == moneyBefore - 100 && sim.godMode) ++ok;
             std::printf("мышь: золото %d -> %d (ждали %d)\n", moneyBefore,
                         moneyAfter, moneyBefore - 100);
 
@@ -2257,7 +2479,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
 
             // «Закрыть» закрывает экран (без запроса).
             br::DebugRequest req3;
-            pushClick(x0 + 30.0f, yFor(17) + 12.0f);
+            pushClick(x0 + 30.0f, yFor(18) + 12.0f);
             bool fogOn3 = true;
             br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
                              fogOn3, req3);

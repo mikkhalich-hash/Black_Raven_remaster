@@ -37,12 +37,6 @@
   "tile_rects": "data/tile_rects.json",
   "unit_menu": "data/unit_menu.json",
   "building_menu": "data/building_menu.json",
-  "units_hum": "data/wshum.dat",
-  "units_orc": "data/wsorc.dat",
-  "units_creat1": "data/wscreat1.dat",
-  "units_creat2": "data/wscreat2.dat",
-  "units_grizold": "data/wgrizold.dat",
-  "misc": "data/wmisc.dat",
   "tasks": "data/tasks/tasks.json"
  }
 }

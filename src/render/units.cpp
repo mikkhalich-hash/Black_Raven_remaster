@@ -42,6 +42,8 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
     destroy();
     if (!ren) return false;
     if (catalog.units.empty()) return false;
+    (void)sheets;
+    (void)flipY;
 
     // Раскладка кадров: типы идут подряд, у каждого своё число кадров.
     int maxId = 0;
@@ -57,8 +59,8 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
         base_[std::size_t(u.id)] = index;
         // Для типов с зеркальными спрайтами кадров в атласе больше, чем
         // в листе: недостающие достраиваются отражением.
-        frames_[std::size_t(u.id)] = u.totalFrames();
-        index += u.totalFrames();
+        frames_[std::size_t(u.id)] = u.frames;
+        index += u.frames;
     }
     total_ = index;
     if (total_ <= 0) return false;
@@ -70,7 +72,6 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
     SDL_Surface* surf = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ARGB8888);
     if (!surf) return false;
 
-    const Uint32 ink = 0xFFFFFFFFu;    // белый непрозрачный — тонируется при выводе
     const Uint32 clear = 0x00000000u;  // прозрачный фон
 
     for (const UnitSprite& u : catalog.units) {
@@ -79,11 +80,9 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
         // выводе на карту встанет ровно по клетке.
         const int offX = (kCell - u.width) / 2;
         const int offY = kCell - u.height;
-        const int total = u.totalFrames();
-        const int steps = u.steps > 0 ? u.steps : 1;
+        const int total = u.frames;
 
-        // Внешний спрайт: <id>.png с кадрами подряд. Если он есть, кадры
-        // берутся из него, а не из .dat — с любыми цветами и прозрачностью.
+        // Цветной PNG обязателен: .dat-листы больше не используются.
         SDL_Surface* external = nullptr;
         int extCellW = 0;
         {
@@ -109,48 +108,25 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
             }
         }
         for (int f = 0; f < total; ++f) {
-            // Для mirror_fill правые направления (восток, СВ, ЮВ) не хранятся
-            // отдельно, а строятся отражением левых кадров.
-            const int dir = (f / steps) % u.directions;
-            const int step = f % steps;
-            const int srcDir = u.mirrorFill ? u.mirrorMap[dir & 7] : dir;
-            const bool mirrored =
-                (f >= u.frames) || (u.mirrorFill && srcDir != dir);
-            int source = f;
-            if (mirrored) {
-                source = (srcDir % u.directions) * steps + step;
-                if (source >= u.frames) source = source % u.frames;
-            }
             const int idx = base_[std::size_t(u.id)] + f;
             const int baseX = (idx % kCols) * kCell;
             const int baseY = (idx / kCols) * kCell;
-
-            if (external) {
-                // Метка кадра в PNG: область extCellW×h, растягиваем в ячейку.
-                const SDL_Rect src{int(std::size_t(f) * std::size_t(extCellW)), 0,
-                                   extCellW, external->h};
-                const SDL_Rect dstCell{baseX + offX, baseY + offY,
-                                       u.width, u.height};
-                SDL_BlitSurfaceScaled(external, &src, surf, &dstCell,
-                                      SDL_SCALEMODE_NEAREST);
+            if (!external) {
+                // Цветной PNG обязателен: чёрно-белые .dat больше не читаем.
+                for (int y = 0; y < kCell; ++y) {
+                    Uint32* row = static_cast<Uint32*>(static_cast<void*>(
+                        static_cast<Uint8*>(surf->pixels) +
+                        (baseY + y) * surf->pitch));
+                    for (int x = 0; x < kCell; ++x) row[baseX + x] = clear;
+                }
                 continue;
             }
-            for (int y = 0; y < kCell; ++y) {
-                Uint32* row = static_cast<Uint32*>(static_cast<void*>(
-                    static_cast<Uint8*>(surf->pixels) + (baseY + y) * surf->pitch));
-                for (int x = 0; x < kCell; ++x) row[baseX + x] = clear;
-
-                const int sy = y - offY;
-                if (sy < 0 || sy >= u.height) continue;
-                const int srcY = flipY ? (u.height - 1 - sy) : sy;
-                for (int i = 0; i < u.width && offX + i < kCell; ++i) {
-                    // В листах единица — маска, тело образуется нулями.
-                    // Для зеркального кадра берём пиксель с другого края.
-                    const int sx = mirrored ? (u.width - 1 - i) : i;
-                    if (!unitPixel(sheets, u, source, sx, srcY))
-                        row[baseX + offX + i] = ink;
-                }
-            }
+            const SDL_Rect src{int(std::size_t(f) * std::size_t(extCellW)), 0,
+                               extCellW, external->h};
+            const SDL_Rect dstCell{baseX + offX, baseY + offY,
+                                   u.width, u.height};
+            SDL_BlitSurfaceScaled(external, &src, surf, &dstCell,
+                                  SDL_SCALEMODE_NEAREST);
         }
         if (external) SDL_DestroySurface(external);
     }
@@ -184,7 +160,7 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
                                      std::to_string(u.id) + ".png";
             SDL_Surface* ext = SDL_LoadPNG(path.c_str());
             if (!ext) continue;
-            const int total = u.totalFrames();
+            const int total = u.frames;
             if (total <= 0 || ext->w % total != 0) {
                 SDL_DestroySurface(ext);
                 continue;

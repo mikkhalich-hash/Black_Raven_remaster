@@ -61,6 +61,7 @@ int rollDamage(SimState& state, int force, int defense) {
 // запоминает обидчика для ответного удара (или убегает от магии).
 int hitUnit(SimState& state, UnitState& target, int force, int byId,
             bool bySpell) {
+    if (state.godMode && target.owner == state.playerSide) return 0;
     // «Хрустальная сфера»: цель не может умереть, пока эффект активен.
     if (target.invulnTicks > 0) {
         if (target.hp < 1) target.hp = 1;
@@ -108,15 +109,20 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
 
     // Ответ: если потерпевший никого не выбрал или его текущая цель далеко,
     // а новый обидчик ударил в упор — переключаемся на него.
-    if (target.retaliateId < 0 && target.targetId < 0) {
-        target.retaliateId = byId;
-    } else if (target.targetId >= 0 && byId >= 0 && target.targetId != byId) {
-        const UnitState* curTarget = state.findUnit(target.targetId);
-        const UnitState* newFoe = state.findUnit(byId);
-        if (newFoe && newFoe->alive &&
-            (!curTarget || !curTarget->alive ||
-             cellChebyshev(target, *curTarget) > cellChebyshev(target, *newFoe))) {
+    // В режиме «Идти» игрок не разворачивается в контратаку.
+    if (target.stance != UnitStance::MoveOnly) {
+        if (target.retaliateId < 0 && target.targetId < 0) {
             target.retaliateId = byId;
+        } else if (target.targetId >= 0 && byId >= 0 &&
+                   target.targetId != byId) {
+            const UnitState* curTarget = state.findUnit(target.targetId);
+            const UnitState* newFoe = state.findUnit(byId);
+            if (newFoe && newFoe->alive &&
+                (!curTarget || !curTarget->alive ||
+                 cellChebyshev(target, *curTarget) >
+                     cellChebyshev(target, *newFoe))) {
+                target.retaliateId = byId;
+            }
         }
     }
     // Ответ стороны игрока: все свои в квадрате 3x3 вокруг жертвы
@@ -126,6 +132,11 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
         const int ty = target.y / kCellUnits;
         for (UnitState& ally : state.units) {
             if (!ally.alive || ally.id == target.id || ally.owner != target.owner)
+                continue;
+            if (ally.stance == UnitStance::MoveOnly) continue;
+            if (ally.owner == state.playerSide &&
+                ally.action == UnitAction::Move &&
+                ally.targetId < 0 && ally.targetBuildingId < 0)
                 continue;
             const int ax = ally.x / kCellUnits;
             const int ay = ally.y / kCellUnits;
@@ -599,7 +610,9 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             u.attackTicksLeft = recover;
             if (damage <= 0 || delayed) continue;
 
-            target->hp -= damage;
+            if (!(state.godMode && target->owner == state.playerSide)) {
+                target->hp -= damage;
+            }
             if (target->owner == state.playerSide) {
                 state.led[0] = 100;
                 state.led[3] = 60;
@@ -913,6 +926,8 @@ void updateAreaAttacks(SimState& state, const Content& content) {
 void updateCombat(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.targetId >= 0) continue;
+        if (u.owner == 2) continue;   // нейтралы/пленные не атакуют первыми
+        if (u.stance == UnitStance::MoveOnly) continue;
         // Юниты игрока при ручном приказе движения (Move) не отвлекаются на врагов
         // по пути, чтобы можно было отступать; боевые юниты ИИ реагируют и на ходу.
         const bool aiMoving =
@@ -925,12 +940,15 @@ void updateCombat(SimState& state, const Content& content) {
         // Радиус обнаружения: у ИИ — ksSCAN типа цели, у игрока — sSCAN.
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
+        const int weaponRange =
+            std::max(1, attackRangeCells(content, u.type));
         int best = -1;
         int bestD = 0;
         for (const UnitState& foe : state.units) {
-            if (!foe.alive || foe.owner == u.owner) continue;
+            if (!foe.alive || foe.owner == u.owner || foe.owner == 2) continue;
             // У ИИ радиус обнаружения — ksSCAN типа цели, у игрока — sSCAN.
             int reach = st->scan > 0 ? st->scan : 2;
+            if (u.stance == UnitStance::Hold) reach = weaponRange;
             if (u.owner != state.playerSide) {
                 const UnitStats* foeSt = content.rules.unit(foe.type);
                 if (foeSt && foeSt->guardScan > 0) reach = foeSt->guardScan;
@@ -953,6 +971,17 @@ void updateCombat(SimState& state, const Content& content) {
         if (!u.alive || u.retaliateId < 0) continue;
         const int foe = u.retaliateId;
         u.retaliateId = -1;
+        if (u.stance == UnitStance::MoveOnly) continue;
+        if (u.stance == UnitStance::Hold) {
+            const UnitState* f = state.findUnit(foe);
+            const int weaponRange =
+                std::max(1, attackRangeCells(content, u.type));
+            if (!f || !f->alive || cellChebyshev(u, *f) > weaponRange)
+                continue;
+        }
+        if (u.owner == state.playerSide && u.action == UnitAction::Move &&
+            u.targetId < 0 && u.targetBuildingId < 0)
+            continue;
         if (u.targetId == foe) continue;
         orderAttack(state, u.id, foe);
     }
@@ -1016,6 +1045,14 @@ void updateCombat(SimState& state, const Content& content) {
 
         const bool needAlign =
             (u.action == UnitAction::Move && !u.path.empty());
+        // Hold не преследует цель за пределами радиуса оружия.
+        if (u.stance == UnitStance::Hold && dist > range) {
+            u.targetId = -1;
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+            if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
+            continue;
+        }
         if (dist > range || (needAlign && !alignedToCellCenter(u))) {
             // Подход: приказ отдаётся один раз.
             if (u.action != UnitAction::Move) {
@@ -1054,6 +1091,14 @@ void updateCombat(SimState& state, const Content& content) {
         if (u.attackPhase == 1) {
             if (u.attackTicksLeft > 0) {
                 --u.attackTicksLeft;
+                continue;
+            }
+
+            // Цель могла выйти из радиуса за время замаха — удар не проходит.
+            if (cellChebyshev(u, *target) > range) {
+                u.attackPhase = 0;
+                u.attackTicksLeft = 0;
+                u.action = UnitAction::Idle;
                 continue;
             }
 
@@ -1282,7 +1327,9 @@ void updateEffects(SimState& state, const Content& content) {
             if (e.impactBuilding) {
                 if (BuildingState* b = state.findBuilding(e.impactBuildingId);
                     b && b->alive) {
-                    b->hp -= e.impactBuildingDamage;
+                    if (!(state.godMode && b->owner == state.playerSide)) {
+                        b->hp -= e.impactBuildingDamage;
+                    }
                     if (b->owner == state.playerSide) {
                         state.led[0] = 100;
                         state.ledX[0] = b->cx;

@@ -17,6 +17,7 @@
 #include "core/units.h"
 #include "data/level_json.h"
 #include "game/selection.h"
+#include "ui/cursors.h"
 #include "ui/hud_minimap.h"
 #include "ui/menu.h"
 
@@ -37,6 +38,98 @@ int findBuildingId(const br::Rules& rules, const char* key) {
 
 }  // namespace
 
+void GameSession::updateCursor() {
+    br::CursorKind want = br::CursorKind::Default;
+    float mx = 0.0f;
+    float my = 0.0f;
+    const bool inOverlay =
+        pauseMenu_.visible() || endMenu_.visible() || briefingVisible_ ||
+        helpVisible_;
+    if (!inOverlay && cursorRenderPos(mx, my)) {
+        const SDL_FRect vp = gameViewportRect();
+        const SDL_FRect resBar = resourcesBarRect();
+        const bool overUi =
+            mx >= vp.w || my >= vp.h ||
+            (resBar.w > 0.0f && mx >= resBar.x && mx <= resBar.x + resBar.w &&
+             my >= resBar.y && my <= resBar.y + resBar.h) ||
+            minimapContains(gUi.minimap, kWidth, kHeight, mx, my);
+        if (!overUi) {
+        const HoverTarget hover = findHoverTargetAt(mx, my);
+        bool hasOwnSelection = false;
+        bool hasWorker = false;
+        bool hasCombat = false;
+        bool hasMoveOnly = false;
+        for (int id : gApp.selection) {
+            const br::UnitState* u = sim_.findUnit(id);
+            if (!u || !u->alive || u->owner != playerSide_) continue;
+            hasOwnSelection = true;
+            if (u->stance == br::UnitStance::MoveOnly) hasMoveOnly = true;
+            const br::UnitSprite* sp = catalog_.byId(u->type);
+            if (sp && sp->role == "worker")
+                hasWorker = true;
+            else
+                hasCombat = true;
+        }
+
+        if (gApp.pendingSpell >= 0) {
+            want = hover.valid ? br::CursorKind::Spell : br::CursorKind::Invalid;
+        } else if (gApp.pendingOrder == 2) {
+            want = hover.valid ? br::CursorKind::Attack : br::CursorKind::Invalid;
+        } else if (gApp.pendingOrder == 3) {
+            bool canRepair = false;
+            if (hover.buildingId >= 0) {
+                const br::BuildingState* b =
+                    sim_.findBuilding(hover.buildingId);
+                if (b && b->alive && b->owner == playerSide_) {
+                    const br::BuildingInfo* bi =
+                        content_.rules.building(b->type);
+                    if (b->buildProgress > 0 ||
+                        (bi && bi->health > 0 && b->hp < bi->health))
+                        canRepair = true;
+                }
+            }
+            want = canRepair ? br::CursorKind::Repair : br::CursorKind::Invalid;
+        } else if (hover.valid) {
+            const bool enemyUnit =
+                (hover.unitId >= 0 && hover.owner != playerSide_ &&
+                 hover.owner != 2);
+            const bool enemyBuilding =
+                (hover.buildingId >= 0 && hover.owner != playerSide_ &&
+                 hover.owner != 2);
+            if (hasOwnSelection && (hasCombat || hasWorker) &&
+                (enemyUnit || enemyBuilding)) {
+                want = br::CursorKind::Attack;
+            } else if (hasWorker &&
+                       (br::isForestTile(content_, map_, hover.cellX,
+                                         hover.cellY) ||
+                        hover.isMine ||
+                        br::isMineTile(content_, map_, hover.cellX,
+                                       hover.cellY))) {
+                want = br::CursorKind::Harvest;
+            } else if (hasWorker && hover.buildingId >= 0 &&
+                       hover.owner == playerSide_) {
+                const br::BuildingState* b =
+                    sim_.findBuilding(hover.buildingId);
+                const br::BuildingInfo* bi =
+                    b ? content_.rules.building(b->type) : nullptr;
+                if (b && b->alive &&
+                    (b->buildProgress > 0 ||
+                     (bi && bi->health > 0 && b->hp < bi->health)))
+                    want = br::CursorKind::Repair;
+                else
+                    want = br::CursorKind::Select;
+            } else if (gApp.pendingOrder == 1 || hasMoveOnly) {
+                want = br::CursorKind::Move;
+            } else if ((hover.unitId >= 0 || hover.buildingId >= 0) &&
+                       hover.owner == playerSide_) {
+                want = br::CursorKind::Select;
+            }
+        }
+    }
+}
+
+    br::setCursor(want);
+}
 void GameSession::showStatusBanner(const std::string& text, SDL_Color color,
                                    Uint64 durationMs) {
     statusBannerText_ = text;
@@ -83,8 +176,6 @@ GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
       fogEnabled_(opts.showFog && !opts.noFog) {}
 
 int GameSession::run() {
-    crosshairCursor_ = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR);
-    usingCrosshair_ = false;
 
     // Клавиши: из assets/data/keys.json; при ошибке — встроенные значения.
     keyCfg_ = br::defaultKeys();
@@ -101,6 +192,10 @@ int GameSession::run() {
         for (const std::string& w : keyWarnings)
             std::printf("клавиши: %s\n", w.c_str());
     }
+    br::applyCustomCommandKeys(keyCfg_, settings_.commandKeys);
+    br::applyCustomControlKeys(keyCfg_, settings_.cameraKeys,
+                               settings_.mouseSelect, settings_.mouseOrder);
+    br::setCursor(br::CursorKind::Default);
 
     // Звук боя: короткие эффекты из sounds.json.
     if (sound_.init(8)) {
@@ -125,6 +220,7 @@ int GameSession::run() {
         }
 
         update();
+        updateCursor();
         render();
 
         SDL_RenderPresent(ren_);
@@ -138,12 +234,7 @@ int GameSession::run() {
     std::printf("кадров отрисовано: %llu\n",
                 static_cast<unsigned long long>(frames_));
     sound_.shutdown();
-    if (crosshairCursor_) {
-        SDL_SetCursor(SDL_GetDefaultCursor());
-        SDL_DestroyCursor(crosshairCursor_);
-        crosshairCursor_ = nullptr;
-    }
-    usingCrosshair_ = false;
+    br::setCursor(br::CursorKind::Default);
     // 3 — следующая миссия, 2 — начать заново, 1 — в главное меню, 0 — выйти.
     if (nextMissionRequested_) return 3;
     if (restartRequested_) return 2;
@@ -155,14 +246,7 @@ void GameSession::update() {
     const double dtSec = double(now - lastCounter_) / kFreq_;
     lastCounter_ = now;
 
-    const bool wantCrosshair =
-        !pauseMenu_.visible() && !endMenu_.visible() && !briefingVisible_ &&
-        (gApp.pendingOrder > 0 || gApp.pendingSpell >= 0 ||
-         gApp.pendingRepair);
-    if (wantCrosshair != usingCrosshair_ && crosshairCursor_) {
-        SDL_SetCursor(wantCrosshair ? crosshairCursor_ : SDL_GetDefaultCursor());
-        usingCrosshair_ = wantCrosshair;
-    }
+    releaseUnselectedMoveOnly();
 
     // Автопереход к следующему треку по завершении текущей мелодии.
     if (settings_.musicAutoNext && settings_.musicMode != 2 &&
@@ -196,8 +280,11 @@ void GameSession::update() {
         }
     }
 
-    if (pauseMenu_.visible() || endMenu_.visible())
-        return;   // на паузе и в конце миссии игра замирает
+    if (pauseMenu_.visible() || endMenu_.visible() || briefingVisible_ ||
+        helpVisible_) {
+        accumulator_ = 0.0;
+        return;
+    }
 
     // Прокрутка удерживаемыми клавишами.
     const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -409,7 +496,9 @@ void GameSession::render() {
               content_.buildingFrames, hudFontOk_ ? &hudFont_ : nullptr,
               &effectAtlas_,
               &content_.effects, &groupBadges_,
-              gApp.selectedBuilding);
+              gApp.selectedBuilding,
+              settings_.showUnitStanceBadges,
+              settings_.showUnselectedStanceBadges);
     const HoverTarget hover = findHoverTarget();
 
     if (hudFontOk_)
@@ -418,7 +507,7 @@ void GameSession::render() {
     if (hudFontOk_)
         drawUi(ren_, hudFont_, sim_, gApp.selection, catalog_, rules_, unitAtlas_,
                gApp.selectedBuilding, &content_, &atlas_, playerSide_,
-               fogEnabled_ ? &fog_ : nullptr);
+               fogEnabled_ ? &fog_ : nullptr, &keyCfg_);
     MinimapLayoutConfig mmCfg = gUi.minimap;
     mmCfg.showFog = mmCfg.showFog && fogEnabled_;
     drawMinimap(ren_, mmCfg, content_, sim_, fog_, cam_, playerSide_,

@@ -97,8 +97,10 @@ struct CmdButton {
     int queued = 0;         // для найма: сколько заказано (0..9)
     float progress = -1.0f; // прогресс текущего найма 0..1 (-1 — не идёт)
     bool enabled = true;
+    bool active = false;    // режим активен у выделенных юнитов
     std::string name;
     std::string disabledReason;
+    std::string hotkeyLabel;
 };
 
 // Ждёт ли кнопка клика по карте: её режим приказа уже выбран.
@@ -172,7 +174,8 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             const std::vector<int>& selection, const br::UnitCatalog& catalog,
             const br::Rules& rules, br::UnitAtlas& units, int selectedBuilding,
             const br::Content* contentRef, br::TileAtlas* tileAtlasRef,
-            int playerSide, const br::FogState* fog = nullptr);
+            int playerSide, const br::FogState* fog = nullptr,
+            const br::KeyConfig* keys = nullptr);
 
 // Рисует баннер конца миссии (победа или поражение).
 //

@@ -92,7 +92,7 @@ inline bool isMageUnit(const Content& content, int type) {
 
 // --- приказ движения, общий для move/economy/production ---
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
-                       bool keepHarvest);
+                       bool keepHarvest, bool clearWaypoints = true);
 
 // --- шаги подсистем; stepSim вызывает их строго в этом порядке ---
 void updateIdleLook(SimState& state);

@@ -79,33 +79,8 @@ bool EffectAtlas::build(SDL_Renderer* ren, const EffectsData& data) {
         }
         if (done) continue;
 
-        // 2. Иначе — из .dat: белое тело, прозрачный фон.
-        std::FILE* f = openFileUtf8(sp.file, "rb");
-        if (!f) continue;
-        std::fseek(f, 0, SEEK_END);
-        const long size = std::ftell(f);
-        std::fseek(f, 0, SEEK_SET);
-        std::vector<std::uint8_t> raw(std::size_t(size > 0 ? size : 0));
-        if (size > 0) std::fread(raw.data(), 1, raw.size(), f);
-        std::fclose(f);
-
-        for (int frame = 0; frame < sp.frames; ++frame) {
-            const long base = long(sp.offset) + long(frame) * sp.frameBytes;
-            const int fx = fx0 + frame * sp.width;
-            for (int y = 0; y < sp.height && y < height_; ++y) {
-                if (base + y * 2 + 1 >= long(raw.size())) break;
-                Uint32* row = static_cast<Uint32*>(static_cast<void*>(
-                    static_cast<Uint8*>(surf->pixels) + y * surf->pitch));
-                for (int x = 0; x < sp.width; ++x) {
-                    const long off = base + (x / 8) * sp.height * 2 + y * 2;
-                    if (off + 1 >= long(raw.size())) break;
-                    const std::uint8_t v = std::uint8_t(
-                        (raw[std::size_t(off)] ^ raw[std::size_t(off + 1)]) ^ 0xFF);
-                    if (v & (0x80 >> (x % 8))) continue;   // фон
-                    row[fx + x] = 0xFFFFFFFFu;             // тело белое
-                }
-            }
-        }
+        // Цветной PNG обязателен: .dat-fallback больше не используется.
+        std::printf("эффекты: нет подходящего PNG для %s\n", sp.png.c_str());
     }
 
     tex_ = SDL_CreateTextureFromSurface(ren, surf);

@@ -119,4 +119,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                br::EffectAtlas* effectAtlas = nullptr,
                const br::EffectsData* effects = nullptr,
                const std::vector<int>* unitGroups = nullptr,
-               int selectedBuilding = -1);
+               int selectedBuilding = -1,
+               bool showUnitStanceBadges = true,
+               bool showUnselectedStanceBadges = true);

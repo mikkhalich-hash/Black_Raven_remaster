@@ -57,6 +57,12 @@ enum class UnitAction : std::uint8_t {
     Repair = 8,    // рабочий чинит повреждённое здание
 };
 
+enum class UnitStance : std::uint8_t {
+    Normal = 0,
+    MoveOnly = 1,
+    Hold = 2,
+};
+
 // Изученные улучшения стороны (сколько уровней).
 struct SideResearch {
     int blade = 0;     // сила удара воинов и конников
@@ -112,6 +118,8 @@ struct UnitState {
     int defense = 0;         // защита 0..4 (DEFENC): шанс смягчить удар
     int mana = 0;            // магия
     UnitAction action = UnitAction::Idle;
+    UnitStance stance = UnitStance::Normal;
+    bool revertMoveOnlyOnArrive = false;
     int timer = 0;           // тиков до следующего события действия
     int targetId = -1;       // цель атаки, -1 — нет
 
@@ -163,6 +171,7 @@ struct UnitState {
     // оригинала (там хранился только байт направления обхода).
     std::vector<int> path;
     int pathIndex = 0;       // на какую клетку маршрута идём сейчас
+    std::vector<std::pair<int, int>> waypoints;  // очередь точек (X, Y)
 
     int stuckTicks = 0;      // тиков без продвижения, защита от залипания
 
@@ -369,6 +378,7 @@ struct SimState {
     int aiDifficult = 0;         // DIFFIC: 0 — норма, 1 — сложно
     int aiUpgradeCounter = 0;    // TIC_UP для UP_TIM (авто-апгрейды ИИ)
     int playerSide = 0;
+    bool godMode = false;        // отладка: неуязвимость игрока
     int aiWaveTimer = 0;   // тиков до следующей волны
     int aiWaveSize = 0;    // размер последней волны (для отладки)
     int aiAlert = 0;       // 1 — враг обнаружен, можно наступать
@@ -496,7 +506,7 @@ private:
     // Переиспользуемый буфер сетки для moveOrderInternal.
     mutable PathGrid moveScratchGrid_;
     friend bool moveOrderInternal(SimState& state, int unitId, int x, int y,
-                                  bool keepHarvest);
+                                  bool keepHarvest, bool clearWaypoints);
 
     void rebuildUnitIndex() const {
         int maxId = -1;

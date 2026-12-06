@@ -47,9 +47,6 @@
   "build": [
    "B"
   ],
-  "research": [
-   "R"
-  ],
   "group_slots": [
    "1",
    "2",
@@ -63,6 +60,14 @@
    "0"
   ],
   "group_modifier": "CTRL",
+  "command_slots": [
+   "R",
+   "T",
+   "Y",
+   "U",
+   "I",
+   "O"
+  ],
   "mouse_select": "LEFT",
   "mouse_order": "RIGHT",
   "research_screen": [

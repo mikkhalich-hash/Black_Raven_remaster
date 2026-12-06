@@ -108,7 +108,8 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     // Сколько врагов было на старте: нужно, чтобы «стандартная» победа не
     // срабатывала мгновенно на картах без противника.
     for (const UnitRecord& rec : content.map.units)
-        if (int(rec.owner) != sim.playerSide) ++sim.enemiesAtStart;
+        if (int(rec.owner) != sim.playerSide && int(rec.owner) != 2)
+            ++sim.enemiesAtStart;
     for (const BuildingBlock& blk : content.buildings) {
         const int tile = content.map.tile(std::uint16_t(blk.cx),
                                           std::uint16_t(blk.cy)) & 0x7F;
@@ -325,6 +326,7 @@ void orderStop(SimState& state, int unitId) {
     }
     u->path.clear();
     u->pathIndex = 0;
+    u->waypoints.clear();
     u->targetX = -1;
     u->targetY = -1;
     u->targetId = -1;
@@ -336,12 +338,15 @@ void orderStop(SimState& state, int unitId) {
     u->attackPhase = 0;
     u->attackTicksLeft = 0;
     u->stuckTicks = 0;
+    u->stance = UnitStance::Normal;
+    u->revertMoveOnlyOnArrive = false;
     if (u->action != UnitAction::Dead) u->action = UnitAction::Idle;
 }
 
 // Повреждённые здания горят: в оригинале (WLIH.A80, HomBrk, Глава 04 §9)
 // урон от пожара получают только здания игрока и только при DIFFIC == 1.
 void updateBurningBuildings(SimState& state, const Content& content) {
+    if (state.godMode) return;
     if (!state.aiDifficult) return;
     if ((state.tick % 8) != 0) return;
     for (BuildingState& b : state.buildings) {

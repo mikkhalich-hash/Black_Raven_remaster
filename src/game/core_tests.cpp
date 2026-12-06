@@ -16,6 +16,7 @@
 #include "core/mission.h"
 #include "core/resources.h"
 #include "core/sim.h"
+#include "core/sim_internal.h"
 #include "core/terrain.h"
 #include "core/tile_rects.h"
 #include "data/level_json.h"
@@ -3674,6 +3675,300 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
               checkStepPx(grunver, 2, 3, 3));
         check("скорость: паук (18, horse=3) 3 px прямо и 2 px по диагонали",
               checkStepPx(spider, 3, 3, 2));
+    }
+
+    // 54. Полнота кадров направлений и равномерность шага анимации.
+    {
+        bool framesOk = true;
+        for (const UnitSprite& sp : content.catalog.units) {
+            if (sp.directions < 8) continue;
+            if (sp.frames < sp.directions * sp.steps) {
+                framesOk = false;
+                break;
+            }
+            for (int dir = 0; dir < 8; ++dir) {
+                const int f0 = unitFrameIndex(sp, dir, 0, false);
+                const int f1 = unitFrameIndex(sp, dir, 1, false);
+                if (f0 != dir * sp.steps || f1 != dir * sp.steps + 1 ||
+                    f0 >= sp.frames || f1 >= sp.frames) {
+                    framesOk = false;
+                }
+            }
+        }
+        check("спрайты: у 8-направленных юнитов есть все 16 кадров",
+              framesOk);
+
+        bool animCycleOk = true;
+        for (int typeId : {8, 17, 18, 25, 26}) {
+            const UnitSprite* sp = content.catalog.byId(typeId);
+            if (!sp || sp->steps < 2 || sp->stepTicks <= 0) {
+                animCycleOk = false;
+                continue;
+            }
+            int seen0 = 0;
+            int seen1 = 0;
+            const int fullCycle = sp->stepTicks * sp->steps;
+            for (int t = 0; t < fullCycle; ++t) {
+                const int step = (t / sp->stepTicks) % sp->steps;
+                if (step == 0) ++seen0;
+                else if (step == 1) ++seen1;
+            }
+            if (seen0 != sp->stepTicks || seen1 != sp->stepTicks)
+                animCycleOk = false;
+            const int rightF0 = unitFrameIndex(*sp, 2, 0, false);
+            const int rightF1 = unitFrameIndex(*sp, 2, 1, false);
+            if (rightF0 == rightF1 || rightF0 != 4 || rightF1 != 5)
+                animCycleOk = false;
+        }
+        check("анимация: шаги конников и быстрых существ чередуются",
+              animCycleOk);
+    }
+
+    // 55. Приказ «Идти» не срывается в контратаку при ударе в спину.
+    {
+        SimState fleeSim = initSim(content, simSeed);
+        fleeSim.units.clear();
+        UnitState runner;
+        runner.id = fleeSim.nextUnitId++;
+        runner.type = 13;
+        runner.owner = fleeSim.playerSide;
+        runner.x = 12 * kCellUnits + kCellUnits / 2;
+        runner.y = 10 * kCellUnits + kCellUnits / 2;
+        runner.hp = 200;
+        runner.alive = true;
+        runner.stance = UnitStance::MoveOnly;
+        const int runnerId = runner.id;
+        UnitState chaser;
+        chaser.id = fleeSim.nextUnitId++;
+        chaser.type = 4;
+        chaser.owner = (fleeSim.playerSide == 0) ? 1 : 0;
+        chaser.x = 11 * kCellUnits + kCellUnits / 2;
+        chaser.y = 10 * kCellUnits + kCellUnits / 2;
+        chaser.hp = 200;
+        chaser.alive = true;
+        fleeSim.units.push_back(runner);
+        fleeSim.units.push_back(chaser);
+        fleeSim.rebuildOccupancy();
+
+        orderMove(fleeSim, runnerId, 18, 10);
+        orderAttack(fleeSim, chaser.id, runnerId);
+        bool turnedBack = false;
+        for (int t = 0; t < 40; ++t) {
+            stepSim(fleeSim, content);
+            const UnitState* r = fleeSim.findUnit(runnerId);
+            if (r && (r->targetId >= 0 || r->retaliateId >= 0))
+                turnedBack = true;
+        }
+        const UnitState* rEnd = fleeSim.findUnit(runnerId);
+        check("режим «Идти»: воин не срывается в контратаку",
+              !turnedBack && rEnd && rEnd->alive &&
+                  (rEnd->x / kCellUnits) >= 16);
+    }
+
+    // 56. Стойки: MoveOnly снимается после прибытия, Hold не преследует.
+    {
+        SimState st = initSim(content, simSeed);
+        st.units.clear();
+        UnitState runner;
+        runner.id = st.nextUnitId++;
+        runner.type = 13;
+        runner.owner = st.playerSide;
+        runner.x = 12 * kCellUnits + kCellUnits / 2;
+        runner.y = 10 * kCellUnits + kCellUnits / 2;
+        runner.hp = 200;
+        runner.alive = true;
+        runner.stance = UnitStance::MoveOnly;
+        runner.revertMoveOnlyOnArrive = true;
+        st.units.push_back(runner);
+        st.rebuildOccupancy();
+        orderMove(st, runner.id, 14, 10);
+        for (int t = 0; t < 120; ++t) stepSim(st, content);
+        const UnitState* r = st.findUnit(runner.id);
+        check("стойка: MoveOnly снят после прибытия",
+              r && r->alive && r->stance == UnitStance::Normal &&
+                  (r->x / kCellUnits) >= 14);
+
+        SimState hs = initSim(content, simSeed);
+        hs.units.clear();
+        hs.aiEnabled = 0;
+        UnitState sword;
+        sword.id = hs.nextUnitId++;
+        sword.type = 4;
+        sword.owner = hs.playerSide;
+        sword.x = 10 * kCellUnits + kCellUnits / 2;
+        sword.y = 10 * kCellUnits + kCellUnits / 2;
+        sword.hp = 200;
+        sword.alive = true;
+        sword.stance = UnitStance::Hold;
+        const int swordId = sword.id;
+        UnitState archer;
+        archer.id = hs.nextUnitId++;
+        archer.type = 3;
+        archer.owner = (hs.playerSide == 0) ? 1 : 0;
+        archer.x = 14 * kCellUnits + kCellUnits / 2;
+        archer.y = 10 * kCellUnits + kCellUnits / 2;
+        archer.hp = 100;
+        archer.alive = true;
+        hs.units.push_back(sword);
+        hs.units.push_back(archer);
+        hs.rebuildOccupancy();
+        for (int t = 0; t < 25; ++t) stepSim(hs, content);
+        const UnitState* held = hs.findUnit(swordId);
+        const bool stayed = held && held->alive &&
+                            (held->x / kCellUnits) == 10 &&
+                            held->targetId < 0;
+        if (UnitState* a = hs.findUnit(archer.id)) {
+            a->x = 11 * kCellUnits + kCellUnits / 2;
+            a->y = 10 * kCellUnits + kCellUnits / 2;
+        }
+        hs.rebuildOccupancy();
+        for (int t = 0; t < 25; ++t) stepSim(hs, content);
+        held = hs.findUnit(swordId);
+        check("стойка: Hold не преследует, но бьёт в упор",
+              stayed && held && held->targetId >= 0);
+    }
+
+    // 57. Отладка: при godMode юниты игрока не получают урон.
+    {
+        SimState gs = initSim(content, simSeed);
+        gs.godMode = true;
+        int playerUnitId = -1;
+        int hpBefore = 0;
+        for (const UnitState& u : gs.units) {
+            if (u.alive && u.owner == gs.playerSide) {
+                playerUnitId = u.id;
+                hpBefore = u.hp;
+                break;
+            }
+        }
+        if (playerUnitId >= 0) {
+            UnitState* pu = gs.findUnit(playerUnitId);
+            damageUnit(gs, *pu, 100, -1, false);
+            check("отладка: при godMode юнит игрока не получает урон",
+                  pu->alive && pu->hp == hpBefore);
+        }
+    }
+
+    // 58. Погоня: мечник не телепортируется и не превышает скорость.
+    {
+        SimState chase = initSim(content, simSeed);
+        chase.units.clear();
+        chase.aiEnabled = 0;
+
+        UnitState grun;
+        grun.id = chase.nextUnitId++;
+        grun.type = 17;
+        grun.owner = chase.playerSide;
+        grun.x = 12 * kCellUnits + kCellUnits / 2;
+        grun.y = 10 * kCellUnits + kCellUnits / 2;
+        grun.hp = 200;
+        grun.alive = true;
+        grun.stance = UnitStance::MoveOnly;
+
+        UnitState sword;
+        sword.id = chase.nextUnitId++;
+        sword.type = 4;
+        sword.owner = (chase.playerSide == 0) ? 1 : 0;
+        sword.x = 11 * kCellUnits + kCellUnits / 2;
+        sword.y = 10 * kCellUnits + kCellUnits / 2;
+        sword.hp = 200;
+        sword.alive = true;
+
+        chase.units.push_back(grun);
+        chase.units.push_back(sword);
+        chase.rebuildOccupancy();
+
+        orderMove(chase, grun.id, 22, 10);
+        orderAttack(chase, sword.id, grun.id);
+
+        int maxSwordStep = 0;
+        for (int t = 0; t < 40; ++t) {
+            const UnitState* sBefore = chase.findUnit(sword.id);
+            const int bx = sBefore->x;
+            const int by = sBefore->y;
+            stepSim(chase, content);
+            const UnitState* sAfter = chase.findUnit(sword.id);
+            const int stepDist =
+                std::max(std::abs(sAfter->x - bx), std::abs(sAfter->y - by));
+            if (stepDist > maxSwordStep) maxSwordStep = stepDist;
+        }
+        const UnitState* gEnd = chase.findUnit(grun.id);
+        const UnitState* sEnd = chase.findUnit(sword.id);
+        check("погоня: мечник не делает скачков выше скорости",
+              maxSwordStep <= 2 * kSubPixel && gEnd && sEnd &&
+                  (gEnd->x - sEnd->x) > 2 * kCellUnits);
+    }
+
+    // 59. Нейтральный воин присоединяется к игроку при приближении.
+    {
+        SimState rescue = initSim(content, simSeed);
+        rescue.aiEnabled = 1;
+        rescue.playerSide = 1;
+        rescue.units.clear();
+
+        UnitState hero;
+        hero.id = rescue.nextUnitId++;
+        hero.type = 13;
+        hero.owner = 1;
+        hero.x = 10 * kCellUnits + kCellUnits / 2;
+        hero.y = 10 * kCellUnits + kCellUnits / 2;
+        hero.hp = 100;
+        hero.alive = true;
+
+        UnitState captive;
+        captive.id = rescue.nextUnitId++;
+        captive.type = 12;
+        captive.owner = 2;
+        captive.x = 12 * kCellUnits + kCellUnits / 2;
+        captive.y = 10 * kCellUnits + kCellUnits / 2;
+        captive.hp = 100;
+        captive.alive = true;
+
+        rescue.units.push_back(hero);
+        rescue.units.push_back(captive);
+        rescue.rebuildOccupancy();
+
+        stepSim(rescue, content);
+        const UnitState* joined = rescue.findUnit(captive.id);
+        check("нейтральный воин (owner=2) переходит к игроку",
+              joined && joined->alive && joined->owner == 1 &&
+                  joined->targetId < 0 && rescue.led[4] > 0 &&
+                  rescue.ledX[4] == 12 && rescue.ledY[4] == 10 &&
+                  !rescue.soundEvents.empty());
+    }
+
+    // 60. Путевые точки: последовательное прохождение цепочки.
+    {
+        Content wpContent = content;
+        wpContent.map.width = 24;
+        wpContent.map.height = 24;
+        wpContent.map.tiles.assign(24 * 24, 1);
+        wpContent.map.units.clear();
+        wpContent.buildings.clear();
+
+        SimState wpSim = initSim(wpContent, simSeed);
+        wpSim.units.clear();
+        wpSim.aiEnabled = 0;
+
+        UnitState scout;
+        scout.id = wpSim.nextUnitId++;
+        scout.type = 4;
+        scout.owner = wpSim.playerSide;
+        scout.x = 6 * kCellUnits + kCellUnits / 2;
+        scout.y = 6 * kCellUnits + kCellUnits / 2;
+        scout.hp = 100;
+        scout.alive = true;
+        wpSim.units.push_back(scout);
+        wpSim.rebuildOccupancy();
+
+        orderMove(wpSim, scout.id, 10, 6);
+        wpSim.findUnit(scout.id)->waypoints = {{10, 10}, {14, 10}};
+        for (int t = 0; t < 400; ++t) stepSim(wpSim, wpContent);
+        const UnitState* endU = wpSim.findUnit(scout.id);
+        check("путевые точки: юнит прошёл всю цепочку",
+              endU && endU->alive && endU->waypoints.empty() &&
+                  (endU->x / kCellUnits) == 14 &&
+                  (endU->y / kCellUnits) == 10);
     }
 
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");

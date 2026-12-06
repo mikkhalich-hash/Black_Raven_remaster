@@ -145,18 +145,6 @@ std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
         // 16 px. Раньше смотрели только rows > 16, и существа 3×2
         // (костолом, демон, стеногрыз) ошибочно считались мелкими.
         u.big = fieldBool(item, "big", u.cols > 2 || u.rows > 16);
-        u.mirrorFill = fieldBool(item, "mirror_fill", false);
-        u.fullFrames = fieldInt(item, "full_frames", u.frames);
-        if (u.mirrorFill && u.fullFrames < u.frames) u.fullFrames = u.frames;
-
-        // Таблица зеркалирования: если задана в данных — читаем.
-        if (const json::Value* map = item.find("mirror_map")) {
-            if (map->isArray()) {
-                const auto& items = map->items();
-                for (int d = 0; d < 8 && std::size_t(d) < items.size(); ++d)
-                    u.mirrorMap[d] = items[std::size_t(d)].asInt(u.mirrorMap[d]);
-            }
-        }
 
         // Проверки: без них ошибка в данных проявится мусором на экране.
         if (u.id < 0 || u.id >= kMaxUnitTypes)
@@ -202,7 +190,7 @@ int unitFrameIndex(const UnitSprite& u, int direction, int step, bool attacking)
     const int steps = u.steps > 0 ? u.steps : 1;
     if (direction < 0) direction = 0;
 
-    const int total = u.totalFrames();
+    const int total = u.frames;
     if (attacking && u.attackFrames > 0) {
         int f = dirs * steps + (direction % dirs);
         if (f >= total) f = total - 1;

@@ -4,6 +4,7 @@
 #include "ui/settings.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "core/file_io.h"
@@ -14,14 +15,24 @@ namespace br {
 
 namespace {
 
-constexpr const char* kRows[6] = {
+constexpr const char* kRows[13] = {
     "Громкость музыки", "Громкость эффектов", "Скорость игры",
-    "Сложность",        "Режим музыки",       "Трек плеера"};
-constexpr int kRowCount = 6;
+    "Сложность", "Режим музыки", "Трек плеера", "Клавиши команд",
+    "Камера и мышь", "Значки режимов", "Значки невыделенных",
+    "Экран", "Разрешение окна", "Масштаб интерфейса"};
+constexpr int kRowCount = 13;
 constexpr float kRowW = 500.0f;
-constexpr float kRowH = 28.0f;
-constexpr float kRowGap = 7.0f;
-constexpr float kBtn = 24.0f;
+constexpr float kRowH = 22.0f;
+constexpr float kRowGap = 3.0f;
+constexpr float kBtn = 20.0f;
+
+constexpr int kResCount = 6;
+constexpr int kResW[kResCount] = {800, 1024, 1280, 1366, 1600, 1920};
+constexpr int kResH[kResCount] = {600, 768, 720, 768, 900, 1080};
+constexpr const char* kResNames[kResCount] = {
+    "800x600", "1024x768", "1280x720", "1366x768", "1600x900", "1920x1080"};
+constexpr int kScaleCount = 4;
+constexpr int kScaleVals[kScaleCount] = {75, 100, 125, 150};
 
 // Значение строки для показа.
 std::string rowValue(const GameSettings& s, int row,
@@ -35,6 +46,40 @@ std::string rowValue(const GameSettings& s, int row,
         if (s.musicMode == 2) return "Выкл";
         return "Авто";
     }
+    if (row == 6) {
+        std::string list;
+        for (int i = 0; i < 6; ++i) {
+            if (i > 0) list += ' ';
+            list += s.commandKeys[std::size_t(i)];
+        }
+        return list;
+    }
+    if (row == 7) {
+        std::string list;
+        for (int i = 0; i < 4; ++i) {
+            if (i > 0) list += ' ';
+            list += s.cameraKeys[std::size_t(i)];
+        }
+        list += " / ";
+        list += (s.mouseSelect == "RIGHT") ? "ПКМ"
+                : (s.mouseSelect == "MIDDLE") ? "СКМ"
+                                              : "ЛКМ";
+        list += ' ';
+        list += (s.mouseOrder == "LEFT") ? "ЛКМ"
+                : (s.mouseOrder == "MIDDLE") ? "СКМ"
+                                             : "ПКМ";
+        return list;
+    }
+    if (row == 8)
+        return s.showUnitStanceBadges ? "[x] Вкл" : "[ ] Выкл";
+    if (row == 9)
+        return s.showUnselectedStanceBadges ? "[x] Вкл" : "[ ] Выкл";
+    if (row == 10) return s.fullscreen ? "На весь экран" : "Оконный";
+    if (row == 11) {
+        if (s.fullscreen) return "Рабочий стол";
+        return kResNames[std::clamp(s.resolution, 0, kResCount - 1)];
+    }
+    if (row == 12) return std::to_string(s.uiScale) + " %";
     if (tracks.empty()) return "нет треков";
     const int n = int(tracks.size());
     const int idx = ((s.musicTrack % n) + n) % n;
@@ -67,6 +112,20 @@ void changeValue(GameSettings& s, int row, int delta, int step,
         const int n = int(tracks.size());
         s.musicTrack = (s.musicTrack + delta + n) % n;
         s.musicMode = 1;
+    } else if (row == 8) {
+        s.showUnitStanceBadges = !s.showUnitStanceBadges;
+    } else if (row == 9 && s.showUnitStanceBadges) {
+        s.showUnselectedStanceBadges = !s.showUnselectedStanceBadges;
+    } else if (row == 10) {
+        s.fullscreen = !s.fullscreen;
+    } else if (row == 11 && !s.fullscreen) {
+        s.resolution = (s.resolution + delta + kResCount) % kResCount;
+    } else if (row == 12) {
+        int idx = 1;
+        for (int i = 0; i < kScaleCount; ++i)
+            if (kScaleVals[i] == s.uiScale) idx = i;
+        idx = (idx + delta + kScaleCount) % kScaleCount;
+        s.uiScale = kScaleVals[idx];
     }
 }
 
@@ -87,7 +146,7 @@ int sliderPercentAt(const SDL_FRect& slider, float mouseX, bool fine) {
 
 std::vector<SettingsRowRect> settingsLayout() {
     std::vector<SettingsRowRect> rows;
-    float y = float(kHeight) * 0.32f;
+    float y = float(kHeight) * 0.14f;
     const float x0 = (float(kWidth) - kRowW) / 2.0f;
     for (int i = 0; i < kRowCount; ++i) {
         SettingsRowRect r;
@@ -107,7 +166,7 @@ std::vector<SettingsRowRect> settingsLayout() {
 SDL_FRect settingsDoneRect() {
     const float w = 160.0f;
     const float h = 30.0f;
-    return SDL_FRect{(float(kWidth) - w) / 2.0f, float(kHeight) * 0.78f, w, h};
+    return SDL_FRect{(float(kWidth) - w) / 2.0f, float(kHeight) * 0.84f, w, h};
 }
 
 std::string loadSettings(const std::string& path, GameSettings& out) {
@@ -136,12 +195,70 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         out.musicShuffle = v->asBool(false);
     if (const json::Value* v = root.find("music_loop"))
         out.musicLoop = v->asBool(true);
+    if (const json::Value* v = root.find("show_unit_stance_badges"))
+        out.showUnitStanceBadges = v->asBool(true);
+    if (const json::Value* v = root.find("show_unselected_stance_badges"))
+        out.showUnselectedStanceBadges = v->asBool(true);
+    if (const json::Value* v = root.find("fullscreen"))
+        out.fullscreen = v->asBool(false);
+    if (const json::Value* v = root.find("resolution"))
+        out.resolution = SDL_clamp(v->asInt(2), 0, kResCount - 1);
+    if (const json::Value* v = root.find("ui_scale")) {
+        const int sc = v->asInt(100);
+        out.uiScale = (sc == 75 || sc == 125 || sc == 150) ? sc : 100;
+    }
+    if (const json::Value* v = root.find("command_keys");
+        v && v->isArray() && v->items().size() >= 6) {
+        for (int i = 0; i < 6; ++i) {
+            const std::string name = v->items()[std::size_t(i)].asString();
+            if (!name.empty() &&
+                SDL_GetScancodeFromName(name.c_str()) != SDL_SCANCODE_UNKNOWN)
+                out.commandKeys[std::size_t(i)] = name;
+        }
+    }
+    if (const json::Value* v = root.find("camera_keys");
+        v && v->isArray() && v->items().size() >= 4) {
+        for (int i = 0; i < 4; ++i) {
+            const std::string name = v->items()[std::size_t(i)].asString();
+            if (!name.empty() &&
+                SDL_GetScancodeFromName(name.c_str()) != SDL_SCANCODE_UNKNOWN)
+                out.cameraKeys[std::size_t(i)] = name;
+        }
+    }
+    if (const json::Value* v = root.find("mouse_select"))
+        if (v->asString() == "LEFT" || v->asString() == "RIGHT" ||
+            v->asString() == "MIDDLE")
+            out.mouseSelect = v->asString();
+    if (const json::Value* v = root.find("mouse_order"))
+        if (v->asString() == "LEFT" || v->asString() == "RIGHT" ||
+            v->asString() == "MIDDLE")
+            out.mouseOrder = v->asString();
     return {};
 }
 
 bool saveSettings(const std::string& path, const GameSettings& settings) {
     std::FILE* f = openFileUtf8(path, "wb");
     if (!f) return false;
+    auto esc = [](const std::string& s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '\\' || c == '"') out.push_back('\\');
+            out.push_back(c);
+        }
+        return out;
+    };
+    std::string keysArr = "[";
+    for (int i = 0; i < 6; ++i) {
+        if (i > 0) keysArr += ", ";
+        keysArr += "\"" + esc(settings.commandKeys[std::size_t(i)]) + "\"";
+    }
+    keysArr += "]";
+    std::string camArr = "[";
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0) camArr += ", ";
+        camArr += "\"" + esc(settings.cameraKeys[std::size_t(i)]) + "\"";
+    }
+    camArr += "]";
     const std::string text =
         "{\n \"version\": 1,\n \"music_volume\": " +
         std::to_string(settings.musicVolume) + ",\n \"sound_volume\": " +
@@ -154,7 +271,19 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         ",\n \"music_shuffle\": " +
         (settings.musicShuffle ? "true" : "false") +
         ",\n \"music_loop\": " +
-        (settings.musicLoop ? "true" : "false") + "\n}\n";
+        (settings.musicLoop ? "true" : "false") +
+        ",\n \"show_unit_stance_badges\": " +
+        (settings.showUnitStanceBadges ? "true" : "false") +
+        ",\n \"show_unselected_stance_badges\": " +
+        (settings.showUnselectedStanceBadges ? "true" : "false") +
+        ",\n \"fullscreen\": " +
+        (settings.fullscreen ? "true" : "false") +
+        ",\n \"resolution\": " + std::to_string(settings.resolution) +
+        ",\n \"ui_scale\": " + std::to_string(settings.uiScale) +
+        ",\n \"command_keys\": " + keysArr +
+        ",\n \"camera_keys\": " + camArr +
+        ",\n \"mouse_select\": \"" + esc(settings.mouseSelect) + "\"" +
+        ",\n \"mouse_order\": \"" + esc(settings.mouseOrder) + "\"" + "\n}\n";
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
     return true;
@@ -199,6 +328,42 @@ void applySettings(const GameSettings& settings, MusicPlayer* music,
     if (sound) sound->setVolume(settings.soundVolume);
 }
 
+void applyDisplaySettings(SDL_Window* win, SDL_Renderer* ren,
+                          const GameSettings& settings, bool resizeWindow) {
+    if (!win || !ren) return;
+    const bool isFs = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (isFs != settings.fullscreen) {
+        SDL_SetWindowFullscreen(win, settings.fullscreen);
+        SDL_SyncWindow(win);
+    }
+    if (!settings.fullscreen && resizeWindow) {
+        const int idx = std::clamp(settings.resolution, 0, kResCount - 1);
+        int curW = 0;
+        int curH = 0;
+        SDL_GetWindowSize(win, &curW, &curH);
+        if (curW != kResW[idx] || curH != kResH[idx]) {
+            SDL_SetWindowSize(win, kResW[idx], kResH[idx]);
+            SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED,
+                                  SDL_WINDOWPOS_CENTERED);
+            SDL_SyncWindow(win);
+        }
+    }
+    int physW = 0;
+    int physH = 0;
+    SDL_GetWindowSizeInPixels(win, &physW, &physH);
+    if (physW <= 0 || physH <= 0) return;
+
+    float dpi = SDL_GetWindowDisplayScale(win);
+    if (dpi <= 0.1f) dpi = 1.0f;
+    const float uiMul = float(std::clamp(settings.uiScale, 50, 200)) / 100.0f;
+    const float totalScale = std::max(0.5f, dpi * uiMul);
+
+    kWidth = std::max(640, int(std::lround(float(physW) / totalScale)));
+    kHeight = std::max(480, int(std::lround(float(physH) / totalScale)));
+    SDL_SetRenderLogicalPresentation(ren, kWidth, kHeight,
+                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
+}
+
 void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
                   const GameSettings& settings, int sel,
                   const std::vector<MusicTrackInfo>& tracks) {
@@ -208,20 +373,25 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
     const int titleScale = 2;
     const std::string title = "НАСТРОЙКИ";
     const int tw = font.textWidth(title, titleScale);
-    font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, kHeight * 0.15f,
+    font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, kHeight * 0.06f,
               titleScale, title, SDL_Color{255, 220, 60, 255});
 
     const std::vector<SettingsRowRect> rows = settingsLayout();
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const SettingsRowRect& r = rows[i];
         const bool cur = int(i) == sel;
+        const bool rowDisabled =
+            (i == 9 && !settings.showUnitStanceBadges) ||
+            (i == 11 && settings.fullscreen);
         if (cur) {
             SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
             SDL_RenderFillRect(ren, &r.row);
         }
-        const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
-                                : SDL_Color{230, 230, 230, 255};
-        font.draw(ren, r.row.x + 10.0f, r.row.y + 11.0f, 1, kRows[i], c);
+        const SDL_Color c =
+            cur ? SDL_Color{0, 0, 0, 255}
+                : (rowDisabled ? SDL_Color{110, 110, 110, 255}
+                               : SDL_Color{230, 230, 230, 255});
+        font.draw(ren, r.row.x + 10.0f, r.row.y + 7.0f, 1, kRows[i], c);
 
         if (i == 0 || i == 1) {
             const int vol = (i == 0) ? settings.musicVolume
@@ -254,18 +424,22 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         }
 
         // Значение перед кнопками, по правому краю.
+        const bool hasStepBtns = (i <= 5 || i >= 10);
+        const float rightEdge = hasStepBtns ? (r.minus.x - 12.0f)
+                                            : (r.row.x + r.row.w - 12.0f);
         const float maxValW =
-            (r.minus.x - 12.0f) -
+            rightEdge -
             ((i <= 1) ? (r.slider.x + r.slider.w + 6.0f)
                       : (r.row.x + 10.0f +
                          float(font.textWidth(kRows[i], 1)) + 16.0f));
         const std::string val =
             font.fitText(rowValue(settings, int(i), tracks), maxValW, 1, 4);
         const int vw = font.textWidth(val, 1);
-        font.draw(ren, r.minus.x - 12.0f - float(vw), r.row.y + 11.0f, 1, val,
-                  c);
+        font.draw(ren, rightEdge - float(vw), r.row.y + 7.0f, 1, val, c);
 
-        // Кнопки: для числовых (0..2) — «-» и «+», для выбора (3..5) — стрелки «<» и «>».
+        if (!hasStepBtns) continue;
+
+        // Кнопки: для числовых (0..2) — «-» и «+», для выбора (3..5) — стрелки.
         const bool isChoice = (i >= 3);
         for (int b = 0; b < 2; ++b) {
             const SDL_FRect& br = (b == 0) ? r.minus : r.plus;
@@ -304,8 +478,11 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
     font.draw(ren, done.x + (done.w - float(lw)) / 2.0f, done.y + 11.0f, 1,
               label, SDL_Color{255, 220, 60, 255});
 
-    font.draw(ren, float(kWidth) / 2.0f - 220.0f, float(kHeight) * 0.85f, 1,
-              "стрелки: изменить, пробел: готово", SDL_Color{150, 150, 150, 255});
+    const std::string hint =
+        "стрелки: изменить, Enter: открыть/переключить, Esc: выход";
+    font.draw(ren, (float(kWidth) - float(font.textWidth(hint, 1))) / 2.0f,
+              done.y + done.h + 12.0f, 1, hint,
+              SDL_Color{150, 150, 150, 255});
 }
 
 bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
@@ -318,6 +495,8 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
 
     auto syncPlayback = [&](int changedRow, bool playSample = true) {
         applySettings(settings, music, sound);
+        if (changedRow >= 10 && changedRow <= 12)
+            applyDisplaySettings(SDL_GetRenderWindow(ren), ren, settings, true);
         if (playSample && changedRow == 1 && sound && sound->ready() &&
             settings.soundVolume > 0) {
             sound->play(0);
@@ -389,13 +568,15 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                         target = nextVal;
                         syncPlayback(int(i), false);
                         changed = true;
-                    } else if (inside(rows[i].minus, ev.button.x,
+                    } else if ((i <= 5 || i >= 10) &&
+                               inside(rows[i].minus, ev.button.x,
                                       ev.button.y)) {
                         sel = int(i);
                         changeValue(settings, int(i), -1, volStep, tracks);
                         syncPlayback(int(i));
                         changed = true;
-                    } else if (inside(rows[i].plus, ev.button.x,
+                    } else if ((i <= 5 || i >= 10) &&
+                               inside(rows[i].plus, ev.button.x,
                                       ev.button.y)) {
                         sel = int(i);
                         changeValue(settings, int(i), +1, volStep, tracks);
@@ -407,6 +588,24 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                         if (i == 5 && !tracks.empty()) {
                             if (runTrackSelect(ren, font, settings, music, tracks))
                                 changed = true;
+                        } else if (i == 6) {
+                            if (runCommandKeys(ren, font, settings))
+                                changed = true;
+                        } else if (i == 7) {
+                            if (runControlKeys(ren, font, settings))
+                                changed = true;
+                        } else if (i == 8) {
+                            settings.showUnitStanceBadges =
+                                !settings.showUnitStanceBadges;
+                            changed = true;
+                        } else if (i == 9 && settings.showUnitStanceBadges) {
+                            settings.showUnselectedStanceBadges =
+                                !settings.showUnselectedStanceBadges;
+                            changed = true;
+                        } else if (i >= 10 && i <= 12) {
+                            changeValue(settings, int(i), +1, volStep, tracks);
+                            syncPlayback(int(i));
+                            changed = true;
                         }
                     }
                 }
@@ -420,6 +619,31 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                         sc != SDL_SCANCODE_BACKSPACE) {
                         if (runTrackSelect(ren, font, settings, music, tracks))
                             changed = true;
+                    } else if (sel == 6 && sc != SDL_SCANCODE_ESCAPE &&
+                               sc != SDL_SCANCODE_BACKSPACE) {
+                        if (runCommandKeys(ren, font, settings))
+                            changed = true;
+                    } else if (sel == 7 && sc != SDL_SCANCODE_ESCAPE &&
+                               sc != SDL_SCANCODE_BACKSPACE) {
+                        if (runControlKeys(ren, font, settings))
+                            changed = true;
+                    } else if (sel == 8 && sc != SDL_SCANCODE_ESCAPE &&
+                               sc != SDL_SCANCODE_BACKSPACE) {
+                        settings.showUnitStanceBadges =
+                            !settings.showUnitStanceBadges;
+                        changed = true;
+                    } else if (sel == 9 && settings.showUnitStanceBadges &&
+                               sc != SDL_SCANCODE_ESCAPE &&
+                               sc != SDL_SCANCODE_BACKSPACE) {
+                        settings.showUnselectedStanceBadges =
+                            !settings.showUnselectedStanceBadges;
+                        changed = true;
+                    } else if (sel >= 10 && sel <= 12 &&
+                               sc != SDL_SCANCODE_ESCAPE &&
+                               sc != SDL_SCANCODE_BACKSPACE) {
+                        changeValue(settings, sel, +1, volStep, tracks);
+                        syncPlayback(sel);
+                        changed = true;
                     } else {
                         running = false;
                     }
@@ -677,6 +901,370 @@ bool runTrackSelect(SDL_Renderer* ren, br::FontAtlas& font,
         const int hintW = font.textWidth(hint, 1);
         font.draw(ren, (float(kWidth) - float(hintW)) * 0.5f,
                   float(kHeight) * 0.91f, 1, hint,
+                  SDL_Color{150, 150, 150, 255});
+        SDL_RenderPresent(ren);
+        SDL_Delay(16);
+    }
+    return changed;
+}
+
+bool runCommandKeys(SDL_Renderer* ren, br::FontAtlas& font,
+                    GameSettings& settings) {
+    static const char* const kSlotNames[6] = {
+        "Слот 1", "Слот 2", "Слот 3", "Слот 4", "Слот 5", "Слот 6"};
+    constexpr float kListW = 520.0f;
+    constexpr float kItemH = 30.0f;
+    constexpr float kItemGap = 6.0f;
+
+    int sel = 0;
+    int capturing = -1;
+    bool changed = false;
+    bool running = true;
+
+    auto isPureModifier = [](SDL_Scancode sc) {
+        return sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL ||
+               sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT ||
+               sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT ||
+               sc == SDL_SCANCODE_LGUI || sc == SDL_SCANCODE_RGUI;
+    };
+
+    while (running) {
+        const float x0 = (float(kWidth) - kListW) / 2.0f;
+        const float y0 = float(kHeight) * 0.25f;
+        SDL_FRect rowRects[6];
+        for (int i = 0; i < 6; ++i)
+            rowRects[i] = SDL_FRect{x0,
+                                    y0 + float(i) * (kItemH + kItemGap),
+                                    kListW, kItemH};
+        const float btnW = 190.0f;
+        const float btnH = 30.0f;
+        const float btnGap = 24.0f;
+        const float btnsX = (float(kWidth) - (btnW * 2.0f + btnGap)) / 2.0f;
+        const float btnsY = float(kHeight) * 0.78f;
+        const SDL_FRect resetBtn{btnsX, btnsY, btnW, btnH};
+        const SDL_FRect doneBtn{btnsX + btnW + btnGap, btnsY, btnW, btnH};
+
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
+            if (ev.type == SDL_EVENT_QUIT) return changed;
+
+            if (capturing >= 0) {
+                if (ev.type == SDL_EVENT_KEY_DOWN) {
+                    const SDL_Scancode sc = ev.key.scancode;
+                    if (sc == SDL_SCANCODE_ESCAPE) {
+                        capturing = -1;
+                    } else if (!isPureModifier(sc)) {
+                        const char* rawName = SDL_GetScancodeName(sc);
+                        const std::string keyName =
+                            (rawName && *rawName) ? std::string(rawName)
+                                                  : std::string();
+                        if (!keyName.empty()) {
+                            const std::string prevKey =
+                                settings.commandKeys[std::size_t(capturing)];
+                            for (int j = 0; j < 6; ++j) {
+                                if (j != capturing &&
+                                    settings.commandKeys[std::size_t(j)] ==
+                                        keyName) {
+                                    settings.commandKeys[std::size_t(j)] =
+                                        prevKey;
+                                }
+                            }
+                            settings.commandKeys[std::size_t(capturing)] =
+                                keyName;
+                            changed = true;
+                        }
+                        capturing = -1;
+                    }
+                } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                           ev.button.button == SDL_BUTTON_RIGHT) {
+                    capturing = -1;
+                }
+                continue;
+            }
+            if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                for (int i = 0; i < 6; ++i)
+                    if (inside(rowRects[i], ev.motion.x, ev.motion.y))
+                        sel = i;
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                       ev.button.button == SDL_BUTTON_LEFT) {
+                if (inside(doneBtn, ev.button.x, ev.button.y)) {
+                    running = false;
+                    continue;
+                }
+                if (inside(resetBtn, ev.button.x, ev.button.y)) {
+                    settings.commandKeys = {"R", "T", "Y", "U", "I", "O"};
+                    changed = true;
+                    continue;
+                }
+                for (int i = 0; i < 6; ++i) {
+                    if (inside(rowRects[i], ev.button.x, ev.button.y)) {
+                        sel = i;
+                        capturing = i;
+                        break;
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_KEY_DOWN) {
+                const SDL_Scancode sc = ev.key.scancode;
+                if (sc == SDL_SCANCODE_ESCAPE ||
+                    sc == SDL_SCANCODE_BACKSPACE) {
+                    running = false;
+                } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
+                    sel = (sel + 5) % 6;
+                } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
+                    sel = (sel + 1) % 6;
+                } else if (sc == SDL_SCANCODE_RETURN ||
+                           sc == SDL_SCANCODE_KP_ENTER ||
+                           sc == SDL_SCANCODE_SPACE) {
+                    capturing = sel;
+                }
+            }
+        }
+
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        const std::string title = "КЛАВИШИ ПАНЕЛИ КОМАНД";
+        const int tw = font.textWidth(title, 2);
+        font.draw(ren, (float(kWidth) - float(tw)) / 2.0f,
+                  float(kHeight) * 0.12f, 2, title,
+                  SDL_Color{255, 220, 60, 255});
+        for (int i = 0; i < 6; ++i) {
+            const SDL_FRect& r = rowRects[i];
+            const bool cur = (i == sel);
+            if (cur) {
+                SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+                SDL_RenderFillRect(ren, &r);
+            }
+            const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
+                                    : SDL_Color{230, 230, 230, 255};
+            font.draw(ren, r.x + 12.0f, r.y + 11.0f, 1, kSlotNames[i], c);
+            const std::string val =
+                (capturing == i)
+                    ? std::string("< Нажмите клавишу >")
+                    : ("[" + settings.commandKeys[std::size_t(i)] + "]");
+            const int vw = font.textWidth(val, 1);
+            const SDL_Color vc =
+                (capturing == i)
+                    ? (cur ? SDL_Color{150, 20, 20, 255}
+                           : SDL_Color{255, 130, 110, 255})
+                    : c;
+            font.draw(ren, r.x + r.w - 12.0f - float(vw), r.y + 11.0f, 1,
+                      val, vc);
+        }
+        SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+        SDL_RenderRect(ren, &resetBtn);
+        const std::string resetLbl = "По умолчанию";
+        font.draw(ren,
+                  resetBtn.x +
+                      (resetBtn.w - float(font.textWidth(resetLbl, 1))) / 2.0f,
+                  resetBtn.y + 11.0f, 1, resetLbl,
+                  SDL_Color{255, 220, 60, 255});
+        SDL_RenderRect(ren, &doneBtn);
+        const std::string doneLbl = "Готово";
+        font.draw(ren,
+                  doneBtn.x +
+                      (doneBtn.w - float(font.textWidth(doneLbl, 1))) / 2.0f,
+                  doneBtn.y + 11.0f, 1, doneLbl,
+                  SDL_Color{255, 220, 60, 255});
+        const std::string hint =
+            "клик/пробел: назначить клавишу, Esc: отмена";
+        font.draw(ren,
+                  (float(kWidth) - float(font.textWidth(hint, 1))) / 2.0f,
+                  float(kHeight) * 0.87f, 1, hint,
+                  SDL_Color{150, 150, 150, 255});
+        SDL_RenderPresent(ren);
+        SDL_Delay(16);
+    }
+    return changed;
+}
+
+bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
+                    GameSettings& settings) {
+    static const char* const kNames[6] = {
+        "Камера вверх", "Камера вниз", "Камера влево",
+        "Камера вправо", "Мышь: выбор", "Мышь: приказ"};
+    constexpr float kListW = 560.0f;
+    constexpr float kItemH = 30.0f;
+    constexpr float kItemGap = 6.0f;
+
+    auto mouseLabel = [](const std::string& s) {
+        if (s == "RIGHT") return std::string("ПКМ");
+        if (s == "MIDDLE") return std::string("СКМ");
+        return std::string("ЛКМ");
+    };
+    auto mouseName = [](Uint8 b) {
+        if (b == SDL_BUTTON_RIGHT) return std::string("RIGHT");
+        if (b == SDL_BUTTON_MIDDLE) return std::string("MIDDLE");
+        return std::string("LEFT");
+    };
+
+    int sel = 0;
+    int capturing = -1;
+    bool changed = false;
+    bool running = true;
+
+    auto isPureModifier = [](SDL_Scancode sc) {
+        return sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL ||
+               sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT ||
+               sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT ||
+               sc == SDL_SCANCODE_LGUI || sc == SDL_SCANCODE_RGUI;
+    };
+
+    while (running) {
+        const float x0 = (float(kWidth) - kListW) / 2.0f;
+        const float y0 = float(kHeight) * 0.25f;
+        SDL_FRect rowRects[6];
+        for (int i = 0; i < 6; ++i)
+            rowRects[i] = SDL_FRect{x0,
+                                    y0 + float(i) * (kItemH + kItemGap),
+                                    kListW, kItemH};
+        const float btnW = 190.0f;
+        const float btnGap = 24.0f;
+        const float btnsX = (float(kWidth) - (btnW * 2.0f + btnGap)) / 2.0f;
+        const float btnsY = float(kHeight) * 0.78f;
+        const SDL_FRect resetBtn{btnsX, btnsY, btnW, 30.0f};
+        const SDL_FRect doneBtn{btnsX + btnW + btnGap, btnsY, btnW, 30.0f};
+
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
+            if (ev.type == SDL_EVENT_QUIT) return changed;
+
+            if (capturing >= 0) {
+                if (ev.type == SDL_EVENT_KEY_DOWN &&
+                    ev.key.scancode == SDL_SCANCODE_ESCAPE) {
+                    capturing = -1;
+                } else if (capturing < 4 && ev.type == SDL_EVENT_KEY_DOWN) {
+                    const SDL_Scancode sc = ev.key.scancode;
+                    if (!isPureModifier(sc)) {
+                        const char* raw = SDL_GetScancodeName(sc);
+                        const std::string name =
+                            (raw && *raw) ? std::string(raw) : std::string();
+                        if (!name.empty()) {
+                            const std::string prev =
+                                settings.cameraKeys[std::size_t(capturing)];
+                            for (int j = 0; j < 4; ++j)
+                                if (j != capturing &&
+                                    settings.cameraKeys[std::size_t(j)] == name)
+                                    settings.cameraKeys[std::size_t(j)] = prev;
+                            settings.cameraKeys[std::size_t(capturing)] = name;
+                            changed = true;
+                        }
+                        capturing = -1;
+                    }
+                } else if (capturing >= 4 &&
+                           ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                    const std::string name = mouseName(ev.button.button);
+                    std::string& target = (capturing == 4)
+                                              ? settings.mouseSelect
+                                              : settings.mouseOrder;
+                    std::string& other = (capturing == 4)
+                                             ? settings.mouseOrder
+                                             : settings.mouseSelect;
+                    if (other == name) other = target;
+                    target = name;
+                    changed = true;
+                    capturing = -1;
+                }
+                continue;
+            }
+
+            if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                for (int i = 0; i < 6; ++i)
+                    if (inside(rowRects[i], ev.motion.x, ev.motion.y))
+                        sel = i;
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                       ev.button.button == SDL_BUTTON_LEFT) {
+                if (inside(doneBtn, ev.button.x, ev.button.y)) {
+                    running = false;
+                    continue;
+                }
+                if (inside(resetBtn, ev.button.x, ev.button.y)) {
+                    settings.cameraKeys = {"W", "S", "A", "D"};
+                    settings.mouseSelect = "LEFT";
+                    settings.mouseOrder = "RIGHT";
+                    changed = true;
+                    continue;
+                }
+                for (int i = 0; i < 6; ++i) {
+                    if (inside(rowRects[i], ev.button.x, ev.button.y)) {
+                        sel = i;
+                        capturing = i;
+                        break;
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_KEY_DOWN) {
+                const SDL_Scancode sc = ev.key.scancode;
+                if (sc == SDL_SCANCODE_ESCAPE ||
+                    sc == SDL_SCANCODE_BACKSPACE) {
+                    running = false;
+                } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
+                    sel = (sel + 5) % 6;
+                } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
+                    sel = (sel + 1) % 6;
+                } else if (sc == SDL_SCANCODE_RETURN ||
+                           sc == SDL_SCANCODE_KP_ENTER ||
+                           sc == SDL_SCANCODE_SPACE) {
+                    capturing = sel;
+                }
+            }
+        }
+
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        const std::string title = "КАМЕРА И МЫШЬ";
+        const int tw = font.textWidth(title, 2);
+        font.draw(ren, (float(kWidth) - float(tw)) / 2.0f,
+                  float(kHeight) * 0.12f, 2, title,
+                  SDL_Color{255, 220, 60, 255});
+        for (int i = 0; i < 6; ++i) {
+            const SDL_FRect& r = rowRects[i];
+            const bool cur = (i == sel);
+            if (cur) {
+                SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+                SDL_RenderFillRect(ren, &r);
+            }
+            const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
+                                    : SDL_Color{230, 230, 230, 255};
+            font.draw(ren, r.x + 12.0f, r.y + 11.0f, 1, kNames[i], c);
+            std::string val;
+            if (capturing == i)
+                val = "< Нажмите клавишу/кнопку >";
+            else if (i < 4)
+                val = "[" + settings.cameraKeys[std::size_t(i)] + "]";
+            else if (i == 4)
+                val = "[" + mouseLabel(settings.mouseSelect) + "]";
+            else
+                val = "[" + mouseLabel(settings.mouseOrder) + "]";
+            const int vw = font.textWidth(val, 1);
+            const SDL_Color vc =
+                (capturing == i)
+                    ? (cur ? SDL_Color{150, 20, 20, 255}
+                           : SDL_Color{255, 130, 110, 255})
+                    : c;
+            font.draw(ren, r.x + r.w - 12.0f - float(vw), r.y + 11.0f, 1,
+                      val, vc);
+        }
+        SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+        SDL_RenderRect(ren, &resetBtn);
+        const std::string resetLbl = "По умолчанию";
+        font.draw(ren,
+                  resetBtn.x +
+                      (resetBtn.w - float(font.textWidth(resetLbl, 1))) / 2.0f,
+                  resetBtn.y + 11.0f, 1, resetLbl,
+                  SDL_Color{255, 220, 60, 255});
+        SDL_RenderRect(ren, &doneBtn);
+        const std::string doneLbl = "Готово";
+        font.draw(ren,
+                  doneBtn.x +
+                      (doneBtn.w - float(font.textWidth(doneLbl, 1))) / 2.0f,
+                  doneBtn.y + 11.0f, 1, doneLbl,
+                  SDL_Color{255, 220, 60, 255});
+        const std::string hint =
+            "стрелки камеры фиксированы; Esc: отмена";
+        font.draw(ren,
+                  (float(kWidth) - float(font.textWidth(hint, 1))) / 2.0f,
+                  float(kHeight) * 0.87f, 1, hint,
                   SDL_Color{150, 150, 150, 255});
         SDL_RenderPresent(ren);
         SDL_Delay(16);

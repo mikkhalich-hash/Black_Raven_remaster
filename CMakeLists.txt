@@ -110,6 +110,7 @@ add_executable(blackraven src/game/main.cpp
   src/ui/menu.cpp
   src/ui/intro.cpp
   src/ui/settings.cpp
+  src/ui/cursors.cpp
   src/ui/research.cpp
   src/ui/missions.cpp
   src/ui/debug_menu.cpp)

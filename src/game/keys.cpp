@@ -69,6 +69,27 @@ void bindGroupSlots(const json::Value& obj, const char* key, KeyBinding out[10],
     for (int i = 0; i < n; ++i) out[i] = tmp[i];
 }
 
+void bindCommandSlots(const json::Value& obj, const char* key,
+                      KeyBinding out[6], std::vector<std::string>* warnings) {
+    const json::Value* list = obj.find(key);
+    if (!list || !list->isArray()) return;
+    KeyBinding tmp[6];
+    int n = 0;
+    for (const json::Value& item : list->items()) {
+        if (n >= 6) break;
+        const std::string name = item.asString();
+        const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
+        if (sc == SDL_SCANCODE_UNKNOWN) {
+            if (warnings)
+                warnings->push_back(std::string(key) + ": неизвестная клавиша " + name);
+            continue;
+        }
+        tmp[n].keys = {sc};
+        ++n;
+    }
+    for (int i = 0; i < n; ++i) out[i] = tmp[i];
+}
+
 // Модификатор группы по имени: CTRL, SHIFT, ALT, NONE.
 SDL_Keymod parseModifier(const std::string& s) {
     if (s == "CTRL" || s == "CTRL+") return SDL_KMOD_CTRL;
@@ -117,7 +138,11 @@ KeyConfig defaultKeys() {
     k.nextTrack.keys = {SDL_SCANCODE_M};
     k.musicStop.keys = {SDL_SCANCODE_N};
     k.build.keys = {SDL_SCANCODE_B};
-    k.research.keys = {SDL_SCANCODE_R};
+    k.research.keys = {};   // R освобождён под 1-й слот панели команд
+    const SDL_Scancode cmdKeys[6] = {
+        SDL_SCANCODE_R, SDL_SCANCODE_T, SDL_SCANCODE_Y,
+        SDL_SCANCODE_U, SDL_SCANCODE_I, SDL_SCANCODE_O};
+    for (int i = 0; i < 6; ++i) k.commandSlots[i].keys = {cmdKeys[i]};
     k.researchScreen.keys = {SDL_SCANCODE_TAB};
     k.debugMenu.keys = {SDL_SCANCODE_GRAVE};
     k.help.keys = {SDL_SCANCODE_F1};
@@ -167,6 +192,7 @@ std::string loadKeys(const std::string& path, KeyConfig& out,
     bindInto(*bindings, "save_game", k.saveGame, warnings);
     bindInto(*bindings, "load_game", k.loadGame, warnings);
     bindGroupSlots(*bindings, "group_slots", k.groupSlots, warnings);
+    bindCommandSlots(*bindings, "command_slots", k.commandSlots, warnings);
     if (const json::Value* m = bindings->find("group_modifier"))
         k.groupModifier = parseModifier(m->asString());
     if (const json::Value* b = bindings->find("mouse_select")) {
@@ -179,6 +205,38 @@ std::string loadKeys(const std::string& path, KeyConfig& out,
     }
     out = std::move(k);
     return {};
+}
+
+void applyCustomCommandKeys(KeyConfig& cfg,
+                            const std::array<std::string, 6>& keyNames) {
+    for (int i = 0; i < 6; ++i) {
+        const SDL_Scancode sc =
+            SDL_GetScancodeFromName(keyNames[std::size_t(i)].c_str());
+        if (sc != SDL_SCANCODE_UNKNOWN)
+            cfg.commandSlots[i].keys = {sc};
+    }
+}
+
+void applyCustomControlKeys(KeyConfig& cfg,
+                            const std::array<std::string, 4>& cameraKeys,
+                            const std::string& mouseSelect,
+                            const std::string& mouseOrder) {
+    static const SDL_Scancode kArrow[4] = {
+        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT,
+        SDL_SCANCODE_RIGHT};
+    KeyBinding* binds[4] = {&cfg.camUp, &cfg.camDown, &cfg.camLeft,
+                            &cfg.camRight};
+    for (int i = 0; i < 4; ++i) {
+        const SDL_Scancode sc =
+            SDL_GetScancodeFromName(cameraKeys[std::size_t(i)].c_str());
+        binds[i]->keys.clear();
+        if (sc != SDL_SCANCODE_UNKNOWN) binds[i]->keys.push_back(sc);
+        binds[i]->keys.push_back(kArrow[i]);
+    }
+    const Uint8 left = parseMouseButton(mouseSelect);
+    const Uint8 right = parseMouseButton(mouseOrder);
+    if (left) cfg.mouseSelect = left;
+    if (right) cfg.mouseOrder = right;
 }
 
 }  // namespace br

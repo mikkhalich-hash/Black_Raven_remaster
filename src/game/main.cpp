@@ -47,6 +47,7 @@
 #include "ui/hud.h"
 #include "ui/hud_minimap.h"
 #include "ui/menu.h"
+#include "ui/cursors.h"
 #include "ui/intro.h"
 #include "ui/missions.h"
 #include "ui/research.h"
@@ -584,6 +585,11 @@ int main(int argc, char** argv) {
     SdlRuntime sdl;
     if (!sdl.init(gUi.title.c_str(), kWidth, kHeight)) return 1;
     SDL_Renderer* ren = sdl.ren;
+    br::applyDisplaySettings(sdl.win, ren, settings, true);
+    br::initCursors();
+    struct CursorGuard {
+        ~CursorGuard() { br::shutdownCursors(); }
+    } cursorGuard;
 
     // Атлас трупов: спрайты из wmisc.dat.
     br::CorpseAtlas corpses;
@@ -700,15 +706,19 @@ int main(int argc, char** argv) {
                   effectOk ? &effectAtlas : nullptr, &content.effects,
                   &groupBadges,
                   gApp.selectedBuilding);
-        drawMinimap(ren, gUi.minimap, content, sim, fog, cam, playerSide, kWidth,
-                    kHeight);
         if (hudFontOk)
             drawHud(ren, hudFont, sim, gApp.selection, catalog, rules,
                     groupOfSelection(), playerSide);
-        if (hudFontOk)
+        if (hudFontOk) {
+            const br::KeyConfig shotKeys = br::defaultKeys();
             drawUi(ren, hudFont, sim, gApp.selection, catalog, rules, unitAtlas,
                    gApp.selectedBuilding, &content, &atlas, playerSide,
-                   (o.showFog && !o.noFog) ? &fog : nullptr);
+                   (o.showFog && !o.noFog) ? &fog : nullptr, &shotKeys);
+        }
+        // Миникарта — поверх панели, как в session::render(): иначе чёрная
+        // колонка HUD закрывает её и кадр не совпадает с игрой.
+        drawMinimap(ren, gUi.minimap, content, sim, fog, cam, playerSide, kWidth,
+                    kHeight);
         if (std::getenv("BR_UNIT_DUMP")) {
             for (const br::UnitState& u : sim.units)
                 std::printf("юнит %d тип %d клетка (%d,%d) напр %d действие %d кадр %d"
@@ -1216,6 +1226,7 @@ int main(int argc, char** argv) {
             if (choice == idx + 5) {
                 const bool sc = br::runSettings(ren, hudFont, settings, &music,
                                                 &menuSound, trackCatalog);
+                br::applyDisplaySettings(sdl.win, ren, settings, true);
                 br::applySettings(settings, &music, &menuSound);
                 br::saveSettings("settings.json", settings);
                 if (sc && settings.musicMode == 0 && !trackFiles.empty()) {
@@ -1265,6 +1276,10 @@ int main(int argc, char** argv) {
                             trackFiles, trackIndex, trackCatalog, playerSide, enemySide,
                             settings, o);
         const int rc = session.run();
+        // Сессия сохраняет настройки сама (Alt+Enter, пауза → настройки),
+        // поэтому меню должно перечитать файл, иначе «Экран» покажет старое
+        // значение, а окно останется полноэкранным.
+        br::loadSettings("settings.json", settings);
         if (sim.outcome == br::MissionOutcome::Lose)
             br::showSplashScreen(ren,
                                  gUi.screens.resolve(gUi.screens.defeat),

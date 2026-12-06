@@ -14,6 +14,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,19 @@ struct GameSettings {
     bool musicAutoNext = false;  // автопереход к следующему треку
     bool musicShuffle = false;   // случайный трек
     bool musicLoop = true;       // автоповтор трека / плейлиста
+    bool showUnitStanceBadges = true;        // значки режимов под юнитом
+    bool showUnselectedStanceBadges = true;  // значки и у невыделенных
+    bool fullscreen = false;     // полноэкранный режим
+    int resolution = 2;          // 0:800x600, 1:1024x768, 2:1280x720, 3:1366x768, 4:1600x900, 5:1920x1080
+    int uiScale = 100;           // масштаб интерфейса в % (75, 100, 125, 150)
+
+    // Клавиши 6 слотов правой панели команд.
+    std::array<std::string, 6> commandKeys{"R", "T", "Y", "U", "I", "O"};
+
+    // Камера: вверх, вниз, влево, вправо. Стрелки остаются всегда.
+    std::array<std::string, 4> cameraKeys{"W", "S", "A", "D"};
+    std::string mouseSelect = "LEFT";
+    std::string mouseOrder = "RIGHT";
 };
 
 // Описание трека для UI-плеера.
@@ -82,6 +96,21 @@ bool saveProgress(const std::string& path, const CampaignProgress& progress);
 void applySettings(const GameSettings& settings, MusicPlayer* music,
                    SoundPlayer* sound);
 
+// Применяет полноэкранный режим, разрешение окна и постоянный физический
+// масштаб интерфейса (пересчитывает kWidth/kHeight под обзор карты).
+//
+// Логический размер рендерера = размер окна в пикселях / (DPI * uiScale),
+// поэтому интерфейс и карта увеличиваются вместе с масштабом. Для
+// корректного перевода координат мыши включается логическая презентация
+// LETTERBOX (соотношение сторон сохраняется, так как kWidth/kHeight
+// выводятся из того же окна).
+//
+// Вход: win, ren; settings; resizeWindow — менять ли размер окна под
+//   выбранное разрешение (false при событии изменения размера окна).
+void applyDisplaySettings(SDL_Window* win, SDL_Renderer* ren,
+                          const GameSettings& settings,
+                          bool resizeWindow = true);
+
 // Рисует экран настроек (без цикла).
 //
 // Вход: ren; font; settings; sel — выбранная строка.
@@ -103,5 +132,13 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
 bool runTrackSelect(SDL_Renderer* ren, br::FontAtlas& font,
                     GameSettings& settings, MusicPlayer* music,
                     const std::vector<MusicTrackInfo>& tracks);
+
+// Экран переназначения 6 клавиш панели команд.
+bool runCommandKeys(SDL_Renderer* ren, br::FontAtlas& font,
+                    GameSettings& settings);
+
+// Экран переназначения WASD/стрелок и кнопок мыши.
+bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
+                    GameSettings& settings);
 
 }  // namespace br

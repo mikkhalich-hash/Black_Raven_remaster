@@ -121,9 +121,10 @@ constexpr int kIdlePauseMax = 450;   // ~9 с
 // Приказ движения. keepHarvest=true используют добыча и охрана: шаг к
 // источнику или складу не должен отменять сам приказ добычи.
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
-                       bool keepHarvest) {
+                       bool keepHarvest, bool clearWaypoints) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
+    if (clearWaypoints) u->waypoints.clear();
     // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
     // указанной клетки и сам вернётся к лесу или к шахте.
     if (!keepHarvest) {
@@ -304,14 +305,51 @@ void updateMovement(SimState& state, const Content& content) {
             }
             if (u.targetX >= 0 && u.targetY >= 0 &&
                 state.grid.free(u.targetX, u.targetY)) {
-                u.x = cellCenter(u.targetX);
-                u.y = cellCenter(u.targetY);
+                const int cx = cellOf(u.x);
+                const int cy = cellOf(u.y);
+                if (cx == u.targetX && cy == u.targetY) {
+                    // Юнит уже внутри целевой клетки — плавно доводим до центра.
+                    const int tx = cellCenter(u.targetX);
+                    const int ty = cellCenter(u.targetY);
+                    if (u.x != tx || u.y != ty) {
+                        moveToward(u, u.targetX, u.targetY,
+                                   effectiveSpeed(state, content, u),
+                                   effectiveDiagSpeed(state, content, u), state);
+                        if (u.x != tx || u.y != ty) continue;
+                    }
+                } else if (std::abs(cx - u.targetX) <= 1 &&
+                           std::abs(cy - u.targetY) <= 1 &&
+                           !blockingUnitAt(state, u.targetX, u.targetY,
+                                           u.owner, u.id)) {
+                    // Соседняя клетка при пустом path — шагаем по скорости.
+                    moveToward(u, u.targetX, u.targetY,
+                               effectiveSpeed(state, content, u),
+                               effectiveDiagSpeed(state, content, u), state);
+                    if (cellOf(u.x) != u.targetX ||
+                        cellOf(u.y) != u.targetY ||
+                        u.x != cellCenter(u.targetX) ||
+                        u.y != cellCenter(u.targetY))
+                        continue;
+                }
             }
             u.targetX = -1;
             u.targetY = -1;
             u.path.clear();
             u.pathIndex = 0;
             u.action = UnitAction::Idle;
+            while (!u.waypoints.empty()) {
+                const auto nextWp = u.waypoints.front();
+                u.waypoints.erase(u.waypoints.begin());
+                if (moveOrderInternal(state, u.id, nextWp.first,
+                                      nextWp.second, false, false))
+                    break;
+            }
+            if (u.action == UnitAction::Move) continue;
+            if (u.stance == UnitStance::MoveOnly &&
+                u.revertMoveOnlyOnArrive) {
+                u.stance = UnitStance::Normal;
+                u.revertMoveOnlyOnArrive = false;
+            }
             continue;
         }
 
@@ -335,7 +373,7 @@ void updateMovement(SimState& state, const Content& content) {
                                        u.repairBuildingId >= 0 ||
                                        u.targetBuildingId >= 0);
                     if (moveOrderInternal(state, u.id, u.targetX, u.targetY,
-                                          keep)) {
+                                          keep, false)) {
                         u.stuckTicks = 0;
                     } else if (!blockedByEnemy && u.stuckTicks <= 100) {
                         // Союзник временно перекрыл узкий проход — ждём.
@@ -347,6 +385,7 @@ void updateMovement(SimState& state, const Content& content) {
                         u.targetY = -1;
                         u.path.clear();
                         u.pathIndex = 0;
+                        u.waypoints.clear();
                         u.action = UnitAction::Idle;
                     }
                 }
@@ -372,6 +411,7 @@ void updateMovement(SimState& state, const Content& content) {
                 u.targetY = -1;
                 u.path.clear();
                 u.pathIndex = 0;
+                u.waypoints.clear();
                 u.action = UnitAction::Idle;
                 u.stuckTicks = 0;
             }

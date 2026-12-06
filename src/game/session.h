@@ -57,6 +57,9 @@ public:
     // Открыт ли оверлей справки по горячим клавишам (F1 / кнопка «?»).
     bool helpVisible() const { return helpVisible_; }
 
+    // Открыто ли окно целей миссии (старт миссии / F2).
+    bool briefingVisible() const { return briefingVisible_; }
+
 private:
     // Разбор событий по типам.
     void handleMouseDown(const SDL_Event& ev);
@@ -72,6 +75,12 @@ private:
     // Индекс трека в trackFiles_ для значения fsMUS уровня.
     int resolveAutoTrackIndex(int fsMus) const;
 
+    // Выполняет действие кнопки панели команд (клик или горячая клавиша).
+    bool executeCommandButton(const CmdButton& cb);
+
+    // Снимает MoveOnly с покинутых выделением юнитов по прибытии.
+    void releaseUnselectedMoveOnly();
+
     // Можно ли отдавать приказы (миссия ещё идёт).
     bool ordersAllowed() const {
         return sim_.outcome == br::MissionOutcome::None;
@@ -82,6 +91,9 @@ private:
 
     // Отрисовка сцены, интерфейса, предпросмотра и рамки.
     void render();
+
+    // Обновляет контекстный курсор по приказу и объекту под мышью.
+    void updateCursor();
 
     // Объект под курсором мыши (для подсветки рамки и строки статуса).
     struct HoverTarget {
@@ -158,10 +170,6 @@ private:
 
     // Туман войны: включается по умолчанию, переключается в отладке.
     bool fogEnabled_ = true;
-
-    // Системный курсор-прицел на время выбора цели.
-    SDL_Cursor* crosshairCursor_ = nullptr;
-    bool usingCrosshair_ = false;
 
     // Отслеживание двойного клика ЛКМ по юниту.
     int lastClickUnitId_ = -1;

@@ -82,6 +82,8 @@ json::Value unitJson(const UnitState& u) {
     put(o, "def", jnum(u.defense));
     put(o, "mana", jnum(u.mana));
     put(o, "action", jnum(int(u.action)));
+    put(o, "stance", jnum(int(u.stance)));
+    put(o, "revert_move_only", jbool(u.revertMoveOnlyOnArrive));
     put(o, "timer", jnum(u.timer));
     put(o, "target", jnum(u.targetId));
     put(o, "targetBuilding", jnum(u.targetBuildingId));
@@ -105,6 +107,14 @@ json::Value unitJson(const UnitState& u) {
     for (int c : u.path) path.arr.push_back(jnum(c));
     put(o, "path", std::move(path));
     put(o, "pathIndex", jnum(u.pathIndex));
+    json::Value wps = jarr();
+    for (const auto& wp : u.waypoints) {
+        json::Value pair = jarr();
+        pair.arr.push_back(jnum(wp.first));
+        pair.arr.push_back(jnum(wp.second));
+        wps.arr.push_back(std::move(pair));
+    }
+    put(o, "waypoints", std::move(wps));
     put(o, "stuck", jnum(u.stuckTicks));
     put(o, "harvestPhase", jnum(u.harvestPhase));
     put(o, "harvestX", jnum(u.harvestX));
@@ -551,6 +561,9 @@ std::string loadGame(SimState& state, Content& content,
             u.defense = getInt(o, "def");
             u.mana = getInt(o, "mana");
             u.action = UnitAction(getInt(o, "action", 0));
+            u.stance = UnitStance(getInt(o, "stance", 0));
+            u.revertMoveOnlyOnArrive =
+                getBool(o, "revert_move_only", false);
             u.timer = getInt(o, "timer");
             u.targetId = getInt(o, "target", -1);
             u.targetBuildingId = getInt(o, "targetBuilding", -1);
@@ -574,6 +587,11 @@ std::string loadGame(SimState& state, Content& content,
                 for (const json::Value& c : p->items())
                     u.path.push_back(c.asInt());
             u.pathIndex = getInt(o, "pathIndex");
+            if (const json::Value* wps = field(o, "waypoints"))
+                for (const json::Value& pair : wps->items())
+                    if (pair.isArray() && pair.items().size() >= 2)
+                        u.waypoints.emplace_back(pair.items()[0].asInt(),
+                                                 pair.items()[1].asInt());
             u.stuckTicks = getInt(o, "stuck");
             u.harvestPhase = getInt(o, "harvestPhase");
             u.harvestX = getInt(o, "harvestX", -1);

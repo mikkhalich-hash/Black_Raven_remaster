@@ -68,6 +68,7 @@ python export_sounds.py             :: звуки боя в WAV
 | `slice_black_raven.py` | Справочная нарезка листов (пример пользователя). |
 | `map_wmisc.py` | Карта листа WMISC: 60 спрайтов, координаты и использование. |
 | `gen_corpses_json.py` | Генерация corpses.json — трупы и фазы гниения. |
+| `gen_cursors.py` | Пиксель-арт курсоры 16x16 из ASCII-матриц -> PNG 32x32 в assets/sprites/cursors. |
 | `gen_rules_json.py` | Генерация файлов правил: tech.json, buildings.json, units.json. |
 | `gen_terrain_cpp.py` | Генерация таблицы типов местности для ядра на C++. |
 | `gen_terrain_json.py` | Генерация terrain.json — типы местности: смысл, цвета и проходимость. |

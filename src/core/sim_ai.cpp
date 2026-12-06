@@ -518,6 +518,40 @@ void updateAI(SimState& state, const Content& content) {
     if (!state.aiEnabled || state.outcome != MissionOutcome::None) return;
     if (state.aiWaveTimer > 0) --state.aiWaveTimer;
 
+    // Спасение нейтральных/пленных (owner == 2): при приближении юнита
+    // игрока на расстояние <= 2 клеток воин переходит под его контроль.
+    if (state.playerSide >= 0) {
+        for (UnitState& neutral : state.units) {
+            if (!neutral.alive || neutral.owner != 2 || neutral.inside)
+                continue;
+            const int nx = neutral.x / kCellUnits;
+            const int ny = neutral.y / kCellUnits;
+            bool rescued = false;
+            for (const UnitState& p : state.units) {
+                if (!p.alive || p.owner != state.playerSide || p.inside)
+                    continue;
+                if (chebyshev(nx, ny, p.x / kCellUnits,
+                              p.y / kCellUnits) <= 2) {
+                    rescued = true;
+                    break;
+                }
+            }
+            if (rescued) {
+                neutral.owner = state.playerSide;
+                neutral.targetId = -1;
+                neutral.retaliateId = -1;
+                neutral.stance = UnitStance::Normal;
+                state.led[4] = 100;
+                state.ledX[4] = nx;
+                state.ledY[4] = ny;
+                if (!content.sounds.effects.empty())
+                    state.soundEvents.push_back(
+                        content.sounds.effects.front().id);
+                state.events.push_back("воин присоединился к отряду");
+            }
+        }
+    }
+
     // UP_TIM: раз в 256 тиков (на тике 97, как в TIMER оригинала).
     if ((state.tick & 255) == 97) {
         for (int side = 0; side < 2; ++side)

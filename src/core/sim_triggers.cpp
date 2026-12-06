@@ -93,7 +93,7 @@ void checkLevelEnd(SimState& state, const Content& content) {
     for (const UnitState& u : state.units) {
         if (!u.alive) continue;
         if (u.owner == player) ++playerUnits;
-        else ++enemyUnits;
+        else if (u.owner != 2) ++enemyUnits;
     }
     int playerBuildings = 0;
     int enemyBuildings = 0;

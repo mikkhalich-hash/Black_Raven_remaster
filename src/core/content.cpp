@@ -249,8 +249,7 @@ std::string loadContent(const std::string& manifestPath,
 
     err = loadUnitCatalog(resolveAsset(out.manifest, "units_sprites"), out.catalog);
     if (!err.empty()) return "каталог юнитов: " + err;
-    err = loadUnitSheets(out.manifest, out.sheets);
-    if (!err.empty()) return "спрайты: " + err;
+    // Цветные PNG юнитов обязательны; чёрно-белые .dat-листы не читаем.
 
     return {};
 }
