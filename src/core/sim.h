@@ -777,6 +777,8 @@ int effectiveDefense(const SimState& state, const Content& content, const UnitSt
 
 // Скорость с учётом исследований («Кони»): у конников растёт по уровням.
 int effectiveSpeed(const SimState& state, const Content& content, const UnitState& u);
+int effectiveDiagSpeed(const SimState& state, const Content& content,
+                       const UnitState& u);
 
 // Отменяет начатое оживление (игрок отдал другой приказ).
 void cancelRaise(SimState& state, int unitId);

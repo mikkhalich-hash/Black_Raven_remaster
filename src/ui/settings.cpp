@@ -42,12 +42,12 @@ std::string rowValue(const GameSettings& s, int row,
 }
 
 // Меняет значение строки на delta.
-void changeValue(GameSettings& s, int row, int delta,
+void changeValue(GameSettings& s, int row, int delta, int step,
                  const std::vector<MusicTrackInfo>& tracks) {
     if (row == 0) {
-        s.musicVolume = SDL_clamp(s.musicVolume + delta * 10, 0, 100);
+        s.musicVolume = SDL_clamp(s.musicVolume + delta * step, 0, 100);
     } else if (row == 1) {
-        s.soundVolume = SDL_clamp(s.soundVolume + delta * 10, 0, 100);
+        s.soundVolume = SDL_clamp(s.soundVolume + delta * step, 0, 100);
     } else if (row == 2) {
         // 25 → 50 → 100 → 200
         if (delta > 0) {
@@ -74,6 +74,15 @@ bool inside(const SDL_FRect& r, float x, float y) {
     return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
+int sliderPercentAt(const SDL_FRect& slider, float mouseX, bool fine) {
+    if (slider.w <= 1.0f) return 0;
+    const float t = SDL_clamp((mouseX - slider.x) / slider.w, 0.0f, 1.0f);
+    const int raw = int(t * 100.0f + 0.5f);
+    if (fine) return SDL_clamp(raw, 0, 100);
+    const int snapped = ((raw + 2) / 5) * 5;
+    return SDL_clamp(snapped, 0, 100);
+}
+
 }  // namespace
 
 std::vector<SettingsRowRect> settingsLayout() {
@@ -85,6 +94,10 @@ std::vector<SettingsRowRect> settingsLayout() {
         r.row = SDL_FRect{x0, y, kRowW, kRowH};
         r.minus = SDL_FRect{x0 + kRowW - 2.0f * kBtn - 8.0f, y + 3.0f, kBtn, kBtn};
         r.plus = SDL_FRect{x0 + kRowW - kBtn - 4.0f, y + 3.0f, kBtn, kBtn};
+        const float sliderW = 140.0f;
+        const float sliderH = 12.0f;
+        r.slider = SDL_FRect{r.minus.x - sliderW - 56.0f,
+                             y + (kRowH - sliderH) * 0.5f, sliderW, sliderH};
         rows.push_back(r);
         y += kRowH + kRowGap;
     }
@@ -210,10 +223,42 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
                                 : SDL_Color{230, 230, 230, 255};
         font.draw(ren, r.row.x + 10.0f, r.row.y + 11.0f, 1, kRows[i], c);
 
+        if (i == 0 || i == 1) {
+            const int vol = (i == 0) ? settings.musicVolume
+                                     : settings.soundVolume;
+            const SDL_FRect& sl = r.slider;
+            SDL_SetRenderDrawColor(ren, cur ? 30 : 25, cur ? 30 : 28,
+                                   cur ? 30 : 38, 255);
+            SDL_RenderFillRect(ren, &sl);
+
+            const float fillW =
+                sl.w * (float(SDL_clamp(vol, 0, 100)) / 100.0f);
+            if (fillW > 0.0f) {
+                const SDL_FRect fill{sl.x, sl.y, fillW, sl.h};
+                SDL_SetRenderDrawColor(ren, cur ? 10 : 220,
+                                       cur ? 10 : 185, cur ? 10 : 50, 255);
+                SDL_RenderFillRect(ren, &fill);
+            }
+
+            SDL_SetRenderDrawColor(ren, cur ? 0 : 255, cur ? 0 : 220,
+                                   cur ? 0 : 60, 255);
+            SDL_RenderRect(ren, &sl);
+
+            const float knobW = 6.0f;
+            const float knobX = SDL_clamp(sl.x + fillW - knobW * 0.5f,
+                                          sl.x, sl.x + sl.w - knobW);
+            const SDL_FRect knob{knobX, sl.y - 2.0f, knobW, sl.h + 4.0f};
+            SDL_SetRenderDrawColor(ren, 255, cur ? 255 : 240,
+                                   cur ? 255 : 140, 255);
+            SDL_RenderFillRect(ren, &knob);
+        }
+
         // Значение перед кнопками, по правому краю.
         const float maxValW =
             (r.minus.x - 12.0f) -
-            (r.row.x + 10.0f + float(font.textWidth(kRows[i], 1)) + 16.0f);
+            ((i <= 1) ? (r.slider.x + r.slider.w + 6.0f)
+                      : (r.row.x + 10.0f +
+                         float(font.textWidth(kRows[i], 1)) + 16.0f));
         const std::string val =
             font.fitText(rowValue(settings, int(i), tracks), maxValW, 1, 4);
         const int vw = font.textWidth(val, 1);
@@ -267,11 +312,16 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                  MusicPlayer* music, SoundPlayer* sound,
                  const std::vector<MusicTrackInfo>& tracks) {
     int sel = 0;
+    int draggingRow = -1;
     bool changed = false;
     bool running = true;
 
-    auto syncPlayback = [&](int changedRow) {
+    auto syncPlayback = [&](int changedRow, bool playSample = true) {
         applySettings(settings, music, sound);
+        if (playSample && changedRow == 1 && sound && sound->ready() &&
+            settings.soundVolume > 0) {
+            sound->play(0);
+        }
         if (!music) return;
         if (settings.musicMode == 2) {
             music->stop();
@@ -293,10 +343,34 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
             SDL_ConvertEventToRenderCoordinates(ren, &ev);
             if (ev.type == SDL_EVENT_QUIT) return changed;
 
+            const bool fine = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+            const int volStep = fine ? 1 : 5;
+
             if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                if (draggingRow == 0 || draggingRow == 1) {
+                    const int nextVal = sliderPercentAt(
+                        rows[std::size_t(draggingRow)].slider,
+                        ev.motion.x, fine);
+                    int& target = (draggingRow == 0)
+                                      ? settings.musicVolume
+                                      : settings.soundVolume;
+                    if (target != nextVal) {
+                        target = nextVal;
+                        syncPlayback(draggingRow, false);
+                        changed = true;
+                    }
+                    continue;
+                }
                 for (std::size_t i = 0; i < rows.size(); ++i)
                     if (inside(rows[i].row, ev.motion.x, ev.motion.y))
                         sel = int(i);
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP &&
+                       ev.button.button == SDL_BUTTON_LEFT) {
+                if (draggingRow == 1 && sound && sound->ready() &&
+                    settings.soundVolume > 0) {
+                    sound->play(0);
+                }
+                draggingRow = -1;
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                        ev.button.button == SDL_BUTTON_LEFT) {
                 if (inside(done, ev.button.x, ev.button.y)) {
@@ -304,17 +378,31 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                     continue;
                 }
                 for (std::size_t i = 0; i < rows.size(); ++i) {
-                    if (inside(rows[i].minus, ev.button.x, ev.button.y)) {
+                    if ((i == 0 || i == 1) &&
+                        inside(rows[i].slider, ev.button.x, ev.button.y)) {
                         sel = int(i);
-                        changeValue(settings, int(i), -1, tracks);
+                        draggingRow = int(i);
+                        const int nextVal = sliderPercentAt(
+                            rows[i].slider, ev.button.x, fine);
+                        int& target = (i == 0) ? settings.musicVolume
+                                               : settings.soundVolume;
+                        target = nextVal;
+                        syncPlayback(int(i), false);
+                        changed = true;
+                    } else if (inside(rows[i].minus, ev.button.x,
+                                      ev.button.y)) {
+                        sel = int(i);
+                        changeValue(settings, int(i), -1, volStep, tracks);
                         syncPlayback(int(i));
                         changed = true;
-                    } else if (inside(rows[i].plus, ev.button.x, ev.button.y)) {
+                    } else if (inside(rows[i].plus, ev.button.x,
+                                      ev.button.y)) {
                         sel = int(i);
-                        changeValue(settings, int(i), +1, tracks);
+                        changeValue(settings, int(i), +1, volStep, tracks);
                         syncPlayback(int(i));
                         changed = true;
-                    } else if (inside(rows[i].row, ev.button.x, ev.button.y)) {
+                    } else if (inside(rows[i].row, ev.button.x,
+                                      ev.button.y)) {
                         sel = int(i);
                         if (i == 5 && !tracks.empty()) {
                             if (runTrackSelect(ren, font, settings, music, tracks))
@@ -340,11 +428,11 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                 } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
                     sel = (sel + 1) % kRowCount;
                 } else if (sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_A) {
-                    changeValue(settings, sel, -1, tracks);
+                    changeValue(settings, sel, -1, volStep, tracks);
                     syncPlayback(sel);
                     changed = true;
                 } else if (sc == SDL_SCANCODE_RIGHT || sc == SDL_SCANCODE_D) {
-                    changeValue(settings, sel, +1, tracks);
+                    changeValue(settings, sel, +1, volStep, tracks);
                     syncPlayback(sel);
                     changed = true;
                 }

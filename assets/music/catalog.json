@@ -115,31 +115,40 @@
  },
  {
   "name": "crow_h",
-  "wav_kb": 219,
-  "ogg_kb": 37,
-  "seconds": 2.5,
+  "wav_kb": 15504,
+  "ogg_kb": 2019,
+  "seconds": 180.0,
   "loop_seconds": null,
-  "rms": 0.53,
-  "notes": 1,
+  "rms": 0.187,
+  "notes": 40,
   "top_hz": [
-   292
+   220,
+   292,
+   440,
+   329,
+   72,
+   73,
+   54,
+   593
   ]
  },
  {
   "name": "crow_k",
-  "wav_kb": 1097,
-  "ogg_kb": 126,
-  "seconds": 12.7,
+  "wav_kb": 15504,
+  "ogg_kb": 2019,
+  "seconds": 180.0,
   "loop_seconds": null,
-  "rms": 0.101,
-  "notes": 6,
+  "rms": 0.171,
+  "notes": 20,
   "top_hz": [
-   82,
-   92,
-   102,
-   104,
-   106,
-   518
+   65,
+   51,
+   77,
+   78,
+   66,
+   63,
+   64,
+   67
   ]
  },
  {

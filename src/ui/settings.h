@@ -40,6 +40,7 @@ struct GameSettings {
 struct MusicTrackInfo {
     std::string title;
     std::string path;
+    int id = -1;
 };
 
 // Прогресс кампании: максимальный открытый номер миссии для каждой расы.
@@ -53,6 +54,7 @@ struct CampaignProgress {
 // Прямоугольники строки настроек: сама строка, кнопки «<» и «>».
 struct SettingsRowRect {
     SDL_FRect row;
+    SDL_FRect slider;
     SDL_FRect minus;
     SDL_FRect plus;
 };

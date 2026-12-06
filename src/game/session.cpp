@@ -106,6 +106,7 @@ int GameSession::run() {
     if (sound_.init(8)) {
         if (!sound_.load(content_.sounds))
             std::printf("звук эффектов: WAV не загружены\n");
+        sound_.setVolume(settings_.soundVolume);
     }
 
     briefingVisible_ = !content_.mission.briefingLines.empty();

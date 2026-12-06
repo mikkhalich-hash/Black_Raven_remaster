@@ -57,6 +57,7 @@
 #include "game/headless_runner.h"
 #include "game/session.h"
 #include "render/audio.h"
+#include "render/sound.h"
 #include "render/units.h"
 
 namespace {
@@ -775,9 +776,23 @@ int main(int argc, char** argv) {
 
     // Музыка: список WAV из реестра, запуск первого трека.
     br::MusicPlayer music;
+    br::SoundPlayer menuSound;
+    if (menuSound.init(4)) {
+        menuSound.load(content.sounds);
+        menuSound.setVolume(settings.soundVolume);
+    }
     std::vector<std::string> trackFiles;
     std::vector<br::MusicTrackInfo> trackCatalog;
     int trackIndex = -1;
+    auto resolveAutoTrackIndex = [&](int fsMus) -> int {
+        const int n = int(trackFiles.size());
+        if (n <= 0) return -1;
+        for (int i = 0; i < n; ++i)
+            if (std::size_t(i) < trackCatalog.size() &&
+                trackCatalog[std::size_t(i)].id == fsMus)
+                return i;
+        return ((fsMus % n) + n) % n;
+    };
     if (!o.noMusic) {
         br::json::Value tracks;
         std::string tracksErr;
@@ -796,6 +811,9 @@ int main(int argc, char** argv) {
                     const br::json::Value* name = t.find("name");
                     info.title = title ? title->asString()
                                  : (name ? name->asString() : f->asString());
+                    const br::json::Value* idVal = t.find("id");
+                    info.id = idVal ? idVal->asInt(int(trackFiles.size()))
+                                    : int(trackFiles.size());
                     trackFiles.push_back(info.path);
                     trackCatalog.push_back(std::move(info));
                 }
@@ -809,7 +827,7 @@ int main(int argc, char** argv) {
             else if (settings.musicMode == 1)
                 idx = ((settings.musicTrack % n) + n) % n;
             else
-                idx = ((content.levelFile.music % n) + n) % n;
+                idx = resolveAutoTrackIndex(content.levelFile.music);
             trackIndex = idx;
             music.setVolume(settings.musicVolume);
             const bool loopSingle =
@@ -874,8 +892,7 @@ int main(int argc, char** argv) {
                         "assets/sprites/units");
         // Авто-режим: тема следует за номером уровня (fsMUS).
         if (settings.musicMode == 0 && !trackFiles.empty() && music.init()) {
-            const int n = int(trackFiles.size());
-            const int idx = ((content.levelFile.music % n) + n) % n;
+            const int idx = resolveAutoTrackIndex(content.levelFile.music);
             trackIndex = idx;
             const bool loopSingle =
                 !settings.musicAutoNext && settings.musicLoop;
@@ -999,6 +1016,7 @@ int main(int argc, char** argv) {
             items.push_back({"Загрузить", hasSaves});
             items.push_back({"Миссии"});
             items.push_back({"Интро"});
+            items.push_back({"Музыка", !trackCatalog.empty()});
             items.push_back({"Настройки"});
             items.push_back({"Выход"});
 
@@ -1135,6 +1153,16 @@ int main(int argc, char** argv) {
                 if (!o.cameraGiven)
                     centerCameraOnPlayer(cam, map, sim, playerSide);
 
+                if (settings.musicMode == 0 && !trackFiles.empty() &&
+                    music.init()) {
+                    const int idx =
+                        resolveAutoTrackIndex(content.levelFile.music);
+                    trackIndex = idx;
+                    const bool loopSingle =
+                        !settings.musicAutoNext && settings.musicLoop;
+                    music.playWav(trackFiles[std::size_t(idx)], loopSingle);
+                }
+
                 GameSession session(
                     ren, atlas, unitAtlas, corpses, corpseOk, effectAtlas,
                     hudFont, hudFontOk, sim, content, map, rules, catalog,
@@ -1174,13 +1202,25 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (choice == idx + 4) {
+                if (br::runTrackSelect(ren, hudFont, settings, &music,
+                                       trackCatalog)) {
+                    br::saveSettings("settings.json", settings);
+                    if (!trackFiles.empty()) {
+                        const int n = int(trackFiles.size());
+                        trackIndex =
+                            ((settings.musicTrack % n) + n) % n;
+                    }
+                }
+                continue;
+            }
+            if (choice == idx + 5) {
                 const bool sc = br::runSettings(ren, hudFont, settings, &music,
-                                                nullptr, trackCatalog);
+                                                &menuSound, trackCatalog);
+                br::applySettings(settings, &music, &menuSound);
                 br::saveSettings("settings.json", settings);
                 if (sc && settings.musicMode == 0 && !trackFiles.empty()) {
-                    const int n = int(trackFiles.size());
                     trackIndex =
-                        ((content.levelFile.music % n) + n) % n;
+                        resolveAutoTrackIndex(content.levelFile.music);
                     const bool loopSingle =
                         !settings.musicAutoNext && settings.musicLoop;
                     music.playWav(trackFiles[std::size_t(trackIndex)], loopSingle);

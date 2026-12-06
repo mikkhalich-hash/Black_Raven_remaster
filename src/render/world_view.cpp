@@ -613,11 +613,11 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         int step = 0;
         if (desc && desc->steps > 0) {
             if (u.action == br::UnitAction::Move) {
-                // Синхронизация шагов со скоростью: 1 клетка (16 px) = 2 полушага по 8 px.
-                const int pxX = std::abs(u.x) / br::kSubPixel;
-                const int pxY = std::abs(u.y) / br::kSubPixel;
-                const int distPx = (pxX > pxY) ? pxX : pxY;
-                step = (distPx / 8) % desc->steps;
+                // Кадры шага по таймеру симуляции: при 3-4 px/тик
+                // привязка к координате заставляла ноги залипать.
+                const int period =
+                    desc->stepTicks > 0 ? desc->stepTicks : 4;
+                step = (sim.tick / period) % desc->steps;
             } else if ((u.action == br::UnitAction::Attack ||
                         u.action == br::UnitAction::Harvest) &&
                        desc->stepTicks > 0) {

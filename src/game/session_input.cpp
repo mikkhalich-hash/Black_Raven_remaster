@@ -36,6 +36,16 @@ int findBuildingId(const br::Rules& rules, const char* key) {
 
 }  // namespace
 
+int GameSession::resolveAutoTrackIndex(int fsMus) const {
+    const int n = int(trackFiles_.size());
+    if (n <= 0) return -1;
+    for (int i = 0; i < n; ++i)
+        if (std::size_t(i) < trackCatalog_.size() &&
+            trackCatalog_[std::size_t(i)].id == fsMus)
+            return i;
+    return ((fsMus % n) + n) % n;
+}
+
 void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
     SDL_Event ev = rawEv;
     SDL_ConvertEventToRenderCoordinates(ren_, &ev);
@@ -140,9 +150,8 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                     } else if (settings_.musicMode == 0 &&
                                prevMode != 0 && !trackFiles_.empty() &&
                                music_.init()) {
-                        const int n = int(trackFiles_.size());
                         const int levelTrack =
-                            ((content_.levelFile.music % n) + n) % n;
+                            resolveAutoTrackIndex(content_.levelFile.music);
                         trackIndex_ = levelTrack;
                         const bool loopSingle =
                             !settings_.musicAutoNext && settings_.musicLoop;
@@ -1388,6 +1397,15 @@ void GameSession::quickLoad() {
         gApp.cmdPage = 0;
         buildPreview_ = BuildPreview{};
         centerCameraOnPlayer(cam_, map_, sim_, playerSide_);
+        if (settings_.musicMode == 0 && !trackFiles_.empty() &&
+            music_.init()) {
+            const int idx =
+                resolveAutoTrackIndex(content_.levelFile.music);
+            trackIndex_ = idx;
+            const bool loopSingle =
+                !settings_.musicAutoNext && settings_.musicLoop;
+            music_.playWav(trackFiles_[std::size_t(idx)], loopSingle);
+        }
         showStatusBanner("Загружено (" + usedPath + ")",
                          SDL_Color{140, 245, 140, 255}, 2500);
         std::printf("загружено: %s (тик %d)\n", usedPath.c_str(), sim_.tick);

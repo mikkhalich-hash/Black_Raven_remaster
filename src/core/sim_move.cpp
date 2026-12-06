@@ -43,11 +43,13 @@ bool enemyInCell(const SimState& state, int x, int y, int owner, int ignoreId) {
     return false;
 }
 
-void moveToward(UnitState& u, int nx, int ny, int speedPixels,
-                const SimState& state) {
+void moveToward(UnitState& u, int nx, int ny, int orthoSpeed,
+                int diagSpeed, const SimState& state) {
     const PathGrid& grid = state.grid;
     const int tx = cellCenter(nx);
     const int ty = cellCenter(ny);
+    const int speedPixels =
+        (u.x != tx && u.y != ty) ? diagSpeed : orthoSpeed;
     const int step = speedPixels * kSubPixel;
 
     // Направление поставим после шага — по фактическому смещению.
@@ -357,7 +359,8 @@ void updateMovement(SimState& state, const Content& content) {
         }
 
         const int before = u.x + u.y;
-        moveToward(u, nx, ny, effectiveSpeed(state, content, u), state);
+        moveToward(u, nx, ny, effectiveSpeed(state, content, u),
+                   effectiveDiagSpeed(state, content, u), state);
         if (cellOf(u.x) != cx || cellOf(u.y) != cy) {
             state.rebuildOccupancy();
         }

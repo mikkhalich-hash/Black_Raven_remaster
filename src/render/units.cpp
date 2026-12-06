@@ -109,15 +109,15 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
             }
         }
         for (int f = 0; f < total; ++f) {
-            // Кадр за пределами листа — зеркальное отражение кадра другого
-            // направления. Какое именно, задаёт mirrorMap из данных:
-            // порядок направлений в игре идёт по часовой стрелке.
-            const bool mirrored = f >= u.frames;
+            // Для mirror_fill правые направления (восток, СВ, ЮВ) не хранятся
+            // отдельно, а строятся отражением левых кадров.
+            const int dir = (f / steps) % u.directions;
+            const int step = f % steps;
+            const int srcDir = u.mirrorFill ? u.mirrorMap[dir & 7] : dir;
+            const bool mirrored =
+                (f >= u.frames) || (u.mirrorFill && srcDir != dir);
             int source = f;
             if (mirrored) {
-                const int dir = (f / steps) % u.directions;
-                const int step = f % steps;
-                const int srcDir = u.mirrorMap[dir & 7];
                 source = (srcDir % u.directions) * steps + step;
                 if (source >= u.frames) source = source % u.frames;
             }

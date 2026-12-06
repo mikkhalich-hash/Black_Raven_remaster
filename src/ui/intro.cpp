@@ -17,29 +17,12 @@ namespace br {
 
 namespace {
 
-// Таблица кодов WFONT (WFLICTXT.DAT).
-const char* const kWFontGlyphs[] = {
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", " ", "_",
-    "А", "Б", "В", "Г", "Д", "Е", "Ж", "З", "И", "Й", "К", "Л", "М", "Н",
-    "О", "П", "Р", "С", "Т", "У", "Ф", "Х", "Ц", "Ч", "Ш", "Щ", "Ъ", "Ы",
-    "Ь", "Э", "Ю", "Я", ":", "?", ".", ",", "!",
-    "а", "б", "в", "г", "д", "е", "ж", "з", "и", "й", "к", "л", "м", "н",
-    "о", "п", "р", "с", "т", "у", "ф", "х", "ц", "ч", "ш", "щ",
-    "ь", "ы", "ъ", "э", "ю", "я", "ё",
-    "N", "R", "S", "I", "F", "Y", "(", ")", "%", "/", "-",
-    "^", "^", "^", "^", "^", "*", "'", "a", "b", "c", "D", "d", "e", "f",
-    "g", "h", "<", ">", "G", "J", "L", "U"};
-constexpr int kWFontGlyphCount =
-    int(sizeof(kWFontGlyphs) / sizeof(kWFontGlyphs[0]));
+// Таблица кодов WFONT больше не нужна: тексты читаются из UTF-8.
 
 const char* const kSceneNames[18] = {
     "WANI2", "WANI3", "WANI4", "WANI5", "WANI6", "WANI7",
     "WANI8", "WANI9", "WANIA", "WANIB", "WANIC", "WANID",
     "WANIE", "WANIF", "WANIG", "WANIH", "WANII", "WANIJ"};
-
-constexpr std::uint8_t kSceneColors[18] = {
-    0x78, 0x7A, 0x60, 0x69, 0x38, 0x68, 0x71, 0x78, 0x70,
-    0x68, 0x79, 0x30, 0x70, 0x72, 0x78, 0x68, 0x68, 0x68};
 
 constexpr int kSceneDelay[18] = {
     4, 3, 3, 3, 3, 2, 3, 4, 3, 3, 3, 4, 3, 3, 2, 4, 4, 4};
@@ -48,8 +31,27 @@ constexpr int kPl5Table[32] = {
     0, 3, 0, 6, 6, 0, 3, 0, 0, 0, 0, 6, 0, 3, 0, 0,
     6, 0, 0, 0, 3, 3, 0, 3, 0, 3, 0, 6, 0, 0, 6, 0};
 
+constexpr SDL_Color kPaperBlack{0, 0, 0, 255};
+constexpr SDL_Color kPaperRed{205, 0, 0, 255};
+constexpr SDL_Color kPaperGreen{0, 205, 0, 255};
+constexpr SDL_Color kPaperBlue{0, 0, 205, 255};
+constexpr SDL_Color kPaperCyan{0, 205, 205, 255};
+constexpr SDL_Color kPaperYellow{205, 205, 0, 255};
+constexpr SDL_Color kPaperDarkCyan{0, 120, 120, 255};
+
+// Канонические ZX-атрибуты каналов интро (fCOLOR из W&INTRO.A80).
+constexpr std::uint8_t kFlickColors[18] = {
+    0x78, 0x7A, 0x60, 0x69, 0x38, 0x68, 0x71, 0x78, 0x70,
+    0x68, 0x79, 0x30, 0x70, 0x72, 0x78, 0x68, 0x78, 0x78};
+
+// Девять полос палитры финала (COL_HT / COL_KT из W&FINAL.A80).
+constexpr std::uint8_t kFinaleHumanColors[9] = {
+    0x70, 0x50, 0x58, 0x78, 0x70, 0x68, 0x60, 0x68, 0x72};
+constexpr std::uint8_t kFinaleKungColors[9] = {
+    0x68, 0x70, 0x58, 0x78, 0x68, 0x71, 0x38, 0x48, 0x6F};
+
 SDL_Color zxColor(int idx, bool bright) {
-    const std::uint8_t v = bright ? 255 : 205;
+    const Uint8 v = bright ? 255 : 205;
     switch (idx & 7) {
         case 0: return {0, 0, 0, 255};
         case 1: return {0, 0, v, 255};
@@ -62,25 +64,78 @@ SDL_Color zxColor(int idx, bool bright) {
     }
 }
 
+void decodeZxAttr(std::uint8_t attr, SDL_Color& paper, SDL_Color& ink) {
+    const bool bright = ((attr >> 6) & 1) != 0;
+    paper = zxColor((attr >> 3) & 7, bright);
+    ink = zxColor(attr & 7, bright);
+}
+
+std::vector<std::string> readUtf8Lines(const char* path) {
+    std::vector<std::string> out;
+    std::FILE* f = openFileUtf8(path, "rb");
+    if (!f) return out;
+
+    std::string content;
+    char buf[1024];
+    std::size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0)
+        content.append(buf, n);
+    std::fclose(f);
+    if (content.size() >= 3 &&
+        static_cast<unsigned char>(content[0]) == 0xEF &&
+        static_cast<unsigned char>(content[1]) == 0xBB &&
+        static_cast<unsigned char>(content[2]) == 0xBF)
+        content.erase(0, 3);
+
+    std::size_t pos = 0;
+    while (pos <= content.size()) {
+        const std::size_t end = content.find('\n', pos);
+        std::string line = (end == std::string::npos)
+                               ? content.substr(pos)
+                               : content.substr(pos, end - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        out.push_back(std::move(line));
+        if (end == std::string::npos) break;
+        pos = end + 1;
+    }
+    return out;
+}
+
+// Шрифт ремастера не содержит псевдографику: заменяем рамку на ASCII,
+// чтобы страница авторов оставалась видимой.
+std::string asciiFrame(std::string line) {
+    std::string out;
+    for (std::size_t i = 0; i < line.size();) {
+        const unsigned char c = static_cast<unsigned char>(line[i]);
+        if (c == 0xE2 && i + 2 < line.size() &&
+            (static_cast<unsigned char>(line[i + 1]) == 0x94 ||
+             static_cast<unsigned char>(line[i + 1]) == 0x95)) {
+            const unsigned char g = static_cast<unsigned char>(line[i + 2]);
+            out += (g == 0x80) ? '-' : (g == 0x82 ? '|' : '+');
+            i += 3;
+        } else {
+            out += line[i++];
+        }
+    }
+    return out;
+}
+
 std::vector<std::array<std::string, 16>> loadIntroSlides() {
     std::vector<std::array<std::string, 16>> slides(36);
-    std::FILE* f = openFileUtf8("assets/intro/WFLICTXT.DAT", "rb");
-    if (!f) return slides;
-
-    std::vector<std::uint8_t> raw(7488, 10);
-    std::fread(raw.data(), 1, raw.size(), f);
-    std::fclose(f);
-
-    for (int s = 0; s < 36; ++s) {
-        for (int row = 0; row < 16; ++row) {
-            std::string line;
-            for (int col = 0; col < 13; ++col) {
-                const std::uint8_t code =
-                    raw[std::size_t(s * 208 + row * 13 + col)];
-                line += (code < kWFontGlyphCount) ? kWFontGlyphs[code] : " ";
-            }
-            while (!line.empty() && line.back() == ' ') line.pop_back();
-            slides[std::size_t(s)][std::size_t(row)] = line;
+    const std::vector<std::string> lines =
+        readUtf8Lines("assets/intro/intro_text.txt");
+    int page = 0;
+    int row = 0;
+    for (const std::string& ln : lines) {
+        if (ln == "---") {
+            ++page;
+            row = 0;
+            if (page >= 36) break;
+            continue;
+        }
+        if (page < 36 && row < 16) {
+            slides[std::size_t(page)][std::size_t(row)] = asciiFrame(ln);
+            ++row;
         }
     }
     return slides;
@@ -102,41 +157,66 @@ std::array<SDL_Texture*, 16> loadSceneTextures(SDL_Renderer* ren,
             surf = SDL_LoadPNG(buf);
         }
         if (!surf) continue;
-        SDL_Texture* tex = SDL_CreateTextureFromSurface(ren, surf);
+
+        // Ч/б кадр -> маска чернил: бумага прозрачна, чернила белые.
+        SDL_Surface* rgba = SDL_ConvertSurface(surf, SDL_PIXELFORMAT_RGBA32);
         SDL_DestroySurface(surf);
+        if (!rgba) continue;
+        const SDL_PixelFormatDetails* fmt =
+            SDL_GetPixelFormatDetails(rgba->format);
+        Uint32* pixels = static_cast<Uint32*>(rgba->pixels);
+        const int totalPx = rgba->w * rgba->h;
+        for (int i = 0; i < totalPx; ++i) {
+            Uint8 r = 0, g = 0, b = 0, a = 0;
+            SDL_GetRGBA(pixels[i], fmt, nullptr, &r, &g, &b, &a);
+            const bool isInk = (int(r) + int(g) + int(b)) < 384;
+            pixels[i] = isInk
+                            ? SDL_MapRGBA(fmt, nullptr, 255, 255, 255, 255)
+                            : SDL_MapRGBA(fmt, nullptr, 255, 255, 255, 0);
+        }
+
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(ren, rgba);
+        SDL_DestroySurface(rgba);
         if (tex) {
             SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
             frames[std::size_t(f)] = tex;
         }
     }
     return frames;
 }
 
-std::vector<std::string> loadFinaleLines(bool isKung) {
-    std::vector<std::string> lines;
-    const char* path = isKung ? "assets/intro/WVICTORC.DAT"
-                              : "assets/intro/WVICTHUM.DAT";
-    std::FILE* f = openFileUtf8(path, "rb");
-    if (!f) return lines;
+void drawZxAnimFrame(SDL_Renderer* ren, SDL_Texture* tex,
+                     const SDL_FRect& dst,
+                     const std::uint8_t* stripeAttrs, int stripeCount) {
+    if (!ren || stripeCount <= 0) return;
+    const float stripeH = dst.h / float(stripeCount);
+    float texW = 0.0f;
+    float texH = 0.0f;
+    if (tex) SDL_GetTextureSize(tex, &texW, &texH);
+    const float srcStripeH = texH / float(stripeCount);
 
-    std::vector<std::uint8_t> raw;
-    std::uint8_t chunk[1024];
-    std::size_t n = 0;
-    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0)
-        raw.insert(raw.end(), chunk, chunk + n);
-    std::fclose(f);
-    for (std::size_t off = 0; off + 12 <= raw.size(); off += 12) {
-        if (raw[off] >= 126) break;
-        std::string line;
-        for (int c = 0; c < 12; ++c) {
-            const std::uint8_t code = raw[off + std::size_t(c)];
-            if (code >= 126) break;
-            line += (code < kWFontGlyphCount) ? kWFontGlyphs[code] : " ";
+    for (int i = 0; i < stripeCount; ++i) {
+        SDL_Color paper{};
+        SDL_Color ink{};
+        decodeZxAttr(stripeAttrs[i], paper, ink);
+        const SDL_FRect bandDst{dst.x, dst.y + float(i) * stripeH,
+                                dst.w, stripeH};
+        SDL_SetRenderDrawColor(ren, paper.r, paper.g, paper.b, 255);
+        SDL_RenderFillRect(ren, &bandDst);
+        if (tex && texW > 0.0f && texH > 0.0f) {
+            const SDL_FRect bandSrc{0.0f, float(i) * srcStripeH,
+                                    texW, srcStripeH};
+            SDL_SetTextureColorMod(tex, ink.r, ink.g, ink.b);
+            SDL_RenderTexture(ren, tex, &bandSrc, &bandDst);
         }
-        while (!line.empty() && line.back() == ' ') line.pop_back();
-        lines.push_back(line);
     }
-    return lines;
+    if (tex) SDL_SetTextureColorMod(tex, 255, 255, 255);
+}
+
+std::vector<std::string> loadFinaleLines(bool isKung) {
+    return readUtf8Lines(isKung ? "assets/intro/finale_kung.txt"
+                                : "assets/intro/finale_human.txt");
 }
 
 void destroySceneTextures(std::array<SDL_Texture*, 16>& frames) {
@@ -146,8 +226,18 @@ void destroySceneTextures(std::array<SDL_Texture*, 16>& frames) {
     }
 }
 
+SDL_Texture* loadStaticTexture(SDL_Renderer* ren, const char* path) {
+    SDL_Surface* surf = SDL_LoadPNG(path);
+    if (!surf) return nullptr;
+    SDL_Texture* tex = SDL_CreateTextureFromSurface(ren, surf);
+    SDL_DestroySurface(surf);
+    if (tex) SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+    return tex;
+}
+
 enum class PlayMode {
     Forward,
+    Reverse,
     PingPongFB,
     PingPongBF,
     Catapult,
@@ -158,7 +248,9 @@ struct SceneStep {
     int sceneIdx;
     PlayMode mode;
     int cycles;
-    int firstTextTicks;
+    int pageFirst;
+    int pageCount;
+    SDL_Color palette;
 };
 
 }  // namespace
@@ -168,32 +260,48 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
     if (!ren) return;
 
     const std::string prevTrack = music.currentTrack();
-    if (musicEnabled) {
-        const char* tracks[] = {"assets/music/forgivme.wav",
-                                "assets/music/FORGIVME.wav"};
-        for (const char* p : tracks)
-            if (music.playWav(p, true)) break;
-    }
 
     const auto slides = loadIntroSlides();
+    auto restoreMusic = [&]() {
+        if (musicEnabled && !prevTrack.empty())
+            music.playWav("assets/music/" + prevTrack, true);
+        else if (!musicEnabled)
+            music.stop();
+    };
+
+    auto playFlickMusic = [&]() {
+        if (!musicEnabled) return;
+        const char* tracks[] = {"assets/music/JAMMY45.wav",
+                                "assets/music/jammy45.wav",
+                                "assets/music/JAMMY45_2min.wav"};
+        for (const char* p : tracks)
+            if (music.playWav(p, false)) break;
+    };
+    playFlickMusic();
+
+    SDL_Texture* flickFrame =
+        loadStaticTexture(ren, "assets/intro/winflick.png");
+
     const SceneStep steps[] = {
-        {0, PlayMode::PingPongFB, 12, 800},
-        {1, PlayMode::Forward, 21, 450},
-        {2, PlayMode::Forward, 35, 800},
-        {3, PlayMode::Forward, 43, 800},
-        {4, PlayMode::Forward, 42, 800},
-        {5, PlayMode::PingPongFB, 26, 800},
-        {6, PlayMode::PingPongBF, 20, 800},
-        {7, PlayMode::Forward, 34, 800},
-        {8, PlayMode::PingPongFB, 17, 800},
-        {9, PlayMode::Forward, 26, 800},
-        {10, PlayMode::Forward, 28, 800},
-        {11, PlayMode::Forward, 25, 800},
-        {12, PlayMode::Forward, 32, 800},
-        {13, PlayMode::Catapult, 1, 800},
-        {14, PlayMode::Forward, 84, 800},
-        {15, PlayMode::Forward, 23, 800},
-        {16, PlayMode::Finale, 1, 800}};
+        // Канонический порядок W&INTRO: 18 шагов, страницы 0..35.
+        {9,  PlayMode::PingPongFB, 13, 0,  2, kPaperBlack},
+        {11, PlayMode::Forward,    25, 2,  2, kPaperRed},
+        {6,  PlayMode::Forward,    40, 4,  2, kPaperGreen},
+        {17, PlayMode::Forward,     1, 6,  2, kPaperBlue},
+        {8,  PlayMode::PingPongFB, 17, 8,  2, kPaperBlack},
+        {10, PlayMode::Forward,    28, 10, 2, kPaperCyan},
+        {14, PlayMode::Reverse,    84, 12, 2, kPaperYellow},
+        {16, PlayMode::Forward,    80, 14, 2, kPaperBlack},
+        {5,  PlayMode::PingPongFB, 26, 16, 2, kPaperYellow},
+        {12, PlayMode::Forward,    32, 18, 2, kPaperCyan},
+        {13, PlayMode::Forward,    65, 20, 2, kPaperBlue},
+        {7,  PlayMode::Forward,    34, 22, 2, kPaperYellow},
+        {0,  PlayMode::Forward,    24, 24, 2, kPaperYellow},
+        {4,  PlayMode::Forward,    42, 26, 2, kPaperRed},
+        {15, PlayMode::Forward,    23, 28, 2, kPaperBlack},
+        {1,  PlayMode::Forward,    21, 30, 2, kPaperDarkCyan},
+        {2,  PlayMode::Forward,    35, 32, 3, kPaperDarkCyan},
+        {3,  PlayMode::Forward,    43, 35, 1, kPaperDarkCyan}};
 
     struct FrameTick {
         int frame;
@@ -201,9 +309,13 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
         bool altScene;
     };
 
-    bool quitAll = false;
-    for (const SceneStep& st : steps) {
-        if (quitAll) break;
+    bool quitAllScenes = false;
+    for (int stepIdx = 0; stepIdx < int(sizeof(steps) / sizeof(steps[0]));
+         ++stepIdx) {
+        if (quitAllScenes) break;
+        const SceneStep& st = steps[stepIdx];
+        // Как в оригинале: музыка фильма перезапускается на PL2, PL4 и PL5.
+        if (stepIdx == 8 || stepIdx == 14 || stepIdx == 16) playFlickMusic();
 
         auto texA = loadSceneTextures(ren, kSceneNames[st.sceneIdx]);
         std::array<SDL_Texture*, 16> texB{};
@@ -211,10 +323,14 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             texB = loadSceneTextures(ren, kSceneNames[17]);
 
         std::vector<FrameTick> seq;
-        const int baseDelay = kSceneDelay[st.sceneIdx];
+        const int baseDelay = (kSceneDelay[st.sceneIdx] * 3 + 1) / 2;
         if (st.mode == PlayMode::Forward) {
             for (int c = 0; c < st.cycles; ++c)
                 for (int f = 0; f < 16; ++f)
+                    seq.push_back({f, baseDelay, false});
+        } else if (st.mode == PlayMode::Reverse) {
+            for (int c = 0; c < st.cycles; ++c)
+                for (int f = 15; f >= 0; --f)
                     seq.push_back({f, baseDelay, false});
         } else if (st.mode == PlayMode::PingPongFB) {
             for (int c = 0; c < st.cycles; ++c) {
@@ -249,33 +365,29 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
                 for (int c = 0; c < ph.cycles; ++c) {
                     pCnt = (pCnt + 1) & 31;
                     const bool alt = (kPl5Table[pCnt] != 0);
+                    const int delay = (ph.delay * 3 + 1) / 2;
                     for (int f = 0; f < 16; ++f)
-                        seq.push_back({f, ph.delay, alt});
+                        seq.push_back({f, delay, alt});
                 }
             }
         }
 
-        const std::uint8_t attr = kSceneColors[st.sceneIdx];
-        const bool bright = (attr & 0x40) != 0;
-        const SDL_Color paperCol = zxColor((attr >> 3) & 7, bright);
-        const SDL_Color inkCol = zxColor(attr & 7, bright);
-
         std::size_t seqIdx = 0;
         int tickInFrame = 0;
-        int totalTicks = 0;
         bool nextScene = false;
         Uint64 lastMs = SDL_GetTicks();
         double accumMs = 0.0;
 
-        while (!nextScene && !quitAll && seqIdx < seq.size()) {
+        while (!nextScene && !quitAllScenes && seqIdx < seq.size()) {
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
+                SDL_ConvertEventToRenderCoordinates(ren, &ev);
                 if (ev.type == SDL_EVENT_QUIT) {
-                    quitAll = true;
+                    quitAllScenes = true;
                 } else if (ev.type == SDL_EVENT_KEY_DOWN) {
                     const SDL_Scancode sc = ev.key.scancode;
                     if (sc == SDL_SCANCODE_ESCAPE) {
-                        quitAll = true;
+                        quitAllScenes = true;
                     } else if (sc == SDL_SCANCODE_SPACE ||
                                sc == SDL_SCANCODE_RETURN ||
                                sc == SDL_SCANCODE_KP_ENTER ||
@@ -284,7 +396,7 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
                     }
                 } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     if (ev.button.button == SDL_BUTTON_RIGHT)
-                        quitAll = true;
+                        quitAllScenes = true;
                     else if (ev.button.button == SDL_BUTTON_LEFT)
                         nextScene = true;
                 }
@@ -295,7 +407,6 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             lastMs = nowMs;
             while (accumMs >= 20.0 && seqIdx < seq.size()) {
                 accumMs -= 20.0;
-                ++totalTicks;
                 ++tickInFrame;
                 if (tickInFrame >= seq[seqIdx].delay) {
                     tickInFrame = 0;
@@ -304,7 +415,7 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             }
             if (seqIdx >= seq.size()) break;
 
-            SDL_SetRenderDrawColor(ren, 12, 16, 28, 255);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
             SDL_RenderClear(ren);
 
             const float scale = std::min(float(kWidth) / 256.0f,
@@ -315,66 +426,77 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             const float oy = (float(kHeight) - scrH) * 0.5f;
 
             const SDL_FRect frameRect{ox, oy, scrW, scrH};
-            SDL_SetRenderDrawColor(ren, 28, 42, 72, 255);
-            SDL_RenderFillRect(ren, &frameRect);
-            SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
-            SDL_RenderRect(ren, &frameRect);
+            if (flickFrame) {
+                SDL_RenderTexture(ren, flickFrame, nullptr, &frameRect);
+            } else {
+                SDL_SetRenderDrawColor(ren, 28, 42, 72, 255);
+                SDL_RenderFillRect(ren, &frameRect);
+                SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+                SDL_RenderRect(ren, &frameRect);
+                const std::string hdr = "ЧЁРНЫЙ ВОРОН";
+                const int hdrW = font.textWidth(hdr, 2);
+                font.draw(ren, ox + (scrW - float(hdrW)) * 0.5f,
+                          oy + 10.0f * scale, 2, hdr,
+                          SDL_Color{255, 220, 60, 255});
+            }
 
-            const std::string hdr = "ЧЁРНЫЙ ВОРОН";
-            const int hdrW = font.textWidth(hdr, 2);
-            font.draw(ren, ox + (scrW - float(hdrW)) * 0.5f,
-                      oy + 10.0f * scale, 2, hdr,
-                      SDL_Color{255, 220, 60, 255});
-
-            const SDL_FRect animRect{ox + 8.0f * scale,
-                                     oy + 40.0f * scale,
-                                     112.0f * scale, 144.0f * scale};
-            SDL_SetRenderDrawColor(ren, paperCol.r, paperCol.g, paperCol.b,
-                                   255);
-            SDL_RenderFillRect(ren, &animRect);
+            const SDL_FRect animRect{ox + 7.0f * scale,
+                                     oy + 38.0f * scale,
+                                     113.0f * scale, 146.0f * scale};
             const FrameTick cur = seq[seqIdx];
             SDL_Texture* tex = cur.altScene
                                    ? texB[std::size_t(cur.frame)]
                                    : texA[std::size_t(cur.frame)];
-            if (tex) {
-                SDL_SetTextureColorMod(tex, inkCol.r, inkCol.g, inkCol.b);
-                SDL_RenderTexture(ren, tex, nullptr, &animRect);
+            const std::uint8_t stepAttr =
+                kFlickColors[std::min(stepIdx, 17)];
+            drawZxAnimFrame(ren, tex, animRect, &stepAttr, 1);
+
+            const SDL_FRect textRect{ox + 127.0f * scale,
+                                     oy + 38.0f * scale,
+                                     121.0f * scale, 146.0f * scale};
+            const SDL_Rect clipRect{int(textRect.x), int(textRect.y),
+                                    int(textRect.w), int(textRect.h)};
+            SDL_SetRenderClipRect(ren, &clipRect);
+
+            int slideIdx = st.pageFirst;
+            if (st.pageCount > 1) {
+                const std::size_t per =
+                    std::max<std::size_t>(1, seq.size() /
+                                                 std::size_t(st.pageCount));
+                slideIdx += std::min(st.pageCount - 1,
+                                     int(seqIdx / per));
             }
-            SDL_SetRenderDrawColor(ren, 220, 220, 230, 255);
-            SDL_RenderRect(ren, &animRect);
-
-            const SDL_FRect textRect{ox + 128.0f * scale,
-                                     oy + 40.0f * scale,
-                                     120.0f * scale, 144.0f * scale};
-            SDL_SetRenderDrawColor(ren, 10, 14, 36, 255);
-            SDL_RenderFillRect(ren, &textRect);
-            SDL_SetRenderDrawColor(ren, 140, 160, 210, 255);
-            SDL_RenderRect(ren, &textRect);
-
-            const int secondHalf =
-                (totalTicks >= st.firstTextTicks) ? 1 : 0;
-            const int slideIdx =
-                std::min(35, st.sceneIdx * 2 + secondHalf);
+            slideIdx = std::clamp(slideIdx, 0, 35);
             const auto& lines = slides[std::size_t(slideIdx)];
             const int textScale = (scale >= 3.5f) ? 2 : 1;
             const float lineStep = textRect.h / 16.5f;
+            const SDL_Color ink = flickFrame ? SDL_Color{20, 20, 30, 255}
+                                             : SDL_Color{235, 240, 255, 255};
+            const float blockW =
+                float(font.textWidth("0000000000000", textScale));
+            const float blockX = textRect.x +
+                                 std::max(0.0f, (textRect.w - blockW) * 0.5f);
             for (int r = 0; r < 16; ++r) {
                 const std::string& ln = lines[std::size_t(r)];
                 if (ln.empty()) continue;
-                const int lw = font.textWidth(ln, textScale);
-                const float lx = textRect.x +
-                                 (textRect.w - float(lw)) * 0.5f;
                 const float ly = textRect.y + 6.0f + float(r) * lineStep;
-                font.draw(ren, lx, ly, textScale, ln,
-                          SDL_Color{235, 240, 255, 255});
+                font.draw(ren, blockX, ly, textScale, ln, ink);
             }
+            SDL_SetRenderClipRect(ren, nullptr);
 
             const std::string hint =
                 "Space / ЛКМ — далее   Esc / ПКМ — в меню";
             const int hintW = font.textWidth(hint, 1);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 190);
+            const SDL_FRect hintBg{
+                (float(kWidth) - float(hintW)) * 0.5f - 8.0f,
+                float(kHeight) - 20.0f, float(hintW) + 16.0f, 16.0f};
+            SDL_RenderFillRect(ren, &hintBg);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
             font.draw(ren, (float(kWidth) - float(hintW)) * 0.5f,
                       float(kHeight) - 16.0f, 1, hint,
-                      SDL_Color{160, 165, 180, 255});
+                      SDL_Color{220, 225, 235, 255});
             SDL_RenderPresent(ren);
             SDL_Delay(16);
         }
@@ -383,10 +505,8 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
         destroySceneTextures(texB);
     }
 
-    if (musicEnabled && !prevTrack.empty())
-        music.playWav("assets/music/" + prevTrack, true);
-    else if (!musicEnabled)
-        music.stop();
+    if (flickFrame) SDL_DestroyTexture(flickFrame);
+    restoreMusic();
 }
 
 void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
@@ -394,15 +514,49 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
     if (!ren) return;
 
     const std::string prevTrack = music.currentTrack();
+
+    // Экран победы до титров.
+    SDL_Texture* endScreen = loadStaticTexture(
+        ren, isKung ? "assets/intro/w_end_k.png"
+                    : "assets/intro/w_end_h.png");
+    if (endScreen) {
+        const float s = std::min(float(kWidth) / 256.0f,
+                                 float(kHeight) / 192.0f);
+        const SDL_FRect full{(float(kWidth) - 256.0f * s) * 0.5f,
+                             (float(kHeight) - 192.0f * s) * 0.5f,
+                             256.0f * s, 192.0f * s};
+        const Uint64 start = SDL_GetTicks();
+        bool skip = false;
+        while (!skip && SDL_GetTicks() - start < 8000) {
+            SDL_Event ev;
+            while (SDL_PollEvent(&ev)) {
+                SDL_ConvertEventToRenderCoordinates(ren, &ev);
+                if (ev.type == SDL_EVENT_QUIT)
+                    skip = true;
+                else if (ev.type == SDL_EVENT_KEY_DOWN ||
+                         ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+                    skip = true;
+            }
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderClear(ren);
+            SDL_RenderTexture(ren, endScreen, nullptr, &full);
+            SDL_RenderPresent(ren);
+            SDL_Delay(16);
+        }
+        SDL_DestroyTexture(endScreen);
+    }
+
     if (musicEnabled) {
         const char* tracks[2] = {
             isKung ? "assets/music/crow_k.wav" : "assets/music/crow_h.wav",
             isKung ? "assets/music/CROW_K.wav" : "assets/music/CROW_H.wav"};
         for (const char* p : tracks)
-            if (music.playWav(p, true)) break;
+            if (music.playWav(p, false)) break;
     }
 
     const auto lines = loadFinaleLines(isKung);
+    SDL_Texture* victFrame =
+        loadStaticTexture(ren, "assets/intro/winvict.png");
     std::array<SDL_Texture*, 16> tex[3] = {
         loadSceneTextures(ren, isKung ? "WANIX" : "WANIU"),
         loadSceneTextures(ren, isKung ? "WANIY" : "WANIV"),
@@ -428,8 +582,6 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
 
     const int introWaitTicks = isKung ? 450 : 1400;
     const int frameDelay = isKung ? 3 : 5;
-    const SDL_Color paperCol = isKung ? zxColor(5, true) : zxColor(6, true);
-    const SDL_Color inkCol = zxColor(0, true);
 
     int totalTicks = 0;
     int tickInFrame = 0;
@@ -441,6 +593,7 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
             if (ev.type == SDL_EVENT_QUIT ||
                 ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                 running = false;
@@ -474,7 +627,7 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             }
         }
 
-        SDL_SetRenderDrawColor(ren, 10, 12, 22, 255);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         const float scale = std::min(float(kWidth) / 256.0f,
                                      float(kHeight) / 192.0f);
@@ -483,39 +636,38 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
         const float ox = (float(kWidth) - scrW) * 0.5f;
         const float oy = (float(kHeight) - scrH) * 0.5f;
         const SDL_FRect frameRect{ox, oy, scrW, scrH};
-        SDL_SetRenderDrawColor(ren, 26, 36, 62, 255);
-        SDL_RenderFillRect(ren, &frameRect);
-        SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
-        SDL_RenderRect(ren, &frameRect);
+        if (victFrame) {
+            SDL_RenderTexture(ren, victFrame, nullptr, &frameRect);
+        } else {
+            SDL_SetRenderDrawColor(ren, 26, 36, 62, 255);
+            SDL_RenderFillRect(ren, &frameRect);
+            SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+            SDL_RenderRect(ren, &frameRect);
+            const std::string hdr =
+                isKung ? "ПОБЕДА КУНГОВ!" : "ПОБЕДА ЛЮДЕЙ!";
+            const int hdrW = font.textWidth(hdr, 2);
+            font.draw(ren, ox + (scrW - float(hdrW)) * 0.5f,
+                      oy + 10.0f * scale, 2, hdr,
+                      SDL_Color{255, 220, 60, 255});
+        }
 
-        const std::string hdr =
-            isKung ? "ПОБЕДА КУНГОВ!" : "ПОБЕДА ЛЮДЕЙ!";
-        const int hdrW = font.textWidth(hdr, 2);
-        font.draw(ren, ox + (scrW - float(hdrW)) * 0.5f,
-                  oy + 10.0f * scale, 2, hdr,
-                  SDL_Color{255, 220, 60, 255});
-
-        const SDL_FRect animRect{ox + 8.0f * scale, oy + 40.0f * scale,
-                                 112.0f * scale, 144.0f * scale};
-        SDL_SetRenderDrawColor(ren, paperCol.r, paperCol.g, paperCol.b, 255);
-        SDL_RenderFillRect(ren, &animRect);
+        const SDL_FRect animRect{ox + 7.0f * scale, oy + 38.0f * scale,
+                                 113.0f * scale, 146.0f * scale};
+        const std::uint8_t* finColors =
+            isKung ? kFinaleKungColors : kFinaleHumanColors;
         if (totalTicks > introWaitTicks && !queue.empty()) {
             const FinFrame cur = queue[std::min(qIdx, queue.size() - 1)];
             SDL_Texture* t = tex[cur.scene][std::size_t(cur.frame)];
-            if (t) {
-                SDL_SetTextureColorMod(t, inkCol.r, inkCol.g, inkCol.b);
-                SDL_RenderTexture(ren, t, nullptr, &animRect);
-            }
+            drawZxAnimFrame(ren, t, animRect, finColors, 9);
+        } else {
+            drawZxAnimFrame(ren, nullptr, animRect, finColors, 9);
         }
-        SDL_SetRenderDrawColor(ren, 220, 220, 230, 255);
-        SDL_RenderRect(ren, &animRect);
 
-        const SDL_FRect textRect{ox + 132.0f * scale, oy + 40.0f * scale,
-                                 116.0f * scale, 144.0f * scale};
-        SDL_SetRenderDrawColor(ren, 12, 16, 36, 255);
-        SDL_RenderFillRect(ren, &textRect);
-        SDL_SetRenderDrawColor(ren, 140, 160, 210, 255);
-        SDL_RenderRect(ren, &textRect);
+        const SDL_FRect textRect{ox + 127.0f * scale, oy + 38.0f * scale,
+                                 121.0f * scale, 146.0f * scale};
+        const SDL_Rect clipRect{int(textRect.x), int(textRect.y),
+                                int(textRect.w), int(textRect.h)};
+        SDL_SetRenderClipRect(ren, &clipRect);
 
         if (!lines.empty()) {
             const int textScale = (scale >= 3.5f) ? 2 : 1;
@@ -525,30 +677,41 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             const float totalH =
                 float(lines.size()) * lineH + textRect.h;
             const float offset = std::fmod(scrollPx, totalH);
+            const SDL_Color ink = victFrame ? SDL_Color{20, 20, 30, 255}
+                                            : SDL_Color{240, 242, 255, 255};
             for (std::size_t i = 0; i < lines.size(); ++i) {
                 const float y = textRect.y + textRect.h - offset +
                                 float(i) * lineH;
                 if (y + lineH < textRect.y ||
                     y > textRect.y + textRect.h - 8.0f)
                     continue;
+                if (lines[i].empty()) continue;
                 const int lw = font.textWidth(lines[i], textScale);
                 const float lx =
                     textRect.x + (textRect.w - float(lw)) * 0.5f;
-                font.draw(ren, lx, y, textScale, lines[i],
-                          SDL_Color{240, 242, 255, 255});
+                font.draw(ren, lx, y, textScale, lines[i], ink);
             }
         }
+        SDL_SetRenderClipRect(ren, nullptr);
 
         const std::string hint = "Space / Esc / ЛКМ — закрыть";
         const int hintW = font.textWidth(hint, 1);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 190);
+        const SDL_FRect hintBg{
+            (float(kWidth) - float(hintW)) * 0.5f - 8.0f,
+            float(kHeight) - 20.0f, float(hintW) + 16.0f, 16.0f};
+        SDL_RenderFillRect(ren, &hintBg);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
         font.draw(ren, (float(kWidth) - float(hintW)) * 0.5f,
                   float(kHeight) - 16.0f, 1, hint,
-                  SDL_Color{160, 165, 180, 255});
+                  SDL_Color{220, 225, 235, 255});
         SDL_RenderPresent(ren);
         SDL_Delay(16);
     }
 
     for (int i = 0; i < 3; ++i) destroySceneTextures(tex[i]);
+    if (victFrame) SDL_DestroyTexture(victFrame);
 
     if (musicEnabled && !prevTrack.empty())
         music.playWav("assets/music/" + prevTrack, true);

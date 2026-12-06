@@ -69,6 +69,9 @@ private:
     void saveToSlotMenu();
     void loadFromSlotMenu();
 
+    // Индекс трека в trackFiles_ для значения fsMUS уровня.
+    int resolveAutoTrackIndex(int fsMus) const;
+
     // Можно ли отдавать приказы (миссия ещё идёт).
     bool ordersAllowed() const {
         return sim_.outcome == br::MissionOutcome::None;

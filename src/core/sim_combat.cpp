@@ -24,6 +24,13 @@ int unitSpeedPixels(const Content& content, int type) {
     return 1;
 }
 
+int unitDiagSpeedPixels(const Content& content, int type) {
+    if (const UnitSprite* sp = content.catalog.byId(type))
+        return sp->moveDiag > 0 ? sp->moveDiag
+                                : unitSpeedPixels(content, type);
+    return 1;
+}
+
 // Расстояние между клетками по Чебышёву: диагональ считается за одну.
 int cellChebyshev(const UnitState& a, const UnitState& b) {
     const int ax = a.x / kCellUnits;
@@ -349,28 +356,41 @@ int effectiveDefense(const SimState& state, const Content& content,
 
 // Скорость с учётом исследований стороны («Кони»).
 //
-// Логика: у конников скорость берётся из ветки «Кони» пропорционально
-// базовой. В оригинале (WMISC_6.A80, HvThor) уровни дают скорости
-// 2/3/3/4; здесь базовое значение ветки (tech.json, base.horse_speed)
-// считается единицей, поэтому множитель = techSpeed / baseSpeed.
-//
-// Вход: state; content; u — юнит.
-// Выход: пикселей за тик, не меньше 1.
+// В оригинале (WMISC_6.A80, HvThor) уровни дают скорости 2/3/3/4 (орто)
+// и 2/2/3/4 (диагональ). У грюнвера базовая скорость 3, поэтому берём
+// максимум между базовой скоростью типа и таблицей технологии.
 int effectiveSpeed(const SimState& state, const Content& content,
                    const UnitState& u) {
+    const UnitSprite* sp = content.catalog.byId(u.type);
     const int base = unitSpeedPixels(content, u.type);
-    const bool rider = (unitRole(content, u.type) == "cavalry" || u.type == 17);
+    const bool rider = (sp && sp->techSpeed) ||
+                       (unitRole(content, u.type) == "cavalry" || u.type == 17);
     if (!rider) return base;
 
     const SideResearch& rs = state.research[u.owner & 1];
-    const TechStep horse = techLevelFor(content.tech, "horse", rs.horse);
-    const int baseSpeed = content.tech.baseHorseSpeed > 0
-                              ? content.tech.baseHorseSpeed
-                              : 2;
-    if (horse.speed <= baseSpeed) return base;
+    const int lvl = std::clamp(rs.horse, 0, 3);
+    if (sp && sp->techSpeed)
+        return std::max(base, sp->techSpeedH[lvl]);
 
-    const int scaled = (base * horse.speed + baseSpeed - 1) / baseSpeed;
-    return scaled > base ? scaled : base;
+    const TechStep horse = techLevelFor(content.tech, "horse", lvl);
+    return std::max(base, horse.speed);
+}
+
+int effectiveDiagSpeed(const SimState& state, const Content& content,
+                       const UnitState& u) {
+    const UnitSprite* sp = content.catalog.byId(u.type);
+    const int base = unitDiagSpeedPixels(content, u.type);
+    const bool rider = (sp && sp->techSpeed) ||
+                       (unitRole(content, u.type) == "cavalry" || u.type == 17);
+    if (!rider) return base;
+
+    const SideResearch& rs = state.research[u.owner & 1];
+    const int lvl = std::clamp(rs.horse, 0, 3);
+    if (sp && sp->techSpeed)
+        return std::max(base, sp->techSpeedD[lvl]);
+
+    const TechStep horse = techLevelFor(content.tech, "horse", lvl);
+    return std::max(base, horse.speed);
 }
 
 bool orderAttack(SimState& state, int attackerId, int targetId, bool force) {

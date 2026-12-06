@@ -683,6 +683,27 @@ int run_tech(br::Content& content, std::uint32_t simSeed) {
             std::printf("  %-46s %d -> %d %s\n", "кони 0 -> 3: скорость всадника",
                         speed0, speed3, speed3 > speed0 ? "ок" : "ОШИБКА");
             if (!(speed3 > speed0)) ++fails;
+
+            // Грюнвер: база 3/2, технология не должна разгонять выше 4.
+            br::UnitState grun{};
+            grun.type = 17;
+            grun.owner = 1;
+            s2.research[1].horse = 0;
+            const int g0 = br::effectiveSpeed(s2, content, grun);
+            const int gd0 = br::effectiveDiagSpeed(s2, content, grun);
+            s2.research[1].horse = 2;
+            const int g2 = br::effectiveSpeed(s2, content, grun);
+            const int gd2 = br::effectiveDiagSpeed(s2, content, grun);
+            s2.research[1].horse = 3;
+            const int g3 = br::effectiveSpeed(s2, content, grun);
+            const int gd3 = br::effectiveDiagSpeed(s2, content, grun);
+            const bool grunOk = g0 == 3 && gd0 == 2 && g2 == 3 &&
+                                gd2 == 3 && g3 == 4 && gd3 == 4;
+            std::printf("  %-46s %d/%d -> %d/%d -> %d/%d %s\n",
+                        "грюнвер: скорость 0/2/3 уровня",
+                        g0, gd0, g2, gd2, g3, gd3,
+                        grunOk ? "ок" : "ОШИБКА");
+            if (!grunOk) ++fails;
         }
 
         std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
@@ -1943,7 +1964,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             back.button.y = done.y + 2.0f;
             SDL_PushEvent(&back);
             br::runSettings(ren, font, g, nullptr, nullptr);
-            ok = (g.musicVolume == 60);
+            ok = (g.musicVolume == 55);
 
             // 3. Экран выбора мелодии: клики по галочкам и 2-му треку.
             const std::vector<br::MusicTrackInfo> testTracks = {

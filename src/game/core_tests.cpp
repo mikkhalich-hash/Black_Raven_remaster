@@ -3567,6 +3567,115 @@ int runCoreTests(Content& content, std::uint32_t simSeed) {
         }
     }
 
+    // 53. Скорости HvTHs/HvTDs/HvThor: орто, диагональ и неконные юниты.
+    {
+        Content spdContent = content;
+        spdContent.map.width = 16;
+        spdContent.map.height = 16;
+        spdContent.map.tiles.assign(16 * 16, 1);
+
+        SimState sim = initSim(spdContent, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        auto makeUnit = [&](int type, int owner) {
+            UnitState u;
+            u.id = sim.nextUnitId++;
+            u.type = type;
+            u.owner = owner;
+            u.alive = true;
+            return u;
+        };
+
+        UnitState knight = makeUnit(8, 0);
+        UnitState grunver = makeUnit(17, 1);
+        UnitState worker = makeUnit(0, 0);
+        UnitState kungWar = makeUnit(13, 1);
+        UnitState spider = makeUnit(18, 1);
+        UnitState scorpion = makeUnit(20, 1);
+        UnitState demon = makeUnit(25, 1);
+        UnitState wallEater = makeUnit(26, 1);
+        UnitState catapult = makeUnit(7, 0);
+        UnitState star = makeUnit(21, 1);
+
+        const int expKnightOrtho[4] = {2, 3, 3, 4};
+        const int expKnightDiag[4] = {2, 2, 3, 4};
+        const int expGrunverOrtho[4] = {3, 3, 3, 4};
+        const int expGrunverDiag[4] = {2, 2, 3, 4};
+
+        bool cavalryOk = true;
+        bool nonCavalryOk = true;
+        for (int lvl = 0; lvl <= 3; ++lvl) {
+            sim.research[0].horse = lvl;
+            sim.research[1].horse = lvl;
+            if (effectiveSpeed(sim, spdContent, knight) !=
+                    expKnightOrtho[lvl] ||
+                effectiveDiagSpeed(sim, spdContent, knight) !=
+                    expKnightDiag[lvl] ||
+                effectiveSpeed(sim, spdContent, grunver) !=
+                    expGrunverOrtho[lvl] ||
+                effectiveDiagSpeed(sim, spdContent, grunver) !=
+                    expGrunverDiag[lvl]) {
+                cavalryOk = false;
+            }
+            for (const UnitState& fast : {spider, scorpion, demon, wallEater}) {
+                if (effectiveSpeed(sim, spdContent, fast) != 3 ||
+                    effectiveDiagSpeed(sim, spdContent, fast) != 2)
+                    nonCavalryOk = false;
+            }
+            for (const UnitState& foot : {worker, kungWar}) {
+                if (effectiveSpeed(sim, spdContent, foot) != 2 ||
+                    effectiveDiagSpeed(sim, spdContent, foot) != 2)
+                    nonCavalryOk = false;
+            }
+            for (const UnitState& slow : {catapult, star}) {
+                if (effectiveSpeed(sim, spdContent, slow) != 1 ||
+                    effectiveDiagSpeed(sim, spdContent, slow) != 1)
+                    nonCavalryOk = false;
+            }
+        }
+        check("скорость: HvThor для всадника (8) и грюнвера (17)",
+              cavalryOk);
+        check("скорость: быстрые 3/2, пехота 2/2 и медленные 1/1",
+              nonCavalryOk);
+
+        auto checkStepPx = [&](UnitState& proto, int horseLvl,
+                               int expOrtho, int expDiag) {
+            sim.units.clear();
+            sim.rebuildOccupancy();
+            sim.research[proto.owner & 1].horse = horseLvl;
+            proto.x = 4 * kCellUnits + kCellUnits / 2;
+            proto.y = 4 * kCellUnits + kCellUnits / 2;
+            proto.action = UnitAction::Idle;
+            sim.units.push_back(proto);
+            sim.rebuildOccupancy();
+
+            const int startX = sim.units[0].x;
+            orderMove(sim, proto.id, 6, 4);
+            stepSim(sim, spdContent);
+            const bool orthoOk =
+                (sim.units[0].x - startX == expOrtho * kSubPixel);
+
+            sim.units[0].x = 4 * kCellUnits + kCellUnits / 2;
+            sim.units[0].y = 4 * kCellUnits + kCellUnits / 2;
+            sim.units[0].action = UnitAction::Idle;
+            sim.rebuildOccupancy();
+            const int diagStartX = sim.units[0].x;
+            const int diagStartY = sim.units[0].y;
+            orderMove(sim, proto.id, 6, 6);
+            stepSim(sim, spdContent);
+            const bool diagOk =
+                (sim.units[0].x - diagStartX == expDiag * kSubPixel) &&
+                (sim.units[0].y - diagStartY == expDiag * kSubPixel);
+            return orthoOk && diagOk;
+        };
+
+        check("скорость: грюнвер (horse=2) 3 px прямо и 3 px по диагонали",
+              checkStepPx(grunver, 2, 3, 3));
+        check("скорость: паук (18, horse=3) 3 px прямо и 2 px по диагонали",
+              checkStepPx(spider, 3, 3, 2));
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }
