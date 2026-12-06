@@ -11,6 +11,7 @@
 
 #include "core/tech.h"
 #include "ui/ui_config.h"
+#include "ui/hud_minimap.h"
 #include "game/camera.h"
 #include "game/selection.h"
 
@@ -1425,39 +1426,37 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         const float iconSz = float(rb.iconSize);
         const float textH = float(br::FontAtlas::textHeight(tScale));
         const float rowH = std::max(iconSz, textH);
+        const float border = s;
         const float padX = 6.0f;
-        float padY = 4.0f;
-        float rowGap = 3.0f;
+        const float padY = 4.0f;
         const float iconTextGap = 4.0f;
+        const float rowGap = 3.0f;
 
         const float goldTextW = float(font.textWidth(goldStr, tScale));
         const float woodTextW = float(font.textWidth(woodStr, tScale));
         const float maxTextW = std::max(goldTextW, woodTextW);
-        const float contentW = padX * 2.0f + iconSz + iconTextGap + maxTextW;
-        float boxH = rowH * 2.0f + rowGap + padY * 2.0f;
+        const float contentW =
+            border * 2.0f + padX * 2.0f + iconSz + iconTextGap + maxTextW;
+        const float boxH = rowH * 2.0f + rowGap + (border + padY) * 2.0f;
 
-        const SDL_FRect mmRect = gUi.minimap.rectFor(kWidth, kHeight);
-        // Двухстрочная плашка выше: над радаром на 720p остаётся 50 px,
-        // поэтому при нехватке места поля чуть сжимаются.
-        if (gUi.minimap.enabled && mmRect.w > 0.0f &&
-            mmRect.y - boxH < 4.0f) {
-            padY = 2.0f;
-            rowGap = 2.0f;
-            boxH = rowH * 2.0f + rowGap + padY * 2.0f;
-        }
+        const SDL_FRect mmInner =
+            minimapRectOnScreen(gUi.minimap, kWidth, kHeight);
+        const SDL_FRect mmOuter{mmInner.x - border, mmInner.y - border,
+                                mmInner.w + border * 2.0f,
+                                mmInner.h + border * 2.0f};
         const float panelTopY =
-            gUi.minimap.enabled ? std::min(py0, mmRect.y - 3.0f) : py0;
+            gUi.minimap.enabled ? std::min(py0, mmOuter.y) : py0;
 
         float boxW = contentW;
         float boxX = 0.0f;
         float boxY = 0.0f;
-        if (gUi.minimap.enabled && mmRect.w > 0.0f &&
-            mmRect.y - boxH >= 4.0f) {
-            // Плашка приклеена к радару: тот же левый край и ширина, низ
-            // вплотную к его рамке.
-            boxW = std::max(contentW, mmRect.w);
-            boxX = mmRect.x;
-            boxY = mmRect.y - boxH;
+        if (gUi.minimap.enabled && mmOuter.w > 0.0f &&
+            mmOuter.y - boxH + border >= 4.0f) {
+            // Плашка приклеена к радару: совпадает по внешнему контуру,
+            // а её нижняя рамка смыкается с верхней рамкой радара.
+            boxW = std::max(contentW, mmOuter.w);
+            boxX = mmOuter.x;
+            boxY = mmOuter.y - boxH + border;
         } else if (panelTopY >= boxH + 8.0f && contentW <= pf.w + 24.0f) {
             // Радара нет — плашка прижата к верху панели, а не висит
             // посреди свободного места между панелью и краем экрана.
@@ -1477,16 +1476,24 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         SDL_SetRenderDrawColor(ren, 14, 16, 22, 220);
         SDL_RenderFillRect(ren, &box);
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-        SDL_SetRenderDrawColor(ren, 225, 185, 60, 255);
-        SDL_RenderRect(ren, &box);
 
-        // Две строки: сверху золото, снизу дерево.
-        const float startX =
-            boxX + std::max(padX, (boxW - contentW) * 0.5f + padX);
-        const float row1Y = boxY + padY;
+        // Окантовка в стиле боковой панели (толщина pf.scale, светло-серый).
+        SDL_SetRenderDrawColor(ren, 184, 184, 184, 255);
+        const SDL_FRect bTop{box.x, box.y, box.w, border};
+        const SDL_FRect bBot{box.x, box.y + box.h - border, box.w, border};
+        const SDL_FRect bLeft{box.x, box.y, border, box.h};
+        const SDL_FRect bRight{box.x + box.w - border, box.y, border, box.h};
+        SDL_RenderFillRect(ren, &bTop);
+        SDL_RenderFillRect(ren, &bBot);
+        SDL_RenderFillRect(ren, &bLeft);
+        SDL_RenderFillRect(ren, &bRight);
+
+        // Две строки: сверху золото, снизу дерево — выровнены по левому краю
+        // рамки.
+        const float startX = boxX + border + padX;
+        const float row1Y = boxY + border + padY;
         const float row2Y = row1Y + rowH + rowGap;
 
-        // Строка 1: золото.
         if (gResTilesTex) {
             const SDL_FRect srcGold{float(rb.goldSrcX), 0.0f,
                                     float(rb.srcSize), float(rb.srcSize)};
@@ -1498,7 +1505,6 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                   row1Y + (rowH - textH) * 0.5f, tScale, goldStr,
                   gUi.colors.gold);
 
-        // Строка 2: дерево.
         if (gResTilesTex) {
             const SDL_FRect srcWood{float(rb.woodSrcX), 0.0f,
                                     float(rb.srcSize), float(rb.srcSize)};

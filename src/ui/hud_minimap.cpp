@@ -135,24 +135,39 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
     return cache;
 }
 
+// Выравнивает внутреннюю область миникарты по внешнему контуру боковой панели.
+SDL_FRect alignedMinimapRect(const MinimapLayoutConfig& config, int windowWidth,
+                             int windowHeight) {
+    const SDL_FRect base = config.rectFor(windowWidth, windowHeight);
+    if (!config.enabled || base.w <= 0.0f) return base;
+    const PanelFrame pf = panelFrame();
+    const float border = pf.scale;
+    const float outerX = pf.x + pf.scale;
+    const float outerW = std::max(32.0f, pf.w - pf.scale * 2.0f);
+    const float innerW = std::max(16.0f, outerW - border * 2.0f);
+    const float innerH = innerW;
+    const float innerY = std::max(4.0f + border, pf.y - innerH - border - 2.0f);
+    return SDL_FRect{outerX + border, innerY, innerW, innerH};
+}
+
 }  // namespace
 
 SDL_FRect minimapRectOnScreen(const MinimapLayoutConfig& config, int windowWidth,
                               int windowHeight) {
-    return config.rectFor(windowWidth, windowHeight);
+    return alignedMinimapRect(config, windowWidth, windowHeight);
 }
 
 bool minimapContains(const MinimapLayoutConfig& config, int windowWidth,
                      int windowHeight, float x, float y) {
     if (!config.enabled) return false;
-    const SDL_FRect r = config.rectFor(windowWidth, windowHeight);
+    const SDL_FRect r = alignedMinimapRect(config, windowWidth, windowHeight);
     return x >= r.x && y >= r.y && x <= r.x + r.w && y <= r.y + r.h;
 }
 
 void minimapCellAt(const MinimapLayoutConfig& config, int windowWidth,
                    int windowHeight, float x, float y, int mapWidth,
                    int mapHeight, int& cx, int& cy) {
-    const SDL_FRect r = config.rectFor(windowWidth, windowHeight);
+    const SDL_FRect r = alignedMinimapRect(config, windowWidth, windowHeight);
     const float fx = (x - r.x) / std::max(1.0f, r.w);
     const float fy = (y - r.y) / std::max(1.0f, r.h);
     cx = int(std::floor(fx * float(mapWidth)));
@@ -168,19 +183,19 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     if (!config.enabled || !ren || content.map.width == 0) return;
 
     const br::MapData& map = content.map;
-    const SDL_FRect rect = config.rectFor(windowWidth, windowHeight);
+    const SDL_FRect rect = alignedMinimapRect(config, windowWidth, windowHeight);
+    const float border = panelFrame().scale;
     const float cw = rect.w / float(map.width);
     const float ch = rect.h / float(map.height);
 
-    // Рамка: тёмный фон и золотой контур.
+    // Фон миникарты.
     const MinimapPaletteCache& pal = minimapPalette(content);
     const SDL_Color unexplored = pal.fogColor;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, unexplored.r, unexplored.g, unexplored.b,
                            std::uint8_t(config.opacity));
-    SDL_FRect bg{rect.x - config.borderThickness, rect.y - config.borderThickness,
-                 rect.w + 2.0f * config.borderThickness,
-                 rect.h + 2.0f * config.borderThickness};
+    SDL_FRect bg{rect.x - border, rect.y - border,
+                 rect.w + 2.0f * border, rect.h + 2.0f * border};
     SDL_RenderFillRect(ren, &bg);
 
     // Ландшафт: 4096 клеток, для миникарты это дёшево.
@@ -277,11 +292,15 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
                         std::max(0.0f, view.h - 2.0f)};
     SDL_RenderRect(ren, &viewInner);
 
-    // Контур миникарты.
-    SDL_SetRenderDrawColor(ren, 190, 150, 60, 255);
-    SDL_FRect frame{rect.x - 1.0f, rect.y - 1.0f, rect.w + 2.0f, rect.h + 2.0f};
-    SDL_RenderRect(ren, &frame);
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    SDL_RenderRect(ren, &rect);
+    // Контур миникарты в стиле боковой панели (толщина pf.scale, светло-серый).
+    SDL_SetRenderDrawColor(ren, 184, 184, 184, 255);
+    const SDL_FRect bTop{bg.x, bg.y, bg.w, border};
+    const SDL_FRect bBot{bg.x, bg.y + bg.h - border, bg.w, border};
+    const SDL_FRect bLeft{bg.x, bg.y, border, bg.h};
+    const SDL_FRect bRight{bg.x + bg.w - border, bg.y, border, bg.h};
+    SDL_RenderFillRect(ren, &bTop);
+    SDL_RenderFillRect(ren, &bBot);
+    SDL_RenderFillRect(ren, &bLeft);
+    SDL_RenderFillRect(ren, &bRight);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
