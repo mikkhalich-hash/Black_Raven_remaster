@@ -369,11 +369,11 @@ SDL_Color healthGradientColor(float ratio) {
 }
 
 void drawUnitStanceBadge(SDL_Renderer* ren, float px, float py, float scale,
-                         br::UnitStance stance) {
+                         br::UnitStance stance, float offsetX = 0.0f) {
     if (stance == br::UnitStance::Normal) return;
     const float sz = std::clamp(scale * 0.24f, 7.0f, 12.0f);
-    const float bx = px + 1.0f;
-    const float by = py + scale - sz - 1.0f;
+    const float bx = px + 1.0f + offsetX;
+    const float by = py + scale - sz + 1.0f;
     const SDL_FRect bg{bx, by, sz, sz};
 
     SDL_SetRenderDrawColor(ren, 16, 20, 28, 235);
@@ -803,11 +803,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                                       scale + 2.0f, scale + 2.0f,
                                       std::max(4.0f, scale * 0.28f), 2.0f,
                                       SDL_Color{235, 235, 235, 210});
-        if (showUnitStanceBadges && u.owner == sim.playerSide &&
-            (selected || showUnselectedStanceBadges)) {
-            drawUnitStanceBadge(ren, px, py, scale, u.stance);
-        }
 
+        float stanceOffsetX = 0.0f;
         // Номер контрольной группы — в левом нижнем углу спрайта, поверх
         // него. Рисуется для всех юнитов группы, а не только выделенных:
         // иначе в бою номер виден лишь у выбранных.
@@ -826,6 +823,13 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
             hudFont->draw(ren, px + 1.0f, py + scale - 10.0f, 1, digit,
                           SDL_Color{255, 230, 60, 255});
+            stanceOffsetX = badge.w + 1.0f;
+        }
+
+        if (showUnitStanceBadges && u.owner == sim.playerSide &&
+            (selected || showUnselectedStanceBadges)) {
+            drawUnitStanceBadge(ren, px, py, scale, u.stance,
+                                stanceOffsetX);
         }
 
         if (gDebugCells) {

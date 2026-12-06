@@ -176,21 +176,20 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
              const std::vector<int>& selection, const br::UnitCatalog& catalog,
              const br::Rules& rules, int groupIndex, int playerSide,
              const std::string& hoverText) {
+    (void)rules;
+    (void)playerSide;
     // Сначала собираем строки, потом рисуем подложку: карта бывает и
     // светлой, и цветной, поэтому текст кладём на полупрозрачное тёмное
     // поле — иначе белые буквы пропадают на белой бумаге тайлов.
-    const std::string hint =
-        "ЛКМ — выбрать, ПКМ — приказ, H — лес, G — шахта, Ctrl+цифра — группа";
-
     const int selectedId = selection.empty() ? -1 : selection.front();
     const br::UnitState* u = nullptr;
     for (const br::UnitState& x : sim.units)
         if (x.id == selectedId) u = &x;
 
+    if (!u && hoverText.empty()) return;
+
     std::string info;
-    if (!u) {
-        info = "никто не выбран";
-    } else {
+    if (u) {
         std::string name = "юнит " + std::to_string(u->id);
         if (sim.bossPatched && u->type == 15) {
             name = "Талабрук (" + std::to_string(u->id) + ")";
@@ -218,41 +217,26 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             info += ", группа " + std::to_string((groupIndex + 1) % 10);
     }
 
-    // Ресурсы стороны: деньги и лес, как на панели оригинала.
-    std::string res;
-    if (playerSide >= 0 && playerSide < int(sim.pools.size())) {
-        const br::ResourcePool& pool = sim.pools[std::size_t(playerSide)];
-        res = "деньги " + br::ResourcePool::format(pool.amount(playerSide, pool.kindOfRole("money")), pool.digits()) +
-              "   лес " + br::ResourcePool::format(pool.amount(playerSide, pool.kindOfRole("wood")), pool.digits());
-    }
-
-    const int wHint = font.textWidth(hint, 1);
-    const int wInfo = font.textWidth(info, 1);
-    const int wRes = font.textWidth(res, 1);
+    const int wInfo = info.empty() ? 0 : font.textWidth(info, 1);
     const int wHover = hoverText.empty() ? 0 : font.textWidth(hoverText, 1);
-    int width = std::max({wHint, wInfo, wRes, wHover}) + 12;
+    const int width = std::max(wInfo, wHover) + 12;
 
-    const float panelH = hoverText.empty() ? 50.0f : 66.0f;
+    const bool twoLines = (!info.empty() && !hoverText.empty());
+    const float panelH = twoLines ? 34.0f : 18.0f;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 150);
     const SDL_FRect panel{4.0f, 6.0f, float(width), panelH};
     SDL_RenderFillRect(ren, &panel);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 
-    font.draw(ren, 8.0f, 10.0f, 1, hint, SDL_Color{255, 255, 255, 255});
-    font.draw(ren, 8.0f, 26.0f, 1, res, SDL_Color{140, 220, 255, 255});
-    if (!u) {
-        font.draw(ren, 8.0f, 42.0f, 1, info, SDL_Color{170, 170, 170, 255});
-    } else {
-        font.draw(ren, 8.0f, 42.0f, 1, info, SDL_Color{255, 255, 96, 255});
+    if (!info.empty()) {
+        font.draw(ren, 8.0f, 10.0f, 1, info, SDL_Color{255, 255, 96, 255});
     }
 
     if (!hoverText.empty()) {
-        font.draw(ren, 8.0f, 58.0f, 1, hoverText,
+        font.draw(ren, 8.0f, twoLines ? 26.0f : 10.0f, 1, hoverText,
                   SDL_Color{210, 240, 200, 255});
     }
-
-    (void)rules;
 }
 
 
