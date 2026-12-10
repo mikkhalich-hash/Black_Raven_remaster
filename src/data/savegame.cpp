@@ -11,171 +11,23 @@
 #include "core/file_io.h"
 #include "core/json.h"
 #include "core/map.h"
+#include "core/level.h"
+#include "core/mission.h"
 #include "core/path.h"
 #include "core/resources.h"
 #include "core/tile_rects.h"
 #include "core/tileset.h"
+#include "data/level_json.h"
+#include "data/savegame_codec.h"
 
 namespace br {
 namespace data {
 
+using namespace detail;
+
 namespace {
 
-json::Value jnum(double v) {
-    json::Value x;
-    x.type = json::Value::Type::Number;
-    x.num = v;
-    return x;
-}
-json::Value jbool(bool v) {
-    json::Value x;
-    x.type = json::Value::Type::Bool;
-    x.b = v;
-    return x;
-}
-json::Value jstr(const std::string& v) {
-    json::Value x;
-    x.type = json::Value::Type::String;
-    x.str = v;
-    return x;
-}
-json::Value jarr() {
-    json::Value x;
-    x.type = json::Value::Type::Array;
-    return x;
-}
-json::Value jobj() {
-    json::Value x;
-    x.type = json::Value::Type::Object;
-    return x;
-}
-
-void put(json::Value& obj, const char* key, json::Value value) {
-    obj.obj.push_back({key, std::move(value)});
-}
-
-int getInt(const json::Value& obj, const char* key, int fallback = 0) {
-    const json::Value* v = obj.find(key);
-    return v ? v->asInt(fallback) : fallback;
-}
-double getNum(const json::Value& obj, const char* key, double fallback = 0.0) {
-    const json::Value* v = obj.find(key);
-    return v ? v->asNumber(fallback) : fallback;
-}
-bool getBool(const json::Value& obj, const char* key, bool fallback = false) {
-    const json::Value* v = obj.find(key);
-    return v ? v->asBool(fallback) : fallback;
-}
-const json::Value* field(const json::Value& obj, const char* key) {
-    return obj.find(key);
-}
-
-json::Value unitJson(const UnitState& u) {
-    json::Value o = jobj();
-    put(o, "id", jnum(u.id));
-    put(o, "type", jnum(u.type));
-    put(o, "owner", jnum(u.owner));
-    put(o, "x", jnum(u.x));
-    put(o, "y", jnum(u.y));
-    put(o, "dir", jnum(u.direction));
-    put(o, "hp", jnum(u.hp));
-    put(o, "def", jnum(u.defense));
-    put(o, "mana", jnum(u.mana));
-    put(o, "action", jnum(int(u.action)));
-    put(o, "stance", jnum(int(u.stance)));
-    put(o, "revert_move_only", jbool(u.revertMoveOnlyOnArrive));
-    put(o, "timer", jnum(u.timer));
-    put(o, "target", jnum(u.targetId));
-    put(o, "targetBuilding", jnum(u.targetBuildingId));
-    put(o, "attackCellX", jnum(u.attackCellX));
-    put(o, "attackCellY", jnum(u.attackCellY));
-    put(o, "phase", jnum(u.attackPhase));
-    put(o, "phaseTicks", jnum(u.attackTicksLeft));
-    put(o, "retaliate", jnum(u.retaliateId));
-    put(o, "raise", jnum(u.raiseTargetId));
-    put(o, "idleSteps", jnum(u.idleStepsLeft));
-    put(o, "idlePause", jnum(u.idlePause));
-    put(o, "idleStep", jnum(u.idleStep));
-    put(o, "idleDelay", jnum(u.idleStepDelay));
-    put(o, "corpseView", jnum(u.corpseView));
-    put(o, "corpseTicks", jnum(u.corpseTicks));
-    put(o, "level", jnum(u.level));
-    put(o, "alive", jbool(u.alive));
-    put(o, "tx", jnum(u.targetX));
-    put(o, "ty", jnum(u.targetY));
-    json::Value path = jarr();
-    for (int c : u.path) path.arr.push_back(jnum(c));
-    put(o, "path", std::move(path));
-    put(o, "pathIndex", jnum(u.pathIndex));
-    json::Value wps = jarr();
-    for (const auto& wp : u.waypoints) {
-        json::Value pair = jarr();
-        pair.arr.push_back(jnum(wp.first));
-        pair.arr.push_back(jnum(wp.second));
-        wps.arr.push_back(std::move(pair));
-    }
-    put(o, "waypoints", std::move(wps));
-    put(o, "stuck", jnum(u.stuckTicks));
-    put(o, "harvestPhase", jnum(u.harvestPhase));
-    put(o, "harvestX", jnum(u.harvestX));
-    put(o, "harvestY", jnum(u.harvestY));
-    put(o, "harvestOriginX", jnum(u.harvestOriginX));
-    put(o, "harvestOriginY", jnum(u.harvestOriginY));
-    put(o, "mineEnterX", jnum(u.mineEnterX));
-    put(o, "mineEnterY", jnum(u.mineEnterY));
-    put(o, "harvestMine", jbool(u.harvestMine));
-    put(o, "harvestTimer", jnum(u.harvestTimer));
-    put(o, "carryKind", jnum(u.carryKind));
-    put(o, "carryAmount", jnum(u.carryAmount));
-    put(o, "baseType", jnum(u.baseType));
-    put(o, "inside", jbool(u.inside));
-    put(o, "buildType", jnum(u.buildType));
-    put(o, "buildTicks", jnum(u.buildTicksLeft));
-    put(o, "buildId", jnum(u.buildId));
-    put(o, "repairBuilding", jnum(u.repairBuildingId));
-    // Отложенный на время стройки груз.
-    put(o, "stashedCarryType", jnum(u.stashedCarryType));
-    put(o, "stashedCarryKind", jnum(u.stashedCarryKind));
-    put(o, "stashedCarryAmount", jnum(u.stashedCarryAmount));
-    put(o, "stashedHarvestX", jnum(u.stashedHarvestX));
-    put(o, "stashedHarvestY", jnum(u.stashedHarvestY));
-    put(o, "stashedHarvestOriginX", jnum(u.stashedHarvestOriginX));
-    put(o, "stashedHarvestOriginY", jnum(u.stashedHarvestOriginY));
-    put(o, "stashedHarvestMine", jbool(u.stashedHarvestMine));
-    put(o, "aiRole", jnum(int(u.aiRole)));
-    put(o, "homeX", jnum(u.homeX));
-    put(o, "homeY", jnum(u.homeY));
-    put(o, "invuln", jnum(u.invulnTicks));
-    put(o, "aura", jnum(u.auraTicks));
-    put(o, "auraOwner", jnum(u.auraOwner));
-    put(o, "summoned", jbool(u.summoned));
-    return o;
-}
-
-json::Value buildingJson(const BuildingState& b) {
-    json::Value o = jobj();
-    put(o, "id", jnum(b.id));
-    put(o, "type", jnum(b.type));
-    put(o, "owner", jnum(b.owner));
-    put(o, "cx", jnum(b.cx));
-    put(o, "cy", jnum(b.cy));
-    put(o, "size", jnum(b.size));
-    put(o, "hp", jnum(b.hp));
-    put(o, "progress", jnum(b.buildProgress));
-    put(o, "stock", jnum(b.stock));
-    put(o, "produceType", jnum(b.produceType));
-    put(o, "produceTicks", jnum(b.produceTicksLeft));
-    json::Value queue = jarr();
-    for (int t : b.queue) queue.arr.push_back(jnum(t));
-    put(o, "queue", std::move(queue));
-    put(o, "alive", jbool(b.alive));
-    put(o, "canceled", jbool(b.canceled));
-    return o;
-}
-
-}  // namespace
-
-std::uint32_t crc32(const std::string& data) {
+std::uint32_t crc32Of(const std::string& data) {
     std::uint32_t crc = 0xFFFFFFFFu;
     for (unsigned char c : data) {
         crc ^= c;
@@ -184,6 +36,10 @@ std::uint32_t crc32(const std::string& data) {
     }
     return ~crc;
 }
+
+}  // namespace
+
+std::uint32_t crc32(const std::string& data) { return crc32Of(data); }
 
 std::string saveGame(const SimState& state, const Content& content,
                      const std::string& path, const FogState* fog,
@@ -240,7 +96,7 @@ std::string saveGame(const SimState& state, const Content& content,
     put(map, "width", jnum(content.map.width));
     put(map, "height", jnum(content.map.height));
     json::Value tiles = jarr();
-    for (std::uint8_t t : content.map.tiles) tiles.arr.push_back(jnum(t));
+    for (std::uint16_t t : content.map.tiles) tiles.arr.push_back(jnum(t));
     put(map, "tiles", std::move(tiles));
     json::Value mines = jarr();
     for (const MineStock& m : content.map.mineStocks) {
@@ -254,17 +110,17 @@ std::string saveGame(const SimState& state, const Content& content,
     put(payload, "map", std::move(map));
 
     json::Value units = jarr();
-    for (const UnitState& u : state.units) units.arr.push_back(unitJson(u));
+    for (const UnitState& u : state.units) units.arr.push_back(unitToJson(u));
     put(payload, "units", std::move(units));
 
     json::Value buildings = jarr();
     for (const BuildingState& b : state.buildings)
-        buildings.arr.push_back(buildingJson(b));
+        buildings.arr.push_back(buildingToJson(b));
     put(payload, "buildings", std::move(buildings));
 
     json::Value razed = jarr();
     for (const BuildingState& b : state.razedBuildings)
-        razed.arr.push_back(buildingJson(b));
+        razed.arr.push_back(buildingToJson(b));
     put(payload, "razed", std::move(razed));
 
     json::Value pools = jarr();
@@ -323,6 +179,15 @@ std::string saveGame(const SimState& state, const Content& content,
         wallHits.arr.push_back(std::move(item));
     }
     put(payload, "wallHits", std::move(wallHits));
+
+    json::Value buildHelperFrac = jarr();
+    for (const auto& kv : state.buildHelperFrac) {
+        json::Value item = jobj();
+        put(item, "id", jnum(kv.first));
+        put(item, "frac", jnum(kv.second));
+        buildHelperFrac.arr.push_back(std::move(item));
+    }
+    put(payload, "buildHelperFrac", std::move(buildHelperFrac));
 
     // Летящие снаряды и взрывы (отложенный урон).
     json::Value effects = jarr();
@@ -385,7 +250,7 @@ std::string saveGame(const SimState& state, const Content& content,
     const std::string body = json::dump(payload);
     json::Value root = jobj();
     put(root, "format", jstr("blackraven.save/1"));
-    put(root, "crc", jnum(double(crc32(body))));
+    put(root, "crc", jnum(double(crc32Of(body))));
     put(root, "payload", std::move(payload));
 
     std::FILE* f = br::openFileUtf8(path, "wb");
@@ -409,7 +274,7 @@ std::string loadGame(SimState& state, Content& content,
     if (!payload) return path + ": нет payload";
     const std::uint32_t crc =
         std::uint32_t(getNum(root, "crc", 0.0));
-    if (crc != crc32(json::dump(*payload)))
+    if (crc != crc32Of(json::dump(*payload)))
         return path + ": контрольная сумма не совпала (файл повреждён)";
 
     // Метаданные уровня до пересборки карты и зданий.
@@ -438,6 +303,27 @@ std::string loadGame(SimState& state, Content& content,
             content.levelFile.endCondition = v->asString();
             content.levelFile.end =
                 parseEndCondition(content.levelFile.endCondition);
+        }
+
+        // Восстанавливаем лимиты уровня из JSON миссии, чтобы при загрузке
+        // другой миссии не оставались старые ограничения.
+        if (content.levelFile.fromJson && content.levelFile.number > 0) {
+            const std::string lvlPath = levelPath(
+                content.manifest, content.levelFile.campaign,
+                content.levelFile.number);
+            json::Value levelRoot;
+            std::string levelErr;
+            if (!lvlPath.empty() && assetExists(lvlPath) &&
+                json::parseFile(lvlPath, levelRoot, levelErr)) {
+                if (const json::Value* params =
+                        levelRoot.find("params")) {
+                    LevelLimits freshLimits;
+                    const std::string limitsJson =
+                        "{\"sides\":" + json::dump(*params) + "}";
+                    if (loadLevelLimits(limitsJson, freshLimits).empty())
+                        content.limits = freshLimits;
+                }
+            }
         }
 
         // Синхронизируем набор тайлов и рамки зданий под биом сохранения.
@@ -494,7 +380,7 @@ std::string loadGame(SimState& state, Content& content,
     content.map.tiles.resize(std::size_t(w) * std::size_t(h));
     for (int i = 0; i < w * h; ++i)
         content.map.tiles[std::size_t(i)] =
-            std::uint8_t(tiles->items()[std::size_t(i)].asInt(0));
+            std::uint16_t(tiles->items()[std::size_t(i)].asInt(0));
     content.map.mineStocks.clear();
     if (const json::Value* mines = field(*mapJson, "mines")) {
         for (const json::Value& m : mines->items()) {
@@ -651,6 +537,14 @@ std::string loadGame(SimState& state, Content& content,
                     b.queue.push_back(t.asInt());
             b.alive = getBool(o, "alive", true);
             b.canceled = getBool(o, "canceled", false);
+            b.rallyX = getInt(o, "rallyX", -1);
+            b.rallyY = getInt(o, "rallyY", -1);
+            if (const json::Value* rw = field(o, "rallyWaypoints"))
+                for (const json::Value& pair : rw->items())
+                    if (pair.isArray() && pair.items().size() >= 2)
+                        b.rallyWaypoints.emplace_back(
+                            pair.items()[0].asInt(),
+                            pair.items()[1].asInt());
             state.buildings.push_back(b);
         }
     }
@@ -761,6 +655,11 @@ std::string loadGame(SimState& state, Content& content,
         for (const json::Value& item : wh->items())
             state.wallHits.emplace_back(getInt(item, "cell"),
                                         getInt(item, "hits"));
+    }
+    if (const json::Value* bh = field(*payload, "buildHelperFrac")) {
+        for (const json::Value& item : bh->items())
+            state.buildHelperFrac.emplace_back(getInt(item, "id"),
+                                               getInt(item, "frac"));
     }
     if (const json::Value* ef = field(*payload, "effects")) {
         for (const json::Value& o : ef->items()) {

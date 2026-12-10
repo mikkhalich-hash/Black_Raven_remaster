@@ -75,6 +75,9 @@ public:
     // Атлас собран из цветного PNG, а не из 1-битных тайлов.
     bool fromPng() const { return fromPng_; }
 
+    // Число тайлов в загруженном атласе.
+    int count() const { return count_; }
+
     // Освобождает текстуру. Вызывать до уничтожения рендерера.
     void destroy();
 

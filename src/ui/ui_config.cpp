@@ -12,6 +12,9 @@
 
 UiConfig gUi;
 
+int kWidth = 1280;
+int kHeight = 720;
+
 namespace {
 
 // Читает целое поле объекта.
@@ -58,7 +61,7 @@ SDL_Color fieldColor(const br::json::Value& obj, const char* key, SDL_Color fall
 
 SDL_FRect MinimapLayoutConfig::rectFor(int windowWidth, int windowHeight) const {
     if (anchor == "panel_top") {
-        const PanelFrame pf = panelFrame();
+        const PanelFrame pf = panelFrame(windowWidth, windowHeight);
         return SDL_FRect{
             pf.x + float(x) * pf.scale,
             pf.y + float(y) * pf.scale,
@@ -72,7 +75,8 @@ SDL_FRect MinimapLayoutConfig::rectFor(int windowWidth, int windowHeight) const 
     return SDL_FRect{left, top, float(width), float(height)};
 }
 
-std::string loadUi(const std::string& path, UiConfig& out) {
+std::string loadUi(const std::string& path, UiConfig& out,
+                   const br::AssetManifest* manifest) {
     br::json::Value root;
     std::string err;
     if (!br::json::parseFile(path, root, err)) return err;
@@ -332,7 +336,10 @@ std::string loadUi(const std::string& path, UiConfig& out) {
         }
     }
     // Номера иконок кнопок — отдельный файл; ошибки не критичны.
-    loadButtons("assets/data/ui_buttons.json", out.buttons);
+    const std::string buttonsPath =
+        manifest ? br::resolveRelativeAsset(*manifest, "data/ui_buttons.json")
+                 : std::string("assets/data/ui_buttons.json");
+    loadButtons(buttonsPath, out.buttons);
     return {};
 }
 

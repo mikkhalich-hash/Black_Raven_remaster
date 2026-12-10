@@ -114,7 +114,7 @@ int runLevelTests() {
                     meta.path + ": шахт больше восьми");
             mines += int(map.mineStocks.size());
             for (const BuildingBlock& b : blocks) {
-                const int tile = map.tile(std::uint16_t(b.cx), std::uint16_t(b.cy)) & 0x7F;
+                const int tile = map.tile(std::uint16_t(b.cx), std::uint16_t(b.cy));
                 c.check(tile >= 78 && tile <= 112,
                         meta.path + ": блок здания не на центре");
             }

@@ -13,6 +13,15 @@
 
 namespace br {
 
+int resolveAutoTrackIndex(const std::vector<MusicTrackInfo>& catalog,
+                          int fsMus) {
+    const int n = int(catalog.size());
+    if (n <= 0) return -1;
+    for (int i = 0; i < n; ++i)
+        if (catalog[std::size_t(i)].id == fsMus) return i;
+    return ((fsMus % n) + n) % n;
+}
+
 MusicPlayer::~MusicPlayer() { shutdown(); }
 
 void MusicPlayer::shutdown() {

@@ -1,20 +1,23 @@
 // ui/research — экран исследований: реализация.
 //
 // Подробное описание — в ui/research.h.
+#include "ui/ui_config.h"
 #include "ui/research.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
 #include "core/sim.h"
 #include "core/tech.h"
-#include "game/camera.h"
 
 namespace br {
 
 namespace {
 
-constexpr float kRowW = 660.0f;
+float researchRowWidth() {
+    return std::min(660.0f, float(kWidth) - 24.0f);
+}
 constexpr float kRowH = 28.0f;
 constexpr float kRowGap = 5.0f;
 
@@ -33,10 +36,11 @@ int maxLevel(const TechTree& tree, std::size_t branch) {
 std::vector<SDL_FRect> researchRowRects() {
     std::vector<SDL_FRect> rows;
     const std::size_t n = 7;   // веток в tech.json
+    const float rowW = researchRowWidth();
     float y = float(kHeight) * 0.24f;
-    const float x0 = (float(kWidth) - kRowW) / 2.0f;
+    const float x0 = (float(kWidth) - rowW) / 2.0f;
     for (std::size_t i = 0; i < n; ++i) {
-        rows.push_back(SDL_FRect{x0, y, kRowW, kRowH});
+        rows.push_back(SDL_FRect{x0, y, rowW, kRowH});
         y += kRowH + kRowGap;
     }
     return rows;
@@ -76,13 +80,18 @@ void drawResearch(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& si
         const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
                                 : SDL_Color{230, 230, 230, 255};
 
-        font.draw(ren, row.x + 8.0f, row.y + 10.0f, 1, r.name, c);
+        const float colLvl = row.x + row.w * 0.44f;
+        const float colCost = row.x + row.w * 0.59f;
+        const float colTime = row.x + row.w * 0.79f;
+        const std::string fitName = font.fitText(
+            r.name, colLvl - (row.x + 8.0f) - 8.0f, 1, 4);
+        font.draw(ren, row.x + 8.0f, row.y + 10.0f, 1, fitName, c);
 
         const int level = researchLevel(sim, side, int(i));
         const int maxL = maxLevel(tree, i);
         const std::string lvl =
             "ур. " + std::to_string(level) + "/" + std::to_string(maxL);
-        font.draw(ren, row.x + 300.0f, row.y + 10.0f, 1, lvl, c);
+        font.draw(ren, colLvl, row.y + 10.0f, 1, lvl, c);
 
         // Ход исследования: идёт — осталось тиков, иначе цена/время.
         const int ticks = (side * 7 + int(i) < int(sim.researchTicks.size()))
@@ -101,8 +110,8 @@ void drawResearch(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& si
             costText = "идёт";
             timeText = "осталось " + std::to_string(ticks);
         }
-        font.draw(ren, row.x + 400.0f, row.y + 10.0f, 1, costText, c);
-        font.draw(ren, row.x + 540.0f, row.y + 10.0f, 1, timeText, c);
+        font.draw(ren, colCost, row.y + 10.0f, 1, costText, c);
+        font.draw(ren, colTime, row.y + 10.0f, 1, timeText, c);
     }
 
     // Кнопки.

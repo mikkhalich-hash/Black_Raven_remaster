@@ -45,8 +45,9 @@ std::string loadSounds(const std::string& path, SoundData& out) {
             e.name = fieldStr(item, "name");
             e.wav = fieldStr(item, "wav");
             e.trigger = fieldStr(item, "trigger");
-            if (e.id < 0 || e.id > 8)
-                return path + ": id звука вне 0..8";
+            if (e.id < 0 || e.id >= kMaxUnitTypes)
+                return path + ": id звука вне 0.." +
+                       std::to_string(kMaxUnitTypeId);
             if (e.wav.empty())
                 return path + ": у звука " + std::to_string(e.id) + " пустой wav";
             for (const SoundEffect& other : out.effects)

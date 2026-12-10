@@ -12,6 +12,7 @@
 #include "game/selection.h"
 #include "game/session.h"
 #include "ui/hud.h"
+#include "ui/hud_minimap.h"
 #include "ui/settings.h"
 #include "ui/ui_config.h"
 
@@ -38,6 +39,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
     Camera cam;
     cam.zoom = 4;
+    syncGameCameraViewport(cam, kWidth, kHeight);
     centerCameraOnPlayer(cam, content.map, sim, side);
     const UnitState* worker = nullptr;
     for (const UnitState& u : sim.units)
@@ -107,6 +109,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
         Camera dcam;
         dcam.zoom = 4;
+        syncGameCameraViewport(dcam, kWidth, kHeight);
         centerCameraOnPlayer(dcam, content.map, dsim, side);
         clampCamera(dcam, content.map);
 
@@ -152,6 +155,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
             Camera ecam;
             ecam.zoom = 4;
+            syncGameCameraViewport(ecam, kWidth, kHeight);
             centerCameraOnPlayer(ecam, content.map, esim, side);
             clampCamera(ecam, content.map);
 
@@ -172,13 +176,14 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             br::GameSettings settings;
             LaunchOptions opts;
             opts.noFog = true;
+            HudState ehud;
 
             GameSession session(ren, tileAtlas, unitAtlas, corpseAtlas, false,
                                 effectAtlas, fontAtlas, false, esim, content,
                                 content.map, content.rules, content.catalog,
                                 ecam, efog, preview, music, tracks, trackIdx,
                                 catalogTracks, side, side == 0 ? 1 : 0,
-                                settings, opts);
+                                settings, opts, ehud);
 
             const float sx = ecam.worldToScreenX(
                 float(w1.x) / float(kSubPixel), content.map);
@@ -203,7 +208,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 SDL_PushEvent(&up);
             };
 
-            gApp = AppState{};
+            session.appState() = AppState{};
             bool running = true;
 
             // Первый клик (clicks = 1): выделяется только w1.
@@ -211,14 +216,14 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
             check("SDL-событие: одиночный клик выделил 1 юнита",
-                  gApp.selection.size() == 1 && gApp.selection[0] == w1.id);
+                  session.appState().selection.size() == 1 && session.appState().selection[0] == w1.id);
 
             // Второй клик (clicks = 2): выделяются w1 и w2, рамка не залипла.
             pushClick(2);
             while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
             check("SDL-событие: двойной клик выделил обоих рабочих",
-                  gApp.selection.size() == 2 && gApp.selection[0] == w1.id &&
-                      gApp.selection[1] == w2.id && !gApp.boxActive);
+                  session.appState().selection.size() == 2 && session.appState().selection[0] == w1.id &&
+                      session.appState().selection[1] == w2.id && !session.appState().boxActive);
 
             // 5. Двойное нажатие клавиши группы '1': первое выбирает отряд,
             // второе переносит камеру в центр отряда.
@@ -233,8 +238,8 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                         u.y = 45 * kCellUnits + kCellUnits / 2;
                     }
                 }
-                assignGroup(0, esim, {w1.id, w2.id});
-                gApp.selection.clear();
+                assignGroup(session.appState(), 0, esim, {w1.id, w2.id});
+                session.appState().selection.clear();
 
                 // Уводим камеру в левый верхний угол (0, 0), далеко от отряда.
                 ecam.x = 0.0f;
@@ -253,7 +258,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 pushKey1();
                 while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
                 check("SDL-клавиша '1' (1-е нажатие): отряд выбран",
-                      gApp.selection.size() == 2 && ecam.x == 0.0f &&
+                      session.appState().selection.size() == 2 && ecam.x == 0.0f &&
                           ecam.y == 0.0f);
 
                 // Второе нажатие сразу следом (< 350 мс): камера центрируется на (45, 45).
@@ -315,11 +320,11 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 // 7. Клик по кнопке «?» (helpButtonRect): открывает справку,
                 // а повторный клик закрывает её без потери выделения.
                 {
-                    gApp.selection = {w1.id};
-                    gApp.boxActive = false;
-                    gApp.boxDragging = false;
+                    session.appState().selection = {w1.id};
+                    session.appState().boxActive = false;
+                    session.appState().boxDragging = false;
 
-                    const SDL_FRect hr = helpButtonRect();
+                    const SDL_FRect hr = helpButtonRect(kWidth, kHeight);
                     SDL_Event openHelp{};
                     openHelp.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                     openHelp.button.button = SDL_BUTTON_LEFT;
@@ -336,9 +341,9 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
                     while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
                     const bool openedCleanly =
-                        session.helpVisible() && !gApp.boxActive &&
-                        gApp.selection.size() == 1 &&
-                        gApp.selection[0] == w1.id;
+                        session.helpVisible() && !session.appState().boxActive &&
+                        session.appState().selection.size() == 1 &&
+                        session.appState().selection[0] == w1.id;
 
                     // Второй клик в пустую точку экрана закрывает оверлей справки,
                     // не сбрасывая выделение юнита на карте.
@@ -352,11 +357,11 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                     while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
                     check("кнопка «?»: открывает и закрывает справку без сброса выбора",
                           openedCleanly && !session.helpVisible() &&
-                              gApp.selection.size() == 1 &&
-                              gApp.selection[0] == w1.id);
+                              session.appState().selection.size() == 1 &&
+                              session.appState().selection[0] == w1.id);
                 }
 
-                // 8. Клик ЛКМ по индикатору wbarLedRect(0) (тревога):
+                // 8. Клик ЛКМ по индикатору wbarLedRect(0, kWidth, kHeight) (тревога):
                 // переносит камеру в (sim.ledX[0], sim.ledY[0]) и не
                 // сбрасывает текущее выделение отряда.
                 esim.led[0] = 60;
@@ -364,11 +369,11 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 esim.ledY[0] = 42;
                 ecam.x = 0.0f;
                 ecam.y = 0.0f;
-                gApp.selection = {w1.id, w2.id};
-                gApp.boxActive = false;
-                gApp.boxDragging = false;
+                session.appState().selection = {w1.id, w2.id};
+                session.appState().boxActive = false;
+                session.appState().boxDragging = false;
 
-                const SDL_FRect led0 = wbarLedRect(0);
+                const SDL_FRect led0 = wbarLedRect(0, kWidth, kHeight);
                 SDL_Event clickLedDown{};
                 clickLedDown.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 clickLedDown.button.button = SDL_BUTTON_LEFT;
@@ -387,7 +392,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
                 while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
 
-                const float viewW = panelFrame().x;
+                const float viewW = panelFrame(kWidth, kHeight).x;
                 const float viewH = float(kHeight - gUi.bottom.height);
                 const int ledCamCellX = int(
                     ecam.screenToWorldX(viewW * 0.5f, content.map) /
@@ -399,10 +404,10 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 check("индикатор WBAR[0]: клик ЛКМ переносит камеру и сохраняет отряд",
                       std::abs(ledCamCellX - 48) <= 1 &&
                           std::abs(ledCamCellY - 42) <= 1 &&
-                          !gApp.boxActive &&
-                          gApp.selection.size() == 2 &&
-                          gApp.selection[0] == w1.id &&
-                          gApp.selection[1] == w2.id);
+                          !session.appState().boxActive &&
+                          session.appState().selection.size() == 2 &&
+                          session.appState().selection[0] == w1.id &&
+                          session.appState().selection[1] == w2.id);
             }
 
             // 9. Повторный клик ЛКМ по заблокированной кнопке найма
@@ -442,21 +447,21 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 // Ровно на 1 рабочего: второй клик будет заблокирован.
                 esim.pools[std::size_t(side)].add(side, moneyIdx, wCost);
 
-                gApp.selection.clear();
-                gApp.selectedBuilding = mainBldId;
-                gApp.cmdPage = 0;
-                gApp.boxActive = false;
-                gApp.boxDragging = false;
+                session.appState().selection.clear();
+                session.appState().selectedBuilding = mainBldId;
+                session.appState().cmdPage = 0;
+                session.appState().boxActive = false;
+                session.appState().boxDragging = false;
 
-                drawUi(ren, fontAtlas, esim, gApp.selection,
+                drawUi(ren, fontAtlas, esim, session.appState().selection,
                        content.catalog, content.rules, unitAtlas,
-                       gApp.selectedBuilding, &content, &tileAtlas, side,
+                       session.appState().selectedBuilding, &content, &tileAtlas, side, ehud,
                        &efog);
 
                 int hireIdx = -1;
-                for (std::size_t ci = 0; ci < gCommands.size(); ++ci) {
-                    if (gCommands[ci].kind == CmdKind::Hire &&
-                        gCommands[ci].arg == workerType) {
+                for (std::size_t ci = 0; ci < ehud.commands.size(); ++ci) {
+                    if (ehud.commands[ci].kind == CmdKind::Hire &&
+                        ehud.commands[ci].arg == workerType) {
                         hireIdx = int(ci);
                         break;
                     }
@@ -464,9 +469,9 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
                 bool keptBuilding = false;
                 if (hireIdx >= 0 &&
-                    std::size_t(hireIdx) < gCommandRects.size()) {
+                    std::size_t(hireIdx) < ehud.commandRects.size()) {
                     const SDL_FRect hr =
-                        gCommandRects[std::size_t(hireIdx)];
+                        ehud.commandRects[std::size_t(hireIdx)];
                     auto clickBtn = [&]() {
                         SDL_Event bd{};
                         bd.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -490,23 +495,109 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
                     // 1-й клик: нанимаем рабочего на все деньги.
                     clickBtn();
-                    drawUi(ren, fontAtlas, esim, gApp.selection,
+                    drawUi(ren, fontAtlas, esim, session.appState().selection,
                            content.catalog, content.rules, unitAtlas,
-                           gApp.selectedBuilding, &content, &tileAtlas, side,
-                           &efog);
+                           session.appState().selectedBuilding, &content, &tileAtlas, side,
+                           ehud, &efog);
                     const bool becameDisabled =
-                        !gCommands[std::size_t(hireIdx)].enabled;
+                        !ehud.commands[std::size_t(hireIdx)].enabled;
 
                     // 2-й клик по заблокированной кнопке.
                     clickBtn();
                     keptBuilding =
                         becameDisabled &&
-                        (gApp.selectedBuilding == mainBldId) &&
-                        !gApp.boxActive;
+                        (session.appState().selectedBuilding == mainBldId) &&
+                        !session.appState().boxActive;
                 }
                 check("заблокированная кнопка найма: повторный клик не снимает выбор здания",
                       keptBuilding);
             }
+        // Тест миникарты: попадание, клики и туман на кнопках HUD.
+        {
+            MinimapLayoutConfig mmCfg = gUi.minimap;
+            mmCfg.enabled = true;
+            const SDL_FRect mmRect =
+                minimapRectOnScreen(mmCfg, kWidth, kHeight);
+            check("миникарта: прямоугольник на экране валиден",
+                  mmRect.w > 16.0f && mmRect.h > 16.0f);
+
+            const float midX = mmRect.x + mmRect.w * 0.5f;
+            const float midY = mmRect.y + mmRect.h * 0.5f;
+            check("миникарта: центр и углы попадают в minimapContains",
+                  minimapContains(mmCfg, kWidth, kHeight, midX, midY) &&
+                      minimapContains(mmCfg, kWidth, kHeight,
+                                      mmRect.x + 1.0f, mmRect.y + 1.0f) &&
+                      !minimapContains(mmCfg, kWidth, kHeight,
+                                       mmRect.x - 5.0f, midY));
+
+            int cx = -1, cy = -1;
+            minimapCellAt(mmCfg, kWidth, kHeight, mmRect.x, mmRect.y, 64, 64,
+                          cx, cy);
+            check("миникарта: левый верхний угол -> (0, 0)",
+                  cx == 0 && cy == 0);
+
+            minimapCellAt(mmCfg, kWidth, kHeight, mmRect.x + mmRect.w + 50.0f,
+                          mmRect.y + mmRect.h + 50.0f, 64, 64, cx, cy);
+            check("миникарта: выход за правый нижний край зажат в (63, 63)",
+                  cx == 63 && cy == 63);
+
+            ecam.x = 0.0f;
+            ecam.y = 0.0f;
+            session.appState().selection = {w1.id};
+            session.appState().selectedBuilding = -1;
+
+            SDL_Event mmLmb{};
+            mmLmb.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            mmLmb.button.button = SDL_BUTTON_LEFT;
+            mmLmb.button.x = mmRect.x + mmRect.w * 0.75f;
+            mmLmb.button.y = mmRect.y + mmRect.h * 0.75f;
+            session.handleEvent(mmLmb, running);
+
+            SDL_Event mmLmbUp{};
+            mmLmbUp.type = SDL_EVENT_MOUSE_BUTTON_UP;
+            mmLmbUp.button.button = SDL_BUTTON_LEFT;
+            mmLmbUp.button.x = mmLmb.button.x;
+            mmLmbUp.button.y = mmLmb.button.y;
+            session.handleEvent(mmLmbUp, running);
+            check("миникарта: ЛКМ переносит камеру в целевой сектор",
+                  ecam.x > 0.0f || ecam.y > 0.0f);
+
+            SDL_Event mmRmb{};
+            mmRmb.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            mmRmb.button.button = SDL_BUTTON_RIGHT;
+            mmRmb.button.x = mmRect.x + mmRect.w * 0.25f;
+            mmRmb.button.y = mmRect.y + mmRect.h * 0.25f;
+            session.handleEvent(mmRmb, running);
+            const UnitState* movedU = esim.findUnit(w1.id);
+            check("миникарта: ПКМ выдаёт orderMove выделенному юниту",
+                  movedU && movedU->action == UnitAction::Move);
+
+            session.appState().selection.clear();
+            session.appState().selectedBuilding = mainBldId;
+            session.handleEvent(mmRmb, running);
+            const BuildingState* rallyB = esim.findBuilding(mainBldId);
+            check("миникарта: ПКМ при выбранном здании ставит rallyPoint",
+                  rallyB && rallyB->rallyX >= 0 && rallyB->rallyY >= 0);
+
+            Content fogTestContent = content;
+            fogTestContent.map.width = 16;
+            fogTestContent.map.height = 16;
+            fogTestContent.map.tiles.assign(16 * 16, 1);
+            FogState emptyFog;
+            initFog(emptyFog, 16, 16);
+            UiContext hCtx;
+            hCtx.cmdPage = 2;
+            const std::vector<CmdButton> hBtns = buildCommands(
+                esim, fogTestContent, {w1.id}, -1, side, &emptyFog, hCtx);
+            bool harvestLocked = false;
+            for (const CmdButton& cb : hBtns) {
+                if (cb.kind == CmdKind::Harvest && !cb.enabled &&
+                    cb.disabledReason == "не разведано")
+                    harvestLocked = true;
+            }
+            check("hud: кнопки добычи блокируются при неразведанных ресурсах",
+                  harvestLocked);
+        }
         }
         if (ren) SDL_DestroyRenderer(ren);
         if (win) SDL_DestroyWindow(win);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/assets.h"
+
 namespace br {
 
 enum class CursorKind {
@@ -16,7 +18,7 @@ enum class CursorKind {
 
 // Загружает набор пиксель-арт курсоров из assets/sprites/cursors/*.png
 // и сразу активирует CursorKind::Default.
-void initCursors();
+void initCursors(const AssetManifest* manifest = nullptr);
 
 // Переключает активный курсор (с откатом на Default, если файл не загружен).
 void setCursor(CursorKind kind);

@@ -117,9 +117,63 @@ int researchLimit(const LevelLimits& limits, int side,
     if (branchId == "blade") return kMaxBladeLevel;
     if (branchId == "shield") return kMaxShieldLevel;
     if (branchId == "horse") return kMaxHorseLevel;
-    if (branchId == "cleric_spells" || branchId == "wizard_spells")
+    if (branchId == "cleric_spells") {
+        if (limits.valid) return limits.sides[side].maxCleric;
         return kMaxSpellResearchLevel;
+    }
+    if (branchId == "wizard_spells") {
+        if (limits.valid) return limits.sides[side].maxWizard;
+        return kMaxSpellResearchLevel;
+    }
     if (branchId == "development") return kMaxDevelopmentLevel;
+    return 0;
+}
+
+bool isUnitAllowedByFortCap(const LevelLimits& limits, int side,
+                            int unitType) {
+    if (!limits.valid || (side != 0 && side != 1)) return true;
+    const int towerCap = limits.sides[side].tower;
+    if (towerCap <= 0) return true;
+    int rank = 0;
+    if (unitType == 4 || unitType == 13) rank = 1;
+    else if (unitType == 3 || unitType == 12) rank = 2;
+    else if (unitType == 8 || unitType == 17) rank = 3;
+    else if (unitType == 7 || unitType == 16) rank = 4;
+    return rank == 0 || rank <= towerCap;
+}
+
+bool isBuildingAllowedByLevel(const LevelLimits& limits, int side,
+                              const std::string& buildingKey) {
+    if (!limits.valid || (side != 0 && side != 1)) return true;
+    const SideLimits& lim = limits.sides[side];
+
+    int b1Rank = 0;
+    if (buildingKey == "hut" || buildingKey == "shack") b1Rank = 1;
+    else if (buildingKey == "sawmill" ||
+             buildingKey == "sawmill_kungi")
+        b1Rank = 2;
+
+    int b2Rank = 0;
+    if (buildingKey == "church" || buildingKey == "shrine") b2Rank = 1;
+    else if (buildingKey == "smith" ||
+             buildingKey == "smith_kungi")
+        b2Rank = 2;
+    else if (buildingKey == "stable" || buildingKey == "pen") b2Rank = 3;
+    else if (buildingKey == "tower" ||
+             buildingKey == "tower_kungi")
+        b2Rank = 4;
+
+    if (b1Rank > 0 && lim.maxB1 < b1Rank) return false;
+    if (b2Rank > 0 && lim.maxB2 < b2Rank) return false;
+    return true;
+}
+
+int requiredDevelopmentLevel(const std::string& buildingKey) {
+    if (buildingKey == "church" || buildingKey == "shrine" ||
+        buildingKey == "smith" || buildingKey == "smith_kungi")
+        return 1;
+    if (buildingKey == "stable" || buildingKey == "pen") return 2;
+    if (buildingKey == "tower" || buildingKey == "tower_kungi") return 3;
     return 0;
 }
 

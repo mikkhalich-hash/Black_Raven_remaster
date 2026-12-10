@@ -26,7 +26,7 @@ SDL_Color sideColor(int owner, int playerSide) {
 
 struct MinimapPaletteCache {
     std::string key;
-    std::array<SDL_Color, 384> tileColors{};
+    std::array<SDL_Color, 385> tileColors{};
     SDL_Color fogColor{14, 16, 20, 255};
 };
 
@@ -45,10 +45,13 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
     const std::string nextKey =
         content.tilesetId + "|" + content.tilesetPath + "|" +
         content.tilesetColorPath + "|" + content.tileRectsPath;
-    if (cache.key == nextKey) return cache;
+    std::string fullKey = nextKey;
+    for (const std::string& mod : content.manifest.mods)
+        fullKey += "|" + mod;
+    if (cache.key == fullKey) return cache;
 
-    cache.key = nextKey;
-    for (int t = 0; t < 384; ++t)
+    cache.key = fullKey;
+    for (int t = 0; t < 385; ++t)
         cache.tileColors[std::size_t(t)] =
             fallbackRangeColor(content.terrain, t);
 
@@ -60,7 +63,7 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
         const SDL_PixelFormatDetails* fmt =
             SDL_GetPixelFormatDetails(surf->format);
         const int nRects =
-            std::min(384, int(content.tileRects.byTile.size()));
+            std::min(385, int(content.tileRects.byTile.size()));
         for (int t = 0; t < nRects; ++t) {
             const br::TileRect& r = content.tileRects.byTile[std::size_t(t)];
             if (!r.valid() || r.x < 0 || r.y < 0 || r.x + r.w > surf->w ||
@@ -98,7 +101,7 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
         }
         SDL_DestroySurface(surf);
     } else if (content.tiles.count > 0) {
-        const int nTiles = std::min(384, content.tiles.count);
+        const int nTiles = std::min(385, content.tiles.count);
         for (int t = 0; t < nTiles; ++t) {
             const br::TerrainRange* range =
                 br::terrainFor(content.terrain, t);
@@ -140,7 +143,7 @@ SDL_FRect alignedMinimapRect(const MinimapLayoutConfig& config, int windowWidth,
                              int windowHeight) {
     const SDL_FRect base = config.rectFor(windowWidth, windowHeight);
     if (!config.enabled || base.w <= 0.0f) return base;
-    const PanelFrame pf = panelFrame();
+    const PanelFrame pf = panelFrame(windowWidth, windowHeight);
     const float border = pf.scale;
     const float outerX = pf.x + pf.scale;
     const float outerW = std::max(32.0f, pf.w - pf.scale * 2.0f);
@@ -149,6 +152,21 @@ SDL_FRect alignedMinimapRect(const MinimapLayoutConfig& config, int windowWidth,
     const float innerY = std::max(4.0f + border, pf.y - innerH - border - 2.0f);
     return SDL_FRect{outerX + border, innerY, innerW, innerH};
 }
+
+
+// Кэш потоковой текстуры миникарты (ландшафт + туман).
+struct MinimapTextureCache {
+    SDL_Renderer* ren = nullptr;
+    SDL_Texture* tex = nullptr;
+    int texW = 0;
+    int texH = 0;
+    int lastTick = -1;
+    int lastSide = -1;
+    bool lastShowFog = false;
+    std::string lastTilesetKey;
+    std::vector<Uint32> pixels;
+};
+MinimapTextureCache gMinimapTex;
 
 }  // namespace
 
@@ -178,13 +196,13 @@ void minimapCellAt(const MinimapLayoutConfig& config, int windowWidth,
 
 void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
                  const br::Content& content, const br::SimState& sim,
-                 const br::FogState& fog, const Camera& cam, int playerSide,
-                 int windowWidth, int windowHeight) {
+                 const br::FogState& fog, int camZoom, float camX, float camY,
+                 int playerSide, int windowWidth, int windowHeight) {
     if (!config.enabled || !ren || content.map.width == 0) return;
 
     const br::MapData& map = content.map;
     const SDL_FRect rect = alignedMinimapRect(config, windowWidth, windowHeight);
-    const float border = panelFrame().scale;
+    const float border = panelFrame(windowWidth, windowHeight).scale;
     const float cw = rect.w / float(map.width);
     const float ch = rect.h / float(map.height);
 
@@ -198,42 +216,74 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
                  rect.w + 2.0f * border, rect.h + 2.0f * border};
     SDL_RenderFillRect(ren, &bg);
 
-    // Ландшафт: 4096 клеток, для миникарты это дёшево.
-    const float subCw = cw / float(br::kFogSubDiv);
-    const float subCh = ch / float(br::kFogSubDiv);
-    for (int y = 0; y < map.height; ++y) {
-        for (int x = 0; x < map.width; ++x) {
-            const int tile = br::resolveTile(map, x, y) & 0x7F;
-            const SDL_Color base =
-                pal.tileColors[std::size_t(tile % 384)];
-            if (!config.showFog) {
-                SDL_SetRenderDrawColor(ren, base.r, base.g, base.b, 255);
-                const SDL_FRect cell{rect.x + float(x) * cw, rect.y + float(y) * ch,
-                                     std::ceil(cw), std::ceil(ch)};
-                SDL_RenderFillRect(ren, &cell);
-                continue;
-            }
-            for (int dy = 0; dy < br::kFogSubDiv; ++dy) {
-                for (int dx = 0; dx < br::kFogSubDiv; ++dx) {
-                    const int sx = x * br::kFogSubDiv + dx;
-                    const int sy = y * br::kFogSubDiv + dy;
-                    SDL_Color color = base;
-                    if (!br::fogSubSeen(fog, sx, sy)) {
-                        color = unexplored;
-                    } else if (!br::fogSubVisible(fog, sx, sy)) {
-                        color.r = std::uint8_t(float(color.r) * kSeenDim);
-                        color.g = std::uint8_t(float(color.g) * kSeenDim);
-                        color.b = std::uint8_t(float(color.b) * kSeenDim);
+    // Кэшируем потоковую текстуру ландшафта и тумана: один draw call
+    // вместо десятков тысяч SDL_RenderFillRect.
+    MinimapTextureCache& texCache = gMinimapTex;
+    const int texW = int(map.width) * br::kFogSubDiv;
+    const int texH = int(map.height) * br::kFogSubDiv;
+    if (texCache.ren != ren || texCache.texW != texW ||
+        texCache.texH != texH) {
+        if (texCache.tex) SDL_DestroyTexture(texCache.tex);
+        texCache.ren = ren;
+        texCache.texW = texW;
+        texCache.texH = texH;
+        texCache.lastTick = -1;
+        texCache.tex = SDL_CreateTexture(
+            ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING,
+            texW, texH);
+        if (texCache.tex)
+            SDL_SetTextureScaleMode(texCache.tex, SDL_SCALEMODE_NEAREST);
+        texCache.pixels.assign(std::size_t(texW) * std::size_t(texH), 0u);
+    }
+    if (texCache.tex) {
+        const bool dirty = texCache.lastTick != sim.tick ||
+                           texCache.lastSide != playerSide ||
+                           texCache.lastShowFog != config.showFog ||
+                           texCache.lastTilesetKey != pal.key;
+        if (dirty) {
+            texCache.lastTick = sim.tick;
+            texCache.lastSide = playerSide;
+            texCache.lastShowFog = config.showFog;
+            texCache.lastTilesetKey = pal.key;
+            auto packAbgr = [](SDL_Color c) -> Uint32 {
+                return (Uint32(c.a) << 24) | (Uint32(c.b) << 16) |
+                       (Uint32(c.g) << 8) | Uint32(c.r);
+            };
+            const Uint32 unexploredPx = packAbgr(unexplored);
+            for (int y = 0; y < map.height; ++y) {
+                for (int x = 0; x < map.width; ++x) {
+                    const int tile = br::resolveTile(map, x, y);
+                    const SDL_Color base =
+                        pal.tileColors[std::size_t((tile >= 0 && tile < 385) ? tile : 0)];
+                    const Uint32 basePx = packAbgr(base);
+                    for (int dy = 0; dy < br::kFogSubDiv; ++dy) {
+                        const int sy = y * br::kFogSubDiv + dy;
+                        Uint32* rowPtr = texCache.pixels.data() +
+                                         std::size_t(sy) * std::size_t(texW);
+                        for (int dx = 0; dx < br::kFogSubDiv; ++dx) {
+                            const int sx = x * br::kFogSubDiv + dx;
+                            if (!config.showFog) {
+                                rowPtr[sx] = basePx;
+                            } else if (!br::fogSubSeen(fog, sx, sy)) {
+                                rowPtr[sx] = unexploredPx;
+                            } else if (!br::fogSubVisible(fog, sx, sy)) {
+                                SDL_Color dim{
+                                    std::uint8_t(float(base.r) * kSeenDim),
+                                    std::uint8_t(float(base.g) * kSeenDim),
+                                    std::uint8_t(float(base.b) * kSeenDim),
+                                    255};
+                                rowPtr[sx] = packAbgr(dim);
+                            } else {
+                                rowPtr[sx] = basePx;
+                            }
+                        }
                     }
-                    SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, 255);
-                    const SDL_FRect sub{
-                        rect.x + float(sx) * subCw,
-                        rect.y + float(sy) * subCh,
-                        std::ceil(subCw), std::ceil(subCh)};
-                    SDL_RenderFillRect(ren, &sub);
                 }
             }
+            SDL_UpdateTexture(texCache.tex, nullptr, texCache.pixels.data(),
+                              texW * int(sizeof(Uint32)));
         }
+        SDL_RenderTexture(ren, texCache.tex, nullptr, &rect);
     }
 
     // Здания и шахты: чуть крупнее клетки, чтобы читались.
@@ -270,17 +320,15 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
 
     // Рамка текущего вида: границы камеры в клетках.
     // Учитываем только игровую область без правой и нижней панелей HUD.
-    const float viewW = std::max(64.0f, panelFrame().x);
+    const float viewW = std::max(64.0f, panelFrame(windowWidth, windowHeight).x);
     const float viewH =
         std::max(64.0f, float(windowHeight - gUi.bottom.height));
     const float tilePx =
-        float(br::Tileset::kTileSide) * float(std::max(1, cam.zoom));
+        float(br::Tileset::kTileSide) * float(std::max(1, camZoom));
     const float spanX = viewW / tilePx;
     const float spanY = viewH / tilePx;
-    const float camX = cam.x / tilePx;
-    const float camY = cam.y / tilePx;
-    const float vx = std::clamp(camX, 0.0f, float(map.width));
-    const float vy = std::clamp(camY, 0.0f, float(map.height));
+    const float vx = std::clamp(camX / tilePx, 0.0f, float(map.width));
+    const float vy = std::clamp(camY / tilePx, 0.0f, float(map.height));
     SDL_FRect view{rect.x + vx * cw,
                    rect.y + vy * ch,
                    std::min(spanX, float(map.width) - vx) * cw,
@@ -303,4 +351,9 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     SDL_RenderFillRect(ren, &bLeft);
     SDL_RenderFillRect(ren, &bRight);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
+void destroyMinimapResources() {
+    if (gMinimapTex.tex) SDL_DestroyTexture(gMinimapTex.tex);
+    gMinimapTex = MinimapTextureCache{};
 }

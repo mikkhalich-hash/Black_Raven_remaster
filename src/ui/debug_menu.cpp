@@ -1,14 +1,13 @@
 // ui/debug_menu — отладочный экран: реализация.
 //
 // Подробное описание — в ui/debug_menu.h.
+#include "ui/ui_config.h"
 #include "ui/debug_menu.h"
 
 #include <cstdio>
 #include <string>
 
 #include "core/tech.h"
-#include "game/camera.h"
-#include "game/state.h"
 
 namespace br {
 
@@ -167,11 +166,9 @@ int debugBuildBuilding(SimState& sim, const Content& content, int side,
 }
 
 bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
-                  const br::Content& content, const br::MapData& map,
-                  const Camera& cam, int side, bool& fogEnabled,
-                  DebugRequest& req) {
-    (void)cam;
-    (void)map;
+                  const br::Content& content,
+                  const std::vector<int>& selection, int side,
+                  bool& fogEnabled, DebugRequest& req) {
     int sel = 0;
     bool changed = false;
     bool running = true;
@@ -230,9 +227,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
             req.spawnType = unitType;
             running = false;
         } else if (row == kRowKill) {
-            debugKillSelected(sim, gApp.selection);
+            debugKillSelected(sim, selection);
             changed = true;
-            std::printf("отладка: убито %zu\n", gApp.selection.size());
+            std::printf("отладка: убито %zu\n", selection.size());
         } else if (row == kRowBuild) {
             if (buildType >= 0) {
                 req.buildType = buildType;
@@ -392,7 +389,7 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
                 label = "Создать юнита";
             } else if (i == kRowKill) {
                 label = "Убить выделенных (" +
-                        std::to_string(gApp.selection.size()) + ")";
+                        std::to_string(selection.size()) + ")";
             } else if (i == kRowBuildType) {
                 label = "Тип здания";
                 for (const BuildingInfo& b : content.rules.buildings)

@@ -84,7 +84,8 @@ PathGrid makePathGrid(const MapData& map, const TerrainData& terrain) {
 
     for (int y = 0; y < grid.height; ++y) {
         for (int x = 0; x < grid.width; ++x) {
-            const int tile = map.tile(std::uint16_t(x), std::uint16_t(y)) & 0x7F;
+            const int tile = int(map.tile(std::uint16_t(x),
+                                          std::uint16_t(y)));
             if (!tilePassable(terrain, tile))
                 grid.blocked[std::size_t(y) * std::size_t(grid.width) +
                              std::size_t(x)] = 1;
@@ -103,6 +104,8 @@ bool lineClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
     const int dx = std::abs(x1 - x0);
     const int dy = std::abs(y1 - y0);
     const int steps = std::max(dx, dy);
+    int prevX = x0;
+    int prevY = y0;
     for (int i = 0; i <= steps; ++i) {
         const double t = steps > 0 ? double(i) / double(steps) : 0.0;
         const double fx = double(x0) + double(x1 - x0) * t;
@@ -114,6 +117,14 @@ bool lineClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
         if (!grid.free(xa, ya) || !grid.free(xa, yb) ||
             !grid.free(xb, ya) || !grid.free(xb, yb))
             return false;
+        const int cx = int(std::lround(fx));
+        const int cy = int(std::lround(fy));
+        if (cx != prevX && cy != prevY) {
+            if (!grid.free(cx, prevY) || !grid.free(prevX, cy))
+                return false;
+        }
+        prevX = cx;
+        prevY = cy;
     }
     return true;
 }

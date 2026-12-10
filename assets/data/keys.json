@@ -38,6 +38,12 @@
    "-",
    "Keypad -"
   ],
+  "speed_up": [
+   "PAGEUP"
+  ],
+  "speed_down": [
+   "PAGEDOWN"
+  ],
   "next_track": [
    "M"
   ],

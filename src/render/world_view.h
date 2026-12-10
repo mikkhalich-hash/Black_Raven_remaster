@@ -1,19 +1,18 @@
-// render/world_view — отрисовка игрового мира: сцена, предпросмотр стройки,
-// применение построенных зданий.
+// render/world_view — отрисовка игрового мира: сцена и предпросмотр стройки.
 //
 // Сюда вынесены функции, которые раньше жили в game/main.cpp и отвечали за
-// картинку мира, а не за логику ввода: drawScene рисует тайлы, здания,
-// юнитов и туман войны; drawBuildPreview — полупрозрачную подсветку места
-// будущего здания; applyNewBuildings переносит готовые здания из симуляции
-// в карту и пересобирает блоки.
+// картинку мира, а не за логику ввода: drawScene рисует тайлы, здания, юнитов
+// и туман войны; drawBuildPreview — подсветку места будущего здания.
 //
-// Зависимости: game/camera.h, core (map, sim, content, rules, fog, terrain,
+// Зависимости: render/camera.h, core (map, sim, content, rules, fog, terrain,
 // tileset, units, sprites), render (atlas, units, corpses, font, scene).
+// Потокобезопасность: не требуется (главный поток).
 // Потокобезопасность: не требуется (главный поток).
 #pragma once
 
 #include <SDL3/SDL.h>
 
+#include <utility>
 #include <vector>
 
 #include "core/content.h"
@@ -21,7 +20,8 @@
 #include "core/map.h"
 #include "core/rules.h"
 #include "core/sim.h"
-#include "game/camera.h"
+#include "core/sim_world.h"
+#include "render/camera.h"
 #include "render/atlas.h"
 #include "render/effects.h"
 #include "render/corpses.h"
@@ -40,36 +40,6 @@ struct BuildPreview {
     bool ok = false;  // можно ли строить (зелёная подсветка)
 };
 
-// Переносит построенные здания из симуляции в карту.
-//
-// Логика: симуляция только сообщает, что здание готово (newBuildings);
-// карта и готовые блоки — достояние игры, поэтому обновление здесь.
-//
-// Вход: sim — состояние; content — данные (карта меняется).
-// Ставит пни на месте срубленных деревьев.
-//
-// Логика: тайл клетки становится 6 (пень), блокировка пути снимается —
-// в оригинале после срубки по пню можно ходить (wlih.asm, deTREE).
-//
-// Вход: sim — очередь felledTrees (очищается); content — карта меняется.
-void applyFelledTrees(br::SimState& sim, br::Content& content);
-
-// Записывает построенные дороги (SimState::builtTiles) в карту.
-void applyBuiltTiles(br::SimState& sim, br::Content& content);
-
-// Убирает разрушенные секции частокола (SimState::razedWalls) с карты.
-void applyRazedWalls(br::SimState& sim, br::Content& content);
-
-void applyNewBuildings(br::SimState& sim, br::Content& content);
-
-// Убирает с карты разрушенные здания (SimState::razedBuildings).
-//
-// Логика: клетки блока (центр и кайма) заменяются руинами 17..25
-// (3×3) или их углами 19/21/25/23 (2×2), затем блоки зданий и маска
-// пересобираются. Без этого рендер продолжал бы рисовать «мёртвый» дом,
-// потому что карта хранит здание тайлами.
-void applyDestroyedBuildings(br::SimState& sim, br::Content& content);
-
 // Рисует предпросмотр стройки: полупрозрачные клетки будущего здания —
 // зелёные, где можно, красные, где нельзя, плюс рамка (сплошная или
 // пунктирная).
@@ -86,6 +56,13 @@ void applyDestroyedBuildings(br::SimState& sim, br::Content& content);
 void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
                         const br::MapData& map, int cx, int cy, int size,
                         bool ok);
+
+// Рисует точку сбора здания и цепочку дополнительных точек.
+void drawRallyPoint(SDL_Renderer* ren, br::FontAtlas* font,
+                    const Camera& cam, const br::MapData& map,
+                    int buildingCx, int buildingCy,
+                    const std::vector<std::pair<int, int>>& waypoints,
+                    int rallyX, int rallyY);
 
 // Рисует единую двойную рамку-контур вокруг цели (юнита, клетки или здания 2x2/3x3).
 void drawTargetOutline(SDL_Renderer* ren, const Camera& cam,

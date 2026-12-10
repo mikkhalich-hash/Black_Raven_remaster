@@ -14,7 +14,7 @@ bool parseTileKey(const std::string& text, int& out) {
     for (char c : text) {
         if (c < '0' || c > '9') return false;
         value = value * 10 + (c - '0');
-        if (value >= 384) return false;
+        if (value >= 385) return false;
     }
     out = value;
     return true;
@@ -25,7 +25,7 @@ bool parseTileKey(const std::string& text, int& out) {
 std::string loadBuildingFrames(const std::string& path,
                                const std::string& tilesetId,
                                BuildingFrames& out) {
-    out.byTile.assign(384, BuildingFrame{});
+    out.byTile.assign(385, BuildingFrame{});
 
     json::Value root;
     std::string err;
@@ -42,8 +42,8 @@ std::string loadBuildingFrames(const std::string& path,
 
     for (const auto& kv : frames->obj) {
         int center = -1;
-        if (!parseTileKey(kv.first, center) || center < 0 || center >= 384)
-            return path + ": центр " + kv.first + " вне 0..383";
+        if (!parseTileKey(kv.first, center) || center < 0 || center >= 385)
+            return path + ": центр " + kv.first + " вне 0..384";
 
         BuildingFrame frame;
         frame.size = kv.second.find("size")
@@ -67,10 +67,10 @@ std::string loadBuildingFrames(const std::string& path,
                        std::to_string(frame.size);
             for (const json::Value& cell : row.items()) {
                 const int tile = cell.asInt(-1);
-                if (tile < -1 || tile >= 384)
+                if (tile < -1 || tile >= 385)
                     return path + ": у центра " + kv.first + " строка " +
                            std::to_string(rowIndex) + " тайл " +
-                           std::to_string(tile) + " вне -1..383";
+                           std::to_string(tile) + " вне -1..384";
                 frame.tiles[std::size_t(n++)] = tile;
             }
             ++rowIndex;

@@ -44,17 +44,11 @@ struct GameSettings {
     // Клавиши 6 слотов правой панели команд.
     std::array<std::string, 6> commandKeys{"R", "T", "Y", "U", "I", "O"};
 
-    // Камера: вверх, вниз, влево, вправо. Стрелки остаются всегда.
-    std::array<std::string, 4> cameraKeys{"W", "S", "A", "D"};
+    // Камера (вверх, вниз, влево, вправо) и скорость игры.
+    std::array<std::string, 6> cameraKeys{"W", "S", "A", "D", "PageDown",
+                                          "PageUp"};
     std::string mouseSelect = "LEFT";
     std::string mouseOrder = "RIGHT";
-};
-
-// Описание трека для UI-плеера.
-struct MusicTrackInfo {
-    std::string title;
-    std::string path;
-    int id = -1;
 };
 
 // Прогресс кампании: максимальный открытый номер миссии для каждой расы.

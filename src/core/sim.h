@@ -209,6 +209,12 @@ struct UnitState {
     bool stashedHarvestMine = false;
 };
 
+// Несёт ли рабочий груз (брёвна или золото) в руках или в виде типа юнита.
+inline bool isCarryingCargo(const UnitState& u) {
+    return (u.carryKind >= 0 && u.carryAmount > 0) ||
+           u.type == 1 || u.type == 2 || u.type == 10 || u.type == 11;
+}
+
 // Здание в симуляции.
 //
 // На карте здание — это клетки (центр 78..112 и кайма 120..127). При
@@ -228,11 +234,14 @@ struct BuildingState {
     // Производство: какой юнит готовится и сколько тиков осталось.
     int produceType = -1;
     int produceTicksLeft = 0;
-    // Очередь найма: типы юнитов ПОСЛЕ текущего (до 9 заказов на кнопку).
+    // Очередь найма: типы юнитов ПОСЛЕ текущего (до 99 заказов суммарно).
     // Ресурсы списываются при запуске каждого юнита, а не при постановке.
     std::vector<int> queue;
     bool alive = true;
-    bool canceled = false;   // true — стройка отменена (убрать без руин)
+    bool canceled = false;   // стройка отменена (убрать без руин)
+    int rallyX = -1;         // точка сбора
+    int rallyY = -1;
+    std::vector<std::pair<int, int>> rallyWaypoints;
 };
 
 // Срубленное дерево: игра заменит тайл на пень и откроет проход.
@@ -352,6 +361,10 @@ struct SimState {
     std::vector<RazedWall> razedWalls;
     std::vector<std::pair<int, int>> wallHits;   // клетка -> попадания
 
+    // Накопленный дробный вклад помощников стройки (buildingId -> промилле,
+    // 1000 = 1 тик buildProgress). Целочисленно для детерминизма.
+    std::vector<std::pair<int, int>> buildHelperFrac;
+
     // Летящие снаряды (визуальные, на игру не влияют).
     std::vector<ShotEffect> effects;
 
@@ -452,7 +465,7 @@ struct SimState {
         return unitNextInCell_[std::size_t(unitIndex)];
     }
 
-    UnitState* findUnit(int id) {
+    const UnitState* findUnit(int id) const {
         // Отрицательные и ещё не выданные id отсекаем без перестройки.
         if (id < 0 || id >= nextUnitId) return nullptr;
         if (std::size_t(id) < unitIndexById_.size()) {
@@ -471,11 +484,12 @@ struct SimState {
         return nullptr;
     }
 
-    const UnitState* findUnit(int id) const {
-        return const_cast<SimState*>(this)->findUnit(id);
+    UnitState* findUnit(int id) {
+        return const_cast<UnitState*>(
+            static_cast<const SimState*>(this)->findUnit(id));
     }
 
-    BuildingState* findBuilding(int id) {
+    const BuildingState* findBuilding(int id) const {
         if (id < 0 || id >= nextBuildingId) return nullptr;
         if (std::size_t(id) < buildingIndexById_.size()) {
             const int idx = buildingIndexById_[std::size_t(id)];
@@ -493,8 +507,9 @@ struct SimState {
         return nullptr;
     }
 
-    const BuildingState* findBuilding(int id) const {
-        return const_cast<SimState*>(this)->findBuilding(id);
+    BuildingState* findBuilding(int id) {
+        return const_cast<BuildingState*>(
+            static_cast<const SimState*>(this)->findBuilding(id));
     }
 
 private:
@@ -659,6 +674,15 @@ void stopHarvestLoop(SimState& state, int unitId);
 // Отправляет рабочего с грузом сдать его на ближайший принимающий склад.
 bool orderDeliverCargo(SimState& state, const Content& content, int unitId);
 
+// Принимает ли здание с данным описанием указанный ресурс.
+inline bool buildingAcceptsResource(const BuildingInfo& info, bool isGold) {
+    const bool isMain = (info.key == "main" || info.key == "main_kungi");
+    const bool isFort = (info.key == "fort" || info.key == "fort_kungi");
+    const bool isSawmill =
+        (info.key == "sawmill" || info.key == "sawmill_kungi");
+    return isGold ? (isMain || isFort) : (isMain || isSawmill);
+}
+
 // Сбрасывает груз из рук рабочего и возвращает обычный вид.
 void dropCargo(SimState& state, int unitId);
 
@@ -717,6 +741,15 @@ bool canQueueProduce(const SimState& state, const Content& content,
                      int buildingId, int unitType,
                      std::string* reason = nullptr, bool checkFood = true);
 
+// Есть ли у стороны готовое (достроенное) здание с указанным ключом.
+bool hasReadyBuildingKey(const SimState& state, const Content& content,
+                         int side, const std::string& key);
+
+// Пустая строка, если все требуемые здания построены; иначе «нужно: <Имя>».
+std::string missingUnitRequirement(const SimState& state,
+                                   const Content& content, int side,
+                                   int unitType);
+
 // Отменяет последний заказ найма: сначала из очереди, затем текущий.
 //
 // Логика: если очередь не пуста — убирается последний заказ; если пуста,
@@ -727,6 +760,10 @@ bool canQueueProduce(const SimState& state, const Content& content,
 // Выход: true, если заказ отменён.
 bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
                         std::string* reason = nullptr);
+
+// Задаёт точку сбора здания. append добавляет точку в цепочку.
+bool setBuildingRallyPoint(SimState& state, const Content& content,
+                           int buildingId, int x, int y, bool append);
 
 // Отменяет строящееся здание (кнопка «Отмена» в меню недостроенного здания).
 // На стадии досок возвращается 100% затрат, на стадии каркаса — 80%.

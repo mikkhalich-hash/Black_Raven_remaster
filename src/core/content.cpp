@@ -12,17 +12,6 @@ namespace br {
 
 namespace {
 
-// Имя файла без пути и расширения — только строковые операции, без
-// std::filesystem::path(std::string), который на Windows читает ANSI.
-std::string fileStem(const std::string& path) {
-    const std::size_t slash = path.find_last_of("/\\");
-    std::string base =
-        (slash == std::string::npos) ? path : path.substr(slash + 1);
-    const std::size_t dot = base.rfind('.');
-    if (dot != std::string::npos && dot > 0) base.erase(dot);
-    return base;
-}
-
 // Ищет data/missions/<stem>.json по приоритету модов, затем в корне
 // манифеста. Это не зависит от того, подменил ли мод весь каталог data.
 std::string findMissionPath(const AssetManifest& manifest,
@@ -163,7 +152,7 @@ std::string loadContent(const std::string& manifestPath,
 
     // Миссия: внешний файл data/missions/<id>.json, иначе — из секций карты.
     {
-        const std::string stem = fileStem(out.mapPath);
+        const std::string stem = fileStemUtf8(out.mapPath);
         const std::string missionPath = findMissionPath(out.manifest, stem);
         out.mission.id = stem;
         if (fileExistsUtf8(missionPath)) {

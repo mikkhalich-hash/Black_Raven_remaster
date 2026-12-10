@@ -19,7 +19,6 @@
 #include "core/content.h"
 #include "core/fog.h"
 #include "core/sim.h"
-#include "game/camera.h"
 #include "ui/ui_config.h"
 
 // Прямоугольник миникарты на экране (для окна заданного размера).
@@ -44,5 +43,8 @@ void minimapCellAt(const MinimapLayoutConfig& config, int windowWidth,
 //       playerSide — чья сторона; размеры окна.
 void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
                  const br::Content& content, const br::SimState& sim,
-                 const br::FogState& fog, const Camera& cam, int playerSide,
-                 int windowWidth, int windowHeight);
+                 const br::FogState& fog, int camZoom, float camX, float camY,
+                 int playerSide, int windowWidth, int windowHeight);
+
+// Освобождает кэшированную текстуру миникарты.
+void destroyMinimapResources();

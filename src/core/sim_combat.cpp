@@ -81,6 +81,9 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
         triggerHelpMe(state, target.owner, target.x / kCellUnits,
                       target.y / kCellUnits, byId, 6);
     if (target.hp <= 0) {
+        if (target.buildType >= 0)
+            handoffPrimaryBuilder(state, target.id, target.buildId,
+                                  target.targetX, target.targetY);
         target.hp = 0;
         target.alive = false;
         target.action = UnitAction::Dead;
@@ -179,7 +182,9 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
 // больше» из комментария к BFORCE. Бьёт всех, кто не свой.
 void hitArea(SimState& state, int owner, int cx, int cy, int force, int byId,
              bool bySpell) {
-    for (UnitState& u : state.units) {
+    const std::size_t count = state.units.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        UnitState& u = state.units[i];
         if (!u.alive || u.owner == owner) continue;
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
@@ -199,8 +204,10 @@ void damageWallCell(SimState& state, const Content& content, int wx, int wy,
         wy >= content.map.height)
         return;
     const int tile =
-        content.map.tile(std::uint16_t(wx), std::uint16_t(wy)) & 0x7F;
+        content.map.tile(std::uint16_t(wx), std::uint16_t(wy));
     if (tile != 66) return;
+    for (const RazedWall& rw : state.razedWalls)
+        if (rw.x == wx && rw.y == wy) return;
 
     const int packed = wy * int(content.map.width) + wx;
     int totalHits = hits;
@@ -486,6 +493,16 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             continue;
         }
 
+        const BuildingInfo* targetInfo = content.rules.building(target->type);
+        if (target->type == 255 ||
+            (targetInfo && targetInfo->key == "mine")) {
+            u.targetBuildingId = -1;
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+            if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
+            continue;
+        }
+
         const UnitStats* st = content.rules.unit(u.type);
         const int range = std::max(1, attackRangeCells(content, u.type));
         const int ux = u.x / kCellUnits;
@@ -498,39 +515,67 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
         const int dy = (uy < y0) ? (y0 - uy) : (uy > y1 ? (uy - y1) : 0);
         const int dist = std::max(dx, dy);
 
+        // Hold не преследует здание вне радиуса.
+        if (u.stance == UnitStance::Hold && dist > range) {
+            u.targetBuildingId = -1;
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+            if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
+            continue;
+        }
+
         // Катапульта не бьёт в мёртвой зоне 0..2.
         if (isSiegeUnit(content, u.type) && dist <= 2) {
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
             if (u.owner != state.playerSide && u.action != UnitAction::Move) {
-                const int ux = u.x / kCellUnits;
-                const int uy = u.y / kCellUnits;
                 const int tx = target->cx;
                 const int ty = target->cy;
-                const int dx = (ux >= tx) ? 1 : -1;
-                const int dy = (uy >= ty) ? 1 : -1;
+                const int rdx = (ux >= tx) ? 1 : -1;
+                const int rdy = (uy >= ty) ? 1 : -1;
                 const int w = content.map.width > 0 ? content.map.width : 64;
                 const int h = content.map.height > 0 ? content.map.height : 64;
-                const int rx = std::clamp(ux + dx * 3, 1, w - 2);
-                const int ry = std::clamp(uy + dy * 3, 1, h - 2);
+                const int rx = std::clamp(ux + rdx * 3, 1, w - 2);
+                const int ry = std::clamp(uy + rdy * 3, 1, h - 2);
                 const int saved = target->id;
                 if (orderMove(state, u.id, rx, ry)) u.targetBuildingId = saved;
             }
             continue;
         }
 
-        if (dist > range || !alignedToCellCenter(u)) {
+        if (dist > range) {
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
             if (u.action != UnitAction::Move && u.timer <= 0) {
                 const int savedBld = target->id;
                 if (!moveOrderInternal(state, u.id, target->cx,
                                        target->cy, false)) {
-                    u.timer = 20;   // путь заблокирован — не спамим A*
+                    u.timer = 20;
                 }
                 u.targetBuildingId = savedBld;
             }
             continue;
+        }
+
+        // В ближнем бою доводим до центра своей клетки.
+        const bool needAlign =
+            (u.stance != UnitStance::Hold) &&
+            (range == 1 ||
+             (u.action == UnitAction::Move && !u.path.empty()));
+        if (needAlign && !isCellCentered(u)) {
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
+            if (u.action != UnitAction::Move ||
+                u.targetX != ux || u.targetY != uy) {
+                const int savedBld = target->id;
+                if (moveOrderInternal(state, u.id, ux, uy, false)) {
+                    u.targetBuildingId = savedBld;
+                    continue;
+                }
+                snapToCellCenter(u);
+            } else {
+                continue;
+            }
         }
 
         if (u.action == UnitAction::Move) {
@@ -1006,19 +1051,93 @@ void updateCombat(SimState& state, const Content& content) {
             range = 6;
         }
         int dist = cellChebyshev(u, *target);
+        const int tx = target->x / kCellUnits;
+        const int ty = target->y / kCellUnits;
 
-        // Если в ближнем бою текущая цель недосягаема (dist > range), но рядом
-        // (d <= range) уже стоит другой враг — бьём ближайшего, не застревая.
+        // Свободная и не зарезервированная союзниками клетка у врага.
+        auto pickAttackCell = [&](int enemyCx, int enemyCy, int& outX,
+                                  int& outY) -> bool {
+            int bestDist = 1 << 30;
+            const int ux = u.x / kCellUnits;
+            const int uy = u.y / kCellUnits;
+            bool found = false;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dy == 0) continue;
+                    const int nx = enemyCx + dx;
+                    const int ny = enemyCy + dy;
+                    if (!state.grid.free(nx, ny)) continue;
+
+                    bool busy = false;
+                    for (const UnitState& other : state.units) {
+                        if (!other.alive || other.inside || other.id == u.id)
+                            continue;
+                        if (other.x / kCellUnits == nx &&
+                            other.y / kCellUnits == ny) {
+                            busy = true;
+                            break;
+                        }
+                        if (other.owner == u.owner &&
+                            other.action == UnitAction::Move &&
+                            other.targetX == nx && other.targetY == ny) {
+                            busy = true;
+                            break;
+                        }
+                    }
+                    if (busy) continue;
+
+                    const int d = std::abs(nx - ux) + std::abs(ny - uy);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        outX = nx;
+                        outY = ny;
+                        found = true;
+                    }
+                }
+            }
+            return found;
+        };
+
         if (dist > range && range == 1) {
+            int dummyX = 0;
+            int dummyY = 0;
+            const bool targetHasSlot =
+                pickAttackCell(tx, ty, dummyX, dummyY);
+            int altEnemy = -1;
+            int altDist = 1 << 30;
+
             for (const UnitState& nearFoe : state.units) {
-                if (!nearFoe.alive || nearFoe.owner == u.owner) continue;
+                if (!nearFoe.alive || nearFoe.inside ||
+                    nearFoe.owner == u.owner || nearFoe.owner == 2)
+                    continue;
                 const int nd = cellChebyshev(u, nearFoe);
                 if (nd <= range) {
                     u.targetId = nearFoe.id;
                     target = state.findUnit(u.targetId);
                     dist = nd;
+                    altEnemy = -1;
                     break;
                 }
+                if ((!targetHasSlot || u.stuckTicks > 6) &&
+                    nearFoe.id != target->id && nd <= 6 && nd < altDist) {
+                    int ax = 0;
+                    int ay = 0;
+                    if (pickAttackCell(nearFoe.x / kCellUnits,
+                                       nearFoe.y / kCellUnits, ax, ay)) {
+                        altDist = nd;
+                        altEnemy = nearFoe.id;
+                    }
+                }
+            }
+            if (altEnemy >= 0) {
+                u.targetId = altEnemy;
+                target = state.findUnit(u.targetId);
+                dist = cellChebyshev(u, *target);
+                u.stuckTicks = 0;
+                u.path.clear();
+                u.pathIndex = 0;
+                if (u.action == UnitAction::Move)
+                    u.action = UnitAction::Idle;
             }
         }
 
@@ -1043,25 +1162,57 @@ void updateCombat(SimState& state, const Content& content) {
             continue;
         }
 
-        const bool needAlign =
-            (u.action == UnitAction::Move && !u.path.empty());
+        const bool isMeleeRange = (range == 1);
+        const bool isHold = (u.stance == UnitStance::Hold);
+
         // Hold не преследует цель за пределами радиуса оружия.
-        if (u.stance == UnitStance::Hold && dist > range) {
+        if (isHold && dist > range) {
             u.targetId = -1;
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
             if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
             continue;
         }
-        if (dist > range || (needAlign && !alignedToCellCenter(u))) {
+        if (dist > range) {
             // Подход: приказ отдаётся один раз.
             if (u.action != UnitAction::Move) {
-                const int tx = target->x / kCellUnits;
-                const int ty = target->y / kCellUnits;
-                orderMove(state, u.id, tx, ty);
-                u.targetId = target->id;   // orderMove сбрасывает только цель движения
+                const int curTx = target->x / kCellUnits;
+                const int curTy = target->y / kCellUnits;
+                int goalX = curTx;
+                int goalY = curTy;
+                if (isMeleeRange) {
+                    if (!pickAttackCell(curTx, curTy, goalX, goalY)) {
+                        if (dist <= 2) continue;
+                    }
+                }
+                if (!orderMove(state, u.id, goalX, goalY) &&
+                    (goalX != curTx || goalY != curTy)) {
+                    orderMove(state, u.id, curTx, curTy);
+                }
+                u.targetId = target->id;
             }
             continue;
+        }
+
+        // В радиусе: доводим до центра своей клетки.
+        const bool needAlign =
+            !isHold &&
+            (isMeleeRange ||
+             (u.action == UnitAction::Move && !u.path.empty()));
+        if (needAlign && !isCellCentered(u)) {
+            const int curUx = u.x / kCellUnits;
+            const int curUy = u.y / kCellUnits;
+            if (u.action != UnitAction::Move ||
+                u.targetX != curUx || u.targetY != curUy) {
+                const int savedTarget = target->id;
+                if (orderMove(state, u.id, curUx, curUy)) {
+                    u.targetId = savedTarget;
+                    continue;
+                }
+                snapToCellCenter(u);
+            } else {
+                continue;
+            }
         }
 
         // В дистанции: если ещё шли — останавливаемся и начинаем бой.
@@ -1094,8 +1245,18 @@ void updateCombat(SimState& state, const Content& content) {
                 continue;
             }
 
-            // Цель могла выйти из радиуса за время замаха — удар не проходит.
-            if (cellChebyshev(u, *target) > range) {
+            // Цель могла выйти из радиуса за время замаха.
+            bool outOfRange = false;
+            if (isMeleeRange) {
+                const int maxSubDist =
+                    kCellUnits + (kCellUnits * 35) / 100;
+                const int sdx = std::abs(u.x - target->x);
+                const int sdy = std::abs(u.y - target->y);
+                outOfRange = (std::max(sdx, sdy) > maxSubDist);
+            } else {
+                outOfRange = (cellChebyshev(u, *target) > range);
+            }
+            if (outOfRange) {
                 u.attackPhase = 0;
                 u.attackTicksLeft = 0;
                 u.action = UnitAction::Idle;
@@ -1304,7 +1465,9 @@ void updateEffects(SimState& state, const Content& content) {
             if (e.impactRain) {
                 const int gx = e.x1 / kCellUnits;
                 const int gy = e.y1 / kCellUnits;
-                for (UnitState& t : state.units) {
+                const std::size_t uCount = state.units.size();
+                for (std::size_t ui = 0; ui < uCount; ++ui) {
+                    UnitState& t = state.units[ui];
                     if (!t.alive || t.inside) continue;
                     if (t.x / kCellUnits == gx && t.y / kCellUnits == gy)
                         hitUnit(state, t, e.impactForce, e.impactBy, true);

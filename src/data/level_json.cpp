@@ -15,6 +15,8 @@
 // Зависимости: core/json.h, core/map.h, core/level_file.h.
 #include "data/level_json.h"
 
+#include "core/file_io.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -142,7 +144,7 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     const json::Value* files = field(root, "files");
     if (!files || !files->isObject()) return path + ": нет объекта files";
     meta.sourceMap = strField(*files, "map");
-    meta.name = std::filesystem::path(meta.sourceMap).stem().string();
+    meta.name = fileStemUtf8(meta.sourceMap);
     if (meta.name.empty()) meta.name = "level";
 
     // 2. Параметры миссии.
@@ -198,7 +200,7 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     if (!tiles || !tiles->isArray() || int(tiles->items().size()) != height)
         return path + ": tiles должен быть массивом из height строк";
     map = MapData{};
-    map.version = 3;
+    map.version = 4;
     map.width = std::uint16_t(width);
     map.height = std::uint16_t(height);
     map.tileSize = 16;
@@ -212,10 +214,10 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
                    "] не из " + std::to_string(width) + " тайлов";
         for (int x = 0; x < width; ++x) {
             const int v = row.items()[std::size_t(x)].asInt(-1);
-            if (v < 0 || v > 127)
+            if (v < 0 || v > 65535)
                 return path + ": тайл (" + std::to_string(x) + "," +
-                       std::to_string(y) + ") вне 0..127";
-            map.tiles[std::size_t(y) * width + x] = std::uint8_t(v);
+                       std::to_string(y) + ") вне 0..65535";
+            map.tiles[std::size_t(y) * width + x] = std::uint16_t(v);
         }
     }
     // Первый байт — тип карты; он обязан совпадать с lev_t.
@@ -322,7 +324,7 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         ts.obj.push_back({"name", jstr(biomeName(meta.biome))});
         ts.obj.push_back({"file", jstr("tilesets/" + id + ".png")});
         ts.obj.push_back({"tile_size", jnum(16)});
-        ts.obj.push_back({"tiles", jnum(384)});
+        ts.obj.push_back({"tiles", jnum(385)});
         map.tilesetJson = json::dump(ts);
     }
     {
@@ -440,17 +442,19 @@ std::string scanLevels(const AssetManifest& manifest,
 
 std::string levelPath(const std::string& dir, const std::string& campaign,
                       int number) {
-    char name[64];
-    std::snprintf(name, sizeof(name), "level_%s_%02d.json", campaign.c_str(),
-                  number);
+    char numBuf[16];
+    std::snprintf(numBuf, sizeof(numBuf), "%02d", number);
+    const std::string name =
+        "level_" + campaign + "_" + std::string(numBuf) + ".json";
     return (std::filesystem::path(dir) / name).string();
 }
 
 std::string levelPath(const AssetManifest& manifest,
                       const std::string& campaign, int number) {
-    char name[64];
-    std::snprintf(name, sizeof(name), "level_%s_%02d.json", campaign.c_str(),
-                  number);
+    char numBuf[16];
+    std::snprintf(numBuf, sizeof(numBuf), "%02d", number);
+    const std::string name =
+        "level_" + campaign + "_" + std::string(numBuf) + ".json";
     return resolveRelativeAsset(manifest, std::string("levels/") + name);
 }
 

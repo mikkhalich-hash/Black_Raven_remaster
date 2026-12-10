@@ -3,9 +3,9 @@
 // Подробное описание — в ui/menu.h.
 //
 // Зависимости: SDL3, render/font.h.
+#include "ui/ui_config.h"
 #include "ui/menu.h"
 
-#include "game/camera.h"
 
 namespace br {
 

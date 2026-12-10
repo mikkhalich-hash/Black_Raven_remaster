@@ -259,8 +259,9 @@ void checkLevelEnd(SimState& state, const Content& content) {
                 heroAlive = true;
                 const int cx = u.x / kCellUnits;
                 const int cy = u.y / kCellUnits;
-                if ((content.map.tile(std::uint16_t(cx), std::uint16_t(cy)) &
-                     0x7F) == 5) {
+                if (cx >= 0 && cy >= 0 && cx < int(content.map.width) &&
+                    cy < int(content.map.height) &&
+                    (content.map.tile(std::uint16_t(cx), std::uint16_t(cy))) == 5) {
                     state.outcome = MissionOutcome::Win;
                     state.events.push_back("миссия выполнена: выход найден");
                     break;

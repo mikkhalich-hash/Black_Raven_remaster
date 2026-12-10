@@ -47,16 +47,22 @@ inline bool nearCell(const UnitState& u, int cx, int cy, int need = 1) {
     return dx <= need && dy <= need;
 }
 
+// Находится ли юнит в центре своей текущей клетки.
+inline bool isCellCentered(const UnitState& u,
+                           int tolerance = kSubPixel * 2) {
+    const int cx = u.x / kCellUnits;
+    const int cy = u.y / kCellUnits;
+    return std::abs(u.x - cellCenter(cx)) <= tolerance &&
+           std::abs(u.y - cellCenter(cy)) <= tolerance;
+}
+
 // Дошёл ли юнит до центра текущей клетки (если он ещё в движении).
 // Если движение уже остановлено (Idle/Attack/etc.), возвращает true,
 // чтобы юнит не завис при заблокированном пути.
 inline bool alignedToCellCenter(const UnitState& u,
                                 int tolerance = kSubPixel * 2) {
     if (u.action != UnitAction::Move) return true;
-    const int cx = u.x / kCellUnits;
-    const int cy = u.y / kCellUnits;
-    return std::abs(u.x - cellCenter(cx)) <= tolerance &&
-           std::abs(u.y - cellCenter(cy)) <= tolerance;
+    return isCellCentered(u, tolerance);
 }
 
 // Ставит юнита ровно в центр текущей клетки (убирает субпиксельный сдвиг).
@@ -104,6 +110,8 @@ void updateHarvest(SimState& state, const Content& content,
                    const FogState* playerFog = nullptr);
 void updateBuild(SimState& state, const Content& content);
 void updateRepair(SimState& state, const Content& content);
+void handoffPrimaryBuilder(SimState& state, int departingUnitId,
+                           int buildingId, int siteX, int siteY);
 void updateProduce(SimState& state, const Content& content);
 void updateResearch(SimState& state);
 void updateCorpses(SimState& state);

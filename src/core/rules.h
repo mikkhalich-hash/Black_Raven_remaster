@@ -117,6 +117,9 @@ struct Rules {
 
     // Здание по номеру типа (включая 255 — шахта).
     const BuildingInfo* building(int id) const;
+
+    // Здание по строковому ключу ("hut", "fort", "sawmill", ...).
+    const BuildingInfo* buildingByKey(const std::string& key) const;
 };
 
 // Читает правила из каталога.

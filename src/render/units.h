@@ -17,7 +17,6 @@
 #include <string>
 #include <vector>
 
-#include "core/sprites.h"
 #include "core/units.h"
 
 namespace br {
@@ -56,7 +55,6 @@ public:
     // Выход: true при успехе, false при ошибке SDL.
     // Побочные эффекты: создаёт текстуру, прежняя освобождается.
     bool build(SDL_Renderer* ren, const UnitCatalog& catalog,
-               const UnitSheets& sheets, bool flipY = false,
                const std::string& overrideDir = std::string());
 
     // Область кадра в атласе.

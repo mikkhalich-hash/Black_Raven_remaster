@@ -1,4 +1,5 @@
 // ui/intro — реализация оригинального вступления.
+#include "ui/ui_config.h"
 #include "ui/intro.h"
 
 #include <algorithm>
@@ -11,7 +12,6 @@
 #include <vector>
 
 #include "core/file_io.h"
-#include "game/camera.h"
 
 namespace br {
 
@@ -44,14 +44,7 @@ constexpr std::uint8_t kFlickColors[18] = {
     0x78, 0x7A, 0x60, 0x69, 0x38, 0x68, 0x71, 0x78, 0x70,
     0x68, 0x79, 0x30, 0x70, 0x72, 0x78, 0x68, 0x78, 0x78};
 
-// Девять полос палитры финала (COL_HT / COL_KT из W&FINAL.A80).
-constexpr std::uint8_t kFinaleHumanColors[9] = {
-    0x70, 0x50, 0x58, 0x78, 0x70, 0x68, 0x60, 0x68, 0x72};
-constexpr std::uint8_t kFinaleKungColors[9] = {
-    0x68, 0x70, 0x58, 0x78, 0x68, 0x71, 0x38, 0x48, 0x6F};
-
-SDL_Color zxColor(int idx, bool bright) {
-    const Uint8 v = bright ? 255 : 205;
+SDL_Color zxColor(int idx, bool bright) {    const Uint8 v = bright ? 255 : 205;
     switch (idx & 7) {
         case 0: return {0, 0, 0, 255};
         case 1: return {0, 0, v, 255};
@@ -69,6 +62,14 @@ void decodeZxAttr(std::uint8_t attr, SDL_Color& paper, SDL_Color& ink) {
     paper = zxColor((attr >> 3) & 7, bright);
     ink = zxColor(attr & 7, bright);
 }
+
+std::string resolveIntroAsset(const AssetManifest* manifest,
+                              const std::string& relPath) {
+    return manifest ? resolveRelativeAsset(*manifest, relPath)
+                    : (std::string("assets/") + relPath);
+}
+
+const AssetManifest* gIntroManifest = nullptr;
 
 std::vector<std::string> readUtf8Lines(const char* path) {
     std::vector<std::string> out;
@@ -123,7 +124,7 @@ std::string asciiFrame(std::string line) {
 std::vector<std::array<std::string, 16>> loadIntroSlides() {
     std::vector<std::array<std::string, 16>> slides(36);
     const std::vector<std::string> lines =
-        readUtf8Lines("assets/intro/intro_text.txt");
+        readUtf8Lines(resolveIntroAsset(gIntroManifest, "intro/intro_text.txt").c_str());
     int page = 0;
     int row = 0;
     for (const std::string& ln : lines) {
@@ -147,14 +148,16 @@ std::array<SDL_Texture*, 16> loadSceneTextures(SDL_Renderer* ren,
     for (int f = 0; f < 16; ++f) {
         const int part = f / 8;
         const int idx = f % 8;
-        char buf[256];
-        std::snprintf(buf, sizeof(buf), "assets/intro/%s_%d_f%d_x2.png",
+        char rel[256];
+        std::snprintf(rel, sizeof(rel), "intro/%s_%d_f%d_x2.png",
                       sceneName, part, idx);
-        SDL_Surface* surf = SDL_LoadPNG(buf);
+        std::string path = resolveIntroAsset(gIntroManifest, rel);
+        SDL_Surface* surf = SDL_LoadPNG(path.c_str());
         if (!surf) {
-            std::snprintf(buf, sizeof(buf), "assets/intro/%s_%d_f%d.png",
+            std::snprintf(rel, sizeof(rel), "intro/%s_%d_f%d.png",
                           sceneName, part, idx);
-            surf = SDL_LoadPNG(buf);
+            path = resolveIntroAsset(gIntroManifest, rel);
+            surf = SDL_LoadPNG(path.c_str());
         }
         if (!surf) continue;
 
@@ -215,8 +218,97 @@ void drawZxAnimFrame(SDL_Renderer* ren, SDL_Texture* tex,
 }
 
 std::vector<std::string> loadFinaleLines(bool isKung) {
-    return readUtf8Lines(isKung ? "assets/intro/finale_kung.txt"
-                                : "assets/intro/finale_human.txt");
+    return readUtf8Lines(
+        resolveIntroAsset(gIntroManifest,
+                          isKung ? "intro/finale_kung.txt"
+                                 : "intro/finale_human.txt").c_str());
+}
+
+// Короткие предлоги/союзы, которые нельзя отрывать от следующего слова.
+bool isShortRussianPreposition(const std::string& w) {
+    static const char* const kWords[] = {
+        "в", "во", "на", "по", "за", "из", "от", "до", "к", "ко",
+        "с", "со", "о", "об", "у", "при", "для", "без", "над", "под",
+        "про"};
+    for (const char* p : kWords)
+        if (w == p) return true;
+    return false;
+}
+
+// Переформатирует строки финала по ширине текстовой рамки.
+std::vector<std::string> formatFinaleLines(
+    const std::vector<std::string>& rawLines,
+    br::FontAtlas& font, int textScale, float maxWidth) {
+    std::vector<std::string> out;
+    std::vector<std::string> paraBuf;
+
+    auto flushPara = [&]() {
+        if (paraBuf.empty()) return;
+        std::string para;
+        for (const std::string& ln : paraBuf) {
+            if (!para.empty()) para += ' ';
+            para += ln;
+        }
+        paraBuf.clear();
+
+        std::vector<std::string> words;
+        std::size_t pos = 0;
+        while (pos < para.size()) {
+            while (pos < para.size() && para[pos] == ' ') ++pos;
+            if (pos >= para.size()) break;
+            std::size_t end = para.find(' ', pos);
+            if (end == std::string::npos) end = para.size();
+            words.push_back(para.substr(pos, end - pos));
+            pos = end;
+        }
+
+        std::vector<std::string> tokens;
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (i + 1 < words.size() &&
+                isShortRussianPreposition(words[i])) {
+                tokens.push_back(words[i] + " " + words[i + 1]);
+                ++i;
+            } else {
+                tokens.push_back(words[i]);
+            }
+        }
+
+        std::string line;
+        for (const std::string& tok : tokens) {
+            std::string cand = line.empty() ? tok : (line + " " + tok);
+            if (!line.empty() &&
+                float(font.textWidth(cand, textScale)) > maxWidth) {
+                out.push_back(line);
+                line = tok;
+            } else {
+                line = std::move(cand);
+            }
+        }
+        if (!line.empty()) out.push_back(line);
+    };
+
+    for (const std::string& raw : rawLines) {
+        const std::string ln = asciiFrame(raw);
+        const std::size_t a = ln.find_first_not_of(' ');
+        if (a == std::string::npos) {
+            flushPara();
+            out.push_back("");
+            continue;
+        }
+        const std::size_t b = ln.find_last_not_of(' ');
+        const std::string trimmed = ln.substr(a, b - a + 1);
+
+        if (trimmed.find("+-") != std::string::npos ||
+            trimmed.find('|') != std::string::npos ||
+            trimmed == "---") {
+            flushPara();
+            out.push_back(trimmed);
+            continue;
+        }
+        paraBuf.push_back(trimmed);
+    }
+    flushPara();
+    return out;
 }
 
 void destroySceneTextures(std::array<SDL_Texture*, 16>& frames) {
@@ -256,31 +348,36 @@ struct SceneStep {
 }  // namespace
 
 void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
-              bool musicEnabled) {
+              bool musicEnabled, const AssetManifest* manifest) {
     if (!ren) return;
+    gIntroManifest = manifest;
 
     const std::string prevTrack = music.currentTrack();
 
     const auto slides = loadIntroSlides();
     auto restoreMusic = [&]() {
         if (musicEnabled && !prevTrack.empty())
-            music.playWav("assets/music/" + prevTrack, true);
+            music.playWav(resolveIntroAsset(gIntroManifest,
+                                         "music/" + prevTrack), true);
         else if (!musicEnabled)
             music.stop();
     };
 
     auto playFlickMusic = [&]() {
         if (!musicEnabled) return;
-        const char* tracks[] = {"assets/music/JAMMY45.wav",
-                                "assets/music/jammy45.wav",
-                                "assets/music/JAMMY45_2min.wav"};
-        for (const char* p : tracks)
-            if (music.playWav(p, false)) break;
+        const char* names[] = {"JAMMY45.wav", "jammy45.wav",
+                               "JAMMY45_2min.wav"};
+        for (const char* name : names)
+            if (music.playWav(resolveIntroAsset(gIntroManifest,
+                                                "music/" + std::string(name)),
+                              false))
+                break;
     };
     playFlickMusic();
 
     SDL_Texture* flickFrame =
-        loadStaticTexture(ren, "assets/intro/winflick.png");
+        loadStaticTexture(
+            ren, resolveIntroAsset(gIntroManifest, "intro/winflick.png").c_str());
 
     const SceneStep steps[] = {
         // Канонический порядок W&INTRO: 18 шагов, страницы 0..35.
@@ -405,8 +502,9 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             const Uint64 nowMs = SDL_GetTicks();
             accumMs += std::min(double(nowMs - lastMs), 200.0);
             lastMs = nowMs;
-            while (accumMs >= 20.0 && seqIdx < seq.size()) {
-                accumMs -= 20.0;
+            constexpr double kTickMs = 28.0;  // +40% к длительности кадра
+            while (accumMs >= kTickMs && seqIdx < seq.size()) {
+                accumMs -= kTickMs;
                 ++tickInFrame;
                 if (tickInFrame >= seq[seqIdx].delay) {
                     tickInFrame = 0;
@@ -510,15 +608,19 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
 }
 
 void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
-               bool musicEnabled, bool isKung) {
+               bool musicEnabled, bool isKung,
+               const AssetManifest* manifest) {
+    gIntroManifest = manifest;
     if (!ren) return;
 
     const std::string prevTrack = music.currentTrack();
 
     // Экран победы до титров.
     SDL_Texture* endScreen = loadStaticTexture(
-        ren, isKung ? "assets/intro/w_end_k.png"
-                    : "assets/intro/w_end_h.png");
+        ren,
+        resolveIntroAsset(gIntroManifest,
+                          isKung ? "intro/w_end_k.png"
+                                 : "intro/w_end_h.png").c_str());
     if (endScreen) {
         const float s = std::min(float(kWidth) / 256.0f,
                                  float(kHeight) / 192.0f);
@@ -547,16 +649,23 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
     }
 
     if (musicEnabled) {
-        const char* tracks[2] = {
-            isKung ? "assets/music/crow_k.wav" : "assets/music/crow_h.wav",
-            isKung ? "assets/music/CROW_K.wav" : "assets/music/CROW_H.wav"};
-        for (const char* p : tracks)
-            if (music.playWav(p, false)) break;
+        const char* names[2] = {
+            isKung ? "crow_k.wav" : "crow_h.wav",
+            isKung ? "CROW_K.wav" : "CROW_H.wav"};
+        for (const char* name : names)
+            if (music.playWav(resolveIntroAsset(gIntroManifest,
+                                                "music/" + std::string(name)),
+                              false))
+                break;
     }
 
-    const auto lines = loadFinaleLines(isKung);
+    const auto rawFinaleLines = loadFinaleLines(isKung);
+    std::vector<std::string> lines;
+    int cachedFinScale = -1;
+    float cachedFinWidth = -1.0f;
     SDL_Texture* victFrame =
-        loadStaticTexture(ren, "assets/intro/winvict.png");
+        loadStaticTexture(
+            ren, resolveIntroAsset(gIntroManifest, "intro/winvict.png").c_str());
     std::array<SDL_Texture*, 16> tex[3] = {
         loadSceneTextures(ren, isKung ? "WANIX" : "WANIU"),
         loadSceneTextures(ren, isKung ? "WANIY" : "WANIV"),
@@ -571,7 +680,7 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
         if (isKung) {
             for (int s = 0; s < 3; ++s)
                 for (int f = 0; f < 16; ++f) queue.push_back({s, f});
-        } else if ((std::rand() % 256) >= 90) {
+        } else if ((SDL_GetPerformanceCounter() % 256) >= 90) {
             for (int f = 0; f < 16; ++f) queue.push_back({0, f});
             for (int f = 0; f < 8; ++f) queue.push_back({1, f});
         } else {
@@ -610,8 +719,9 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
         const Uint64 nowMs = SDL_GetTicks();
         accumMs += std::min(double(nowMs - lastMs), 200.0);
         lastMs = nowMs;
-        while (accumMs >= 20.0) {
-            accumMs -= 20.0;
+        constexpr double kFinTickMs = 28.0;  // +40% к кадру и скроллу
+        while (accumMs >= kFinTickMs) {
+            accumMs -= kFinTickMs;
             ++totalTicks;
             if (totalTicks > introWaitTicks) {
                 if (qIdx >= queue.size()) {
@@ -629,12 +739,16 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
 
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
+        const float footerH = 14.0f;
+        const float availH =
+            std::max(192.0f, float(kHeight) - footerH);
         const float scale = std::min(float(kWidth) / 256.0f,
-                                     float(kHeight) / 192.0f);
+                                     availH / 192.0f);
         const float scrW = 256.0f * scale;
         const float scrH = 192.0f * scale;
         const float ox = (float(kWidth) - scrW) * 0.5f;
-        const float oy = (float(kHeight) - scrH) * 0.5f;
+        const float oy =
+            std::max(0.0f, (availH - scrH) * 0.5f);
         const SDL_FRect frameRect{ox, oy, scrW, scrH};
         if (victFrame) {
             SDL_RenderTexture(ren, victFrame, nullptr, &frameRect);
@@ -653,14 +767,14 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
 
         const SDL_FRect animRect{ox + 7.0f * scale, oy + 38.0f * scale,
                                  113.0f * scale, 146.0f * scale};
-        const std::uint8_t* finColors =
-            isKung ? kFinaleKungColors : kFinaleHumanColors;
+        const std::uint8_t monoAttr = 0x78;  // белая бумага, чёрные чернила
         if (totalTicks > introWaitTicks && !queue.empty()) {
             const FinFrame cur = queue[std::min(qIdx, queue.size() - 1)];
             SDL_Texture* t = tex[cur.scene][std::size_t(cur.frame)];
-            drawZxAnimFrame(ren, t, animRect, finColors, 9);
+            if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+            drawZxAnimFrame(ren, t, animRect, &monoAttr, 1);
         } else {
-            drawZxAnimFrame(ren, nullptr, animRect, finColors, 9);
+            drawZxAnimFrame(ren, nullptr, animRect, &monoAttr, 1);
         }
 
         const SDL_FRect textRect{ox + 127.0f * scale, oy + 38.0f * scale,
@@ -669,8 +783,17 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
                                 int(textRect.w), int(textRect.h)};
         SDL_SetRenderClipRect(ren, &clipRect);
 
+        const int textScale = (scale >= 2.2f) ? 2 : 1;
+        const float maxLineW = textRect.w - 14.0f;
+        if (textScale != cachedFinScale ||
+            std::abs(maxLineW - cachedFinWidth) > 0.5f) {
+            lines = formatFinaleLines(rawFinaleLines, font, textScale,
+                                      maxLineW);
+            cachedFinScale = textScale;
+            cachedFinWidth = maxLineW;
+        }
+
         if (!lines.empty()) {
-            const int textScale = (scale >= 3.5f) ? 2 : 1;
             const float lineH =
                 float(br::FontAtlas::textHeight(textScale)) + 6.0f;
             const float scrollPx = (float(totalTicks) / 28.0f) * lineH;
@@ -714,7 +837,8 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
     if (victFrame) SDL_DestroyTexture(victFrame);
 
     if (musicEnabled && !prevTrack.empty())
-        music.playWav("assets/music/" + prevTrack, true);
+        music.playWav(resolveIntroAsset(gIntroManifest,
+                                         "music/" + prevTrack), true);
     else if (!musicEnabled)
         music.stop();
 }

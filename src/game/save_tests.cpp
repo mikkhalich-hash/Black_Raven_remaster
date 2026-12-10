@@ -8,6 +8,7 @@
 #include "core/file_io.h"
 #include "core/sim.h"
 #include "data/savegame.h"
+#include "game/core_tests_internal.h"
 
 namespace br {
 
@@ -149,6 +150,7 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     if (aliveId2 >= 0) groups[9] = {aliveId2};
 
     const std::string path = "save_test.json";
+    TempPathGuard pathGuard(path);
     std::string err = data::saveGame(sim, content, path, &fog, groups);
     check("сохранение", err.empty());
     if (!err.empty()) {
@@ -265,13 +267,12 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         const std::string crcErr = data::loadGame(broken, brokenContent, path);
         check("повреждённый файл отвергнут", !crcErr.empty());
     }
-    std::remove(path.c_str());
 
     // Ротация двух быстрых слотов и реестр 8 основных слотов.
     {
-        std::remove("quicksave_1.json");
-        std::remove("quicksave_2.json");
-        std::remove("quicksave_meta.json");
+        TempPathGuard quick1("quicksave_1.json");
+        TempPathGuard quick2("quicksave_2.json");
+        TempPathGuard quickMeta("quicksave_meta.json");
 
         SimState qSim = initSim(content, simSeed);
         qSim.tick = 100;
@@ -309,10 +310,6 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               slots.size() == 10 &&
                   data::mainSavePath(0) == "save_slot1.json" &&
                   data::mainSavePath(7) == "save_slot8.json");
-
-        std::remove("quicksave_1.json");
-        std::remove("quicksave_2.json");
-        std::remove("quicksave_meta.json");
     }
 
     std::printf("итог: %s\n", fails == 0 ? "сейвы работают" : "ЕСТЬ ОШИБКИ");

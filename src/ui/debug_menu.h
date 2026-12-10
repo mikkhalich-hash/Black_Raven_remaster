@@ -21,7 +21,6 @@
 
 #include "core/content.h"
 #include "core/sim.h"
-#include "game/camera.h"
 #include "render/font.h"
 
 namespace br {
@@ -63,8 +62,8 @@ int debugBuildBuilding(SimState& sim, const Content& content, int side,
 // Выход: true, если что-то менялось (нужен пересчёт тумана); req — что
 // поставить на карту (spawnType/buildType), иначе -1.
 bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
-                  const br::Content& content, const br::MapData& map,
-                  const Camera& cam, int side, bool& fogEnabled,
-                  DebugRequest& req);
+                  const br::Content& content,
+                  const std::vector<int>& selection, int side,
+                  bool& fogEnabled, DebugRequest& req);
 
 }  // namespace br

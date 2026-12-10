@@ -12,25 +12,28 @@ int gActive = -1;
 
 }  // namespace
 
-void initCursors() {
+void initCursors(const AssetManifest* manifest) {
     struct Spec {
         const char* file;
         int hotX;
         int hotY;
     };
     static const Spec kSpecs[kCount] = {
-        {"assets/sprites/cursors/default.png", 2, 2},
-        {"assets/sprites/cursors/select.png", 2, 2},
-        {"assets/sprites/cursors/attack.png", 4, 4},
-        {"assets/sprites/cursors/move.png", 2, 2},
-        {"assets/sprites/cursors/harvest.png", 10, 10},
-        {"assets/sprites/cursors/repair.png", 10, 10},
-        {"assets/sprites/cursors/spell.png", 2, 2},
-        {"assets/sprites/cursors/invalid.png", 16, 16},
+        {"sprites/cursors/default.png", 2, 2},
+        {"sprites/cursors/select.png", 2, 2},
+        {"sprites/cursors/attack.png", 4, 4},
+        {"sprites/cursors/move.png", 2, 2},
+        {"sprites/cursors/harvest.png", 10, 10},
+        {"sprites/cursors/repair.png", 10, 10},
+        {"sprites/cursors/spell.png", 2, 2},
+        {"sprites/cursors/invalid.png", 16, 16},
     };
     for (int i = 0; i < kCount; ++i) {
         if (gCursors[i]) continue;
-        SDL_Surface* surf = SDL_LoadPNG(kSpecs[i].file);
+        const std::string path =
+            manifest ? resolveRelativeAsset(*manifest, kSpecs[i].file)
+                     : (std::string("assets/") + kSpecs[i].file);
+        SDL_Surface* surf = SDL_LoadPNG(path.c_str());
         if (!surf) continue;
         gCursors[i] =
             SDL_CreateColorCursor(surf, kSpecs[i].hotX, kSpecs[i].hotY);

@@ -81,4 +81,14 @@ std::string loadLevelLimits(const std::string& json, LevelLimits& out);
 int researchLimit(const LevelLimits& limits, int side,
                   const std::string& branchId);
 
+// Доступен ли тип юнита при текущем ограничении крепости (hTOWER/kTOWER).
+bool isUnitAllowedByFortCap(const LevelLimits& limits, int side, int unitType);
+
+// Доступно ли здание по лимитам миссии (hmaxB1/hmaxB2, kmaxB1/kmaxB2).
+bool isBuildingAllowedByLevel(const LevelLimits& limits, int side,
+                              const std::string& buildingKey);
+
+// Минимальный уровень ветки development для постройки (0 — не требуется).
+int requiredDevelopmentLevel(const std::string& buildingKey);
+
 }  // namespace br

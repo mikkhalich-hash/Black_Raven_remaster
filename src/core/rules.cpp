@@ -53,6 +53,13 @@ const BuildingInfo* Rules::building(int id) const {
     return nullptr;
 }
 
+const BuildingInfo* Rules::buildingByKey(const std::string& key) const {
+    if (key.empty()) return nullptr;
+    for (const BuildingInfo& b : buildings)
+        if (b.key == key) return &b;
+    return nullptr;
+}
+
 std::string loadRulesFiles(const std::string& unitsPath,
                            const std::string& buildingsPath, Rules& out) {
     std::string err;

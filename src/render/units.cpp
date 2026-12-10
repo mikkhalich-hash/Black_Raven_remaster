@@ -37,13 +37,10 @@ void UnitAtlas::destroy() {
 //   2. Ячейка 24×24; спрайт прижимается к низу ячейки.
 //   3. Тело — белое непрозрачное, фон — прозрачный.
 bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
-                      const UnitSheets& sheets, bool flipY,
                       const std::string& overrideDir) {
     destroy();
     if (!ren) return false;
     if (catalog.units.empty()) return false;
-    (void)sheets;
-    (void)flipY;
 
     // Раскладка кадров: типы идут подряд, у каждого своё число кадров.
     int maxId = 0;
@@ -94,7 +91,7 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
             if (!path.empty()) external = SDL_LoadPNG(path.c_str());
             else external = nullptr;
             if (external) {
-                if (external->w % total != 0) {
+                if (total <= 0 || external->w % total != 0) {
                     std::printf("спрайт типа %d: ширина %d не делится на %d кадров, "
                                 "файл пропущен\n", u.id, external->w, total);
                     SDL_DestroySurface(external);
@@ -154,9 +151,12 @@ bool UnitAtlas::build(SDL_Renderer* ren, const UnitCatalog& catalog,
     if (SDL_Surface* prison =
             SDL_CreateSurface(surf->w, surf->h, SDL_PIXELFORMAT_ARGB8888)) {
         SDL_BlitSurface(surf, nullptr, prison, nullptr);
+        const std::string prisonDir =
+            overrideDir.empty() ? std::string("assets/sprites/units/prisoners")
+                                : (overrideDir + "/prisoners");
         int replaced = 0;
         for (const UnitSprite& u : catalog.units) {
-            const std::string path = "assets/sprites/units/prisoners/" +
+            const std::string path = prisonDir + "/" +
                                      std::to_string(u.id) + ".png";
             SDL_Surface* ext = SDL_LoadPNG(path.c_str());
             if (!ext) continue;

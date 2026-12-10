@@ -23,23 +23,35 @@
 #include "core/fog.h"
 #include "core/rules.h"
 #include "core/sim.h"
-#include "game/keys.h"
+#include "core/key_config.h"
 #include "render/atlas.h"
 #include "render/font.h"
-#include "game/state.h"
 #include "ui/ui_config.h"
 #include "render/units.h"
 
-// Текстуры панели и листа пиктограмм (см. loadHudTextures).
-extern SDL_Texture* gPanelTex;
-extern SDL_Texture* gBtnSheet;
-extern SDL_Texture* gResTilesTex;
+// Состояние HUD: текстуры панели, кнопки текущего кадра и их прямоугольники.
+
+// Контекст экрана и состояния выбора для слоя UI (без привязки к game/).
+struct UiContext {
+    int viewW = 1280;
+    int viewH = 720;
+    int cmdPage = 0;
+    int pendingOrder = 0;
+    bool pendingPath = false;
+    bool pendingWall = false;
+    int pendingSpell = -1;
+    bool boxActive = false;
+    bool boxDragging = false;
+    float boxX0 = 0.0f;
+    float boxY0 = 0.0f;
+    float boxX1 = 0.0f;
+    float boxY1 = 0.0f;
+    // Индекс контрольной группы (0..9) по id юнита, либо -1.
+    const std::vector<int>* unitGroupIndex = nullptr;
+};
 
 // Экранный прямоугольник индикатора idx (0..5) нижней панели WBAR.
-SDL_FRect wbarLedRect(int idx);
-
-// Экранный прямоугольник плашки ресурсов; w<=0 — плашка выключена.
-SDL_FRect resourcesBarRect();
+SDL_FRect wbarLedRect(int idx, int viewW, int viewH);
 
 // Геометрия правой колонки: панель масштабируется с сохранением пропорций
 // и центрируется по вертикали у правого края окна.
@@ -51,10 +63,10 @@ struct PanelFrame {
     float scale = 1.0f;
 };
 
-PanelFrame panelFrame();
+PanelFrame panelFrame(int viewW, int viewH);
 
 // Игровая область без правой панели и нижней полосы HUD.
-SDL_FRect gameViewportRect();
+SDL_FRect gameViewportRect(int viewW, int viewH);
 
 // Что делает кнопка панели команд.
 enum class CmdKind {
@@ -95,7 +107,7 @@ struct CmdButton {
     int researchLevel = 0;  // целевой уровень исследования (0 — следующий)
     int page = 0;           // для CmdKind::Page
     int infoKind = 0;       // для CmdKind::Info: 0 пища, 1 люди
-    int queued = 0;         // для найма: сколько заказано (0..9)
+    int queued = 0;         // для найма: сколько заказано (0..99)
     float progress = -1.0f; // прогресс текущего найма 0..1 (-1 — не идёт)
     bool enabled = true;
     bool active = false;    // режим активен у выделенных юнитов
@@ -109,22 +121,31 @@ struct CmdButton {
 // Используется для подсветки «нажатой» кнопки, пока игрок выбирает цель
 // (идти, атака, ремонт, дорога, частокол) или заклинание.
 //
-// Вход: button. Выход: true, если gApp.pending* соответствует этой кнопке.
-bool commandAwaitsTarget(const CmdButton& button);
+// Вход: button. Выход: true, если ctx.pending* соответствует этой кнопке.
+bool commandAwaitsTarget(const CmdButton& button,
+                         const UiContext& ctx = UiContext{});
 
-// Кнопки текущего кадра и их прямоугольники на экране (для попадания мыши).
-extern std::vector<CmdButton> gCommands;
-extern std::vector<SDL_FRect> gCommandRects;
+struct HudState {
+    SDL_Texture* panelTex = nullptr;
+    SDL_Texture* btnSheet = nullptr;
+    SDL_Texture* resTilesTex = nullptr;
+    std::vector<CmdButton> commands;
+    std::vector<SDL_FRect> commandRects;
+    SDL_FRect resourcesBarRect{0.0f, 0.0f, 0.0f, 0.0f};
+};
+
+// Экранный прямоугольник плашки ресурсов; w<=0 — плашка выключена.
+SDL_FRect resourcesBarRect(const HudState& hud);
 
 // Грузит текстуры панели и листа пиктограмм.
 //
 // Вход: ren — рендерер.
 // Выход: true, если панель загружена (пиктограммы могут не загрузиться —
 // панель важнее).
-bool loadHudTextures(SDL_Renderer* ren);
+bool loadHudTextures(SDL_Renderer* ren, HudState& hud);
 
 // Освобождает текстуры, загруженные loadHudTextures.
-void destroyHudTextures();
+void destroyHudTextures(HudState& hud);
 
 // Рисует подсказку и сведения о выделенном юните.
 //
@@ -144,7 +165,8 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                                      const br::Content& content,
                                      const std::vector<int>& selection,
                                      int selectedBuilding, int side,
-                                     const br::FogState* fog = nullptr);
+                                     const br::FogState* fog = nullptr,
+                                     const UiContext& ctx = UiContext{});
 
 // Рисует сетку кнопок поверх спрайта панели и возвращает их прямоугольники.
 //
@@ -163,8 +185,10 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                     br::UnitAtlas& units, br::TileAtlas& atlas,
                                     const std::vector<CmdButton>& buttons,
                                     const UiButtonGrid& grid, float px0,
-                                    float py0, float s, int playerGold = 0,
-                                    int playerWood = 0);
+                                    float py0, float s, int playerGold,
+                                    int playerWood, HudState& hud,
+                                    const UiContext& ctx = UiContext{},
+                                    const br::KeyConfig* keys = nullptr);
 
 // Рисует панель отряда и здания внизу и правую колонку.
 //
@@ -175,19 +199,23 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             const std::vector<int>& selection, const br::UnitCatalog& catalog,
             const br::Rules& rules, br::UnitAtlas& units, int selectedBuilding,
             const br::Content* contentRef, br::TileAtlas* tileAtlasRef,
-            int playerSide, const br::FogState* fog = nullptr,
-            const br::KeyConfig* keys = nullptr);
+            int playerSide, HudState& hud,
+            const br::FogState* fog = nullptr,
+            const br::KeyConfig* keys = nullptr,
+            const UiContext& ctx = UiContext{});
 
 // Рисует баннер конца миссии (победа или поражение).
 //
 // Вход: ren; font; outcome — если None, ничего не рисуется.
 void drawMissionBanner(SDL_Renderer* ren, br::FontAtlas& font,
-                       br::MissionOutcome outcome);
+                       br::MissionOutcome outcome,
+                       int viewW = 1280, int viewH = 720);
 
-// Рисует рамку выделения, если она активна (gApp.boxActive && boxDragging).
+// Рисует рамку выделения, если она активна (ctx.boxActive && boxDragging).
 //
 // Вход: ren.
-void drawSelectionBox(SDL_Renderer* ren);
+void drawSelectionBox(SDL_Renderer* ren,
+                      const UiContext& ctx = UiContext{});
 
 // Рисует окно задания/брифинга миссии в стиле оригинала.
 //
@@ -199,15 +227,19 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
                   const std::string& title,
                   const std::string& levelLabel = std::string(),
                   int difficult = 0, int elapsedSeconds = 0,
-                  const std::string& screenPath = std::string());
+                  const std::string& screenPath = std::string(),
+                  float scrollY = 0.0f, float* outMaxScroll = nullptr,
+                  int viewW = 1280, int viewH = 720);
 
 // Подбирает иллюстрацию брифинга по кампании и номеру уровня.
 std::string briefingScreenFor(const std::string& campaign, int number);
 
 // Прямоугольник и отрисовка кнопки «?» (Справка) на правой панели HUD.
-SDL_FRect helpButtonRect();
-void drawHelpButton(SDL_Renderer* ren, br::FontAtlas& font);
+SDL_FRect helpButtonRect(int viewW, int viewH);
+void drawHelpButton(SDL_Renderer* ren, br::FontAtlas& font,
+                    int viewW, int viewH);
 
 // Рисует оверлей справки по горячим клавишам (F1, без паузы симуляции).
 void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font,
-                     const br::KeyConfig& keys);
+                     const br::KeyConfig& keys,
+                     int viewW = 1280, int viewH = 720);

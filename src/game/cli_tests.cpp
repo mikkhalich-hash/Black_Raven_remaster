@@ -887,21 +887,22 @@ int run_groups(br::Content& content, std::uint32_t simSeed) {
             if (!ok) ++fails;
         };
 
+        AppState app;
         std::vector<int> two{mine[0], mine[1]};
-        const int assigned = assignGroup(0, s6, two);
+        const int assigned = assignGroup(app, 0, s6, two);
         std::printf("  группа 1: записано %d\n", assigned);
         check("в группу записано два юнита", assigned == 2);
 
-        gApp.selection.clear();
-        gApp.selection = selectGroup(0, s6);
-        check("группа вернула двух юнитов", gApp.selection.size() == 2);
-        check("номер группы у выделения", groupOfSelection() == 0);
+        app.selection.clear();
+        app.selection = selectGroup(app, 0, s6);
+        check("группа вернула двух юнитов", app.selection.size() == 2);
+        check("номер группы у выделения", groupOfSelection(app) == 0);
 
         // Пустая группа остаётся пустой и не ломает выбор.
-        gApp.selection.clear();
-        gApp.selection = selectGroup(4, s6);
-        check("пустая группа ничего не выбирает", gApp.selection.empty());
-        check("номер группы не определён", groupOfSelection() < 0);
+        app.selection.clear();
+        app.selection = selectGroup(app, 4, s6);
+        check("пустая группа ничего не выбирает", app.selection.empty());
+        check("номер группы не определён", groupOfSelection(app) < 0);
 
         // Если один из юнитов погиб, группа отдаёт только живого.
         for (br::UnitState& u : s6.units)
@@ -909,10 +910,10 @@ int run_groups(br::Content& content, std::uint32_t simSeed) {
                 u.alive = false;
                 u.action = br::UnitAction::Dead;
             }
-        gApp.selection.clear();
-        gApp.selection = selectGroup(0, s6);
-        check("погибший выпал из группы", gApp.selection.size() == 1);
-        check("в группе остался живой", gApp.selection.size() == 1 && gApp.selection[0] == mine[0]);
+        app.selection.clear();
+        app.selection = selectGroup(app, 0, s6);
+        check("погибший выпал из группы", app.selection.size() == 1);
+        check("в группе остался живой", app.selection.size() == 1 && app.selection[0] == mine[0]);
 
         std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
         return fails ? 1 : 0;
@@ -962,7 +963,7 @@ int run_economy(br::Content& content, std::uint32_t simSeed) {
             int forestY = -1;
             for (int yy = 0; yy < int(map.height) && forestX < 0; ++yy)
                 for (int xx = 0; xx < int(map.width) && forestX < 0; ++xx) {
-                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)) & 0x7F);
+                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)));
                     if (v >= 61 && v <= 63) { forestX = xx; forestY = yy; }
                 }
             if (forestX >= 0) {
@@ -980,7 +981,7 @@ int run_economy(br::Content& content, std::uint32_t simSeed) {
             int mineY = -1;
             for (int yy = 0; yy < int(map.height) && mineX < 0; ++yy)
                 for (int xx = 0; xx < int(map.width) && mineX < 0; ++xx)
-                    if (int(map.tile(std::uint16_t(xx), std::uint16_t(yy)) & 0x7F) == 78) {
+                    if (int(map.tile(std::uint16_t(xx), std::uint16_t(yy))) == 78) {
                         mineX = xx;
                         mineY = yy;
                     }
@@ -997,12 +998,12 @@ int run_economy(br::Content& content, std::uint32_t simSeed) {
             int rimY = -1;
             for (int yy = 0; yy < int(map.height) && rimX < 0; ++yy)
                 for (int xx = 0; xx < int(map.width) && rimX < 0; ++xx) {
-                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)) & 0x7F);
+                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)));
                     if (v < 120 || v > 127) continue;
                     int ccx = 0;
                     int ccy = 0;
                     if (!br::buildingCenterAt(map, xx, yy, &ccx, &ccy)) continue;
-                    if (int(map.tile(std::uint16_t(ccx), std::uint16_t(ccy)) & 0x7F) != 78)
+                    if (int(map.tile(std::uint16_t(ccx), std::uint16_t(ccy))) != 78)
                         continue;
                     rimX = xx;
                     rimY = yy;
@@ -1157,9 +1158,10 @@ int run_keys(br::Content& content, std::uint32_t simSeed) {
                                  : ("ошибка: " + kerr).c_str());
         auto show = [](const char* name, const br::KeyBinding& b) {
             std::string names;
-            for (SDL_Scancode sc : b.keys) {
+            for (int sc : b.keys) {
                 if (!names.empty()) names += ",";
-                names += SDL_GetScancodeName(sc);
+                names += SDL_GetScancodeName(
+                    static_cast<SDL_Scancode>(sc));
             }
             std::printf("  %-14s %s\n", name, names.c_str());
         };
@@ -1177,7 +1179,7 @@ int run_keys(br::Content& content, std::uint32_t simSeed) {
 
         // Проверки: стоп не совпадает с перемещением камеры вниз.
         bool clash = false;
-        for (SDL_Scancode sc : kc.stop.keys)
+        for (int sc : kc.stop.keys)
             if (kc.camDown.matches(sc)) clash = true;
         std::printf("  стоп и «камера вниз» не пересекаются: %s\n",
                     clash ? "ОШИБКА" : "ок");
@@ -1260,10 +1262,9 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
                 br::SimState tmp = s8;
                 br::Content tmpContent = content;
                 tmpContent.map = snap;
-                applyNewBuildings(tmp, tmpContent);
+                br::applyNewBuildings(tmp, tmpContent);
                 midTile = tmpContent.map.tile(std::uint16_t(cx),
-                                              std::uint16_t(cy)) &
-                          0x7F;
+                                              std::uint16_t(cy));
             }
         }
         std::printf("  зданий: было %zu, стало %zu, новых записей %zu\n", before,
@@ -1285,8 +1286,8 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
                 br::MapData copy = map;
                 br::placeBuildingTiles(copy, bi->tile, nb.size, nb.cx, nb.cy);
                 tileWritten = (copy.tile(std::uint16_t(nb.cx),
-                                         std::uint16_t(nb.cy)) & 0x7F) ==
-                              (bi->tile & 0x7F);
+                                         std::uint16_t(nb.cy))) ==
+                              (bi->tile);
             }
         }
         check("тайл здания записывается в карту", tileWritten);
@@ -1497,6 +1498,10 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
                     orderedBoth = orderedBoth &&
                                   br::orderBuild(s11, content, id, hutId, jx, jy);
                 check("оба приказа стройки приняты", orderedBoth);
+                const br::UnitState* b0 = s11.findUnit(builders[0]);
+                const br::UnitState* b1 = s11.findUnit(builders[1]);
+                check("оба строителя сразу пошли к площадке",
+                      b0 && b1 && !b0->path.empty() && !b1->path.empty());
 
                 bool built = false;
                 for (int t = 0; t < 6000; ++t) {
@@ -1920,7 +1925,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.commandKeys = {"Q", "E", "R", "T", "F", "G"};
     a.showUnitStanceBadges = false;
     a.showUnselectedStanceBadges = false;
-    a.cameraKeys = {"I", "K", "J", "L"};
+    a.cameraKeys = {"I", "K", "J", "L", "F7", "F8"};
     a.mouseSelect = "MIDDLE";
     a.mouseOrder = "RIGHT";
     a.fullscreen = true;
@@ -2112,44 +2117,67 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                     ok = false;
                 }
 
-                // Камера/мышь: I в слот «вверх», СКМ как кнопка выбора.
-                g.cameraKeys = {"W", "S", "A", "D"};
+                // Камера/скорость/мышь: I в «вверх», F8 в «быстрее»,
+                // СКМ как кнопка выбора.
+                g.cameraKeys = {"W", "S", "A", "D", "PageDown", "PageUp"};
                 g.mouseSelect = "LEFT";
                 g.mouseOrder = "RIGHT";
                 constexpr float kCamListW = 560.0f;
                 const float cx0 = (float(kWidth) - kCamListW) / 2.0f;
+                const float cy0 = float(kHeight) * 0.20f;
+                constexpr float kCtrlItemH = 26.0f;
+                constexpr float kCtrlItemGap = 5.0f;
                 SDL_Event camSlot0{};
                 camSlot0.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 camSlot0.button.button = SDL_BUTTON_LEFT;
                 camSlot0.button.x = cx0 + 20.0f;
-                camSlot0.button.y = y0 + 10.0f;
+                camSlot0.button.y = cy0 + 10.0f;
                 SDL_PushEvent(&camSlot0);
                 SDL_Event keyI{};
                 keyI.type = SDL_EVENT_KEY_DOWN;
                 keyI.key.scancode = SDL_SCANCODE_I;
                 SDL_PushEvent(&keyI);
 
+                SDL_Event speedUpRow{};
+                speedUpRow.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                speedUpRow.button.button = SDL_BUTTON_LEFT;
+                speedUpRow.button.x = cx0 + 20.0f;
+                speedUpRow.button.y =
+                    cy0 + 5.0f * (kCtrlItemH + kCtrlItemGap) + 10.0f;
+                SDL_PushEvent(&speedUpRow);
+                SDL_Event keyF8{};
+                keyF8.type = SDL_EVENT_KEY_DOWN;
+                keyF8.key.scancode = SDL_SCANCODE_F8;
+                SDL_PushEvent(&keyF8);
+
                 SDL_Event mouseRow{};
                 mouseRow.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 mouseRow.button.button = SDL_BUTTON_LEFT;
                 mouseRow.button.x = cx0 + 20.0f;
                 mouseRow.button.y =
-                    y0 + 4.0f * (kItemH + kItemGap) + 10.0f;
+                    cy0 + 6.0f * (kCtrlItemH + kCtrlItemGap) + 10.0f;
                 SDL_PushEvent(&mouseRow);
                 SDL_Event midBtn{};
                 midBtn.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 midBtn.button.button = SDL_BUTTON_MIDDLE;
                 SDL_PushEvent(&midBtn);
-                SDL_PushEvent(&clickDone);
+                const float ctrlBtnsY = float(kHeight) * 0.80f;
+                SDL_Event clickCtrlDone{};
+                clickCtrlDone.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                clickCtrlDone.button.button = SDL_BUTTON_LEFT;
+                clickCtrlDone.button.x = btnsX + btnW + btnGap + 20.0f;
+                clickCtrlDone.button.y = ctrlBtnsY + 10.0f;
+                SDL_PushEvent(&clickCtrlDone);
 
                 const bool controlsChanged =
                     br::runControlKeys(ren, font, g);
-                const std::array<std::string, 4> expectedCam = {
-                    "I", "S", "A", "D"};
+                const std::array<std::string, 6> expectedCam = {
+                    "I", "S", "A", "D", "PageDown", "F8"};
                 if (!controlsChanged || g.cameraKeys != expectedCam ||
                     g.mouseSelect != "MIDDLE" ||
                     g.mouseOrder != "RIGHT") {
-                    std::printf("настройки: камера/мышь не применились\n");
+                    std::printf(
+                        "настройки: камера/скорость/мышь не применились\n");
                     ok = false;
                 }
 
@@ -2157,14 +2185,17 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                 camReset.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 camReset.button.button = SDL_BUTTON_LEFT;
                 camReset.button.x = btnsX + 20.0f;
-                camReset.button.y = btnsY + 10.0f;
+                camReset.button.y = ctrlBtnsY + 10.0f;
                 SDL_PushEvent(&camReset);
-                SDL_PushEvent(&clickDone);
+                SDL_PushEvent(&clickCtrlDone);
                 br::runControlKeys(ren, font, g);
-                if (g.cameraKeys != std::array<std::string, 4>{
-                                        "W", "S", "A", "D"} ||
-                    g.mouseSelect != "LEFT" || g.mouseOrder != "RIGHT") {
-                    std::printf("настройки: сброс камеры/мыши не сработал\n");
+                if (g.cameraKeys != std::array<std::string, 6>{
+                                        "W", "S", "A", "D", "PageDown",
+                                        "PageUp"} ||
+                    g.mouseSelect != "LEFT" ||
+                    g.mouseOrder != "RIGHT") {
+                    std::printf(
+                        "настройки: сброс камеры/скорости/мыши не сработал\n");
                     ok = false;
                 }
             }
@@ -2174,15 +2205,15 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             {
                 kWidth = 1280;
                 kHeight = 720;
-                const PanelFrame pf720 = panelFrame();
-                const SDL_FRect vp720 = gameViewportRect();
+                const PanelFrame pf720 = panelFrame(kWidth, kHeight);
+                const SDL_FRect vp720 = gameViewportRect(kWidth, kHeight);
                 kWidth = 1920;
                 kHeight = 1080;
-                const PanelFrame pf1080 = panelFrame();
-                const SDL_FRect vp1080 = gameViewportRect();
+                const PanelFrame pf1080 = panelFrame(kWidth, kHeight);
+                const SDL_FRect vp1080 = gameViewportRect(kWidth, kHeight);
                 kWidth = 640;
                 kHeight = 480;
-                const PanelFrame pfLow = panelFrame();
+                const PanelFrame pfLow = panelFrame(kWidth, kHeight);
                 kWidth = savedW;
                 kHeight = savedH;
                 if (pf720.scale != 3.0f || pf1080.scale != 3.0f ||
@@ -2219,7 +2250,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                     SDL_GetRenderLogicalPresentation(dren, &pw, &ph, &mode);
                     const float want100 = (lh100 >= 600) ? 3.0f : 2.0f;
                     if (lw100 < 640 || lh100 < 480 ||
-                        panelFrame().scale != want100 || pw != lw100 ||
+                        panelFrame(kWidth, kHeight).scale != want100 || pw != lw100 ||
                         ph != lh100 ||
                         mode != SDL_LOGICAL_PRESENTATION_LETTERBOX) {
                         std::printf("настройки: applyDisplaySettings 100%%\n");
@@ -2229,7 +2260,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                     br::applyDisplaySettings(dw, dren, dg, false);
                     const float want150 = (kHeight >= 600) ? 3.0f : 2.0f;
                     if (kWidth >= lw100 || kHeight >= lh100 ||
-                        panelFrame().scale != want150) {
+                        panelFrame(kWidth, kHeight).scale != want150) {
                         std::printf("настройки: applyDisplaySettings 150%%\n");
                         ok = false;
                     }
@@ -2487,8 +2518,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             Camera cam;
             br::DebugRequest req;
             bool fogOn = true;
-            bool ran = br::runDebugMenu(ren, font, sim, content, content.map,
-                                        cam, side, fogOn, req);
+            bool ran = br::runDebugMenu(ren, font, sim, content, {}, side, fogOn, req);
             (void)ran;
             const int moneyAfter = sim.pools[std::size_t(side)].amount(
                 side, sim.pools[std::size_t(side)].kindOfRole("money"));
@@ -2502,7 +2532,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             pushClick(x0 + 30.0f, yFor(13) + 12.0f);
             const std::size_t bldBefore = sim.buildings.size();
             bool fogOn2 = true;
-            br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
+            br::runDebugMenu(ren, font, sim, content, {}, side,
                              fogOn2, req2);
             ++total;
             if (req2.buildType >= 0 && sim.buildings.size() == bldBefore) ++ok;
@@ -2513,7 +2543,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             br::DebugRequest req3;
             pushClick(x0 + 30.0f, yFor(18) + 12.0f);
             bool fogOn3 = true;
-            br::runDebugMenu(ren, font, sim, content, content.map, cam, side,
+            br::runDebugMenu(ren, font, sim, content, {}, side,
                              fogOn3, req3);
             ++total;
             if (req3.spawnType < 0 && req3.buildType < 0) ++ok;
@@ -2621,9 +2651,9 @@ int run_stump(br::Content& content, std::uint32_t simSeed) {
         std::printf("пни: дерево не срублено\n");
         return 1;
     }
-    applyFelledTrees(sim, content);
+    br::applyFelledTrees(sim, content);
     const int tile =
-        content.map.tile(std::uint16_t(treeX), std::uint16_t(treeY)) & 0x7F;
+        content.map.tile(std::uint16_t(treeX), std::uint16_t(treeY));
     std::printf("пни: клетка (%d,%d) тайл %d\n", treeX, treeY, tile);
     if (tile != 6) ok = 0;
 
@@ -2635,8 +2665,8 @@ int run_stump(br::Content& content, std::uint32_t simSeed) {
         content.map.tiles[std::size_t(5) * w + 5] = 62;
         content.map.tiles[std::size_t(6) * w + 5] = 63;
         sim.felledTrees.push_back(br::FelledTree{5, 6});
-        applyFelledTrees(sim, content);
-        const int above = content.map.tile(5, 5) & 0x7F;
+        br::applyFelledTrees(sim, content);
+        const int above = content.map.tile(5, 5);
         std::printf("пни: кромка над срубленным деревом -> тайл %d "
                     "(ожидалось 63)\n",
                     above);

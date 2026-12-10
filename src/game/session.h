@@ -23,6 +23,7 @@
 #include "game/camera.h"
 #include "game/cli_options.h"
 #include "game/keys.h"
+#include "game/state.h"
 #include "render/audio.h"
 #include "render/atlas.h"
 #include "render/corpses.h"
@@ -46,10 +47,17 @@ public:
                 int& trackIndex,
                 const std::vector<br::MusicTrackInfo>& trackCatalog,
                 int playerSide, int enemySide,
-                br::GameSettings& settings, const LaunchOptions& opts);
+                br::GameSettings& settings, LaunchOptions& opts,
+                HudState& hud, AppState initialApp = AppState{});
+
+    AppState& appState() { return app_; }
+    const AppState& appState() const { return app_; }
 
     // Запускает главный цикл. Выход: 0 (обычное завершение).
     int run();
+
+    // Собирает контекст интерфейса из текущего состояния игры.
+    UiContext buildUiContext() const;
 
     // Обрабатывает одно событие; при выходе ставит running = false.
     void handleEvent(const SDL_Event& rawEv, bool& running);
@@ -71,6 +79,8 @@ private:
     void quickLoad();
     void saveToSlotMenu();
     void loadFromSlotMenu();
+    void applyLoadedState(const std::string& oldTileset,
+                          const std::string& label);
 
     // Индекс трека в trackFiles_ для значения fsMUS уровня.
     int resolveAutoTrackIndex(int fsMus) const;
@@ -139,7 +149,10 @@ private:
     std::vector<br::MusicTrackInfo> trackCatalog_;
     int playerSide_;
     int enemySide_;
-    const LaunchOptions& opts_;
+    LaunchOptions& opts_;
+    HudState& hud_;
+    AppState app_;
+    mutable std::vector<int> unitGroupIndex_;
 
     // Меню паузы: Esc открывает/закрывает, игра замирает.
     br::PauseMenu pauseMenu_;
@@ -152,6 +165,8 @@ private:
 
     // Экран брифинга показывается до первого нажатия.
     bool briefingVisible_ = false;
+    float briefingScrollY_ = 0.0f;
+    float briefingMaxScroll_ = 0.0f;
     // Оверлей справки по горячим клавишам (F1, не ставит игру на паузу).
     bool helpVisible_ = false;
     br::KeyConfig keyCfg_ = br::defaultKeys();

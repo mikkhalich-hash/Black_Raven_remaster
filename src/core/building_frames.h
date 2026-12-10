@@ -23,7 +23,7 @@ struct BuildingFrame {
 
 // Все рамки текущего набора тайлов, по индексу центрального тайла.
 struct BuildingFrames {
-    std::vector<BuildingFrame> byTile;   // 384 записи
+    std::vector<BuildingFrame> byTile;   // 385 записей
 };
 
 // Читает рамки для указанного набора (w1land..w4land).

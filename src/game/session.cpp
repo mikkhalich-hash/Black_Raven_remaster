@@ -29,13 +29,6 @@ constexpr double kStep = 1.0 / 50.0;
 // Кадр держим ~16 мс (60 Гц).
 constexpr double kFrameMs = 16.0;
 
-// Ищет id здания по ключу в правилах.
-int findBuildingId(const br::Rules& rules, const char* key) {
-    for (const br::BuildingInfo& bi : rules.buildings)
-        if (bi.key == key) return bi.id;
-    return -1;
-}
-
 }  // namespace
 
 void GameSession::updateCursor() {
@@ -46,8 +39,8 @@ void GameSession::updateCursor() {
         pauseMenu_.visible() || endMenu_.visible() || briefingVisible_ ||
         helpVisible_;
     if (!inOverlay && cursorRenderPos(mx, my)) {
-        const SDL_FRect vp = gameViewportRect();
-        const SDL_FRect resBar = resourcesBarRect();
+        const SDL_FRect vp = gameViewportRect(kWidth, kHeight);
+        const SDL_FRect resBar = resourcesBarRect(hud_);
         const bool overUi =
             mx >= vp.w || my >= vp.h ||
             (resBar.w > 0.0f && mx >= resBar.x && mx <= resBar.x + resBar.w &&
@@ -59,7 +52,7 @@ void GameSession::updateCursor() {
         bool hasWorker = false;
         bool hasCombat = false;
         bool hasMoveOnly = false;
-        for (int id : gApp.selection) {
+        for (int id : app_.selection) {
             const br::UnitState* u = sim_.findUnit(id);
             if (!u || !u->alive || u->owner != playerSide_) continue;
             hasOwnSelection = true;
@@ -71,11 +64,11 @@ void GameSession::updateCursor() {
                 hasCombat = true;
         }
 
-        if (gApp.pendingSpell >= 0) {
+        if (app_.pendingSpell >= 0) {
             want = hover.valid ? br::CursorKind::Spell : br::CursorKind::Invalid;
-        } else if (gApp.pendingOrder == 2) {
+        } else if (app_.pendingOrder == 2) {
             want = hover.valid ? br::CursorKind::Attack : br::CursorKind::Invalid;
-        } else if (gApp.pendingOrder == 3) {
+        } else if (app_.pendingOrder == 3) {
             bool canRepair = false;
             if (hover.buildingId >= 0) {
                 const br::BuildingState* b =
@@ -118,7 +111,7 @@ void GameSession::updateCursor() {
                     want = br::CursorKind::Repair;
                 else
                     want = br::CursorKind::Select;
-            } else if (gApp.pendingOrder == 1 || hasMoveOnly) {
+            } else if (app_.pendingOrder == 1 || hasMoveOnly) {
                 want = br::CursorKind::Move;
             } else if ((hover.unitId >= 0 || hover.buildingId >= 0) &&
                        hover.owner == playerSide_) {
@@ -148,7 +141,8 @@ GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
                          std::vector<std::string>& trackFiles, int& trackIndex,
                          const std::vector<br::MusicTrackInfo>& trackCatalog,
                          int playerSide, int enemySide,
-                         br::GameSettings& settings, const LaunchOptions& opts)
+                         br::GameSettings& settings, LaunchOptions& opts,
+                         HudState& hud, AppState initialApp)
     : ren_(ren),
       atlas_(atlas),
       unitAtlas_(unitAtlas),
@@ -172,8 +166,12 @@ GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
       playerSide_(playerSide),
       enemySide_(enemySide),
       opts_(opts),
+      hud_(hud),
+      app_(initialApp),
       settings_(settings),
-      fogEnabled_(opts.showFog && !opts.noFog) {}
+      fogEnabled_(opts.showFog && !opts.noFog) {
+    syncGameCameraViewport(cam_, kWidth, kHeight);
+}
 
 int GameSession::run() {
 
@@ -205,6 +203,8 @@ int GameSession::run() {
     }
 
     briefingVisible_ = !content_.mission.briefingLines.empty();
+    briefingScrollY_ = 0.0f;
+    briefingMaxScroll_ = 0.0f;
     accumulator_ = 0.0;
     lastCounter_ = SDL_GetPerformanceCounter();
     kFreq_ = double(SDL_GetPerformanceFrequency());
@@ -267,7 +267,8 @@ void GameSession::update() {
                 settings_.musicTrack = next;
                 br::saveSettings("settings.json", settings_);
             }
-            if (music_.playWav(trackFiles_[std::size_t(next)], false)) {
+            if (music_.init() &&
+                music_.playWav(trackFiles_[std::size_t(next)], false)) {
                 const std::string title =
                     (next >= 0 && std::size_t(next) < trackCatalog_.size())
                         ? trackCatalog_[std::size_t(next)].title
@@ -320,12 +321,18 @@ void GameSession::update() {
     while (accumulator_ >= kStep) {
         br::stepSim(sim_, content_, fogEnabled_ ? &fog_ : nullptr);
         for (int sid : sim_.soundEvents) sound_.play(sid);
-        applyNewBuildings(sim_, content_);
-        applyDestroyedBuildings(sim_, content_);
-        applyFelledTrees(sim_, content_);
-        applyBuiltTiles(sim_, content_);
-        applyRazedWalls(sim_, content_);
-        for (const std::string& ev : sim_.events) std::printf("%s\n", ev.c_str());
+        br::applyNewBuildings(sim_, content_);
+        br::applyDestroyedBuildings(sim_, content_);
+        br::applyFelledTrees(sim_, content_);
+        br::applyBuiltTiles(sim_, content_);
+        br::applyRazedWalls(sim_, content_);
+        for (const std::string& ev : sim_.events) {
+            std::printf("%s\n", ev.c_str());
+            // Телеметрия ИИ остаётся только в консоли; игровые события
+            // показываем баннером.
+            if (ev.rfind("ИИ:", 0) != 0)
+                showStatusBanner(ev, SDL_Color{255, 235, 130, 255}, 3000);
+        }
         sim_.events.clear();
         accumulator_ -= kStep;
         stepped = true;
@@ -359,8 +366,8 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
     HoverTarget res;
 
     // 1. Проверка попадания в интерфейс (правая панель, нижняя полоса, миникарта).
-    const SDL_FRect vp = gameViewportRect();
-    const SDL_FRect resBox = resourcesBarRect();
+    const SDL_FRect vp = gameViewportRect(kWidth, kHeight);
+    const SDL_FRect resBox = resourcesBarRect(hud_);
     const bool inResBox =
         (resBox.w > 0.0f && mx >= resBox.x && mx <= resBox.x + resBox.w &&
          my >= resBox.y && my <= resBox.y + resBox.h);
@@ -417,7 +424,20 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
     if (br::buildingCenterAt(map_, cx, cy, &bcx, &bcy)) {
         for (const br::BuildingState& b : sim_.buildings) {
             if (!b.alive || b.cx != bcx || b.cy != bcy) continue;
-            if (fogEnabled_ && !br::fogSeen(fog_, b.cx, b.cy)) break;
+            if (fogEnabled_) {
+                bool anySeen = false;
+                const int lo = -1;
+                const int hi = (b.size >= 3) ? 1 : 0;
+                for (int dy = lo; dy <= hi && !anySeen; ++dy) {
+                    for (int dx = lo; dx <= hi; ++dx) {
+                        if (br::fogSeen(fog_, b.cx + dx, b.cy + dy)) {
+                            anySeen = true;
+                            break;
+                        }
+                    }
+                }
+                if (!anySeen) break;
+            }
 
             res.buildingId = b.id;
             res.owner = b.owner;
@@ -433,11 +453,14 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
                 res.label = "Цель: " + bname + " — запас " +
                             std::to_string(b.stock * content_.resources.moneyPerTrip);
             } else if (b.buildProgress > 0) {
-                const int totalBuild =
-                    ((bi && bi->buildTicks > 0) ? bi->buildTicks : 100) *
+                const long long totalBuild =
+                    static_cast<long long>(
+                        (bi && bi->buildTicks > 0) ? bi->buildTicks : 100) *
                     br::kBuildTimeScale;
-                const int pct = std::clamp(
-                    100 - (b.buildProgress * 100) / totalBuild, 0, 99);
+                const int pct = int(std::clamp<long long>(
+                    100 - (static_cast<long long>(b.buildProgress) * 100) /
+                              totalBuild,
+                    0, 99));
                 res.label = "Цель: " + bname + " — строится (" +
                             std::to_string(pct) + "%)";
             } else {
@@ -461,7 +484,7 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
 
 GameSession::HoverTarget GameSession::findHoverTarget() const {
     if (SDL_GetMouseFocus() == nullptr || pauseMenu_.visible() ||
-        endMenu_.visible() || briefingVisible_ || gApp.boxDragging) {
+        endMenu_.visible() || briefingVisible_ || app_.boxDragging) {
         return HoverTarget{};
     }
     float mx = 0.0f;
@@ -471,49 +494,83 @@ GameSession::HoverTarget GameSession::findHoverTarget() const {
 }
 
 bool GameSession::cursorRenderPos(float& mx, float& my) const {
-    if (SDL_GetMouseFocus() == nullptr) return false;
-    float rawMx = 0.0f;
-    float rawMy = 0.0f;
-    SDL_GetMouseState(&rawMx, &rawMy);
-    if (!SDL_RenderCoordinatesFromWindow(ren_, rawMx, rawMy, &mx, &my)) {
-        mx = rawMx;
-        my = rawMy;
+    return getMouseRenderCoords(ren_, mx, my);
+}
+
+UiContext GameSession::buildUiContext() const {
+    UiContext ctx;
+    ctx.viewW = kWidth;
+    ctx.viewH = kHeight;
+    ctx.cmdPage = app_.cmdPage;
+    ctx.pendingOrder = app_.pendingOrder;
+    ctx.pendingPath = app_.pendingPath;
+    ctx.pendingWall = app_.pendingWall;
+    ctx.pendingSpell = app_.pendingSpell;
+    ctx.boxActive = app_.boxActive;
+    ctx.boxDragging = app_.boxDragging;
+    ctx.boxX0 = app_.boxX0;
+    ctx.boxY0 = app_.boxY0;
+    ctx.boxX1 = app_.boxX1;
+    ctx.boxY1 = app_.boxY1;
+
+    unitGroupIndex_.assign(std::size_t(std::max(0, sim_.nextUnitId)), -1);
+    for (int g = 0; g < 10; ++g) {
+        for (int id : app_.groups[std::size_t(g)]) {
+            if (id >= 0 && std::size_t(id) < unitGroupIndex_.size())
+                unitGroupIndex_[std::size_t(id)] = g;
+        }
     }
-    return true;
+    ctx.unitGroupIndex = &unitGroupIndex_;
+    return ctx;
 }
 
 void GameSession::render() {
     const int waterPhase = int(frames_ / 12) % br::kWaterPhases;
 
     // Номера контрольных групп по id юнита — для бейджа на спрайте.
-    // Считаем перед отрисовкой: слой render не должен знать про gApp.
-    groupBadges_ = unitGroupBadges(sim_);
+    // Считаем перед отрисовкой: слой render не должен знать про app_
+    fillUnitGroupBadges(app_, sim_, groupBadges_);
 
     const HoverTarget hover = findHoverTarget();
-    drawScene(ren_, atlas_, unitAtlas_, catalog_, map_, sim_, gApp.selection, cam_,
+    drawScene(ren_, atlas_, unitAtlas_, catalog_, map_, sim_, app_.selection, cam_,
               waterPhase, sim_.tick, rules_, corpseOk_ ? &corpses_ : nullptr,
               content_.corpses, &fog_, fogEnabled_,
               content_.buildings, content_.buildingMask,
               content_.buildingFrames, hudFontOk_ ? &hudFont_ : nullptr,
               &effectAtlas_,
               &content_.effects, &groupBadges_,
-              gApp.selectedBuilding,
+              app_.selectedBuilding,
               settings_.showUnitStanceBadges,
               settings_.showUnselectedStanceBadges,
               hover.unitId, hover.buildingId);
 
+    if (app_.selectedBuilding >= 0) {
+        if (const br::BuildingState* sb =
+                sim_.findBuilding(app_.selectedBuilding);
+            sb && sb->alive && sb->owner == playerSide_ &&
+            sb->rallyX >= 0 && sb->rallyY >= 0) {
+            drawRallyPoint(ren_, hudFontOk_ ? &hudFont_ : nullptr, cam_,
+                           map_, sb->cx, sb->cy,
+                           sb->rallyWaypoints, sb->rallyX, sb->rallyY);
+        }
+    }
+
     if (hudFontOk_)
-        drawHud(ren_, hudFont_, sim_, gApp.selection, catalog_, rules_,
-                groupOfSelection(), playerSide_, hover.label);
+        drawHud(ren_, hudFont_, sim_, app_.selection, catalog_, rules_,
+                groupOfSelection(app_), playerSide_, hover.label);
+    const UiContext uiCtx = buildUiContext();
     if (hudFontOk_)
-        drawUi(ren_, hudFont_, sim_, gApp.selection, catalog_, rules_, unitAtlas_,
-               gApp.selectedBuilding, &content_, &atlas_, playerSide_,
-               fogEnabled_ ? &fog_ : nullptr, &keyCfg_);
+        drawUi(ren_, hudFont_, sim_, app_.selection, catalog_, rules_,
+               unitAtlas_, app_.selectedBuilding, &content_, &atlas_,
+               playerSide_, hud_, fogEnabled_ ? &fog_ : nullptr, &keyCfg_,
+               uiCtx);
     MinimapLayoutConfig mmCfg = gUi.minimap;
     mmCfg.showFog = mmCfg.showFog && fogEnabled_;
-    drawMinimap(ren_, mmCfg, content_, sim_, fog_, cam_, playerSide_,
-                kWidth, kHeight);
-    if (hudFontOk_) drawMissionBanner(ren_, hudFont_, sim_.outcome);
+    drawMinimap(ren_, mmCfg, content_, sim_, fog_, cam_.zoom, cam_.x, cam_.y,
+                playerSide_, kWidth, kHeight);
+    if (hudFontOk_)
+        drawMissionBanner(ren_, hudFont_, sim_.outcome,
+                          uiCtx.viewW, uiCtx.viewH);
 
     // Пересчитываем площадку под курсором каждый кадр.
     float mx = 0.0f;
@@ -528,41 +585,41 @@ void GameSession::render() {
     }
     drawBuildPreview(ren_, buildPreview_, cam_, map_);
 
-    if (gApp.pendingPath && hasCursor) {
+    if (app_.pendingPath && hasCursor) {
         int cx = 0;
         int cy = 0;
         screenToCell(mx, my, cam_, map_, cx, cy);
         const bool ok = br::canPlacePath(sim_, content_, playerSide_, cx, cy);
         drawPlacementFrame(ren_, cam_, map_, cx, cy, 1, ok);
     }
-    if (gApp.pendingWall && hasCursor) {
+    if (app_.pendingWall && hasCursor) {
         int cx = 0;
         int cy = 0;
         screenToCell(mx, my, cam_, map_, cx, cy);
         const bool ok = br::canPlaceWall(sim_, content_, playerSide_, cx, cy);
         drawPlacementFrame(ren_, cam_, map_, cx, cy, 1, ok);
     }
-    if (gApp.pendingPath && hudFontOk_) {
+    if (app_.pendingPath && hudFontOk_) {
         hudFont_.draw(ren_, 12.0f, 12.0f, 1,
                       "Дорога (50): ЛКМ — строить, ПКМ/Esc — отмена",
                       SDL_Color{150, 255, 170, 255});
     }
-    if (gApp.pendingWall && hudFontOk_) {
+    if (app_.pendingWall && hudFontOk_) {
         hudFont_.draw(ren_, 12.0f, 12.0f, 1,
                       "Частокол (100/75): ЛКМ — строить, ПКМ/Esc — отмена",
                       SDL_Color{150, 255, 170, 255});
     }
-    if ((gApp.pendingOrder > 0 || gApp.pendingSpell >= 0 || gApp.pendingRepair) &&
+    if ((app_.pendingOrder > 0 || app_.pendingSpell >= 0) &&
         hover.valid) {
-        const bool isAttack = (gApp.pendingOrder == 2);
-        const bool isRepair = (gApp.pendingOrder == 3 || gApp.pendingRepair);
+        const bool isAttack = (app_.pendingOrder == 2);
+        const bool isRepair = (app_.pendingOrder == 3);
 
         int rCx = hover.cellX;
         int rCy = hover.cellY;
         int rSize = 1;
         bool hostile = isAttack;
 
-        if (hover.unitId >= 0 && (isAttack || gApp.pendingSpell >= 0)) {
+        if (hover.unitId >= 0 && (isAttack || app_.pendingSpell >= 0)) {
             rCx = hover.targetCx;
             rCy = hover.targetCy;
             if (!isAttack) hostile = (hover.owner != playerSide_);
@@ -587,8 +644,8 @@ void GameSession::render() {
         }
 
         drawTargetOutline(ren_, cam_, map_, rCx, rCy, rSize, hostile);
-    } else if (hover.valid && buildPreview_.type < 0 && !gApp.pendingPath &&
-               !gApp.pendingWall && gApp.debugPlace == 0 &&
+    } else if (hover.valid && buildPreview_.type < 0 && !app_.pendingPath &&
+               !app_.pendingWall && app_.debugPlace == 0 &&
                (hover.unitId >= 0 || hover.buildingId >= 0)) {
         SDL_Color col{255, 90, 90, 210};
         if (hover.owner == playerSide_)
@@ -599,30 +656,25 @@ void GameSession::render() {
         drawHoverOutline(ren_, cam_, map_, hover.targetCx, hover.targetCy,
                          hover.size, col);
     }
-    if (gApp.pendingOrder > 0 && hudFontOk_) {
-        const char* hint = gApp.pendingOrder == 1
+    if (app_.pendingOrder > 0 && hudFontOk_) {
+        const char* hint = app_.pendingOrder == 1
                                ? "Идти: ЛКМ по точке, ПКМ отмена"
-                               : (gApp.pendingOrder == 2
+                               : (app_.pendingOrder == 2
                                       ? "Атака: ЛКМ по цели, ПКМ отмена"
                                       : "Ремонт: ЛКМ по своему зданию, ПКМ отмена");
         hudFont_.draw(ren_, 12.0f, 12.0f, 1, hint,
                       SDL_Color{150, 255, 170, 255});
     }
-    if (gApp.pendingRepair && hudFontOk_) {
-        hudFont_.draw(ren_, 12.0f, 12.0f, 1,
-                      "Ремонт: ЛКМ по своему зданию, ПКМ отмена",
-                      SDL_Color{150, 255, 170, 255});
-    }
 
     // Отладка: рамка под курсором для установки юнита или здания.
-    if (gApp.debugPlace != 0 && hasCursor) {
+    if (app_.debugPlace != 0 && hasCursor) {
         int cx = 0;
         int cy = 0;
         screenToCell(mx, my, cam_, map_, cx, cy);
         int size = 1;
-        if (gApp.debugPlace == 2) {
+        if (app_.debugPlace == 2) {
             if (const br::BuildingInfo* bi =
-                    content_.rules.building(gApp.debugPlaceType))
+                    content_.rules.building(app_.debugPlaceType))
                 size = bi->size;
         }
         const int half = size >= 2 ? 1 : 0;
@@ -642,10 +694,10 @@ void GameSession::render() {
                           "ЛКМ — поставить, ПКМ или Esc — отмена",
                           SDL_Color{255, 230, 120, 255});
     }
-    drawSelectionBox(ren_);
+    drawSelectionBox(ren_, uiCtx);
 
-    if (gApp.pendingSpell >= 0 && hudFontOk_) {
-        const br::SpellDef* sd = content_.spells.find(gApp.pendingSpell);
+    if (app_.pendingSpell >= 0 && hudFontOk_) {
+        const br::SpellDef* sd = content_.spells.find(app_.pendingSpell);
         hudFont_.draw(ren_, 12.0f, 12.0f, 1,
                       std::string("Магия: ") + (sd ? sd->name : "?") +
                           " — ЛКМ цель, ПКМ отмена",
@@ -673,7 +725,8 @@ void GameSession::render() {
     }
 
     if (helpVisible_ && hudFontOk_)
-        drawHelpOverlay(ren_, hudFont_, keyCfg_);
+        drawHelpOverlay(ren_, hudFont_, keyCfg_,
+                        uiCtx.viewW, uiCtx.viewH);
     if (pauseMenu_.visible())
         pauseMenu_.draw(ren_, hudFont_, content_.mission.name);
     if (endMenu_.visible())
@@ -687,6 +740,8 @@ void GameSession::render() {
         }
         drawBriefing(ren_, hudFont_, content_.mission.briefingLines,
                      content_.mission.name, lvlLabel, sim_.aiDifficult,
-                     sim_.tick / 50, std::string());
+                     sim_.tick / 50, std::string(),
+                     briefingScrollY_, &briefingMaxScroll_,
+                     uiCtx.viewW, uiCtx.viewH);
     }
 }

@@ -46,8 +46,9 @@ std::string loadCorpses(const std::string& path, CorpseTable& out) {
         out.bigOffset = fieldInt(*big, "offset", 0);
         out.bigWidth = fieldInt(*big, "width", 24);
         out.bigHeight = fieldInt(*big, "height", 24);
-        out.bigFrameBytes = fieldInt(*big, "frame_bytes",
-                                     out.bigWidth / 8 * out.bigHeight * 2);
+        out.bigFrameBytes = fieldInt(
+            *big, "frame_bytes",
+            ((out.bigWidth + 7) / 8) * out.bigHeight * 2);
     }
     if (out.file.empty() && out.png.empty())
         return path + ": не указан источник спрайтов для обычных трупов";

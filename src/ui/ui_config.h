@@ -14,6 +14,12 @@
 #include <string>
 #include <vector>
 
+#include "core/assets.h"
+
+// Логический размер экрана интерфейса (обновляется при смене разрешения).
+extern int kWidth;
+extern int kHeight;
+
 // Прямоугольник в координатах спрайта панели.
 struct UiRect {
     int x = 0;
@@ -223,7 +229,8 @@ extern UiConfig gUi;
 //
 // Вход: path — путь к файлу; out — куда записать.
 // Выход: пустая строка при успехе; иначе текст ошибки.
-std::string loadUi(const std::string& path, UiConfig& out);
+std::string loadUi(const std::string& path, UiConfig& out,
+                   const br::AssetManifest* manifest = nullptr);
 
 // Читает ui_buttons.json (номера иконок кнопок).
 //

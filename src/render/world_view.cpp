@@ -6,6 +6,7 @@
 #include "render/world_view.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/terrain.h"
 #include "core/tileset.h"
@@ -30,206 +31,6 @@ struct Item {
 thread_local std::vector<Item> items;
 
 }  // namespace
-
-// Применяет построенные здания: пишет тайлы в карту и пересобирает блоки.
-//
-// Логика: симуляция только сообщает, что здание готово (newBuildings);
-// карта и готовые блоки — достояние игры, поэтому обновление здесь.
-//
-// Вход: sim — состояние; content — данные (карта меняется).
-// Ставит пни на месте срубленных деревьев. Описание — в world_view.h.
-void applyFelledTrees(br::SimState& sim, br::Content& content) {
-    if (sim.felledTrees.empty()) return;
-
-    const int w = int(content.map.width);
-    const int h = int(content.map.height);
-    auto isTreeTile = [&](int x, int y) -> bool {
-        if (x < 0 || y < 0 || x >= w || y >= h) return false;
-        const int v = int(content.map.tiles[std::size_t(y) * w + x] & 0x7F);
-        return v >= 61 && v <= 63;
-    };
-
-    // Верх/середина/низ леса определяются соседями по вертикали:
-    // 61 — макушка (сверху нет леса), 62 — середина, 63 — низ (снизу нет леса).
-    auto refreshTreeEdge = [&](int x, int y) {
-        if (!isTreeTile(x, y)) return;
-        const bool up = isTreeTile(x, y - 1);
-        const bool down = isTreeTile(x, y + 1);
-        std::uint8_t nextTile = 61;
-        if (up && down) nextTile = 62;
-        else if (up && !down) nextTile = 63;
-        content.map.tiles[std::size_t(y) * w + x] = nextTile;
-    };
-
-    for (const br::FelledTree& t : sim.felledTrees) {
-        if (t.x < 0 || t.y < 0 || t.x >= w || t.y >= h) continue;
-        const std::size_t idx =
-            std::size_t(t.y) * std::size_t(w) + std::size_t(t.x);
-        content.map.tiles[idx] = 6;   // пень
-        if (!sim.grid.blocked.empty() && idx < sim.grid.blocked.size())
-            sim.grid.blocked[idx] = 0;
-
-        // В подземелье тайлы 61..63 — элементы стен/дверей, кромки леса не строим.
-        if (!content.levelFile.underground()) {
-            refreshTreeEdge(t.x, t.y - 1);
-            refreshTreeEdge(t.x, t.y + 1);
-        }
-    }
-    sim.felledTrees.clear();
-}
-
-void applyBuiltTiles(br::SimState& sim, br::Content& content) {
-    if (sim.builtTiles.empty()) return;
-    const int w = int(content.map.width);
-    const int h = int(content.map.height);
-    for (const br::BuiltTile& t : sim.builtTiles) {
-        if (t.x < 0 || t.y < 0 || t.x >= w || t.y >= h) continue;
-        const std::size_t idx =
-            std::size_t(t.y) * std::size_t(w) + std::size_t(t.x);
-        content.map.tiles[idx] = std::uint8_t(t.tile & 0x7F);
-        if (t.block && !sim.grid.blocked.empty() &&
-            idx < sim.grid.blocked.size())
-            sim.grid.blocked[idx] = 1;
-    }
-    sim.builtTiles.clear();
-}
-
-void applyRazedWalls(br::SimState& sim, br::Content& content) {
-    if (sim.razedWalls.empty()) return;
-    const int w = int(content.map.width);
-    const int h = int(content.map.height);
-    for (const br::RazedWall& rw : sim.razedWalls) {
-        if (rw.x < 0 || rw.y < 0 || rw.x >= w || rw.y >= h) continue;
-        const std::size_t idx =
-            std::size_t(rw.y) * std::size_t(w) + std::size_t(rw.x);
-        if ((content.map.tiles[idx] & 0x7F) == 66)
-            content.map.tiles[idx] = 1;
-        if (!sim.grid.blocked.empty() && idx < sim.grid.blocked.size())
-            sim.grid.blocked[idx] = 0;
-    }
-    sim.razedWalls.clear();
-}
-
-void applyNewBuildings(br::SimState& sim, br::Content& content) {
-    if (sim.newBuildings.empty()) return;
-    for (const br::NewBuilding& nb : sim.newBuildings) {
-        const br::BuildingInfo* bi = content.rules.building(nb.type);
-        if (!bi) continue;
-        int tile = bi->tile;
-        if (nb.stage == 0) {
-            // Стадия 0: сложенные стройматериалы (79 — 3x3, 108 — 2x2).
-            tile = (nb.size >= 3) ? 79 : 108;
-        } else if (nb.stage > 0) {
-            // Стадия 1: недостроенная коробка этого здания.
-            if (bi->buildTile >= 0) {
-                tile = bi->buildTile;
-            } else if (bi->tile >= 86 && bi->tile <= 91) {
-                tile = bi->tile - 6;
-            } else if (bi->tile == 92) {
-                tile = 85;
-            } else if (bi->tile >= 101 && bi->tile <= 106) {
-                tile = bi->tile - 7;
-            } else if (bi->tile == 110 || bi->tile == 112) {
-                tile = bi->tile - 1;
-            } else {
-                tile = (nb.size >= 3) ? 79 : 108;
-            }
-        }
-        br::placeBuildingTiles(content.map, tile, nb.size, nb.cx, nb.cy);
-    }
-    content.buildings = br::collectBuildings(content.map, &content.buildingMask);
-    sim.newBuildings.clear();
-}
-
-void applyDestroyedBuildings(br::SimState& sim, br::Content& content) {
-    if (sim.razedBuildings.empty()) return;
-    // Оригинальный DESTRY: 17 — центр, 18..25 — кольцо по часовой
-    // (WLIH.A80: 17, влево, вверх, вправо, вправо, вниз, вниз, влево, влево).
-    static const std::uint8_t ruins3[3][3] = {
-        {19, 20, 21},
-        {18, 17, 22},
-        {25, 24, 23},
-    };
-    for (const br::BuildingState& b : sim.razedBuildings) {
-        if (b.canceled) {
-            const int lo = -1;
-            const int hi = (b.size >= 3) ? 1 : 0;
-            for (int dy = lo; dy <= hi; ++dy) {
-                for (int dx = lo; dx <= hi; ++dx) {
-                    const int x = b.cx + dx;
-                    const int y = b.cy + dy;
-                    if (x < 0 || y < 0 || x >= content.map.width ||
-                        y >= content.map.height)
-                        continue;
-                    content.map.tiles[std::size_t(y) * content.map.width +
-                                      std::size_t(x)] = 1;
-                    if (sim.grid.width > 0) {
-                        const int gi = y * sim.grid.width + x;
-                        if (gi >= 0 &&
-                            std::size_t(gi) < sim.grid.blocked.size())
-                            sim.grid.blocked[std::size_t(gi)] = 0;
-                    }
-                }
-            }
-            continue;
-        }
-        if (b.size >= 3) {
-            for (int dy = -1; dy <= 1; ++dy) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int x = b.cx + dx;
-                    const int y = b.cy + dy;
-                    if (x < 0 || y < 0 || x >= content.map.width ||
-                        y >= content.map.height)
-                        continue;
-                    content.map.tiles[std::size_t(y) * content.map.width +
-                                      std::size_t(x)] =
-                        ruins3[dy + 1][dx + 1];
-                }
-            }
-        } else {
-            // 2×2: правый нижний угол — 23, левый нижний — 25,
-            // левый верхний — 19, правый верхний — 21.
-            static const std::uint8_t ruins2[2][2] = {
-                {19, 21},
-                {25, 23},
-            };
-            for (int dy = 0; dy < 2; ++dy) {
-                for (int dx = 0; dx < 2; ++dx) {
-                    const int x = b.cx - 1 + dx;
-                    const int y = b.cy - 1 + dy;
-                    if (x < 0 || y < 0 || x >= content.map.width ||
-                        y >= content.map.height)
-                        continue;
-                    content.map.tiles[std::size_t(y) * content.map.width +
-                                      std::size_t(x)] = ruins2[dy][dx];
-                }
-            }
-        }
-    }
-    sim.razedBuildings.clear();
-    content.buildings =
-        br::collectBuildings(content.map, &content.buildingMask);
-    // Разрушенное здание/шахта больше не блокирует клетки.
-    sim.grid = br::makePathGrid(content.map, content.terrain);
-    // Пересборка по тайлам не должна разблокировать живые здания, чьи
-    // клетки ещё не записаны в карту (например, только что построенные).
-    for (const br::BuildingState& b : sim.buildings) {
-        if (!b.alive) continue;
-        const int lo = -1;
-        const int hi = (b.size >= 3) ? 1 : 0;
-        for (int dy = lo; dy <= hi; ++dy)
-            for (int dx = lo; dx <= hi; ++dx) {
-                const int gx = b.cx + dx;
-                const int gy = b.cy + dy;
-                if (gx >= 0 && gy >= 0 && gx < sim.grid.width &&
-                    gy < sim.grid.height)
-                    sim.grid.blocked[std::size_t(gy) *
-                                         std::size_t(sim.grid.width) +
-                                     std::size_t(gx)] = 1;
-            }
-    }
-}
-
 
 // Рисует рамку установки (отладка). Описание — в world_view.h.
 void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
@@ -260,6 +61,83 @@ void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
                                   cell.h - 2.0f};
             SDL_RenderRect(ren, &inner);
         }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
+void drawRallyPoint(SDL_Renderer* ren, br::FontAtlas* font, const Camera& cam,
+                    const br::MapData& map, int buildingCx, int buildingCy,
+                    const std::vector<std::pair<int, int>>& waypoints,
+                    int rallyX, int rallyY) {
+    if (!ren || rallyX < 0 || rallyY < 0) return;
+    const float tilePx = float(br::Tileset::kTileSide);
+
+    auto cellScreenX = [&](int cx) {
+        return cam.worldToScreenX((float(cx) + 0.5f) * tilePx, map);
+    };
+    auto cellScreenY = [&](int cy) {
+        return cam.worldToScreenY((float(cy) + 0.5f) * tilePx, map);
+    };
+
+    auto drawStepBadge = [&](float cx, float cy, int stepNum, bool isFinal) {
+        const float dot = std::max(5.0f, 3.0f * float(cam.zoom));
+        const SDL_FRect node{cx - dot * 0.5f, cy - dot * 0.5f, dot, dot};
+        SDL_SetRenderDrawColor(ren, isFinal ? 70 : 255,
+                               isFinal ? 225 : 225,
+                               isFinal ? 110 : 80, 240);
+        SDL_RenderFillRect(ren, &node);
+        SDL_SetRenderDrawColor(ren, 20, 30, 20, 255);
+        SDL_RenderRect(ren, &node);
+
+        if (!font) return;
+        const std::string label = std::to_string(stepNum);
+        const int tw = font->textWidth(label, 1);
+        const int th = br::FontAtlas::textHeight(1);
+        const float bx = cx - float(tw) * 0.5f;
+        const float by = cy + dot * 0.5f + 2.0f;
+        const SDL_FRect bg{bx - 2.0f, by - 1.0f, float(tw + 4),
+                           float(th + 2)};
+        SDL_SetRenderDrawColor(ren, 14, 18, 24, 220);
+        SDL_RenderFillRect(ren, &bg);
+        SDL_SetRenderDrawColor(ren, isFinal ? 90 : 255,
+                               isFinal ? 235 : 220,
+                               isFinal ? 130 : 60, 255);
+        SDL_RenderRect(ren, &bg);
+        font->draw(ren, bx, by, 1, label,
+                   isFinal ? SDL_Color{140, 255, 160, 255}
+                           : SDL_Color{255, 240, 130, 255});
+    };
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+
+    float prevX = cellScreenX(buildingCx);
+    float prevY = cellScreenY(buildingCy);
+
+    for (std::size_t i = 0; i < waypoints.size(); ++i) {
+        const float wx = cellScreenX(waypoints[i].first);
+        const float wy = cellScreenY(waypoints[i].second);
+        SDL_SetRenderDrawColor(ren, 90, 235, 130, 180);
+        SDL_RenderLine(ren, prevX, prevY, wx, wy);
+        drawStepBadge(wx, wy, int(i) + 1, false);
+        prevX = wx;
+        prevY = wy;
+    }
+
+    const float rx = cellScreenX(rallyX);
+    const float ry = cellScreenY(rallyY);
+    SDL_SetRenderDrawColor(ren, 90, 235, 130, 210);
+    SDL_RenderLine(ren, prevX, prevY, rx, ry);
+    drawStepBadge(rx, ry, int(waypoints.size()) + 1, true);
+
+    const float poleH = std::max(10.0f, 7.0f * float(cam.zoom));
+    const float flagW = std::max(7.0f, 5.0f * float(cam.zoom));
+    const float flagH = std::max(5.0f, 3.5f * float(cam.zoom));
+    SDL_SetRenderDrawColor(ren, 240, 240, 240, 255);
+    SDL_RenderLine(ren, rx, ry, rx, ry - poleH);
+    const SDL_FRect flag{rx + 1.0f, ry - poleH, flagW, flagH};
+    SDL_SetRenderDrawColor(ren, 70, 225, 110, 245);
+    SDL_RenderFillRect(ren, &flag);
+    SDL_SetRenderDrawColor(ren, 20, 40, 25, 255);
+    SDL_RenderRect(ren, &flag);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
@@ -493,11 +371,13 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
     const int tilePx = br::Tileset::kTileSide;
     const float scale = float(cam.zoom) * float(tilePx);
 
+    // Размер видимой области берём из камеры; 0 — карта целиком.
+    const float viewW = cam.viewW > 0.0f ? cam.viewW : 1280.0f;
+    const float viewH = cam.viewH > 0.0f ? cam.viewH : 720.0f;
+
     // Если карта меньше окна — центрируем её; иначе прижимаем к левому краю.
-    const float worldW = float(map.width) * scale;
-    const float worldH = float(map.height) * scale;
-    const float offX = worldW < kWidth ? (kWidth - worldW) / 2.0f : 0.0f;
-    const float offY = worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
+    const float offX = cam.worldToScreenX(0.0f, map) + cam.x;
+    const float offY = cam.worldToScreenY(0.0f, map) + cam.y;
 
     // Слой 1: фон. Клетки, занятые зданиями, пропускаем — их рисует слой
     // объектов. Маска и блоки приходят готовыми из content (собраны один
@@ -505,7 +385,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
 
     for (std::uint16_t cy = 0; cy < map.height; ++cy) {
         const float dy = float(cy) * scale - cam.y + offY;
-        if (dy > kHeight || dy + scale < 0) continue;
+        if (dy > viewH || dy + scale < 0) continue;
         for (std::uint16_t cx = 0; cx < map.width; ++cx) {
             const bool underBuilding =
                 buildingMask[std::size_t(cy) * map.width + cx] != 0;
@@ -513,7 +393,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             // земля, иначе сквозь окна будет чёрная дыра.
             if (underBuilding && !atlas.fromPng()) continue;
             const float dx = float(cx) * scale - cam.x + offX;
-            if (dx > kWidth || dx + scale < 0) continue;
+            if (dx > viewW || dx + scale < 0) continue;
             const SDL_FRect dst{dx, dy, scale, scale};
             // Вода анимируется: базовые тайлы 56..60 заменяются кадрами.
             const int t = underBuilding ? 1 : br::terrainAnimatedTile(
@@ -528,6 +408,15 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
     // выступает на 4 px вверх за пределы блока).
     const br::View view{cam.x, cam.y, cam.zoom, offX, offY};
     for (const br::BuildingBlock& b : blocks) {
+        const float bx0 = float(b.cx - 1) * scale - cam.x + offX;
+        const float over = (b.size == 3) ? 4.0f * float(cam.zoom) : 0.0f;
+        const float by0 =
+            float(b.cy - 1) * scale - cam.y + offY - over;
+        const float bw = float(b.size == 2 ? 2 : 3) * scale;
+        const float bh = float(b.size == 2 ? 2 : 3) * scale + over;
+        if (bx0 + bw < 0.0f || by0 + bh < 0.0f || bx0 > viewW ||
+            by0 > viewH)
+            continue;
         br::drawBuilding(ren, map, atlas, buildingFrames, b, view, waterPhase);
     }
 
@@ -542,7 +431,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const float bw = (b.size == 2 ? 2.0f : 3.0f) * scale;
             const float bh = bw;
 
-            if (bx + bw >= 0 && by + bh >= 0 && bx <= kWidth && by <= kHeight) {
+            if (bx + bw >= 0 && by + bh >= 0 && bx <= viewW && by <= viewH) {
                 const SDL_FRect mark{bx - 1.0f, by - 1.0f, bw + 2.0f, bh + 2.0f};
                 drawCornerSelection(ren, mark.x, mark.y, mark.w, mark.h,
                                     SDL_Color{255, 230, 60, 255});
@@ -617,7 +506,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const float by = float(b.cy - 1) * scale - cam.y + offY;
             const float bw = (b.size == 2 ? 2.0f : 3.0f) * scale;
             const float bh = bw;
-            if (bx + bw >= 0 && by + bh >= 0 && bx <= kWidth && by <= kHeight)
+            if (bx + bw >= 0 && by + bh >= 0 && bx <= viewW && by <= viewH)
                 drawDashedCornerSelection(
                     ren, bx - 1.0f, by - 1.0f, bw + 2.0f, bh + 2.0f,
                     std::max(8.0f, bw * 0.22f), 2.0f,
@@ -654,7 +543,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         const float unitScale = float(cam.zoom);
         const float px = wx * unitScale - cam.x + offX - scale / 2.0f;
         const float py = wy * unitScale - cam.y + offY - scale / 2.0f;
-        if (px + scale < 0 || py + scale < 0 || px > kWidth || py > kHeight) continue;
+        if (px + scale < 0 || py + scale < 0 || px > viewW || py > viewH) continue;
 
         // Палитра стороны: бумага (фон клетки) и чернила (тело).
         const br::SidePalette& pal = catalog.paletteOf(u.owner);
@@ -839,7 +728,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             SDL_RenderRect(ren, &cellRect);
         }
     }
-    SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
+    for (int side = 0; side < 4; ++side)
+        if (SDL_Texture* t = units.texture(side))
+            SDL_SetTextureColorMod(t, 255, 255, 255);
 
     // Путевые точки первого выделенного юнита: линии и маркеры 1, 2, 3...
     if (hudFont && !selection.empty()) {
@@ -993,22 +884,43 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
     }
 
     // Затемнение: невидимые клетки гасятся поверх карты и объектов.
-    // Ключ --no-fog отключает слой для отладки.
-    if (fog && fogEnabled) {
+    // Ограничиваем цикл видимой областью и объединяем соседние подклетки
+    // одного состояния в горизонтальные полосы.
+    if (fog && fogEnabled && fog->subWidth > 0 && fog->subHeight > 0) {
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
         const float subScale = scale / float(br::kFogSubDiv);
-        for (int sy = 0; sy < fog->subHeight; ++sy) {
-            for (int sx = 0; sx < fog->subWidth; ++sx) {
-                if (br::fogSubVisible(*fog, sx, sy)) continue;
-                const SDL_FRect cell{float(sx) * subScale - cam.x + offX,
-                                     float(sy) * subScale - cam.y + offY,
-                                     subScale, subScale};
-                if (cell.x + cell.w < 0 || cell.y + cell.h < 0 ||
-                    cell.x > kWidth || cell.y > kHeight)
+        const int sx0 =
+            std::max(0, int(std::floor((cam.x - offX) / subScale)));
+        const int sy0 =
+            std::max(0, int(std::floor((cam.y - offY) / subScale)));
+        const int sx1 = std::min(
+            fog->subWidth,
+            int(std::ceil((float(viewW) + cam.x - offX) / subScale)));
+        const int sy1 = std::min(
+            fog->subHeight,
+            int(std::ceil((float(viewH) + cam.y - offY) / subScale)));
+
+        for (int sy = sy0; sy < sy1; ++sy) {
+            const float cellY = float(sy) * subScale - cam.y + offY;
+            int sx = sx0;
+            while (sx < sx1) {
+                if (br::fogSubVisible(*fog, sx, sy)) {
+                    ++sx;
                     continue;
+                }
                 const bool remember = br::fogSubSeen(*fog, sx, sy);
+                int runEnd = sx + 1;
+                while (runEnd < sx1 &&
+                       !br::fogSubVisible(*fog, runEnd, sy) &&
+                       br::fogSubSeen(*fog, runEnd, sy) == remember) {
+                    ++runEnd;
+                }
+                const SDL_FRect runRect{
+                    float(sx) * subScale - cam.x + offX, cellY,
+                    float(runEnd - sx) * subScale, subScale};
                 SDL_SetRenderDrawColor(ren, 0, 0, 0, remember ? 130 : 255);
-                SDL_RenderFillRect(ren, &cell);
+                SDL_RenderFillRect(ren, &runRect);
+                sx = runEnd;
             }
         }
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);

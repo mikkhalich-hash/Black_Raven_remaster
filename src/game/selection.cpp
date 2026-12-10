@@ -7,8 +7,6 @@
 
 #include <algorithm>
 
-AppState gApp;
-
 namespace {
 
 // Чебышёвское расстояние между двумя точками (для попадания под курсор).
@@ -63,25 +61,26 @@ int corpseUnderCursor(float x, float y, const Camera& cam, const br::MapData& ma
     return best;
 }
 
-int assignGroup(int index, const br::SimState& sim,
+int assignGroup(AppState& app, int index, const br::SimState& sim,
                 const std::vector<int>& selection) {
     if (index < 0 || index >= 10) return 0;
-    gApp.groups[std::size_t(index)].clear();
+    app.groups[std::size_t(index)].clear();
     for (int id : selection) {
         if (const br::UnitState* u = sim.findUnit(id); u && u->alive)
-            gApp.groups[std::size_t(index)].push_back(id);
+            app.groups[std::size_t(index)].push_back(id);
     }
-    return int(gApp.groups[std::size_t(index)].size());
+    return int(app.groups[std::size_t(index)].size());
 }
 
-std::vector<int> selectGroup(int index, const br::SimState& sim) {
+std::vector<int> selectGroup(AppState& app, int index,
+                             const br::SimState& sim) {
     std::vector<int> out;
     if (index < 0 || index >= 10) return out;
-    for (int id : gApp.groups[std::size_t(index)]) {
+    for (int id : app.groups[std::size_t(index)]) {
         if (const br::UnitState* u = sim.findUnit(id); u && u->alive)
             out.push_back(id);
     }
-    gApp.groups[std::size_t(index)] = out;
+    app.groups[std::size_t(index)] = out;
     return out;
 }
 
@@ -114,78 +113,86 @@ int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
             cam.worldToScreenX(float(u.x) / float(br::kSubPixel), map);
         const float sy =
             cam.worldToScreenY(float(u.y) / float(br::kSubPixel), map);
-        if (sx >= 0.0f && sx <= viewRight && sy >= 0.0f && sy <= viewBottom) {
+        const float halfCell = float(br::kCellPixels * cam.zoom) * 0.5f;
+        if (sx >= 0.0f && sx <= viewRight &&
+            sy >= 0.0f && (sy - halfCell) <= viewBottom) {
             selection.push_back(u.id);
         }
     }
     return int(selection.size());
 }
 
-int groupOfUnit(int id) {
+int groupOfUnit(const AppState& app, int id) {
     for (int g = 0; g < 10; ++g)
-        for (int member : gApp.groups[std::size_t(g)])
+        for (int member : app.groups[std::size_t(g)])
             if (member == id) return g;
     return -1;
 }
 
-int groupOfSelection() {
-    if (gApp.selection.empty()) return -1;
+int groupOfSelection(const AppState& app) {
+    if (app.selection.empty()) return -1;
     for (int g = 0; g < 10; ++g)
-        for (int member : gApp.groups[std::size_t(g)])
-            if (member == gApp.selection.front()) return g;
+        for (int member : app.groups[std::size_t(g)])
+            if (member == app.selection.front()) return g;
     return -1;
 }
 
-std::vector<int> unitGroupBadges(const br::SimState& sim) {
-    int maxId = -1;
-    for (const br::UnitState& u : sim.units) maxId = std::max(maxId, u.id);
-    std::vector<int> badges(std::size_t(maxId + 1), 0);
+void fillUnitGroupBadges(const AppState& app, const br::SimState& sim,
+                         std::vector<int>& out) {
+    const int size = std::max(0, sim.nextUnitId);
+    out.assign(std::size_t(size), 0);
     for (int g = 0; g < 10; ++g) {
-        for (int id : gApp.groups[std::size_t(g)]) {
-            if (id >= 0 && id <= maxId) badges[std::size_t(id)] = g + 1;
+        for (int id : app.groups[std::size_t(g)]) {
+            if (id >= 0 && id < size) out[std::size_t(id)] = g + 1;
         }
     }
+}
+
+std::vector<int> unitGroupBadges(const AppState& app,
+                                 const br::SimState& sim) {
+    std::vector<int> badges;
+    fillUnitGroupBadges(app, sim, badges);
     return badges;
 }
 
-void boxBegin(float x, float y) {
-    if (gApp.pendingOrder > 0 || gApp.pendingPath || gApp.pendingWall ||
-        gApp.pendingSpell >= 0 || gApp.debugPlace != 0) {
-        gApp.boxActive = false;
-        gApp.boxDragging = false;
+void boxBegin(AppState& app, float x, float y) {
+    if (app.pendingOrder > 0 || app.pendingPath || app.pendingWall ||
+        app.pendingSpell >= 0 || app.debugPlace != 0) {
+        app.boxActive = false;
+        app.boxDragging = false;
         return;
     }
-    gApp.boxActive = true;
-    gApp.boxDragging = false;
-    gApp.boxX0 = x;
-    gApp.boxY0 = y;
-    gApp.boxX1 = x;
-    gApp.boxY1 = y;
+    app.boxActive = true;
+    app.boxDragging = false;
+    app.boxX0 = x;
+    app.boxY0 = y;
+    app.boxX1 = x;
+    app.boxY1 = y;
 }
 
-void boxMove(float x, float y) {
-    if (!gApp.boxActive || gApp.pendingOrder > 0 || gApp.pendingPath ||
-        gApp.pendingWall || gApp.pendingSpell >= 0) {
-        gApp.boxActive = false;
-        gApp.boxDragging = false;
+void boxMove(AppState& app, float x, float y) {
+    if (!app.boxActive || app.pendingOrder > 0 || app.pendingPath ||
+        app.pendingWall || app.pendingSpell >= 0) {
+        app.boxActive = false;
+        app.boxDragging = false;
         return;
     }
-    gApp.boxX1 = x;
-    gApp.boxY1 = y;
-    const float dx = gApp.boxX1 - gApp.boxX0;
-    const float dy = gApp.boxY1 - gApp.boxY0;
-    if (dx * dx + dy * dy > 25.0f) gApp.boxDragging = true;
+    app.boxX1 = x;
+    app.boxY1 = y;
+    const float dx = app.boxX1 - app.boxX0;
+    const float dy = app.boxY1 - app.boxY0;
+    if (dx * dx + dy * dy > 25.0f) app.boxDragging = true;
 }
 
-int selectInBox(const br::SimState& sim, const Camera& cam, const br::MapData& map,
-                int side, std::vector<int>& selection) {
-    const float x0 = SDL_min(gApp.boxX0, gApp.boxX1);
-    const float x1 = SDL_max(gApp.boxX0, gApp.boxX1);
-    const float y0 = SDL_min(gApp.boxY0, gApp.boxY1);
-    const float y1 = SDL_max(gApp.boxY0, gApp.boxY1);
+int selectInBox(const AppState& app, const br::SimState& sim,
+                const Camera& cam, const br::MapData& map, int side,
+                bool additive, std::vector<int>& selection) {
+    const float x0 = SDL_min(app.boxX0, app.boxX1);
+    const float x1 = SDL_max(app.boxX0, app.boxX1);
+    const float y0 = SDL_min(app.boxY0, app.boxY1);
+    const float y1 = SDL_max(app.boxY0, app.boxY1);
 
-    const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
-    if (!shift) {
+    if (!additive) {
         selection.clear();
     } else {
         // В группе не должно оставаться чужих юнитов.

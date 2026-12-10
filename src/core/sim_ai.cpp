@@ -98,6 +98,7 @@ void selectGlobalTarget(SimState& state, const Content& content, int aiSide) {
 // Магия ИИ: лечение, баффы, призывы и боевые заклинания по ролям 10..17.
 bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
     const int side = u.owner & 1;
+    const bool limitsOk = content.limits.valid;
     const SideLimits& lim = content.limits.sides[side];
     const int ux = u.x / kCellUnits;
     const int uy = u.y / kCellUnits;
@@ -114,7 +115,8 @@ bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
     }
 
     if (isPriestUnit(content, u.type)) {
-        if (int(u.aiRole) >= 14 && lim.maxCleric >= 3 && u.mana >= 239) {
+        if ((!limitsOk || lim.maxCleric >= 3) && int(u.aiRole) >= 14 &&
+            u.mana >= 239) {
             if (u.type == 5) {
                 for (const UnitState& ally : state.units) {
                     if (!ally.alive || ally.owner != u.owner ||
@@ -160,14 +162,15 @@ bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
             }
         }
 
-        if ((u.aiRole == AiRole::WizardGuard || int(u.aiRole) >= 17) &&
-            lim.maxWizard >= 3 && u.mana >= 239) {
+        if ((!limitsOk || lim.maxWizard >= 3) &&
+            (u.aiRole == AiRole::WizardGuard || int(u.aiRole) >= 17) &&
+            u.mana >= 239) {
             const int spell = (u.type == 6) ? 12 : 15;
             if (orderSpell(state, content, u.id, spell, -1, ux, uy))
                 return true;
         }
-        if (int(u.aiRole) >= 16 && lim.maxWizard >= 2 && foeId >= 0 &&
-            u.mana >= 120) {
+        if ((!limitsOk || lim.maxWizard >= 2) && int(u.aiRole) >= 16 &&
+            foeId >= 0 && u.mana >= 120) {
             const int spell = (u.type == 6) ? 11 : 14;
             if (orderSpell(state, content, u.id, spell, -1, fx, fy))
                 return true;
@@ -183,7 +186,8 @@ bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
 
 // kINTEL: поведение простаивающего юнита ИИ согласно его роли.
 void updateAiRoles(SimState& state, const Content& content, int side) {
-    for (UnitState& u : state.units) {
+    for (std::size_t i = 0; i < state.units.size(); ++i) {
+        UnitState& u = state.units[i];
         if (!u.alive || u.owner != side || u.action != UnitAction::Idle ||
             u.targetId >= 0 || u.targetBuildingId >= 0)
             continue;
@@ -590,8 +594,7 @@ void updateAI(SimState& state, const Content& content) {
                     wy >= int(content.map.height))
                     continue;
                 if ((content.map.tile(std::uint16_t(wx),
-                                      std::uint16_t(wy)) &
-                     0x7F) == 66) {
+                                      std::uint16_t(wy))) == 66) {
                     fortifications.emplace_back(wx, wy);
                 }
             }

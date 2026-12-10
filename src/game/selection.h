@@ -31,16 +31,16 @@ int unitUnderCursor(float x, float y, const Camera& cam, const br::MapData& map,
 int corpseUnderCursor(float x, float y, const Camera& cam, const br::MapData& map,
                       const br::SimState& sim);
 
-// Запоминает выделение в группу index (0..8): только живых.
+// Запоминает выделение в группу index (0..9): только живых.
 //
 // Вход: index; sim; selection. Выход: сколько записано.
-int assignGroup(int index, const br::SimState& sim,
+int assignGroup(AppState& app, int index, const br::SimState& sim,
                 const std::vector<int>& selection);
 
 // Возвращает живых участников группы index и чистит мёртвых.
 //
 // Вход: index; sim. Выход: список id.
-std::vector<int> selectGroup(int index, const br::SimState& sim);
+std::vector<int> selectGroup(AppState& app, int index, const br::SimState& sim);
 
 // Выделяет всех живых юнитов стороны того же типа (или роли рабочего),
 // видимых в игровой области экрана (до 12 штук, anchorId — первый).
@@ -49,27 +49,30 @@ int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
                            int anchorId, float viewRight, float viewBottom,
                            std::vector<int>& selection);
 
-// Номер группы (0..8), в которой состоит юнит; -1 — ни в одной.
-int groupOfUnit(int id);
+// Номер группы (0..9), в которой состоит юнит; -1 — ни в одной.
+int groupOfUnit(const AppState& app, int id);
 
 // Номер группы главного выделенного юнита; -1 — ни в одной.
-int groupOfSelection();
+int groupOfSelection(const AppState& app);
 
 // Массив «id юнита -> номер группы 1..9 (0 — не в группе)».
 //
-// Зачем: слой render не должен обращаться к gApp. Игра считает массив один
+// Зачем: слой render не должен обращаться к AppState. Игра считает массив один
 // раз перед отрисовкой и передаёт его в drawScene для бейджей на спрайтах.
-std::vector<int> unitGroupBadges(const br::SimState& sim);
+std::vector<int> unitGroupBadges(const AppState& app, const br::SimState& sim);
+void fillUnitGroupBadges(const AppState& app, const br::SimState& sim,
+                         std::vector<int>& out);
 
 // Начинает рамку выделения в точке (x, y).
-void boxBegin(float x, float y);
+void boxBegin(AppState& app, float x, float y);
 
 // Обновляет второй угол рамки при движении мыши (порог 5 px — boxMove).
-void boxMove(float x, float y);
+void boxMove(AppState& app, float x, float y);
 
 // Выбирает всех своих юнитов в прямоугольнике рамки.
 //
 // Вход: sim; cam; map; side; selection — куда сложить.
 // Выход: сколько юнитов выделено.
-int selectInBox(const br::SimState& sim, const Camera& cam, const br::MapData& map,
-                int side, std::vector<int>& selection);
+int selectInBox(const AppState& app, const br::SimState& sim, const Camera& cam,
+                const br::MapData& map, int side, bool additive,
+                std::vector<int>& selection);

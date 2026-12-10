@@ -51,9 +51,10 @@ int validateData(br::Content& content) {
 
     // buildings.menu.branches → существующая ветка tech.json.
     for (const br::BuildingInfo& b : content.rules.buildings)
-        for (const std::string& br : b.researchBranches)
-            if (!br::findResearch(content.tech, br))
-                bad("buildings: " + b.key + " branch " + br + " — нет такой ветки");
+        for (const std::string& branch : b.researchBranches)
+            if (!br::findResearch(content.tech, branch))
+                bad("buildings: " + b.key + " branch " + branch +
+                    " — нет такой ветки");
 
     // tech.building_type → существующее здание.
     for (const br::Research& r : content.tech.research)
@@ -103,6 +104,11 @@ int validateData(br::Content& content) {
     const std::string kErr = br::loadKeys("assets/data/keys.json", keys, &warns);
     if (!kErr.empty()) bad("keys.json: " + kErr);
     for (const std::string& w : warns) std::printf("  замечание: %s\n", w.c_str());
+
+    if (br::validateAtlases(content) != 0) {
+        std::printf("атласы: обнаружены ошибки PNG\n");
+        ++errors;
+    }
 
     std::printf("проверка данных: ошибок %d\n", errors);
     return errors == 0 ? 0 : 1;
@@ -194,18 +200,20 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
     if (opts.moveTest) {
         // Проверка движения: отдаём приказ и смотрим, дойдёт ли юнит.
         br::SimState sim = br::initSim(content, opts.simSeed);
-        if (sim.units.empty()) {
-            std::printf("движение: на карте нет юнитов\n");
+
+        // Берём первого живого юнита игрока и цель через всю карту.
+        const br::UnitState* startUnit = nullptr;
+        for (const br::UnitState& u : sim.units)
+            if (u.alive) { startUnit = &u; break; }
+
+        if (!startUnit) {
+            std::printf("движение: на карте нет живых юнитов\n");
             return 1;
         }
 
-        // Берём первого живого юнита игрока и цель через всю карту.
-        int unitId = -1;
-        for (const br::UnitState& u : sim.units)
-            if (u.alive) { unitId = u.id; break; }
-
-        const int startX = int(sim.units[std::size_t(unitId)].x) / br::kCellUnits;
-        const int startY = int(sim.units[std::size_t(unitId)].y) / br::kCellUnits;
+        const int unitId = startUnit->id;
+        const int startX = int(startUnit->x) / br::kCellUnits;
+        const int startY = int(startUnit->y) / br::kCellUnits;
         const int goalX = int(content.map.width) - 3;
         const int goalY = int(content.map.height) / 2;
 
@@ -220,16 +228,21 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
         int ticks = 0;
         for (; ticks < kMaxTicks; ++ticks) {
             br::stepSim(sim, content);
-            const br::UnitState& u = sim.units[std::size_t(unitId)];
-            if (u.action != br::UnitAction::Move) break;
+            const br::UnitState* u = sim.findUnit(unitId);
+            if (!u || !u->alive || u->action != br::UnitAction::Move) break;
         }
 
-        const br::UnitState& u = sim.units[std::size_t(unitId)];
-        const int endX = u.x / br::kCellUnits;
-        const int endY = u.y / br::kCellUnits;
+        const br::UnitState* u = sim.findUnit(unitId);
+        if (!u || !u->alive) {
+            std::printf("  через %d тиков: юнит пропал или погиб\n",
+                        ticks + 1);
+            return 1;
+        }
+        const int endX = u->x / br::kCellUnits;
+        const int endY = u->y / br::kCellUnits;
         const bool arrived = (endX == goalX && endY == goalY);
         std::printf("  через %d тиков: клетка (%d,%d), действие %d\n",
-                    ticks + 1, endX, endY, int(u.action));
+                    ticks + 1, endX, endY, int(u->action));
         std::printf("  %s\n", arrived ? "дошёл" : "НЕ дошёл");
         return arrived ? 0 : 1;
     }

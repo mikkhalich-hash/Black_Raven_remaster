@@ -315,6 +315,15 @@
    "ink": "#101010",
    "paper": "#202020",
    "passable": false
+  },
+  {
+   "from": 384,
+   "to": 384,
+   "kind": "forest",
+   "name": "одиночный лес",
+   "ink": "#003000",
+   "paper": "#007000",
+   "passable": false
   }
  ]
 }

@@ -27,4 +27,14 @@ bool fileExistsUtf8(const std::string& path);
 std::string resolveRelativePath(const std::string& baseFile,
                                 const std::string& relPath);
 
+// Извлекает имя файла без пути и расширения (UTF-8 безопасно).
+inline std::string fileStemUtf8(const std::string& path) {
+    const std::size_t slash = path.find_last_of("/\\");
+    std::string base =
+        (slash == std::string::npos) ? path : path.substr(slash + 1);
+    const std::size_t dot = base.rfind('.');
+    if (dot != std::string::npos && dot > 0) base.erase(dot);
+    return base;
+}
+
 }  // namespace br

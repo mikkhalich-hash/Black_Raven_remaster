@@ -1,6 +1,7 @@
 // ui/settings — настройки игры: реализация.
 //
 // Подробное описание — в ui/settings.h.
+#include "ui/ui_config.h"
 #include "ui/settings.h"
 
 #include <algorithm>
@@ -9,7 +10,6 @@
 
 #include "core/file_io.h"
 #include "core/json.h"
-#include "game/camera.h"
 
 namespace br {
 
@@ -58,7 +58,7 @@ std::string rowValue(const GameSettings& s, int row,
     }
     if (row == 7) {
         std::string list;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 6; ++i) {
             if (i > 0) list += ' ';
             list += s.cameraKeys[std::size_t(i)];
         }
@@ -230,11 +230,13 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
     }
     if (const json::Value* v = root.find("camera_keys");
         v && v->isArray() && v->items().size() >= 4) {
-        for (int i = 0; i < 4; ++i) {
-            const std::string name = v->items()[std::size_t(i)].asString();
+        const std::size_t count =
+            std::min<std::size_t>(6, v->items().size());
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::string name = v->items()[i].asString();
             if (!name.empty() &&
                 SDL_GetScancodeFromName(name.c_str()) != SDL_SCANCODE_UNKNOWN)
-                out.cameraKeys[std::size_t(i)] = name;
+                out.cameraKeys[i] = name;
         }
     }
     if (const json::Value* v = root.find("mouse_select"))
@@ -266,7 +268,7 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
     }
     keysArr += "]";
     std::string camArr = "[";
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 6; ++i) {
         if (i > 0) camArr += ", ";
         camArr += "\"" + esc(settings.cameraKeys[std::size_t(i)]) + "\"";
     }
@@ -320,12 +322,14 @@ void loadProgress(const std::string& path, CampaignProgress& out) {
 bool saveProgress(const std::string& path, const CampaignProgress& p) {
     std::FILE* f = openFileUtf8(path, "wb");
     if (!f) return false;
+    const std::string camp =
+        (p.lastCampaign == "kung") ? "kung" : "human";
     const std::string text =
         "{\n"
         "  \"version\": 1,\n"
         "  \"human_unlocked\": " + std::to_string(p.humanUnlocked) + ",\n"
         "  \"kung_unlocked\": " + std::to_string(p.kungUnlocked) + ",\n"
-        "  \"last_campaign\": \"" + p.lastCampaign + "\",\n"
+        "  \"last_campaign\": \"" + camp + "\",\n"
         "  \"last_level\": " + std::to_string(p.lastLevel) + "\n"
         "}\n";
     std::fwrite(text.data(), 1, text.size(), f);
@@ -931,7 +935,7 @@ bool runCommandKeys(SDL_Renderer* ren, br::FontAtlas& font,
                     GameSettings& settings) {
     static const char* const kSlotNames[6] = {
         "Слот 1", "Слот 2", "Слот 3", "Слот 4", "Слот 5", "Слот 6"};
-    constexpr float kListW = 520.0f;
+    const float kListW = std::min(520.0f, float(kWidth) - 24.0f);
     constexpr float kItemH = 30.0f;
     constexpr float kItemGap = 6.0f;
 
@@ -1056,12 +1060,15 @@ bool runCommandKeys(SDL_Renderer* ren, br::FontAtlas& font,
             }
             const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
                                     : SDL_Color{230, 230, 230, 255};
-            font.draw(ren, r.x + 12.0f, r.y + 11.0f, 1, kSlotNames[i], c);
             const std::string val =
                 (capturing == i)
                     ? std::string("< Нажмите клавишу >")
                     : ("[" + settings.commandKeys[std::size_t(i)] + "]");
             const int vw = font.textWidth(val, 1);
+            const float maxNameW = std::max(40.0f, r.w - 32.0f - float(vw));
+            const std::string lbl =
+                font.fitText(kSlotNames[i], maxNameW, 1, 4);
+            font.draw(ren, r.x + 12.0f, r.y + 11.0f, 1, lbl, c);
             const SDL_Color vc =
                 (capturing == i)
                     ? (cur ? SDL_Color{150, 20, 20, 255}
@@ -1099,12 +1106,14 @@ bool runCommandKeys(SDL_Renderer* ren, br::FontAtlas& font,
 
 bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
                     GameSettings& settings) {
-    static const char* const kNames[6] = {
+    static const char* const kNames[8] = {
         "Камера вверх", "Камера вниз", "Камера влево",
-        "Камера вправо", "Мышь: выбор", "Мышь: приказ"};
-    constexpr float kListW = 560.0f;
-    constexpr float kItemH = 30.0f;
-    constexpr float kItemGap = 6.0f;
+        "Камера вправо", "Скорость: медленнее", "Скорость: быстрее",
+        "Мышь: выбор", "Мышь: приказ"};
+    constexpr int kTotalRows = 8;
+    const float kListW = std::min(560.0f, float(kWidth) - 24.0f);
+    constexpr float kItemH = 26.0f;
+    constexpr float kItemGap = 5.0f;
 
     auto mouseLabel = [](const std::string& s) {
         if (s == "RIGHT") return std::string("ПКМ");
@@ -1112,9 +1121,10 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
         return std::string("ЛКМ");
     };
     auto mouseName = [](Uint8 b) {
+        if (b == SDL_BUTTON_LEFT) return std::string("LEFT");
         if (b == SDL_BUTTON_RIGHT) return std::string("RIGHT");
         if (b == SDL_BUTTON_MIDDLE) return std::string("MIDDLE");
-        return std::string("LEFT");
+        return std::string();
     };
 
     int sel = 0;
@@ -1131,16 +1141,16 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
 
     while (running) {
         const float x0 = (float(kWidth) - kListW) / 2.0f;
-        const float y0 = float(kHeight) * 0.25f;
-        SDL_FRect rowRects[6];
-        for (int i = 0; i < 6; ++i)
+        const float y0 = float(kHeight) * 0.20f;
+        SDL_FRect rowRects[kTotalRows];
+        for (int i = 0; i < kTotalRows; ++i)
             rowRects[i] = SDL_FRect{x0,
                                     y0 + float(i) * (kItemH + kItemGap),
                                     kListW, kItemH};
         const float btnW = 190.0f;
         const float btnGap = 24.0f;
         const float btnsX = (float(kWidth) - (btnW * 2.0f + btnGap)) / 2.0f;
-        const float btnsY = float(kHeight) * 0.78f;
+        const float btnsY = float(kHeight) * 0.80f;
         const SDL_FRect resetBtn{btnsX, btnsY, btnW, 30.0f};
         const SDL_FRect doneBtn{btnsX + btnW + btnGap, btnsY, btnW, 30.0f};
 
@@ -1153,7 +1163,7 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
                 if (ev.type == SDL_EVENT_KEY_DOWN &&
                     ev.key.scancode == SDL_SCANCODE_ESCAPE) {
                     capturing = -1;
-                } else if (capturing < 4 && ev.type == SDL_EVENT_KEY_DOWN) {
+                } else if (capturing < 6 && ev.type == SDL_EVENT_KEY_DOWN) {
                     const SDL_Scancode sc = ev.key.scancode;
                     if (!isPureModifier(sc)) {
                         const char* raw = SDL_GetScancodeName(sc);
@@ -1162,7 +1172,7 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
                         if (!name.empty()) {
                             const std::string prev =
                                 settings.cameraKeys[std::size_t(capturing)];
-                            for (int j = 0; j < 4; ++j)
+                            for (int j = 0; j < 6; ++j)
                                 if (j != capturing &&
                                     settings.cameraKeys[std::size_t(j)] == name)
                                     settings.cameraKeys[std::size_t(j)] = prev;
@@ -1171,13 +1181,14 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
                         }
                         capturing = -1;
                     }
-                } else if (capturing >= 4 &&
+                } else if (capturing >= 6 &&
                            ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     const std::string name = mouseName(ev.button.button);
-                    std::string& target = (capturing == 4)
+                    if (name.empty()) continue;
+                    std::string& target = (capturing == 6)
                                               ? settings.mouseSelect
                                               : settings.mouseOrder;
-                    std::string& other = (capturing == 4)
+                    std::string& other = (capturing == 6)
                                              ? settings.mouseOrder
                                              : settings.mouseSelect;
                     if (other == name) other = target;
@@ -1189,7 +1200,7 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
             }
 
             if (ev.type == SDL_EVENT_MOUSE_MOTION) {
-                for (int i = 0; i < 6; ++i)
+                for (int i = 0; i < kTotalRows; ++i)
                     if (inside(rowRects[i], ev.motion.x, ev.motion.y))
                         sel = i;
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
@@ -1199,13 +1210,13 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
                     continue;
                 }
                 if (inside(resetBtn, ev.button.x, ev.button.y)) {
-                    settings.cameraKeys = {"W", "S", "A", "D"};
+                    settings.cameraKeys = {"W", "S", "A", "D", "PageDown", "PageUp"};
                     settings.mouseSelect = "LEFT";
                     settings.mouseOrder = "RIGHT";
                     changed = true;
                     continue;
                 }
-                for (int i = 0; i < 6; ++i) {
+                for (int i = 0; i < kTotalRows; ++i) {
                     if (inside(rowRects[i], ev.button.x, ev.button.y)) {
                         sel = i;
                         capturing = i;
@@ -1218,9 +1229,9 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
                     sc == SDL_SCANCODE_BACKSPACE) {
                     running = false;
                 } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
-                    sel = (sel + 5) % 6;
+                    sel = (sel + kTotalRows - 1) % kTotalRows;
                 } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
-                    sel = (sel + 1) % 6;
+                    sel = (sel + 1) % kTotalRows;
                 } else if (sc == SDL_SCANCODE_RETURN ||
                            sc == SDL_SCANCODE_KP_ENTER ||
                            sc == SDL_SCANCODE_SPACE) {
@@ -1231,12 +1242,12 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
 
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
-        const std::string title = "КАМЕРА И МЫШЬ";
+        const std::string title = "КАМЕРА, СКОРОСТЬ И МЫШЬ";
         const int tw = font.textWidth(title, 2);
         font.draw(ren, (float(kWidth) - float(tw)) / 2.0f,
-                  float(kHeight) * 0.12f, 2, title,
+                  float(kHeight) * 0.09f, 2, title,
                   SDL_Color{255, 220, 60, 255});
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < kTotalRows; ++i) {
             const SDL_FRect& r = rowRects[i];
             const bool cur = (i == sel);
             if (cur) {
@@ -1245,23 +1256,26 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
             }
             const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
                                     : SDL_Color{230, 230, 230, 255};
-            font.draw(ren, r.x + 12.0f, r.y + 11.0f, 1, kNames[i], c);
             std::string val;
             if (capturing == i)
                 val = "< Нажмите клавишу/кнопку >";
-            else if (i < 4)
+            else if (i < 6)
                 val = "[" + settings.cameraKeys[std::size_t(i)] + "]";
-            else if (i == 4)
+            else if (i == 6)
                 val = "[" + mouseLabel(settings.mouseSelect) + "]";
             else
                 val = "[" + mouseLabel(settings.mouseOrder) + "]";
             const int vw = font.textWidth(val, 1);
+            const float maxNameW = std::max(40.0f, r.w - 32.0f - float(vw));
+            const std::string lbl =
+                font.fitText(kNames[i], maxNameW, 1, 4);
+            font.draw(ren, r.x + 12.0f, r.y + 9.0f, 1, lbl, c);
             const SDL_Color vc =
                 (capturing == i)
                     ? (cur ? SDL_Color{150, 20, 20, 255}
                            : SDL_Color{255, 130, 110, 255})
                     : c;
-            font.draw(ren, r.x + r.w - 12.0f - float(vw), r.y + 11.0f, 1,
+            font.draw(ren, r.x + r.w - 12.0f - float(vw), r.y + 9.0f, 1,
                       val, vc);
         }
         SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
@@ -1283,7 +1297,7 @@ bool runControlKeys(SDL_Renderer* ren, br::FontAtlas& font,
             "стрелки камеры фиксированы; Esc: отмена";
         font.draw(ren,
                   (float(kWidth) - float(font.textWidth(hint, 1))) / 2.0f,
-                  float(kHeight) * 0.87f, 1, hint,
+                  float(kHeight) * 0.88f, 1, hint,
                   SDL_Color{150, 150, 150, 255});
         SDL_RenderPresent(ren);
         SDL_Delay(16);

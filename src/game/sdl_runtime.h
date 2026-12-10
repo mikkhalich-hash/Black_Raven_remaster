@@ -25,6 +25,7 @@ struct SdlRuntime {
 
     SDL_Window* win = nullptr;
     SDL_Renderer* ren = nullptr;
+    HudState hud;
     bool ok = false;
 
     // Инициализирует SDL, создаёт окно, рендерер и грузит текстуры панели.
@@ -50,14 +51,14 @@ struct SdlRuntime {
             std::printf("рендерер: %s\n", SDL_GetError());
             return false;
         }
-        loadHudTextures(ren);
+        loadHudTextures(ren, hud);
         ok = true;
         return true;
     }
 
     // Освобождает в порядке, обратном созданию.
     ~SdlRuntime() {
-        destroyHudTextures();
+        destroyHudTextures(hud);
         if (ren) SDL_DestroyRenderer(ren);
         if (win) SDL_DestroyWindow(win);
         SDL_Quit();

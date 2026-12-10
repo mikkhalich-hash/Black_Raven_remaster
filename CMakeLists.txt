@@ -39,8 +39,10 @@ add_library(brcore STATIC
   src/core/sim_combat.cpp
   src/core/sim_magic.cpp
   src/core/sim_economy.cpp
-  src/core/sim_production.cpp
+  src/core/sim_build.cpp
+  src/core/sim_produce.cpp
   src/core/sim_triggers.cpp
+  src/core/sim_world.cpp
   src/core/sim_ai.cpp
   src/core/tech.cpp
   src/core/terrain.cpp
@@ -67,6 +69,7 @@ add_library(brdata STATIC
   src/data/level_json.cpp
   src/data/game_content.cpp
   src/data/savegame.cpp
+  src/data/savegame_codec.cpp
 )
 target_link_libraries(brdata PUBLIC brcore)
 target_include_directories(brdata PUBLIC src)
@@ -74,6 +77,7 @@ target_include_directories(brcore PUBLIC src)
 
 # ---- отрисовка: SDL-зависимая часть, общая для игры и редактора ----
 add_library(brrender STATIC
+  src/render/camera.cpp
   src/render/atlas.cpp
   src/render/units.cpp
   src/render/corpses.cpp
@@ -82,13 +86,15 @@ add_library(brrender STATIC
   src/render/font.cpp
   src/render/audio.cpp
   src/render/scene.cpp
+  src/render/screenshot.cpp
 )
 target_link_libraries(brrender PUBLIC brcore SDL3::SDL3)
 
 # ---- игра ----
 add_executable(blackraven src/game/main.cpp
+    src/game/menu_demo.cpp
     src/game/keys.cpp
-    src/game/camera.cpp
+  src/game/camera.cpp
     src/game/selection.cpp
     src/game/cli_tests.cpp
     src/game/cli_options.cpp
@@ -101,10 +107,17 @@ add_executable(blackraven src/game/main.cpp
     src/game/render_tests.cpp
     src/game/input_tests.cpp
     src/game/core_tests.cpp
+    src/game/core_tests_data.cpp
+    src/game/core_tests_economy.cpp
+    src/game/core_tests_combat.cpp
     src/game/session.cpp
-    src/game/session_input.cpp
+    src/game/session_commands.cpp
+    src/game/session_mouse.cpp
+    src/game/session_keyboard.cpp
     src/render/world_view.cpp
     src/ui/hud.cpp
+    src/ui/hud_commands.cpp
+    src/ui/hud_overlays.cpp
     src/ui/hud_minimap.cpp
     src/ui/ui_config.cpp
   src/ui/menu.cpp
@@ -115,6 +128,17 @@ add_executable(blackraven src/game/main.cpp
   src/ui/missions.cpp
   src/ui/debug_menu.cpp)
 target_link_libraries(blackraven PRIVATE brrender brdata)
+
+# ---- иконка blackraven.exe (Windows) ----
+if(WIN32)
+  enable_language(RC)
+  file(TO_CMAKE_PATH
+       "${CMAKE_SOURCE_DIR}/assets/sprites/ui/black_raven-v2.ico"
+       BR_ICON_PATH)
+  configure_file(src/game/blackraven.rc.in
+                 "${CMAKE_BINARY_DIR}/blackraven.rc" @ONLY)
+  target_sources(blackraven PRIVATE "${CMAKE_BINARY_DIR}/blackraven.rc")
+endif()
 
 # ---- редактор ----
 add_executable(braeditor src/editor/main.cpp)
@@ -139,11 +163,8 @@ set(BR_HEADLESS_FLAGS
   --resources-test
   --level-test
   --queue-test
-  --spell-test
   --save-test
   --water-test
-  --input-test
-  --core-test
   --sim-test
   --move-test
   --group-test
@@ -173,7 +194,6 @@ set(BR_HEADLESS_FLAGS
   --end-test
   --settings-test
   --research-screen-test
-  --validate-data
   --music-test)
 
 foreach(flag IN LISTS BR_HEADLESS_FLAGS)
@@ -184,6 +204,25 @@ foreach(flag IN LISTS BR_HEADLESS_FLAGS)
   set_tests_properties(${test_name} PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 endforeach()
+
+# Проверка заклинаний (призывы, ауры, бессмертие, смерч).
+add_test(NAME spell
+         COMMAND blackraven --spell-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Проверка данных и PNG-атласов (юниты, пленные, эффекты, трупы).
+add_test(NAME validate_data
+         COMMAND blackraven --validate-data
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Проверка ввода, горячих клавиш, миникарты и блокировок HUD.
+add_test(NAME input
+         COMMAND blackraven --input-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Аудит ядра, экономики, боя и сценарных миссий.
+add_test(NAME core
+         COMMAND blackraven --core-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(spell validate_data input core PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # ИИ проверяется на настоящем уровне кампании (JSON), а не на .brmap.
 add_test(NAME ai COMMAND blackraven --level 3 --campaign human --ai-test

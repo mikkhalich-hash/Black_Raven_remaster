@@ -9,9 +9,17 @@
 // Зависимости: SDL3 (загрузка PNG), core/json.h, core/tile_rects.h.
 #pragma once
 
+#include <string>
+
+#include "core/content.h"
+
 namespace br {
 
 // Выход: 0 — вода корректна, 1 — есть сплошные/битые кадры.
 int runWaterTests();
+
+// Проверяет наличие и кратность ширины PNG юнитов, пленных, эффектов и трупов.
+int validateAtlases(const Content& content,
+                    const std::string& unitsDir = "assets/sprites/units");
 
 }  // namespace br

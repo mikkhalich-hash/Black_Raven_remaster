@@ -112,7 +112,7 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             ++sim.enemiesAtStart;
     for (const BuildingBlock& blk : content.buildings) {
         const int tile = content.map.tile(std::uint16_t(blk.cx),
-                                          std::uint16_t(blk.cy)) & 0x7F;
+                                          std::uint16_t(blk.cy));
         if (const BuildingInfo* info = buildingByTile(content.rules, tile))
             if (info->owner != sim.playerSide && info->key != "mine")
                 ++sim.enemiesAtStart;
@@ -255,7 +255,7 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     const std::vector<BuildingBlock>& blocks = content.buildings;
     sim.buildings.reserve(blocks.size());
     for (const BuildingBlock& blk : blocks) {
-        const int tile = map.tile(std::uint16_t(blk.cx), std::uint16_t(blk.cy)) & 0x7F;
+        const int tile = map.tile(std::uint16_t(blk.cx), std::uint16_t(blk.cy));
         const BuildingInfo* info = buildingByTile(content.rules, tile);
 
         BuildingState b;
@@ -310,6 +310,9 @@ SimState initSim(const Content& content, std::uint32_t seed) {
 void orderStop(SimState& state, int unitId) {
     UnitState* u = state.findUnit(unitId);
     if (!u) return;
+    if (u->buildType >= 0)
+        handoffPrimaryBuilder(state, u->id, u->buildId, u->targetX,
+                              u->targetY);
     if (u->harvestX >= 0) cancelHarvest(state, unitId);
     if (u->stashedCarryType >= 0) {
         u->type = (u->baseType >= 0) ? u->baseType
@@ -343,14 +346,37 @@ void orderStop(SimState& state, int unitId) {
     if (u->action != UnitAction::Dead) u->action = UnitAction::Idle;
 }
 
+bool setBuildingRallyPoint(SimState& state, const Content& content,
+                           int buildingId, int x, int y, bool append) {
+    BuildingState* b = state.findBuilding(buildingId);
+    if (!b || !b->alive) return false;
+    if (x < 0 || y < 0 || x >= int(content.map.width) ||
+        y >= int(content.map.height))
+        return false;
+    if (!append) {
+        b->rallyX = x;
+        b->rallyY = y;
+        b->rallyWaypoints.clear();
+        return true;
+    }
+    if (b->rallyX < 0 || b->rallyY < 0) {
+        b->rallyX = x;
+        b->rallyY = y;
+        b->rallyWaypoints.clear();
+    } else if (b->rallyWaypoints.size() < 32) {
+        b->rallyWaypoints.emplace_back(x, y);
+    }
+    return true;
+}
+
 // Повреждённые здания горят: в оригинале (WLIH.A80, HomBrk, Глава 04 §9)
 // урон от пожара получают только здания игрока и только при DIFFIC == 1.
 void updateBurningBuildings(SimState& state, const Content& content) {
-    if (state.godMode) return;
     if (!state.aiDifficult) return;
     if ((state.tick % 8) != 0) return;
     for (BuildingState& b : state.buildings) {
         if (!b.alive) continue;
+        if (state.godMode && b.owner == state.playerSide) continue;
         if (b.owner != state.playerSide) continue;
         const BuildingInfo* info = content.rules.building(b.type);
         if (!info || info->health <= 0) continue;

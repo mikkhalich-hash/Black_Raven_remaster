@@ -25,6 +25,17 @@
 
 namespace br {
 
+// Описание трека для автовыбора и UI-плеера.
+struct MusicTrackInfo {
+    std::string title;
+    std::string path;
+    int id = -1;
+};
+
+// Подбирает индекс трека по значению fsMUS из метаданных уровня.
+int resolveAutoTrackIndex(const std::vector<MusicTrackInfo>& catalog,
+                          int fsMus);
+
 // Проигрыватель музыки.
 class MusicPlayer {
 public:

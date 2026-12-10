@@ -54,6 +54,92 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
         if (!ok) ++fails;
     };
 
+    // 0. Проверка технологических требований найма (missingUnitRequirement).
+    {
+        int fortId = -1;
+        int sawmillType = -1;
+        std::string sawmillName;
+        for (const BuildingInfo& bi : content.rules.buildings) {
+            if (bi.key == "sawmill") {
+                sawmillType = bi.id;
+                sawmillName = bi.name;
+            }
+        }
+        for (BuildingState& b : sim.buildings) {
+            if (!b.alive || b.owner != side) continue;
+            const BuildingInfo* bi = content.rules.building(b.type);
+            if (bi && bi->key == "sawmill") b.alive = false;
+            if (bi && bi->key == "fort" && b.buildProgress == 0) fortId = b.id;
+        }
+        if (fortId < 0) {
+            for (const BuildingInfo& bi : content.rules.buildings) {
+                if (bi.key == "fort") {
+                    BuildingState fort;
+                    fort.id = sim.nextBuildingId++;
+                    fort.type = bi.id;
+                    fort.owner = side;
+                    fort.size = bi.size;
+                    fort.hp = bi.health;
+                    sim.buildings.push_back(fort);
+                    fortId = fort.id;
+                    break;
+                }
+            }
+        }
+        const int wood = content.resources.indexOfRole("wood");
+        if (wood >= 0) sim.pools[std::size_t(side)].add(side, wood, 1000);
+
+        // Снимаем лимит крепости, чтобы проверялось именно требование здания.
+        const int oldTower = content.limits.sides[side].tower;
+        content.limits.sides[side].tower = 4;
+
+        const std::string expectedReq = "нужно: " + sawmillName;
+        const std::string reqNoSawmill =
+            missingUnitRequirement(sim, content, side, 3);
+        std::string produceWhy;
+        const bool blocked =
+            !orderProduce(sim, content, fortId, 3, &produceWhy);
+        check("без лесопилки: missingUnitRequirement вернул имя здания",
+              !sawmillName.empty() && reqNoSawmill == expectedReq);
+        check("без лесопилки: orderProduce отклонён с той же причиной",
+              blocked && produceWhy == expectedReq);
+
+        if (sawmillType >= 0) {
+            BuildingState saw;
+            saw.id = sim.nextBuildingId++;
+            saw.type = sawmillType;
+            saw.owner = side;
+            saw.size = 3;
+            saw.hp = 100;
+            saw.buildProgress = 50;
+            saw.alive = true;
+            sim.buildings.push_back(saw);
+
+            std::string whyUnfinished;
+            const std::string reqUnfinished =
+                missingUnitRequirement(sim, content, side, 3);
+            const bool blockedUnfinished =
+                !orderProduce(sim, content, fortId, 3, &whyUnfinished);
+            check("недостроенная лесопилка не открывает найм лучников",
+                  reqUnfinished == expectedReq && blockedUnfinished &&
+                      whyUnfinished == expectedReq);
+
+            sim.buildings.back().buildProgress = 0;
+            check("готовая лесопилка снимает блокировку требований",
+                  missingUnitRequirement(sim, content, side, 3).empty());
+            std::string whyReady;
+            check("готовая лесопилка: orderProduce принимает заказ",
+                  orderProduce(sim, content, fortId, 3, &whyReady));
+            // Заказ был нужен только для проверки — снимаем, чтобы он не влиял
+            // на подсчёт выпущенных юнитов в следующих шагах.
+            cancelProduceOrder(sim, content, fortId);
+
+            // Убираем тестовую лесопилку, чтобы не менять состояние дальше.
+            sim.buildings.back().alive = false;
+        }
+        content.limits.sides[side].tower = oldTower;
+    }
+
     // 1. Пять заказов подряд: 1 в работе + 4 в очереди.
     int accepted = 0;
     for (int i = 0; i < 5; ++i)

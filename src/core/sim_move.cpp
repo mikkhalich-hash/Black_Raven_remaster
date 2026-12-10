@@ -57,6 +57,8 @@ void moveToward(UnitState& u, int nx, int ny, int orthoSpeed,
     // центра спрайт разворачивался назад: юнит «шёл спиной».
     const int oldX = u.x;
     const int oldY = u.y;
+    const int oldCx = cellOf(oldX);
+    const int oldCy = cellOf(oldY);
 
     if (u.x != tx) {
         const int nxp = approach(u.x, tx, step);
@@ -67,8 +69,13 @@ void moveToward(UnitState& u, int nx, int ny, int orthoSpeed,
     if (u.y != ty) {
         const int nyp = approach(u.y, ty, step);
         const int gx = cellOf(u.x), gy = cellOf(nyp);
-        if (grid.free(gx, gy) && !enemyInCell(state, gx, gy, u.owner, u.id))
+        const bool diagCornerFree =
+            (gx == oldCx || gy == oldCy) ||
+            (grid.free(gx, oldCy) && grid.free(oldCx, gy));
+        if (diagCornerFree && grid.free(gx, gy) &&
+            !enemyInCell(state, gx, gy, u.owner, u.id)) {
             u.y = nyp;
+        }
     }
 
     // Направление — по реальному смещению за тик. Если юнит не сдвинулся,
@@ -124,12 +131,14 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest, bool clearWaypoints) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
-    if (clearWaypoints) u->waypoints.clear();
     // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
     // указанной клетки и сам вернётся к лесу или к шахте.
     if (!keepHarvest) {
         if (u->harvestX >= 0 || u->harvestPhase != 0)
             stopHarvestLoop(state, unitId);
+        if (u->buildType >= 0)
+            handoffPrimaryBuilder(state, u->id, u->buildId, u->targetX,
+                                  u->targetY);
         // Ручной приказ движения/атаки снимает ремонт, стройку и
         // приказ по зданию, иначе updateRepair снова «приклеит» юнита.
         u->repairBuildingId = -1;
@@ -200,9 +209,11 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
             }
         }
         if (bestX < 0) return false;   // рядом тоже некуда
+        if (clearWaypoints) u->waypoints.clear();
         u->targetX = bestX;
         u->targetY = bestY;
     } else {
+        if (clearWaypoints) u->waypoints.clear();
         u->targetX = x;
         u->targetY = y;
     }
@@ -278,7 +289,51 @@ void updateIdleLook(SimState& state) {
 // 2–3. Приказы и движение по запомненному маршруту.
 void updateMovement(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
-        if (!u.alive || u.action != UnitAction::Move) continue;
+        if (!u.alive || u.inside) continue;
+
+        // Если юнит оказался в непроходимой клетке — выталкиваем.
+        const int curCx = cellOf(u.x);
+        const int curCy = cellOf(u.y);
+        if (state.grid.width > 0 && state.grid.height > 0 &&
+            !state.grid.free(curCx, curCy)) {
+            int escX = -1;
+            int escY = -1;
+            for (int r = 1; r <= 6 && escX < 0; ++r) {
+                for (int dy = -r; dy <= r && escX < 0; ++dy) {
+                    for (int dx = -r; dx <= r; ++dx) {
+                        if (std::abs(dx) != r && std::abs(dy) != r)
+                            continue;
+                        const int gx = curCx + dx;
+                        const int gy = curCy + dy;
+                        if (!state.grid.free(gx, gy)) continue;
+                        if (enemyInCell(state, gx, gy, u.owner, u.id))
+                            continue;
+                        escX = gx;
+                        escY = gy;
+                        break;
+                    }
+                }
+            }
+            if (escX >= 0) {
+                u.x = cellCenter(escX);
+                u.y = cellCenter(escY);
+                u.path.clear();
+                u.pathIndex = 0;
+                u.stuckTicks = 0;
+                state.rebuildOccupancy();
+                if (u.action == UnitAction::Move && u.targetX >= 0 &&
+                    u.targetY >= 0) {
+                    const bool keep =
+                        (u.harvestX >= 0 || u.buildType >= 0 ||
+                         u.repairBuildingId >= 0 ||
+                         u.targetBuildingId >= 0);
+                    moveOrderInternal(state, u.id, u.targetX, u.targetY,
+                                      keep, false);
+                }
+            }
+        }
+
+        if (u.action != UnitAction::Move) continue;
 
         // Маршрут кончился — приказ выполнен.
         if (u.path.empty() || std::size_t(u.pathIndex) >= u.path.size()) {
@@ -367,7 +422,19 @@ void updateMovement(SimState& state, const Content& content) {
             blockingUnitAt(state, nx, ny, u.owner, u.id)) {
             const bool blockedByEnemy =
                 enemyInCell(state, nx, ny, u.owner, u.id);
-            if (++u.stuckTicks > 15) {
+            ++u.stuckTicks;
+            // Боец упёрся в союзника — сразу отдаём выбор слота бою.
+            if (!blockedByEnemy && u.targetId >= 0 && u.stuckTicks > 6) {
+                u.stuckTicks = 0;
+                if (state.grid.free(cx, cy)) snapToCellCenter(u);
+                u.targetX = -1;
+                u.targetY = -1;
+                u.path.clear();
+                u.pathIndex = 0;
+                u.action = UnitAction::Idle;
+                continue;
+            }
+            if (u.stuckTicks > 15) {
                 if (u.targetX >= 0 && u.targetY >= 0) {
                     const bool keep = (u.harvestX >= 0 || u.buildType >= 0 ||
                                        u.repairBuildingId >= 0 ||
@@ -385,7 +452,6 @@ void updateMovement(SimState& state, const Content& content) {
                         u.targetY = -1;
                         u.path.clear();
                         u.pathIndex = 0;
-                        u.waypoints.clear();
                         u.action = UnitAction::Idle;
                     }
                 }
@@ -411,7 +477,6 @@ void updateMovement(SimState& state, const Content& content) {
                 u.targetY = -1;
                 u.path.clear();
                 u.pathIndex = 0;
-                u.waypoints.clear();
                 u.action = UnitAction::Idle;
                 u.stuckTicks = 0;
             }

@@ -116,13 +116,13 @@ struct MineStock {
 };
 
 struct MapData {
-    std::uint16_t version = 0;   // версия формата: 2 или 3 (с направлением)
+    std::uint16_t version = 0;   // версия формата: 2, 3 или 4 (uint16_t-тайлы)
     std::uint16_t width = 0;     // ширина в клетках, 8..256
     std::uint16_t height = 0;    // высота в клетках, 8..256
     std::uint8_t tileSize = 16;  // размер клетки в пикселях (16)
     std::uint8_t players = 0;    // число сторон, 2..4
 
-    std::vector<std::uint8_t> tiles;   // width*height байт, построчно сверху вниз
+    std::vector<std::uint16_t> tiles;  // width*height тайлов построчно
     std::vector<UnitRecord> units;     // стартовые юниты, может быть пусто
     std::vector<MineStock> mineStocks; // запас шахт (только из JSON-уровней)
 
@@ -144,9 +144,9 @@ struct MapData {
     // Вход:
     //   x, y — координаты; за пределами карты не считаются ошибкой.
     // Выход:
-    //   номер тайла 0..255; если координаты вне карты — 0.
+    //   номер тайла 0..65535; если координаты вне карты — 0.
     // Ошибки: нет, выход за границы обрабатывается возвратом 0.
-    std::uint8_t tile(std::uint16_t x, std::uint16_t y) const {
+    std::uint16_t tile(std::uint16_t x, std::uint16_t y) const {
         if (x >= width || y >= height) return 0;
         return tiles[std::size_t(y) * width + x];
     }
@@ -209,17 +209,13 @@ std::string loadMap(const std::string& path, MapData& out);
 // Побочные эффекты: создаёт или перезаписывает файл.
 std::string saveMap(const MapData& map, const std::string& path);
 
-// Достаёт строковое значение поля из JSON без полноценного разбора.
-//
-// Логика: ищет подстроку "key":" и берёт всё до следующей кавычки.
+// Достаёт строковое значение поля из JSON.
 //
 // Вход:
 //   json — текст секции; key — имя поля.
 // Выход:
 //   значение без кавычек; пустая строка, если поля нет или оно не строковое.
 // Ошибки: не сообщаются, отсутствие поля — не ошибка.
-// Ограничение: не понимает экранированные кавычки внутри значения; для наших
-//   данных (имена, идентификаторы) этого достаточно.
 std::string jsonString(const std::string& json, const std::string& key);
 
 // Достаёт целое значение поля из JSON без полноценного разбора.

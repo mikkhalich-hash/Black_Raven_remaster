@@ -195,6 +195,10 @@ struct Parser {
                     const std::string hex = text.substr(pos, 4);
                     pos += 4;
                     long code = std::strtol(hex.c_str(), nullptr, 16);
+                    if (code >= 0xDC00 && code <= 0xDFFF) {
+                        fail("некорректная суррогатная пара \\u");
+                        return false;
+                    }
                     // Суррогатная пара: \uD83D\uDE00.
                     if (code >= 0xD800 && code <= 0xDBFF && pos + 6 <= text.size() &&
                         text[pos] == '\\' && text[pos + 1] == 'u') {

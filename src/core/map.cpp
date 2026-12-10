@@ -163,9 +163,9 @@ std::string loadMap(const std::string& path, MapData& out) {
     out.players = buf[11];
     const std::uint16_t sections = rd16(&buf[12]);
 
-    // Версия 2 — записи юнитов по 5 байт, версия 3 — по 6 (добавлено
-    // направление). Обе поддерживаются, чтобы не терять старые файлы.
-    if (out.version != 2 && out.version != 3)
+    // Версия 2 — записи юнитов по 5 байт, версия 3 — по 6 (1 байт на тайл),
+    // версия 4 — 2 байта (uint16_t LE) на тайл.
+    if (out.version != 2 && out.version != 3 && out.version != 4)
         return "неподдерживаемая версия " + std::to_string(out.version);
     if (out.width < 8 || out.height < 8 || out.width > 256 || out.height > 256)
         return "недопустимый размер карты";
@@ -194,11 +194,19 @@ std::string loadMap(const std::string& path, MapData& out) {
 
         switch (id) {
             case kSecTiles:
-                // Длина тайлов должна совпадать с размерами из заголовка,
-                // иначе карта внутренне несогласована.
-                if (size != std::size_t(out.width) * out.height)
-                    return "размер TILES не совпал";
-                out.tiles.assign(data, data + size);
+                if (out.version >= 4) {
+                    if (size != std::size_t(out.width) * out.height * 2)
+                        return "размер TILES не совпал";
+                    out.tiles.resize(std::size_t(out.width) * out.height);
+                    for (std::size_t k = 0; k < out.tiles.size(); ++k)
+                        out.tiles[k] = rd16(data + k * 2);
+                } else {
+                    if (size != std::size_t(out.width) * out.height)
+                        return "размер TILES не совпал";
+                    out.tiles.resize(size);
+                    for (std::size_t k = 0; k < size; ++k)
+                        out.tiles[k] = std::uint16_t(data[k]);
+                }
                 haveTiles = true;
                 break;
 
@@ -326,7 +334,7 @@ std::vector<BuildingBlock> collectBuildings(const MapData& map,
 
     for (int y = 0; y < map.height; ++y) {
         for (int x = 0; x < map.width; ++x) {
-            const int v = map.tile(std::uint16_t(x), std::uint16_t(y)) & 0x7F;
+            const int v = map.tile(std::uint16_t(x), std::uint16_t(y));
             if (v < 78 || v > 112) continue;
 
             BuildingBlock b;
@@ -366,7 +374,7 @@ constexpr int kCenterDy[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 void placeBuildingTiles(MapData& map, int tile, int size, int cx, int cy) {
     auto put = [&](int x, int y, int v) {
         if (x < 0 || y < 0 || x >= map.width || y >= map.height) return;
-        map.tiles[std::size_t(y) * map.width + x] = std::uint8_t(v & 0xFF);
+        map.tiles[std::size_t(y) * map.width + x] = std::uint16_t(v);
     };
     put(cx, cy, tile);
     if (size >= 3) {
@@ -388,7 +396,7 @@ void placeBuildingTiles(MapData& map, int tile, int size, int cx, int cy) {
 
 bool buildingCenterAt(const MapData& map, int x, int y, int* cx, int* cy) {
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false;
-    const int v = map.tile(std::uint16_t(x), std::uint16_t(y)) & 0x7F;
+    const int v = map.tile(std::uint16_t(x), std::uint16_t(y));
 
     // Сама клетка — центр здания.
     if (v >= 78 && v <= 112) {
@@ -402,7 +410,7 @@ bool buildingCenterAt(const MapData& map, int x, int y, int* cx, int* cy) {
     const int nx = x + kCenterDx[pos];
     const int ny = y + kCenterDy[pos];
     if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return false;
-    const int c = map.tile(std::uint16_t(nx), std::uint16_t(ny)) & 0x7F;
+    const int c = map.tile(std::uint16_t(nx), std::uint16_t(ny));
     if (c < 78 || c > 112) return false;
     if (cx) *cx = nx;
     if (cy) *cy = ny;
@@ -414,7 +422,35 @@ int resolveTile(const MapData& map, int x, int y) {
     // запад, северо-запад, север, северо-восток, восток, юго-восток, юг,
     // юго-запад. Те же смещения, что и kCenterDx/kCenterDy выше.
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return 0;
-    const int v = map.tile(std::uint16_t(x), std::uint16_t(y)) & 0x7F;
+    const int v = map.tile(std::uint16_t(x), std::uint16_t(y));
+
+    // Одиночная клетка леса получает отдельный цельный спрайт,
+    // иначе от трёхтайлового дерева остаётся обрезанный фрагмент.
+    const bool hasSingleForest =
+        map.tilesetJson.empty() ||
+        map.tilesetJson.find("w1land") != std::string::npos ||
+        map.tilesetJson.find("w2land") != std::string::npos ||
+        map.tilesetJson.find("w4land") != std::string::npos;
+    if (hasSingleForest && v >= 61 && v <= 63) {
+        bool hasForestNeighbour = false;
+        for (int dy = -1; dy <= 1 && !hasForestNeighbour; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                const int nx = x + dx;
+                const int ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= map.width ||
+                    ny >= map.height)
+                    continue;
+                const int n = map.tile(std::uint16_t(nx),
+                                       std::uint16_t(ny));
+                if ((n >= 61 && n <= 63) || n == 384) {
+                    hasForestNeighbour = true;
+                    break;
+                }
+            }
+        }
+        if (!hasForestNeighbour) return 384;
+    }
 
     // Обычный тайл — возвращаем как есть.
     if (v < 120 || v > 127) return v;
@@ -424,7 +460,7 @@ int resolveTile(const MapData& map, int x, int y) {
     const int ny = y + kCenterDy[pos];
     if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return v;
 
-    const int c = map.tile(std::uint16_t(nx), std::uint16_t(ny)) & 0x7F;
+    const int c = map.tile(std::uint16_t(nx), std::uint16_t(ny));
     if (c >= 78 && c <= 107) return 128 + (c - 78) * 8 + pos;
     if (c >= 108 && c <= 112 && pos < 3) return 368 + (c - 108) * 3 + pos;
     return v;
@@ -466,7 +502,7 @@ std::string saveMap(const MapData& map, const std::string& path) {
 
     std::vector<std::uint8_t> buf;
     buf.insert(buf.end(), {'B', 'R', 'M', 'P'});
-    wr16(buf, map.version >= 3 ? map.version : 3);
+    wr16(buf, 4);
     wr16(buf, map.width);
     wr16(buf, map.height);
     buf.push_back(map.tileSize ? map.tileSize : 16);
@@ -481,8 +517,8 @@ std::string saveMap(const MapData& map, const std::string& path) {
 
     // Первой всегда идёт TILES с текущим содержимым.
     buf.push_back(1);
-    wr32(buf, std::uint32_t(map.tiles.size()));
-    buf.insert(buf.end(), map.tiles.begin(), map.tiles.end());
+    wr32(buf, std::uint32_t(map.tiles.size() * 2));
+    for (std::uint16_t t : map.tiles) wr16(buf, t);
 
     // Юниты пишутся заново из map.units — их тоже правит редактор.
     {

@@ -5,6 +5,8 @@
 // Зависимости: SDL3, core/json.h.
 #include "game/keys.h"
 
+#include <SDL3/SDL.h>
+
 #include "core/json.h"
 
 namespace br {
@@ -110,14 +112,14 @@ Uint8 parseMouseButton(const std::string& s) {
 
 bool KeyBinding::anyDown(const bool* state) const {
     if (!state) return false;
-    for (SDL_Scancode sc : keys)
+    for (int sc : keys)
         if (sc >= 0 && sc < SDL_SCANCODE_COUNT && state[sc])
             return true;
     return false;
 }
 
-bool KeyBinding::matches(SDL_Scancode scancode) const {
-    for (SDL_Scancode sc : keys)
+bool KeyBinding::matches(int scancode) const {
+    for (int sc : keys)
         if (sc == scancode) return true;
     return false;
 }
@@ -129,6 +131,8 @@ KeyConfig defaultKeys() {
     k.camDown.keys = {SDL_SCANCODE_DOWN, SDL_SCANCODE_S};
     k.camLeft.keys = {SDL_SCANCODE_LEFT, SDL_SCANCODE_A};
     k.camRight.keys = {SDL_SCANCODE_RIGHT, SDL_SCANCODE_D};
+    k.speedDown.keys = {SDL_SCANCODE_PAGEDOWN};
+    k.speedUp.keys = {SDL_SCANCODE_PAGEUP};
     k.quit.keys = {SDL_SCANCODE_ESCAPE};
     k.stop.keys = {SDL_SCANCODE_X};
     k.harvestWood.keys = {SDL_SCANCODE_H};
@@ -175,6 +179,8 @@ std::string loadKeys(const std::string& path, KeyConfig& out,
     bindInto(*bindings, "camera_down", k.camDown, warnings);
     bindInto(*bindings, "camera_left", k.camLeft, warnings);
     bindInto(*bindings, "camera_right", k.camRight, warnings);
+    bindInto(*bindings, "speed_down", k.speedDown, warnings);
+    bindInto(*bindings, "speed_up", k.speedUp, warnings);
     bindInto(*bindings, "quit", k.quit, warnings);
     bindInto(*bindings, "stop", k.stop, warnings);
     bindInto(*bindings, "harvest_wood", k.harvestWood, warnings);
@@ -194,7 +200,7 @@ std::string loadKeys(const std::string& path, KeyConfig& out,
     bindGroupSlots(*bindings, "group_slots", k.groupSlots, warnings);
     bindCommandSlots(*bindings, "command_slots", k.commandSlots, warnings);
     if (const json::Value* m = bindings->find("group_modifier"))
-        k.groupModifier = parseModifier(m->asString());
+        k.groupModifier = std::uint16_t(parseModifier(m->asString()));
     if (const json::Value* b = bindings->find("mouse_select")) {
         const Uint8 v = parseMouseButton(b->asString());
         if (v) k.mouseSelect = v;
@@ -218,20 +224,20 @@ void applyCustomCommandKeys(KeyConfig& cfg,
 }
 
 void applyCustomControlKeys(KeyConfig& cfg,
-                            const std::array<std::string, 4>& cameraKeys,
+                            const std::array<std::string, 6>& cameraKeys,
                             const std::string& mouseSelect,
                             const std::string& mouseOrder) {
     static const SDL_Scancode kArrow[4] = {
         SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT,
         SDL_SCANCODE_RIGHT};
-    KeyBinding* binds[4] = {&cfg.camUp, &cfg.camDown, &cfg.camLeft,
-                            &cfg.camRight};
-    for (int i = 0; i < 4; ++i) {
+    KeyBinding* binds[6] = {&cfg.camUp, &cfg.camDown, &cfg.camLeft,
+                            &cfg.camRight, &cfg.speedDown, &cfg.speedUp};
+    for (int i = 0; i < 6; ++i) {
         const SDL_Scancode sc =
             SDL_GetScancodeFromName(cameraKeys[std::size_t(i)].c_str());
         binds[i]->keys.clear();
         if (sc != SDL_SCANCODE_UNKNOWN) binds[i]->keys.push_back(sc);
-        binds[i]->keys.push_back(kArrow[i]);
+        if (i < 4) binds[i]->keys.push_back(kArrow[i]);
     }
     const Uint8 left = parseMouseButton(mouseSelect);
     const Uint8 right = parseMouseButton(mouseOrder);

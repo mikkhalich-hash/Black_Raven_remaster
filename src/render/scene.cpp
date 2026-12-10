@@ -30,7 +30,7 @@ void drawBuilding(SDL_Renderer* ren, const MapData& map, const TileAtlas& atlas,
 
     // Цветная рамка: у каждого здания свой рисунок 3x3/2x2.
     if (atlas.fromPng() && atlas.texture()) {
-        const int center = int(map.tile(b.cx, b.cy)) & 0x7F;
+        const int center = int(map.tile(b.cx, b.cy));
         if (const BuildingFrame* f = buildingFrame(frames, center)) {
             for (int row = 0; row < f->size; ++row) {
                 for (int col = 0; col < f->size; ++col) {

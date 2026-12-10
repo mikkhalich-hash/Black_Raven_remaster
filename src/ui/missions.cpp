@@ -1,6 +1,7 @@
 // ui/missions — выбор миссии: реализация.
 //
 // Подробное описание — в ui/missions.h.
+#include "ui/ui_config.h"
 #include "ui/missions.h"
 
 #include <algorithm>
@@ -9,7 +10,6 @@
 
 #include "core/mission.h"
 #include "data/level_json.h"
-#include "game/camera.h"
 
 namespace br {
 
@@ -79,7 +79,8 @@ std::vector<MissionEntry> listMissions(const AssetManifest* manifest) {
         if (!std::filesystem::is_directory(dir, ec)) continue;
         for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
             if (!e.is_regular_file()) continue;
-            const std::string path = e.path().string();
+            const std::string path(reinterpret_cast<const char*>(
+                e.path().u8string().c_str()));
             if (path.size() < 5 ||
                 path.substr(path.size() - 5) != ".json")
                 continue;

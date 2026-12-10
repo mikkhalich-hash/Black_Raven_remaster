@@ -54,6 +54,7 @@ private:
         SDL_AudioStream* stream = nullptr;
     };
 
+    SDL_AudioDeviceID device_ = 0;
     std::vector<Clip> clips_;       // по индексу id эффекта
     std::vector<Channel> channels_;
     int volume_ = 100;

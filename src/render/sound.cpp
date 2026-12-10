@@ -27,17 +27,28 @@ bool SoundPlayer::init(int channels) {
     spec.format = SDL_AUDIO_S16;
     spec.channels = kChannels;
     spec.freq = kFreq;
+    device_ = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+    if (!device_) {
+        std::printf("звук эффектов: нет устройства вывода: %s\n", SDL_GetError());
+        return false;
+    }
     for (int i = 0; i < channels; ++i) {
-        SDL_AudioStream* s = SDL_OpenAudioDeviceStream(
-            SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        SDL_AudioStream* s = SDL_CreateAudioStream(&spec, &spec);
         if (!s) break;
+        if (!SDL_BindAudioStream(device_, s)) {
+            SDL_DestroyAudioStream(s);
+            break;
+        }
         SDL_SetAudioStreamGain(s, float(volume_) / 100.0f);
         channels_.push_back(Channel{s});
     }
     if (channels_.empty()) {
         std::printf("звук эффектов: нет устройства вывода: %s\n", SDL_GetError());
+        SDL_CloseAudioDevice(device_);
+        device_ = 0;
         return false;
     }
+    SDL_ResumeAudioDevice(device_);
     return true;
 }
 
@@ -56,6 +67,7 @@ bool SoundPlayer::load(const SoundData& data) {
 
     int loaded = 0;
     for (const SoundEffect& e : data.effects) {
+        if (e.id < 0 || std::size_t(e.id) >= clips_.size()) continue;
         SDL_AudioSpec wavSpec{};
         Uint8* wav = nullptr;
         Uint32 wavLen = 0;
@@ -104,7 +116,7 @@ void SoundPlayer::play(int effectId) {
     SDL_AudioStream* s = channels_[std::size_t(ch)].stream;
     SDL_ClearAudioStream(s);
     SDL_PutAudioStreamData(s, clip.data.data(), int(clip.data.size()));
-    SDL_ResumeAudioStreamDevice(s);
+    SDL_FlushAudioStream(s);
 }
 
 void SoundPlayer::setVolume(int percent) {
@@ -119,6 +131,10 @@ void SoundPlayer::shutdown() {
             SDL_DestroyAudioStream(c.stream);
             c.stream = nullptr;
         }
+    }
+    if (device_) {
+        SDL_CloseAudioDevice(device_);
+        device_ = 0;
     }
     channels_.clear();
     clips_.clear();
