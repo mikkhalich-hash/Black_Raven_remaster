@@ -1,6 +1,7 @@
 // game/input_tests — проверка выбора юнита и приказа движения.
 #include "game/input_tests.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -512,6 +513,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 check("заблокированная кнопка найма: повторный клик не снимает выбор здания",
                       keptBuilding);
             }
+
         // Тест миникарты: попадание, клики и туман на кнопках HUD.
         {
             MinimapLayoutConfig mmCfg = gUi.minimap;
@@ -597,6 +599,104 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             }
             check("hud: кнопки добычи блокируются при неразведанных ресурсах",
                   harvestLocked);
+        }
+
+        // 10. Клик ПКМ по плашке ресурсов не должен проваливаться на карту
+        // и отдавать приказ движения выделенному юниту.
+        {
+            orderStop(esim, w1.id);
+            session.appState().selection = {w1.id};
+            session.appState().selectedBuilding = -1;
+            drawUi(ren, fontAtlas, esim, session.appState().selection,
+                   content.catalog, content.rules, unitAtlas, -1, &content,
+                   &tileAtlas, side, ehud, &efog);
+
+            const SDL_FRect resBox = resourcesBarRect(ehud);
+            bool rmbBlocked = false;
+            if (resBox.w > 0.0f && resBox.h > 0.0f) {
+                SDL_Event rmbRes{};
+                rmbRes.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                rmbRes.button.button = SDL_BUTTON_RIGHT;
+                rmbRes.button.clicks = 1;
+                rmbRes.button.x = resBox.x + resBox.w * 0.5f;
+                rmbRes.button.y = resBox.y + resBox.h * 0.5f;
+                session.handleEvent(rmbRes, running);
+
+                const UnitState* uAfter = esim.findUnit(w1.id);
+                rmbBlocked = uAfter && uAfter->action == UnitAction::Idle;
+            }
+            check("плашка ресурсов: клик ПКМ не отдаёт приказ на карту",
+                  rmbBlocked);
+        }
+
+        // 11. Смена масштаба интерфейса пересчитывает логический размер
+        // экрана и вьюпорт камеры без расхождения границ.
+        {
+            const int prevScale = settings.uiScale;
+            const int prevW = kWidth;
+            const int prevH = kHeight;
+            settings.uiScale = 150;
+            applyDisplaySettings(win, ren, settings, false);
+            syncGameCameraViewport(ecam, kWidth, kHeight);
+            const bool scaledOk =
+                (kWidth != prevW || kHeight != prevH) &&
+                std::abs(ecam.viewW - gameViewportRect(kWidth, kHeight).w) < 0.5f &&
+                std::abs(ecam.viewH - gameViewportRect(kWidth, kHeight).h) < 0.5f;
+            settings.uiScale = prevScale;
+            applyDisplaySettings(win, ren, settings, false);
+            syncGameCameraViewport(ecam, kWidth, kHeight);
+            check("экран: смена uiScale синхронизирует вьюпорт камеры",
+                  scaledOk);
+        }
+
+        // 12. Экран настроек (runSettings): взаимодействие со строками 11 и 12
+        // (разрешение окна и масштаб интерфейса) через очередь событий SDL.
+        {
+            GameSettings uiSet;
+            uiSet.fullscreen = false;
+            uiSet.resolution = 2;  // 1280x720
+            uiSet.uiScale = 100;
+
+            const std::vector<SettingsRowRect> rows = settingsLayout();
+            const SDL_FRect doneBtn = settingsDoneRect();
+            bool settingsOk = false;
+            if (rows.size() >= 13) {
+                auto pushClick = [&](float x, float y) {
+                    SDL_Event down{};
+                    down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    down.button.button = SDL_BUTTON_LEFT;
+                    down.button.clicks = 1;
+                    down.button.x = x;
+                    down.button.y = y;
+                    SDL_PushEvent(&down);
+
+                    SDL_Event up{};
+                    up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                    up.button.button = SDL_BUTTON_LEFT;
+                    up.button.clicks = 1;
+                    up.button.x = x;
+                    up.button.y = y;
+                    SDL_PushEvent(&up);
+                };
+
+                // Клик по кнопке "+" строки 11 (разрешение: 2 -> 3)
+                pushClick(rows[11].plus.x + rows[11].plus.w * 0.5f,
+                          rows[11].plus.y + rows[11].plus.h * 0.5f);
+                // Клик по кнопке "+" строки 12 (масштаб: 100 -> 125)
+                pushClick(rows[12].plus.x + rows[12].plus.w * 0.5f,
+                          rows[12].plus.y + rows[12].plus.h * 0.5f);
+                // Клик по кнопке "Готово" для выхода из цикла runSettings
+                pushClick(doneBtn.x + doneBtn.w * 0.5f,
+                          doneBtn.y + doneBtn.h * 0.5f);
+
+                const bool changed = runSettings(ren, fontAtlas, uiSet, nullptr, nullptr);
+                settingsOk = changed && uiSet.resolution == 3 && uiSet.uiScale == 125;
+            }
+            // Возвращаем глобальный kWidth/kHeight в исходное состояние
+            applyDisplaySettings(win, ren, settings, false);
+            syncGameCameraViewport(ecam, kWidth, kHeight);
+            check("настройки: переключение разрешения (строка 11) и масштаба (строка 12)",
+                  settingsOk);
         }
         }
         if (ren) SDL_DestroyRenderer(ren);
