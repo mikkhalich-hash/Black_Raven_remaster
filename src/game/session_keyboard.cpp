@@ -6,19 +6,14 @@
 #include <cstdio>
 #include <string>
 
-#include "core/file_io.h"
-#include "core/group.h"
 #include "core/units.h"
 #include "data/savegame.h"
-#include "data/level_json.h"
 #include "game/selection.h"
-#include "render/world_view.h"
-#include "ui/hud_minimap.h"
 #include "ui/cursors.h"
-#include "ui/menu.h"
+#include "ui/debug_menu.h"
+#include "ui/hud_minimap.h"
 #include "ui/intro.h"
 #include "ui/research.h"
-#include "ui/debug_menu.h"
 
 void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
     if (rawEv.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
