@@ -100,20 +100,23 @@ PathGrid makePathGrid(const MapData& map, const TerrainData& terrain) {
 // линии, но moveToward ведёт юнита по обеим осям одновременно, и его
 // ступенька может задеть соседнюю клетку (например, при пологой диагонали).
 // Поэтому проверяем supercover: в каждой точке линии — floor/ceil по X и Y.
-bool lineClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
+static bool segmentClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
     const int dx = std::abs(x1 - x0);
     const int dy = std::abs(y1 - y0);
-    const int steps = std::max(dx, dy);
+    // Увеличенная частота выборки исключает пропуск углов на длинных отрезках.
+    const int steps = std::max(dx, dy) * 4;
     int prevX = x0;
     int prevY = y0;
     for (int i = 0; i <= steps; ++i) {
         const double t = steps > 0 ? double(i) / double(steps) : 0.0;
         const double fx = double(x0) + double(x1 - x0) * t;
         const double fy = double(y0) + double(y1 - y0) * t;
-        const int xa = int(std::floor(fx));
-        const int xb = int(std::ceil(fx));
-        const int ya = int(std::floor(fy));
-        const int yb = int(std::ceil(fy));
+        // Запас ±0.15 гарантирует, что поосевой шаг moveToward не заденет
+        // угол L-образного выступа при длинном сглаженном отрезке.
+        const int xa = int(std::floor(fx - 0.15));
+        const int xb = int(std::ceil(fx + 0.15));
+        const int ya = int(std::floor(fy - 0.15));
+        const int yb = int(std::ceil(fy + 0.15));
         if (!grid.free(xa, ya) || !grid.free(xa, yb) ||
             !grid.free(xb, ya) || !grid.free(xb, yb))
             return false;
@@ -127,6 +130,22 @@ bool lineClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
         prevY = cy;
     }
     return true;
+}
+
+// Проверяет, что сглаженный отрезок проходим для moveToward.
+//
+// moveToward двигает обе оси за тик: сначала идёт диагональ 45° (пока не
+// выровняется меньшая ось), затем прямая. Прямая между концами может пройти
+// мимо угла, в который упрётся поосевой шаг, поэтому проверяем ровно эту
+// L-траекторию: диагональное плечо + прямое.
+bool lineClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
+    const int dx = x1 - x0;
+    const int dy = y1 - y0;
+    const int diag = std::min(std::abs(dx), std::abs(dy));
+    const int cornerX = x0 + (dx > 0 ? diag : (dx < 0 ? -diag : 0));
+    const int cornerY = y0 + (dy > 0 ? diag : (dy < 0 ? -diag : 0));
+    if (!segmentClear(grid, x0, y0, cornerX, cornerY)) return false;
+    return segmentClear(grid, cornerX, cornerY, x1, y1);
 }
 
 namespace {

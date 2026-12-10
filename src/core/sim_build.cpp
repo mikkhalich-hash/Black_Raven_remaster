@@ -427,6 +427,8 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
             u->retaliateId = -1;
             u->repairBuildingId = -1;
             u->targetId = -1;
+            // Помощник идёт к площадке, но не должен встать в её центр
+            // раньше основного строителя: см. «уступаем место» в updateBuild.
             const bool moved =
                 moveOrderInternal(state, unitId, cx, cy, false);
             if (UnitState* x = state.findUnit(unitId)) {
@@ -598,6 +600,15 @@ bool orderBuildPath(SimState& state, const Content& content, int side,
 //
 // Вход: state; content.
 void updateBuild(SimState& state, const Content& content) {
+    // Есть ли вообще незаложенная площадка: без неё проверка «уступи
+    // место» не нужна и не должна сканировать всех юнитов каждый тик.
+    bool hasPendingSite = false;
+    for (const UnitState& o : state.units) {
+        if (o.alive && o.buildType >= 0 && o.buildId < 0 && o.targetX >= 0) {
+            hasPendingSite = true;
+            break;
+        }
+    }
     auto abandonBuild = [](UnitState& x) {
         x.attackPhase = 0;
         x.buildType = -1;
@@ -613,7 +624,35 @@ void updateBuild(SimState& state, const Content& content) {
         UnitState& u = state.units[ui];
         // Признак стройки — buildType: пока рабочий идёт, действие равно
         // Move, иначе система движения его не поведёт.
-        if (!u.alive || u.buildType < 0) continue;
+        if (!u.alive) continue;
+        if (u.buildType < 0) {
+            // Помощник, идущий к ещё не заложенной площадке, уступает место
+            // основному строителю: останавливается, не доходя до центра,
+            // иначе перекроет клетку, куда тому нужно встать. targetX/Y
+            // сохраняем — по ним updateRepair привяжет помощника, когда
+            // фундамент появится.
+            if (hasPendingSite && u.action == UnitAction::Move &&
+                u.targetX >= 0 && u.targetY >= 0) {
+                bool sitePending = false;
+                for (const UnitState& o : state.units) {
+                    if (o.alive && o.id != u.id && o.buildType >= 0 &&
+                        o.targetX == u.targetX && o.targetY == u.targetY) {
+                        sitePending = true;
+                        break;
+                    }
+                }
+                const int dxs = std::abs(u.x / kCellUnits - u.targetX);
+                const int dys = std::abs(u.y / kCellUnits - u.targetY);
+                if (sitePending && dxs <= 3 && dys <= 3) {
+                    u.path.clear();
+                    u.pathIndex = 0;
+                    // Repair (а не Idle): по этому действию updateRepair
+                    // привяжет помощника к зданию, когда появится фундамент.
+                    u.action = UnitAction::Repair;
+                }
+            }
+            continue;
+        }
 
         const BuildingInfo* info = content.rules.building(u.buildType);
         if (!info) {

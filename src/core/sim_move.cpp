@@ -387,8 +387,13 @@ void updateMovement(SimState& state, const Content& content) {
                         continue;
                 }
             }
-            u.targetX = -1;
-            u.targetY = -1;
+            // Точка прибытия для стройки — это площадка, а не клетка, в
+            // которую надо встать: цель оставляем updateBuild, иначе он
+            // видит target = -1 и отменяет стройку на подходе.
+            if (u.buildType < 0) {
+                u.targetX = -1;
+                u.targetY = -1;
+            }
             u.path.clear();
             u.pathIndex = 0;
             u.action = UnitAction::Idle;
@@ -463,15 +468,31 @@ void updateMovement(SimState& state, const Content& content) {
             continue;
         }
 
-        const int before = u.x + u.y;
+        // Сравниваем обе координаты: при диагональном шаге x+y не меняется,
+        // и проверка суммы ошибочно считала движение залипанием.
+        const int beforeX = u.x;
+        const int beforeY = u.y;
         moveToward(u, nx, ny, effectiveSpeed(state, content, u),
                    effectiveDiagSpeed(state, content, u), state);
         if (cellOf(u.x) != cx || cellOf(u.y) != cy) {
             state.rebuildOccupancy();
         }
-        if (u.x + u.y == before) {
+        if (u.x == beforeX && u.y == beforeY) {
+            ++u.stuckTicks;
+            // Если сглаженный отрезок упёрся в угол препятствия — перестраиваем
+            // маршрут на 4-м тике, не дожидаясь паузы в 50 тиков (1 сек).
+            if (u.stuckTicks == 4 && u.targetX >= 0 && u.targetY >= 0) {
+                const bool keep = (u.harvestX >= 0 || u.buildType >= 0 ||
+                                   u.repairBuildingId >= 0 ||
+                                   u.targetBuildingId >= 0);
+                if (moveOrderInternal(state, u.id, u.targetX, u.targetY,
+                                      keep, false)) {
+                    u.stuckTicks = 5;
+                    continue;
+                }
+            }
             // Не сдвинулись: считаем залипание и через 50 тиков бросаем.
-            if (++u.stuckTicks > 50) {
+            if (u.stuckTicks > 50) {
                 if (state.grid.free(cx, cy)) snapToCellCenter(u);
                 u.targetX = -1;
                 u.targetY = -1;

@@ -908,6 +908,118 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                   sim.grid.free(escaped->x / kCellUnits,
                                 escaped->y / kCellUnits));
     }
+
+    // 66. L-образный выступ: сглаженный путь не упирается в угол стены.
+    {
+        Content ledge = content;
+        ledge.map.width = 24;
+        ledge.map.height = 16;
+        ledge.map.tiles.assign(24 * 16, 1);
+        ledge.map.units.clear();
+        ledge.buildings.clear();
+
+        // Полка y=3, x=6..9 и вертикальное ребро x=9, y=3..4. Прямая от
+        // старта (4,6) к цели (18,1) проходит мимо угла, но поосевой шаг
+        // moveToward упирался в клетку (9,4) и стоял до таймаута.
+        for (int x = 6; x <= 9; ++x)
+            ledge.map.tiles[std::size_t(3) * 24 + std::size_t(x)] = 62;
+        for (int y = 3; y <= 4; ++y)
+            ledge.map.tiles[std::size_t(y) * 24 + std::size_t(9)] = 62;
+
+        SimState sim = initSim(ledge, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.aiEnabled = 0;
+
+        UnitState worker;
+        worker.id = sim.nextUnitId++;
+        worker.type = 0;
+        worker.owner = 0;
+        worker.x = 4 * kCellUnits + kCellUnits / 2;
+        worker.y = 6 * kCellUnits + kCellUnits / 2;
+        worker.hp = 50;
+        worker.alive = true;
+        sim.units.push_back(worker);
+        sim.rebuildOccupancy();
+
+        const bool ordered = orderMove(sim, worker.id, 18, 1);
+        int maxStall = 0;
+        int curStall = 0;
+        bool reached = false;
+        for (int t = 0; t < 400; ++t) {
+            const UnitState* before = sim.findUnit(worker.id);
+            const int bx = before->x;
+            const int by = before->y;
+            stepSim(sim, ledge);
+            const UnitState* after = sim.findUnit(worker.id);
+            if (!after) break;
+            if (after->x / kCellUnits == 18 && after->y / kCellUnits == 1 &&
+                after->action == UnitAction::Idle) {
+                reached = true;
+                break;
+            }
+            if (after->x == bx && after->y == by) {
+                ++curStall;
+                if (curStall > maxStall) maxStall = curStall;
+            } else {
+                curStall = 0;
+            }
+        }
+        runner.check("движение: обход L-образного выступа без долгой остановки",
+                     ordered && reached && maxStall <= 5);
+    }
+
+    // 67. Длинная диагональ: x+y не меняется, но юнит идёт — это не залипание.
+    {
+        Content open = content;
+        open.map.width = 24;
+        open.map.height = 16;
+        open.map.tiles.assign(24 * 16, 1);
+        open.map.units.clear();
+        open.buildings.clear();
+
+        SimState sim = initSim(open, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.aiEnabled = 0;
+
+        UnitState worker;
+        worker.id = sim.nextUnitId++;
+        worker.type = 0;
+        worker.owner = 0;
+        worker.x = 2 * kCellUnits + kCellUnits / 2;
+        worker.y = 14 * kCellUnits + kCellUnits / 2;
+        worker.hp = 50;
+        worker.alive = true;
+        sim.units.push_back(worker);
+        sim.rebuildOccupancy();
+
+        const bool ordered = orderMove(sim, worker.id, 20, 2);
+        int maxStall = 0;
+        int curStall = 0;
+        bool reached = false;
+        for (int t = 0; t < 500; ++t) {
+            const UnitState* before = sim.findUnit(worker.id);
+            const int bx = before->x;
+            const int by = before->y;
+            stepSim(sim, open);
+            const UnitState* after = sim.findUnit(worker.id);
+            if (!after) break;
+            if (after->x / kCellUnits == 20 && after->y / kCellUnits == 2 &&
+                after->action == UnitAction::Idle) {
+                reached = true;
+                break;
+            }
+            if (after->x == bx && after->y == by) {
+                ++curStall;
+                if (curStall > maxStall) maxStall = curStall;
+            } else {
+                curStall = 0;
+            }
+        }
+        runner.check("движение: длинная диагональ не считается залипанием",
+                     ordered && reached && maxStall <= 5);
+    }
 }
 
 }  // namespace br
