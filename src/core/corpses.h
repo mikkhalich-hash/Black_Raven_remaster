@@ -21,6 +21,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Одна фаза разложения.
@@ -53,14 +56,17 @@ struct CorpseTable {
     std::vector<int> typeToView;       // тип юнита -> вид
 };
 
-// Читает corpses.json.
+// Читает corpses.json, возвращая типизированный результат.
 //
-// Логика: разбираются геометрия спрайта, фазы и соответствие типов.
-// Проверяется, что у каждой фазы корректная ссылка next и что все
-// type_to_view попадают в диапазон видов.
-//
-// Вход: path — путь к файлу; out — куда записать.
-// Выход: пустая строка при успехе; иначе текст ошибки.
+// Ошибки: NotFound/ParseError — см. loadJsonFile; InvalidData —
+// геометрия/смещение спрайта, отсутствие источника спрайтов, нулевое
+// время фазы, пустые views, крупный труп без вида/файла, битые ссылки
+// next/type_to_view, пустое или короткое (<27) соответствие типов.
+// field — sprite/big/views/type_to_view или пусто.
+[[nodiscard]] tl::expected<CorpseTable, LoadError> loadCorpses(
+    const std::string& path);
+
+// Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
 std::string loadCorpses(const std::string& path, CorpseTable& out);
 
 // Вид трупа для типа юнита.
