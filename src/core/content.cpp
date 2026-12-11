@@ -189,8 +189,9 @@ tl::expected<Content, LoadError> loadContent(
     // 5. Ресурсы.
     {
         const std::string p = resolveAsset(out.manifest, "resources");
-        std::string e = loadResources(p, out.resources);
-        if (!e.empty()) return fromStr(std::move(e), p, "ресурсы");
+        auto r = loadResources(p);
+        if (!r) return fromErr(r.error(), "ресурсы");
+        out.resources = std::move(*r);
     }
 
     // 6. Карта: путь из аргумента или по умолчанию. Для JSON-уровня карта

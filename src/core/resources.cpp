@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "core/json.h"
+#include "core/load_util.h"
 
 namespace br {
 
@@ -121,20 +122,25 @@ std::string ResourcePool::format(int value, int width) {
     return digits;
 }
 
-std::string loadResources(const std::string& path, ResourceData& out) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
+tl::expected<ResourceData, LoadError> loadResources(const std::string& path) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
+
+    auto bad = [&](std::string field, std::string msg) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
+    };
 
     const json::Value* list = root.find("resources");
-    if (!list || !list->isArray()) return path + ": нет массива resources";
+    if (!list || !list->isArray()) return bad("resources", "нет массива resources");
 
+    ResourceData out;
     out.digits = fieldInt(root, "digits", 6);
-    if (out.digits < 1 || out.digits > 9)
-        return path + ": digits вне 1..9";
+    if (out.digits < 1 || out.digits > 9) return bad("digits", "digits вне 1..9");
     out.kinds.clear();
     for (const json::Value& item : list->items()) {
-        if (!item.isObject()) return path + ": элемент resources не объект";
+        if (!item.isObject()) return bad("resources", "элемент resources не объект");
 
         ResourceKind k;
         k.id = fieldStr(item, "id");
@@ -143,22 +149,23 @@ std::string loadResources(const std::string& path, ResourceData& out) {
         k.max = fieldInt(item, "max", 999999);
         k.start = fieldInt(item, "start", 0);
 
-        if (k.id.empty()) return path + ": у ресурса пустой id";
-        if (k.max <= 0) return path + ": у ресурса " + k.id + " max <= 0";
+        if (k.id.empty()) return bad("resources", "у ресурса пустой id");
+        if (k.max <= 0) return bad(k.id, "у ресурса " + k.id + " max <= 0");
         if (k.start < 0 || k.start > k.max)
-            return path + ": у ресурса " + k.id + " start вне 0..max";
+            return bad(k.id, "у ресурса " + k.id + " start вне 0..max");
         if (!k.role.empty()) {
             for (const ResourceKind& other : out.kinds)
                 if (!other.role.empty() && other.role == k.role)
-                    return path + ": роль " + k.role + " повторяется";
+                    return bad(k.id, "роль " + k.role + " повторяется");
         }
         for (const ResourceKind& other : out.kinds)
-            if (other.id == k.id) return path + ": ресурс " + k.id + " повторяется";
+            if (other.id == k.id)
+                return bad(k.id, "ресурс " + k.id + " повторяется");
 
         out.kinds.push_back(std::move(k));
     }
 
-    if (out.kinds.empty()) return path + ": пустой список ресурсов";
+    if (out.kinds.empty()) return bad("resources", "пустой список ресурсов");
 
     // Номера «денег» и «леса» по роли — код больше не полагается на 0/1.
     out.moneyIndex = out.indexOfRole("money");
@@ -170,13 +177,27 @@ std::string loadResources(const std::string& path, ResourceData& out) {
         out.chopTicks = fieldInt(*h, "chop_ticks", out.chopTicks);
         out.moneyPerTrip = fieldInt(*h, "money_per_trip", out.moneyPerTrip);
         out.mineTicks = fieldInt(*h, "mine_ticks", out.mineTicks);
-        out.mineStockTrips = fieldInt(*h, "mine_stock_trips",
-                                     out.mineStockTrips);
+        out.mineStockTrips =
+            fieldInt(*h, "mine_stock_trips", out.mineStockTrips);
         if (out.woodPerTrip < 0 || out.chopTicks < 1 || out.moneyPerTrip < 0 ||
             out.mineTicks < 1 || out.mineStockTrips < 1)
-            return path + ": некорректные параметры harvest";
+            return bad("harvest", "некорректные параметры harvest");
     }
+    return out;
+}
+
+std::string loadResources(const std::string& path, ResourceData& out) {
+    auto result = loadResources(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 
 }  // namespace br
+
