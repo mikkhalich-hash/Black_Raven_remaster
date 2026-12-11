@@ -67,24 +67,38 @@ int run_group(br::Content& content, std::uint32_t simSeed) {
                                 id, u.targetX, u.targetY, u.path.size());
         }
 
-        for (int t = 0; t < 1500; ++t) br::stepSim(sim, content);
+        // Ждём «все Idle» с таймаутом: жёсткий лимит ломался бы на больших
+        // картах, а бесконечный цикл — на баге в движении.
+        constexpr int kMaxTicks = 1500;
+        int ticks = 0;
+        for (; ticks < kMaxTicks; ++ticks) {
+            br::stepSim(sim, content);
+            bool allIdle = true;
+            for (int id : ids) {
+                const br::UnitState* u = FindUnit(sim, id);
+                if (u && u->action != br::UnitAction::Idle) allIdle = false;
+            }
+            if (allIdle) break;
+        }
+        if (ticks == kMaxTicks)
+            std::printf("  предупреждение: не все дошли за %d тиков\n",
+                        kMaxTicks);
 
         // Проверка: все дошли и стоят в разных клетках.
         int arrived = 0;
         std::vector<std::pair<int, int>> cells;
         bool stacked = false;
         for (int id : ids) {
-            for (const br::UnitState& u : sim.units) {
-                if (u.id != id) continue;
-                const int cx = u.x / br::kCellUnits;
-                const int cy = u.y / br::kCellUnits;
-                std::printf("  юнит %d: (%d,%d), действие %d\n", id, cx, cy,
-                            int(u.action));
-                if (u.action == br::UnitAction::Idle) ++arrived;
-                for (const auto& c : cells)
-                    if (c.first == cx && c.second == cy) stacked = true;
-                cells.emplace_back(cx, cy);
-            }
+            const br::UnitState* u = FindUnit(sim, id);
+            if (!u) continue;
+            const int cx = u->x / br::kCellUnits;
+            const int cy = u->y / br::kCellUnits;
+            std::printf("  юнит %d: (%d,%d), действие %d\n", id, cx, cy,
+                        int(u->action));
+            if (u->action == br::UnitAction::Idle) ++arrived;
+            for (const auto& c : cells)
+                if (c.first == cx && c.second == cy) stacked = true;
+            cells.emplace_back(cx, cy);
         }
         std::printf("  дошли: %d из %zu, наложение клеток: %s\n",
                     arrived, ids.size(), stacked ? "ЕСТЬ" : "нет");
