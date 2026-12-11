@@ -6,6 +6,7 @@
 #include "core/assets.h"
 
 #include <cstdio>
+#include <utility>
 
 #include "core/file_io.h"
 #include "core/json.h"
@@ -39,18 +40,40 @@ bool assetExists(const std::string& path) {
     return fileExistsUtf8(path);
 }
 
-std::string loadManifest(const std::string& path, AssetManifest& out) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
+tl::expected<AssetManifest, LoadError> loadManifest(const std::string& path) {
+    // fileExistsUtf8 + parseFile вместо одного parseFile: хотим отличать
+    // NotFound от ParseError. Иначе parseFile вернёт «не открыть файл» и
+    // для отсутствующего файла, и для ошибки прав — одной строкой.
+    if (!fileExistsUtf8(path)) {
+        return tl::unexpected(LoadError{LoadError::Code::NotFound, path, {},
+                                        "файл не найден"});
+    }
 
+    json::Value root;
+    std::string parseErr;
+    if (!json::parseFile(path, root, parseErr)) {
+        // parseFile не различает «файл не открылся» (права/каталог) и
+        // «не парсится». Файл существует (проверено выше), значит это
+        // либо ParseError, либо редкий IoError на fopen. Отличить без
+        // typed-ошибок в json нельзя; пока считаем ParseError, уточним
+        // после перевода json на LoadError.
+        return tl::unexpected(LoadError{LoadError::Code::ParseError, path, {},
+                                        std::move(parseErr)});
+    }
+
+    AssetManifest out;
     out.root = fieldStr(root, "root", "assets");
     out.modsDir = fieldStr(root, "mods_dir", "mods");
     out.missionsDir = fieldStr(root, "missions_dir", "data/missions");
-    if (!isSafeRelativePath(out.root) || !isSafeRelativePath(out.modsDir) ||
-        !isSafeRelativePath(out.missionsDir))
-        return path +
-               ": root/mods_dir/missions_dir должны быть относительными путями";
+
+    auto unsafe = [&path](const char* field) {
+        return tl::unexpected(LoadError{
+            LoadError::Code::InvalidData, path, field,
+            "должен быть относительным путём без «..» и «:»"});
+    };
+    if (!isSafeRelativePath(out.root)) return unsafe("root");
+    if (!isSafeRelativePath(out.modsDir)) return unsafe("mods_dir");
+    if (!isSafeRelativePath(out.missionsDir)) return unsafe("missions_dir");
 
     // Убираем хвостовые разделители: иначе склейка путей даёт «assets//rel».
     auto stripTrailing = [](std::string& s) {
@@ -60,42 +83,85 @@ std::string loadManifest(const std::string& path, AssetManifest& out) {
     stripTrailing(out.root);
     stripTrailing(out.modsDir);
     stripTrailing(out.missionsDir);
-    if (out.root.empty() || out.modsDir.empty() || out.missionsDir.empty())
-        return path + ": root/mods_dir/missions_dir не должны быть пустыми";
 
-    out.mods.clear();
+    auto empty = [&path](const char* field) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        field, "не должен быть пустым"});
+    };
+    if (out.root.empty()) return empty("root");
+    if (out.modsDir.empty()) return empty("mods_dir");
+    if (out.missionsDir.empty()) return empty("missions_dir");
+
     if (const json::Value* mods = root.find("mods")) {
         // null трактуем как «модов нет»: так проще в манифестах.
-        if (!mods->isArray() && !mods->isNull())
-            return path + ": mods должен быть массивом или null";
+        if (!mods->isArray() && !mods->isNull()) {
+            return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                            "mods",
+                                            "должен быть массивом или null"});
+        }
         if (mods->isArray()) {
             for (const json::Value& m : mods->items()) {
                 const std::string id = m.asString();
-                if (!safeModId(id))
-                    return path + ": недопустимый id мода «" + id + "»";
+                if (!safeModId(id)) {
+                    return tl::unexpected(LoadError{
+                        LoadError::Code::InvalidData, path, "mods",
+                        "недопустимый id мода «" + id + "»"});
+                }
                 out.mods.push_back(id);
             }
         }
     }
 
-    out.paths.clear();
     const json::Value* paths = root.find("paths");
-    if (!paths || !paths->isObject()) return path + ": нет объекта paths";
+    if (!paths || !paths->isObject()) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        "paths", "нет объекта paths"});
+    }
 
     // Объект хранится списком пар в порядке файла.
     for (const auto& kv : paths->obj) {
-        if (kv.first.empty()) return path + ": пустое имя пути";
-        if (kv.second.type != json::Value::Type::String)
-            return path + ": путь " + kv.first + " должен быть строкой";
-        if (!isSafeRelativePath(kv.second.asString()))
-            return path + ": путь " + kv.first + " небезопасен (.. или абсолютный)";
-        for (const auto& other : out.paths)
-            if (other.first == kv.first)
-                return path + ": имя " + kv.first + " повторяется";
+        if (kv.first.empty()) {
+            return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                            "paths", "пустое имя пути"});
+        }
+        if (kv.second.type != json::Value::Type::String) {
+            return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                            kv.first,
+                                            "путь должен быть строкой"});
+        }
+        if (!isSafeRelativePath(kv.second.asString())) {
+            return tl::unexpected(LoadError{
+                LoadError::Code::InvalidData, path, kv.first,
+                "путь небезопасен (.. или абсолютный)"});
+        }
+        for (const auto& other : out.paths) {
+            if (other.first == kv.first) {
+                return tl::unexpected(LoadError{
+                    LoadError::Code::InvalidData, path, kv.first,
+                    "имя пути повторяется"});
+            }
+        }
         out.paths.emplace_back(kv.first, kv.second.asString());
     }
 
-    if (out.paths.empty()) return path + ": пустой список paths";
+    if (out.paths.empty()) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        "paths", "пустой список paths"});
+    }
+
+    return out;
+}
+
+std::string loadManifest(const std::string& path, AssetManifest& out) {
+    auto result = loadManifest(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 
