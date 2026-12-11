@@ -2125,6 +2125,59 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // map (binary)
+    {
+        auto writeHeader = [](const char* path, const char* sig,
+                              std::uint16_t version, std::uint16_t w,
+                              std::uint16_t h, std::uint16_t sections) {
+            std::ofstream f(path, std::ios::binary);
+            f.write(sig, 4);
+            auto put16 = [&](std::uint16_t v) {
+                f.put(char(v & 0xFF));
+                f.put(char((v >> 8) & 0xFF));
+            };
+            put16(version);
+            put16(w);
+            put16(h);
+            f.put(char(16));
+            f.put(char(2));
+            put16(sections);
+        };
+        writeHeader("build/map_short.brmap", "BRMP", 4, 8, 8, 0);
+        {
+            std::ofstream f("build/map_short.brmap", std::ios::binary);
+            f.write("BRMP", 4);
+        }
+        writeHeader("build/map_badsig.brmap", "XXXX", 4, 8, 8, 0);
+        writeHeader("build/map_version.brmap", "BRMP", 99, 8, 8, 0);
+        std::error_code ec;
+        std::filesystem::remove("build/map_missing.brmap", ec);
+    }
+    struct MapCase {
+        const char* path;
+        bool expectOk;
+    };
+    const MapCase mapCases[] = {
+        {"assets/data/maps/w101_s4.brmap", true},
+        {"build/map_missing.brmap", false},
+        {"build/map_short.brmap", false},
+        {"build/map_badsig.brmap", false},
+        {"build/map_version.brmap", false},
+    };
+    for (const MapCase& c : mapCases) {
+        MapData oldOut;
+        const std::string oldErr = loadMap(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadMap(c.path);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk)
+            ok = oldOut.version == nr->version && oldOut.width == nr->width &&
+                 oldOut.height == nr->height &&
+                 oldOut.tiles.size() == nr->tiles.size();
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;

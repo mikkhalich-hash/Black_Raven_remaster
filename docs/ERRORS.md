@@ -410,3 +410,12 @@ building_frames в `--primitives-parity`.
 (не открылся), `ParseError` (пусто / размер не кратен 32). Это первый
 реальный возврат `IoError`. Паритет — секция tileset (фикстуры
 генерируются в `build/`), реальный ассет `assets/data/w1spr.dat`.
+
+## Модуль 19: map (primitive, binary)
+
+`loadMap` → `tl::expected<MapData, LoadError>`; обёртка сохранена,
+`loadContent` переключён. Коды: `NotFound`, `IoError`, `ParseError`
+(заголовок/секции), `Unsupported` (версия вне 2..4), `InvalidData`
+(размеры, TILES). Фикстуры генерируются в `build/`, реальный ассет —
+`assets/data/maps/w101_s4.brmap`. На этом все 13 primitive-загрузчиков
+переведены; тег `primitives-migrated`.
