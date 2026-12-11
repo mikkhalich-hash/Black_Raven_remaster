@@ -52,11 +52,13 @@ tl::expected<AssetManifest, LoadError> loadManifest(const std::string& path) {
     json::Value root;
     std::string parseErr;
     if (!json::parseFile(path, root, parseErr)) {
-        // parseFile не различает «файл не открылся» (права/каталог) и
-        // «не парсится». Файл существует (проверено выше), значит это
-        // либо ParseError, либо редкий IoError на fopen. Отличить без
-        // typed-ошибок в json нельзя; пока считаем ParseError, уточним
-        // после перевода json на LoadError.
+        // parseFile возвращает "<path>: <ошибка>". Префикс пути уже в
+        // LoadError.path; отделяем, чтобы старая обёртка не печатала
+        // путь дважды. При переводе json на expected это станет
+        // ненужным, но сейчас — правильно.
+        const std::string prefix = path + ": ";
+        if (parseErr.compare(0, prefix.size(), prefix) == 0)
+            parseErr = parseErr.substr(prefix.size());
         return tl::unexpected(LoadError{LoadError::Code::ParseError, path, {},
                                         std::move(parseErr)});
     }
