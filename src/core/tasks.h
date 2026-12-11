@@ -10,6 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Один текст задания.
@@ -29,10 +32,14 @@ struct TaskTexts {
     const TaskText* find(const std::string& id) const;
 };
 
-// Читает tasks.json.
+// Читает tasks.json, возвращая типизированный результат.
 //
-// Вход: path; out — куда записать.
-// Выход: пустая строка при успехе; иначе текст ошибки.
+// Ошибки: NotFound/ParseError — см. loadJsonFile; InvalidData — корень
+// не массив (field = "tasks").
+[[nodiscard]] tl::expected<TaskTexts, LoadError> loadTasks(
+    const std::string& path);
+
+// Устаревшая обёртка. Удалить после перевода всех вызывающих.
 std::string loadTasks(const std::string& path, TaskTexts& out);
 
 }  // namespace br

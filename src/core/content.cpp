@@ -218,8 +218,9 @@ tl::expected<Content, LoadError> loadContent(
     // Тексты заданий (брифинги) — из tasks/tasks.json.
     {
         const std::string p = resolveAsset(out.manifest, "tasks");
-        std::string e = loadTasks(p, out.tasks);
-        if (!e.empty()) return fromStr(std::move(e), p, "задания");
+        auto r = loadTasks(p);
+        if (!r) return fromErr(r.error(), "задания");
+        out.tasks = std::move(*r);
     }
 
     // Миссия: внешний файл data/missions/<id>.json, иначе — из секций карты.
