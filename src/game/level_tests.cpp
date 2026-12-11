@@ -82,13 +82,13 @@ int runLevelTests() {
     int mines = 0;
 
     for (const LevelFile& meta : levels) {
-        MapData map;
-        LevelFile loaded;
-        err = data::loadLevelJson(meta.path, map, loaded);
-        if (!err.empty()) {
-            c.check(false, meta.path + ": " + err);
+        auto doc = data::loadLevelJson(meta.path);
+        if (!doc) {
+            c.check(false, meta.path + ": " + doc.error().message);
             continue;
         }
+        const MapData& map = doc->map;
+        const LevelFile& loaded = doc->meta;
         c.check(loaded.valid, meta.path + ": meta.valid");
         c.check(map.width == 64 && map.height == 64,
                 meta.path + ": размер карты не 64x64");

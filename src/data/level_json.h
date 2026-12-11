@@ -12,6 +12,8 @@
 #include <vector>
 
 #include "core/assets.h"
+#include "core/error.h"
+#include "core/expected.h"
 #include "core/level_file.h"
 #include "core/map.h"
 
@@ -23,7 +25,14 @@ namespace data {
 // Вход: path — путь к level_*.json.
 // Выход: пустая строка при успехе; иначе текст ошибки (с путём и полем).
 // Побочные эффекты: заполняет map и meta; при ошибке map недействительна.
-std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta);
+// Документ уровня: карта и её метаданные (заполняются loadLevelJson).
+struct LevelDocument {
+    MapData map;
+    LevelFile meta;
+};
+
+[[nodiscard]] tl::expected<LevelDocument, LoadError> loadLevelJson(
+    const std::string& path);
 
 // Сканирует каталог уровней и возвращает метаданные всех валидных файлов.
 //

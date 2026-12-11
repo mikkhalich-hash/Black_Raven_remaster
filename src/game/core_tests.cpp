@@ -164,13 +164,13 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         LevelFile direct;
         if (directR) direct = std::move(*directR);
         MapData scratch;
+        auto viaR = data::loadLevelJson(
+            "assets/levels/level_human_01.json");
         LevelFile viaJson;
-        const std::string e2 =
-            data::loadLevelJson("assets/levels/level_human_01.json", scratch,
-                          viaJson);
+        if (viaR) viaJson = std::move(viaR->meta);
         runner.check(
             "level_file: метаданные совпадают с loadLevelJson",
-            directR && e2.empty() && direct.number == viaJson.number &&
+            directR && viaR && direct.number == viaJson.number &&
                 direct.campaign == viaJson.campaign &&
                 direct.master == viaJson.master &&
                 direct.biome == viaJson.biome &&

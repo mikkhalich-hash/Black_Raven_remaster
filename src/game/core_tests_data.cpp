@@ -314,11 +314,15 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 1м. MASTER=1: владельцы абсолютные, h*/k* не меняются местами.
     {
+        auto docR = data::loadLevelJson(
+            "assets/levels/level_kung_08.json");
         MapData km;
         LevelFile klf;
-        const std::string err =
-            data::loadLevelJson("assets/levels/level_kung_08.json", km, klf);
-        runner.check("level_json: кунг-уровень загружен", err.empty());
+        if (docR) {
+            km = std::move(docR->map);
+            klf = std::move(docR->meta);
+        }
+        runner.check("level_json: кунг-уровень загружен", docR.has_value());
         runner.check("level_json: MASTER=1", klf.master == br::Side::Kung);
         bool hasKungUnit = false;
         bool hasHumanUnit = false;

@@ -81,10 +81,16 @@ std::string loadGameContent(const std::string& manifestPath,
 
     // JSON-уровень: сначала карта, затем общий загрузчик содержания с
     // готовой картой (файл .brmap не нужен).
-    MapData map;
-    LevelFile meta;
-    std::string err = loadLevelJson(path, map, meta);
-    if (!err.empty()) return "уровень: " + err;
+    auto docR = loadLevelJson(path);
+    if (!docR) {
+        const LoadError& e = docR.error();
+        std::string text;
+        if (!e.path.empty()) text += e.path + ": ";
+        text += e.message;
+        return "уровень: " + text;
+    }
+    MapData map = std::move(docR->map);
+    LevelFile meta = std::move(docR->meta);
 
     auto common = loadContent(manifestPath, path, mods, &map);
     if (!common) {

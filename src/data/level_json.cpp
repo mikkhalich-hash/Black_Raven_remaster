@@ -23,6 +23,7 @@
 #include <set>
 
 #include "core/json.h"
+#include "core/load_util.h"
 #include "core/unit_limits.h"
 
 namespace br {
@@ -120,39 +121,45 @@ const char* biomeName(int biome) {
 
 }  // namespace
 
-std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return path + ": " + err;
-    if (!root.isObject()) return path + ": ожидался объект уровня";
+tl::expected<LevelDocument, LoadError> loadLevelJson(
+    const std::string& path) {
+    MapData map;
+    LevelFile meta;
+
+    auto bad = [&](std::string msg) {
+        const std::string prefix = path + ": ";
+        if (msg.compare(0, prefix.size(), prefix) == 0)
+            msg = msg.substr(prefix.size());
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        path, {}, std::move(msg)});
+    };
+
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
+    if (!root.isObject()) return bad(path + ": ожидался объект уровня");
 
     // 1. Схема и метаданные: общий разбор (см. core/level_file.h).
     //    Карта/юниты/объекты разбираются ниже.
     auto metaR = loadLevelFileFromJson(root, path);
-    if (!metaR) {
-        const LoadError& e = metaR.error();
-        std::string text;
-        if (!e.path.empty()) text += e.path + ": ";
-        text += e.message;
-        return text;
-    }
+    if (!metaR) return tl::unexpected(metaR.error());
     meta = std::move(*metaR);
     const json::Value* params = field(root, "params");
 
     // 4. Карта.
     const json::Value* m = field(root, "map");
-    if (!m || !m->isObject()) return path + ": нет объекта map";
+    if (!m || !m->isObject()) return bad(path + ": нет объекта map");
     const int width = intField(*m, "width", 64);
     const int height = intField(*m, "height", 64);
     if (width < 8 || width > 256 || height < 8 || height > 256)
-        return path + ": размер карты вне 8..256";
+        return bad(path + ": размер карты вне 8..256");
     if (intField(*m, "map_type", static_cast<int>(meta.mapType)) !=
         static_cast<int>(meta.mapType))
-        return path + ": map.map_type и start.lev_t расходятся";
+        return bad(path + ": map.map_type и start.lev_t расходятся");
 
     const json::Value* tiles = field(*m, "tiles");
     if (!tiles || !tiles->isArray() || int(tiles->items().size()) != height)
-        return path + ": tiles должен быть массивом из height строк";
+        return bad(path + ": tiles должен быть массивом из height строк");
     map = MapData{};
     map.version = 4;
     map.width = std::uint16_t(width);
@@ -164,28 +171,28 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     for (int y = 0; y < height; ++y) {
         const json::Value& row = tiles->items()[std::size_t(y)];
         if (!row.isArray() || int(row.items().size()) != width)
-            return path + ": строка tiles[" + std::to_string(y) +
-                   "] не из " + std::to_string(width) + " тайлов";
+            return bad(path + ": строка tiles[" + std::to_string(y) +
+                   "] не из " + std::to_string(width) + " тайлов");
         for (int x = 0; x < width; ++x) {
             const int v = row.items()[std::size_t(x)].asInt(-1);
             if (v < 0 || v > 65535)
-                return path + ": тайл (" + std::to_string(x) + "," +
-                       std::to_string(y) + ") вне 0..65535";
+                return bad(path + ": тайл (" + std::to_string(x) + "," +
+                       std::to_string(y) + ") вне 0..65535");
             map.tiles[std::size_t(y) * width + x] = std::uint16_t(v);
         }
     }
     // Первый байт — тип карты; он обязан совпадать с lev_t.
     if (!map.tiles.empty() &&
         int(map.tiles[0]) != static_cast<int>(meta.mapType))
-        return path + ": tiles[0] не равен lev_t";
+        return bad(path + ": tiles[0] не равен lev_t");
     meta.mapType = static_cast<MapType>(map.tiles.empty() ? 0 : map.tiles[0]);
 
     // 5. Стартовые юниты.
     const json::Value* units = field(root, "units");
-    if (!units || !units->isArray()) return path + ": нет массива units";
+    if (!units || !units->isArray()) return bad(path + ": нет массива units");
     map.units.reserve(units->items().size());
     for (const json::Value& u : units->items()) {
-        if (!u.isObject()) return path + ": элемент units не объект";
+        if (!u.isObject()) return bad(path + ": элемент units не объект");
         UnitRecord rec;
         // side_raw — поле конвертера; side — имя из мастер-документа.
         // Владелец абсолютный (раса), XOR с MASTER здесь не применяется.
@@ -195,15 +202,15 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         int owner = -1;
         if (!json::intInRange(u, "side_raw", 0, 2, owner) &&
             !json::intInRange(u, "side", 0, 2, owner))
-            return path + ": side_raw юнита вне 0..2";
+            return bad(path + ": side_raw юнита вне 0..2");
         int type = -1;
         if (!json::intInRange(u, "type", 0, kMaxUnitTypeId, type))
-            return path + ": тип юнита вне 0.." + std::to_string(kMaxUnitTypeId);
+            return bad(path + ": тип юнита вне 0.." + std::to_string(kMaxUnitTypeId));
         int ux = -1;
         int uy = -1;
         if (!json::intInRange(u, "x", 1, width - 1, ux) ||
             !json::intInRange(u, "y", 1, height - 1, uy))
-            return path + ": юнит вне игрового поля";
+            return bad(path + ": юнит вне игрового поля");
         rec.owner = std::uint8_t(owner);
         rec.type = std::uint8_t(type);
         rec.x = std::uint8_t(ux);
@@ -332,7 +339,7 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     }
 
     meta.valid = true;
-    return {};
+    return LevelDocument{std::move(map), std::move(meta)};
 }
 
 std::string scanLevels(const std::string& dir, std::vector<LevelFile>& out) {
@@ -358,10 +365,8 @@ std::string scanLevels(const std::string& dir, std::vector<LevelFile>& out) {
     }
     std::sort(paths.begin(), paths.end());
     for (const auto& p : paths) {
-        MapData scratch;
-        LevelFile meta;
-        const std::string err = loadLevelJson(p.string(), scratch, meta);
-        if (err.empty() && meta.valid) out.push_back(meta);
+        auto doc = loadLevelJson(p.string());
+        if (doc && doc->meta.valid) out.push_back(std::move(doc->meta));
     }
     std::sort(out.begin(), out.end(), [](const LevelFile& a, const LevelFile& b) {
         if (a.campaign != b.campaign) return a.campaign < b.campaign;

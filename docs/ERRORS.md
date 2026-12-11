@@ -463,3 +463,11 @@ typed-only: сравнивают результат с ожидаемым ста
 Оба overload'а `loadUnitSheets` не имели ни одного вызова в репозитории
 (`grep` по `src/`), а `Content::sheets` нигде не заполнялся. Удалены
 как мёртвый код; тип `UnitSheets` и `sheetByName`/`unitPixel` оставлены.
+
+## Стадия 2, B1: loadLevelJson → LevelDocument
+
+`data::loadLevelJson(path, MapData&, LevelFile&)` заменён на
+`expected<LevelDocument, LoadError>`, где `LevelDocument { MapData map;
+LevelFile meta; }`. Вызывающие (`game_content`, `level_tests`,
+`core_tests`, `core_tests_data`, `scanLevels`) обновлены; `scanLevels`
+остался строковым (агрегирует несколько каталогов).
