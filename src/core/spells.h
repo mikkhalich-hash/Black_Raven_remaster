@@ -10,6 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Что делает заклинание.
@@ -71,6 +74,8 @@ struct SpellBook {
 //
 // Вход: path — путь к файлу; out — куда записать.
 // Выход: пустая строка при успехе; иначе текст ошибки.
+[[nodiscard]] tl::expected<SpellBook, LoadError> loadSpells(
+    const std::string& path);
 std::string loadSpells(const std::string& path, SpellBook& out);
 
 }  // namespace br

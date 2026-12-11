@@ -336,8 +336,9 @@ tl::expected<Content, LoadError> loadContent(
 
     {
         const std::string p = resolveAsset(out.manifest, "spells");
-        std::string e = loadSpells(p, out.spells);
-        if (!e.empty()) return fromStr(std::move(e), p, "заклинания");
+        auto r = loadSpells(p);
+        if (!r) return fromErr(r.error(), "заклинания");
+        out.spells = std::move(*r);
     }
 
     {

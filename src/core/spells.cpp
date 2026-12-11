@@ -2,6 +2,7 @@
 #include "core/spells.h"
 
 #include "core/json.h"
+#include "core/load_util.h"
 
 namespace br {
 
@@ -38,20 +39,29 @@ const SpellDef* SpellBook::find(int id) const {
     return nullptr;
 }
 
-std::string loadSpells(const std::string& path, SpellBook& out) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
-    if (!root.isObject()) return path + ": ожидался объект";
+tl::expected<SpellBook, LoadError> loadSpells(const std::string& path) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
+    if (!root.isObject()) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        "", "ожидался объект"});
+    }
 
+    auto bad = [&](std::string field, std::string msg) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
+    };
+
+    SpellBook out;
     out.startMana = fieldInt(root, "start_mana", 64);
     out.maxMana = fieldInt(root, "max_mana", 240);
     out.regenPeriod = fieldInt(root, "regen_period", 6);
     const json::Value* list = root.find("spells");
-    if (!list || !list->isArray()) return path + ": нет массива spells";
+    if (!list || !list->isArray()) return bad("spells", "нет массива spells");
     out.spells.clear();
     for (const json::Value& item : list->items()) {
-        if (!item.isObject()) return path + ": элемент spells не объект";
+        if (!item.isObject()) return bad("spells", "элемент spells не объект");
         SpellDef s;
         s.id = fieldInt(item, "id", -1);
         s.name = fieldStr(item, "name");
@@ -78,12 +88,28 @@ std::string loadSpells(const std::string& path, SpellBook& out) {
         s.manaPerSkeleton = fieldInt(item, "mana_per_skeleton", 60);
         s.dropCount = fieldInt(item, "drop_count", 4);
         s.starsCount = fieldInt(item, "stars_count", 4);
-        if (s.effect == SpellEffect::None)
-            return path + ": заклинание " + std::to_string(s.id) +
-                   " имеет неизвестный effect";
-        if (s.id < 0 || s.mana < 0) return path + ": плохие id/mana";
+        if (s.effect == SpellEffect::None) {
+            return bad(std::to_string(s.id),
+                       "заклинание " + std::to_string(s.id) +
+                           " имеет неизвестный effect");
+        }
+        if (s.id < 0 || s.mana < 0)
+            return bad(std::to_string(s.id), "плохие id/mana");
         out.spells.push_back(s);
     }
+    return out;
+}
+
+std::string loadSpells(const std::string& path, SpellBook& out) {
+    auto result = loadSpells(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 
