@@ -2085,6 +2085,46 @@ int runPrimitivesParity() {
         check(c.dir, ok);
     }
 
+    // tileset (binary): фикстуры создаём во время теста
+    {
+        {
+            std::ofstream ok("build/tileset_ok.dat", std::ios::binary);
+            for (int i = 0; i < 32; ++i) ok.put(char(i));
+        }
+        {
+            std::ofstream empty("build/tileset_empty.dat", std::ios::binary);
+        }
+        {
+            std::ofstream bad("build/tileset_bad.dat", std::ios::binary);
+            for (int i = 0; i < 33; ++i) bad.put(char(i));
+        }
+        std::error_code ec;
+        std::filesystem::remove("build/tileset_missing.dat", ec);
+    }
+    struct TilesetCase {
+        const char* path;
+        bool expectOk;
+    };
+    const TilesetCase tilesetCases[] = {
+        {"assets/data/w1spr.dat", true},
+        {"build/tileset_ok.dat", true},
+        {"build/tileset_missing.dat", false},
+        {"build/tileset_empty.dat", false},
+        {"build/tileset_bad.dat", false},
+    };
+    for (const TilesetCase& c : tilesetCases) {
+        Tileset oldOut;
+        const std::string oldErr = loadTileset(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadTileset(c.path);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk)
+            ok = oldOut.count == nr->count &&
+                 oldOut.bytes.size() == nr->bytes.size();
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;

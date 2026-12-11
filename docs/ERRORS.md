@@ -402,3 +402,11 @@ building_frames в `--primitives-parity`.
 `loadContent` переключён. Внутренний `loadRulesFiles` возвращает
 `expected`; `path` указывает на units.json или buildings.json.
 Паритет — секция rules (dir-вызовы) в `--primitives-parity`.
+
+## Модуль 18: tileset (primitive, binary)
+
+`loadTileset` → `tl::expected<Tileset, LoadError>`; обёртка сохранена,
+`loadContent` переключён. Коды: `NotFound` (нет файла), `IoError`
+(не открылся), `ParseError` (пусто / размер не кратен 32). Это первый
+реальный возврат `IoError`. Паритет — секция tileset (фикстуры
+генерируются в `build/`), реальный ассет `assets/data/w1spr.dat`.
