@@ -350,9 +350,9 @@ tl::expected<Content, LoadError> loadContent(
 
     {
         const std::string p = resolveAsset(out.manifest, "units_sprites");
-        std::string e = loadUnitCatalog(p, out.catalog);
-        if (!e.empty())
-            return fromStr(std::move(e), p, "каталог юнитов");
+        auto r = loadUnitCatalog(p);
+        if (!r) return fromErr(r.error(), "каталог юнитов");
+        out.catalog = std::move(*r);
     }
     // Цветные PNG юнитов обязательны; чёрно-белые .dat-листы не читаем.
 

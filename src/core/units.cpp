@@ -9,6 +9,7 @@
 
 #include "core/color.h"
 #include "core/json.h"
+#include "core/load_util.h"
 #include "core/unit_limits.h"
 
 namespace br {
@@ -54,12 +55,22 @@ const UnitSprite* UnitCatalog::byId(int id) const {
     return nullptr;
 }
 
-std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
+tl::expected<UnitCatalog, LoadError> loadUnitCatalog(
+    const std::string& path) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
+    UnitCatalog out;
 
-    if (!root.isObject()) return path + ": ожидался объект верхнего уровня";
+    auto bad = [&](std::string msg) {
+        const std::string prefix = path + ": ";
+        if (msg.compare(0, prefix.size(), prefix) == 0)
+            msg = msg.substr(prefix.size());
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        path, {}, std::move(msg)});
+    };
+
+    if (!root.isObject()) return bad(path + ": ожидался объект верхнего уровня");
 
     out.tickHz = fieldInt(root, "tick_hz", 50);
     if (out.tickHz <= 0) out.tickHz = 50;
@@ -96,14 +107,14 @@ std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
     }
 
     const json::Value* units = root.find("units");
-    if (!units || !units->isArray()) return path + ": нет массива units";
-    if (units->items().empty()) return path + ": пустой массив units";
+    if (!units || !units->isArray()) return bad(path + ": нет массива units");
+    if (units->items().empty()) return bad(path + ": пустой массив units");
 
     out.units.clear();
     out.units.reserve(units->items().size());
 
     for (const json::Value& item : units->items()) {
-        if (!item.isObject()) return path + ": элемент units не объект";
+        if (!item.isObject()) return bad(path + ": элемент units не объект");
 
         UnitSprite u;
         u.id = fieldInt(item, "id", -1);
@@ -156,23 +167,23 @@ std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
 
         // Проверки: без них ошибка в данных проявится мусором на экране.
         if (u.id < 0 || u.id >= kMaxUnitTypes)
-            return path + ": у юнита нет корректного id (0.." +
-                   std::to_string(kMaxUnitTypeId) + ")";
-        if (u.name.empty()) return path + ": у юнита без названия id=" +
-                                     std::to_string(u.id);
+            return bad(path + ": у юнита нет корректного id (0.." +
+                   std::to_string(kMaxUnitTypeId) + ")");
+        if (u.name.empty()) return bad(path + ": у юнита без названия id=" +
+                                     std::to_string(u.id));
         if (u.sheet.empty() && u.png.empty())
-            return path + ": у юнита id=" + std::to_string(u.id) +
-                   " не указан ни лист, ни png";
-        if (u.cols <= 0 || u.rows <= 0) return path + ": у юнита id=" +
-                                              std::to_string(u.id) + " неверные размеры";
+            return bad(path + ": у юнита id=" + std::to_string(u.id) +
+                   " не указан ни лист, ни png");
+        if (u.cols <= 0 || u.rows <= 0) return bad(path + ": у юнита id=" +
+                                              std::to_string(u.id) + " неверные размеры");
         if (u.frameBytes != u.cols * u.rows * 2)
-            return path + ": у юнита id=" + std::to_string(u.id) +
-                   " frame_bytes не совпал с cols*rows*2";
-        if (u.frames <= 0) return path + ": у юнита id=" + std::to_string(u.id) +
-                                     " нет кадров";
+            return bad(path + ": у юнита id=" + std::to_string(u.id) +
+                   " frame_bytes не совпал с cols*rows*2");
+        if (u.frames <= 0) return bad(path + ": у юнита id=" + std::to_string(u.id) +
+                                     " нет кадров");
         if (u.directions <= 0 || u.steps <= 0)
-            return path + ": у юнита id=" + std::to_string(u.id) +
-                   " неверные directions или steps";
+            return bad(path + ": у юнита id=" + std::to_string(u.id) +
+                   " неверные directions или steps");
         if (u.stepTicks <= 0) u.stepTicks = 1;
         // Скорость перемещения по оригиналу — 1..4; вне диапазона чиним,
         // а не падаем: данные править будет человек.
@@ -190,6 +201,19 @@ std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
         if (id >= 0 && id < kMaxUnitTypes)
             out.indexById[std::size_t(id)] = int(i);
     }
+    return out;
+}
+
+std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
+    auto result = loadUnitCatalog(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 

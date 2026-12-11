@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Размер ячейки каталога юнитов в пикселях (24x24). Используется и
@@ -109,6 +112,8 @@ struct UnitCatalog {
 // Выход: пустая строка при успехе; иначе текст ошибки с указанием типа
 //        и поля, где нашлась проблема.
 // Побочные эффекты: заполняет out.
+[[nodiscard]] tl::expected<UnitCatalog, LoadError> loadUnitCatalog(
+    const std::string& path);
 std::string loadUnitCatalog(const std::string& path, UnitCatalog& out);
 
 // Номер кадра для отрисовки.
