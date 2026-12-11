@@ -177,3 +177,28 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 3. `<module>: implement <loadX> on expected (wrapper for old callers)`.
 4. `tests: parity for <loadX> old vs new`.
 5. `docs: update ERRORS.md after <module> pilot`.
+
+## Модуль 2: building_menu
+
+Переведён на `tl::expected<BuildingMenus, LoadError>`; старая
+строковая обёртка сохранена.
+
+* **`parseMenuActions` остаётся строковым.** Он общий с `unit_menu`;
+  типизация — в вызывающем (`LoadError{InvalidData, path, key, err}`).
+* **Формат сообщения изменился.** Было `<path>: <key>: <msg>`, стало
+  `<path>: <msg> (<key>)`. Паритет статуса сохранён, текст намеренно
+  не сравнивается.
+* **Hotfix пилота.** `loadManifest` дублировал путь в `ParseError`
+  (`parseFile` уже добавляет `<path>: `). Исправлено в
+  `assets: strip path prefix from ParseError`; тот же приём применён в
+  `building_menu` и должен копироваться в каждый следующий `load*`.
+* **Паритет:** `--building-menu-parity` (ctest `building-menu-parity`),
+  фикстуры в `tests/data/building_menu/`.
+
+### Шаблон для следующего модуля (unit_menu)
+
+1. `<module>: declare typed <loadX> (expected<T, LoadError>)`.
+2. `<module>: implement <loadX> on expected (wrapper for old callers)`.
+3. `tests: data fixtures for <module> parity`.
+4. `tests: parity for <loadX> old vs new`.
+5. `docs: record <module> migration in ERRORS.md`.
