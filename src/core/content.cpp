@@ -120,26 +120,11 @@ tl::expected<Content, LoadError> loadContent(
     const MapData* preparedMap) {
     Content out;
 
-    // Хелперы для единообразной упаковки ошибок:
-    //   fromErr — для migrated expected-загрузчиков;
-    //   fromStr — для string-based (до полной миграции primitives).
+    // Хелпер для migrated expected-загрузчиков: заполняет category.
     auto fromErr = [](LoadError e, const char* category)
         -> tl::unexpected<LoadError> {
         if (e.category.empty()) e.category = category;
         return tl::unexpected(std::move(e));
-    };
-    auto fromStr = [](std::string msg, const std::string& path,
-                      const char* category) -> tl::unexpected<LoadError> {
-        // primitive-загрузчики часто уже добавили "<path>: " к тексту
-        // (json::parseFile). Путь теперь хранится в LoadError.path —
-        // снимаем дубль, иначе обёртка печатает путь дважды.
-        if (!path.empty()) {
-            const std::string prefix = path + ": ";
-            if (msg.compare(0, prefix.size(), prefix) == 0)
-                msg = msg.substr(prefix.size());
-        }
-        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
-                                        {}, std::move(msg), category});
     };
 
     // 1. Манифест.
@@ -169,7 +154,9 @@ tl::expected<Content, LoadError> loadContent(
     if (!missing.empty()) {
         std::string text = "не хватает ассетов:";
         for (const std::string& m : missing) text += "\n  " + m;
-        return fromStr(std::move(text), manifestPath, "манифест");
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        manifestPath, {}, std::move(text),
+                                        "манифест"});
     }
 
     // Карта: если путь не задан явно, имя map_default должно быть
