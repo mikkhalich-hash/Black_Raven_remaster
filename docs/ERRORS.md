@@ -450,3 +450,10 @@ typed-only: сравнивают результат с ожидаемым ста
 `InvalidData` для структуры и диапазонов. Контракт «при ошибке
 `valid = false`» заменён на «при ошибке значения нет»; вызывающие
 (`content`, `savegame`, тесты) обновлены.
+
+## Стадия 2, A2: level_file
+
+`loadLevelFileFromJson`/`loadLevelFile` переведены на
+`tl::expected<LevelFile, LoadError>`; `loadLevelFile` использует
+`loadJsonFile`. `data::loadLevelJson` и тесты обновлены. Контракт
+«out.valid=false при ошибке» заменён возвратом значения.

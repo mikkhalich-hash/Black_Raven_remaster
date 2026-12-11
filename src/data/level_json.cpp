@@ -128,9 +128,15 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
 
     // 1. Схема и метаданные: общий разбор (см. core/level_file.h).
     //    Карта/юниты/объекты разбираются ниже.
-    if (const std::string metaErr = loadLevelFileFromJson(root, path, meta);
-        !metaErr.empty())
-        return metaErr;
+    auto metaR = loadLevelFileFromJson(root, path);
+    if (!metaR) {
+        const LoadError& e = metaR.error();
+        std::string text;
+        if (!e.path.empty()) text += e.path + ": ";
+        text += e.message;
+        return text;
+    }
+    meta = std::move(*metaR);
     const json::Value* params = field(root, "params");
 
     // 4. Карта.

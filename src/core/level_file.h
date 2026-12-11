@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Предварительное объявление: loadLevelFileFromJson принимает уже
@@ -101,8 +104,8 @@ struct LevelFile {
 // Выход: пустая строка при успехе; иначе текст ошибки с именем поля.
 //
 // Контракт: при ошибке out.valid = false, остальные поля не трогаются.
-std::string loadLevelFileFromJson(const json::Value& root,
-                                  const std::string& path, LevelFile& out);
+[[nodiscard]] tl::expected<LevelFile, LoadError> loadLevelFileFromJson(
+    const json::Value& root, const std::string& path);
 
 // Читает level_*.json в LevelFile (метаданные без карты).
 //
@@ -111,7 +114,8 @@ std::string loadLevelFileFromJson(const json::Value& root,
 //
 // Вход: path — путь к level_*.json; out — куда записать.
 // Выход: пустая строка при успехе; иначе текст ошибки.
-std::string loadLevelFile(const std::string& path, LevelFile& out);
+[[nodiscard]] tl::expected<LevelFile, LoadError> loadLevelFile(
+    const std::string& path);
 
 // Переводит строку end_condition в перечисление.
 EndCondition parseEndCondition(const std::string& text);
