@@ -1992,6 +1992,36 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // tile_rects
+    struct RectCase {
+        const char* path;
+        bool expectOk;
+    };
+    const RectCase rectCases[] = {
+        {"assets/data/tile_rects.json", true},
+        {"tests/data/tile_rects/missing.json", false},
+        {"tests/data/tile_rects/broken.json", false},
+        {"tests/data/tile_rects/no_sets.json", false},
+        {"tests/data/tile_rects/set_missing.json", true},
+        {"tests/data/tile_rects/no_rects.json", false},
+        {"tests/data/tile_rects/rects_not_array.json", false},
+        {"tests/data/tile_rects/bad_rect.json", false},
+        {"tests/data/tile_rects/non_number.json", false},
+        {"tests/data/tile_rects/negative.json", false},
+        {"tests/data/tile_rects/out_of_atlas.json", false},
+    };
+    for (const RectCase& c : rectCases) {
+        TileRects oldOut;
+        const std::string oldErr = loadTileRects(c.path, "w1land", oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadTileRects(c.path, "w1land");
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk)
+            ok = oldOut.byTile.size() == nr->byTile.size();
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;

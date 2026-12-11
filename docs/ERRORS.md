@@ -380,3 +380,10 @@ field: `spells` (нет массива/элемент не объект) или 
 `InvalidData` (field пуст, текст прежний: зоны/триггеры). Вызывающие
 обновлены: `ui/missions.cpp` (пропуск битой миссии) и `core_tests_data.cpp`.
 Паритет — секция mission в `--primitives-parity`.
+
+## Модуль 15: tileRects (primitive)
+
+`loadTileRects(path, tilesetId)` → `tl::expected<TileRects, LoadError>`;
+обёртка сохранена, `loadContent` переключён. Отсутствие набора —
+успех с пустой таблицей (как раньше). field пуст, тексты прежние.
+Паритет — секция tile_rects в `--primitives-parity`.
