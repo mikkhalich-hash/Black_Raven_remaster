@@ -471,3 +471,11 @@ typed-only: сравнивают результат с ожидаемым ста
 LevelFile meta; }`. Вызывающие (`game_content`, `level_tests`,
 `core_tests`, `core_tests_data`, `scanLevels`) обновлены; `scanLevels`
 остался строковым (агрегирует несколько каталогов).
+
+## Стадия 2, D: `-Wunused-parameter` включён
+
+Глобальный `-Wno-unused-parameter` удалён из `CMakeLists.txt`. После
+этого нашлось всего два неиспользуемых параметра: `content` в
+`cancelProduceOrder` (`sim_produce.cpp`) и `catalog` в `drawUi`
+(`ui/hud.cpp`) — оба помечены `(void)`. Сборка всех целей с
+`-Wall -Wextra -Werror` без исключений.

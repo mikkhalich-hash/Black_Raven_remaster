@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+add_compile_options(-Wall -Wextra)
 
 # ---- SDL3 ----
 # Путь к конфигурации SDL3 задаётся через -DSDL3_DIR=...

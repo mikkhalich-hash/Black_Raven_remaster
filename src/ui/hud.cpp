@@ -202,6 +202,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             const br::FogState* fog,
             const br::KeyConfig* keys,
             const UiContext& ctx) {
+    (void)catalog;
     const UiBottom& bottom = gUi.bottom;
     const float panelY = float(ctx.viewH - bottom.height);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);

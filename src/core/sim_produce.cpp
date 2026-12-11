@@ -349,6 +349,7 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
 // Отмена последнего заказа найма.
 bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
                         std::string* reason) {
+    (void)content;
     auto fail = [&](const char* why) {
         if (reason) *reason = why;
         return false;
