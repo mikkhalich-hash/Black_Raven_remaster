@@ -71,6 +71,22 @@ bool hasFreeApproach(const SimState& state, int x, int y,
                     break;
                 }
             }
+            // Учитываем идущих к этой же клетке: иначе несколько лесорубов
+            // нацеливаются на одно дерево с одним проходом и застревают
+            // в очереди, перестраивая маршрут по кругу.
+            if (!occupied) {
+                for (const UnitState& other : state.units) {
+                    if (!other.alive || other.inside ||
+                        other.id == ignoreUnitId)
+                        continue;
+                    if (other.action == UnitAction::Move &&
+                        other.targetX >= 0 && other.targetY >= 0 &&
+                        other.targetX == ax && other.targetY == ay) {
+                        occupied = true;
+                        break;
+                    }
+                }
+            }
             if (!occupied) return true;
         }
     }
@@ -115,52 +131,82 @@ bool findNearestSource(const Content& content, const SimState& state,
 // Подбирает достижимое дерево и сразу строит к нему маршрут.
 // Сначала ищет дерево, не занятое другими лесорубами; если таких в округе нет,
 // разрешает делить уже занятое дерево.
+// Задержка перед повторной попыткой найти клетку сброса. 15 тиков при
+// 1/50 = 0.3 с: за это время соседи успевают сдвинуться, и периметр
+// склада становится доступен.
+constexpr int kDropoffRetryTicks = 15;
+
 // Подбирает свободную незанятую клетку по периметру склада.
-void pickDropoffCell(const SimState& state, int bx, int by, int bsize,
-                     int ux, int uy, int ignoreUnitId, int& outX,
-                     int& outY) {
+//
+// preferX/preferY — уже выбранная цель рабочего (-1,-1 = нет).
+// Если она всё ещё на периметре и свободна, возвращает её без перевыбора:
+// это защита от осцилляции между двумя равноудалёнными клетками, когда
+// рабочий и его сосед попеременно перехватывают одну и ту же точку.
+//
+// Возврат false означает «на периметре нет свободных клеток». Вызывающий
+// должен НЕ отправлять рабочего в (bx, by) в обход, а подождать:
+// Idle + timer = kDropoffRetryTicks.
+bool pickDropoffCell(const SimState& state, int bx, int by, int bsize,
+                     int ux, int uy, int ignoreUnitId,
+                     int preferX, int preferY,
+                     int& outX, int& outY) {
     outX = bx;
     outY = by;
     const int need = bsize / 2 + 1;
+
+    auto isCellFreeForDrop = [&](int sx, int sy) -> bool {
+        if (!state.grid.free(sx, sy)) return false;
+        for (int idx = state.firstUnitAtCell(sx, sy); idx >= 0;
+             idx = state.nextUnitInCell(idx)) {
+            const UnitState& other = state.units[std::size_t(idx)];
+            if (!other.alive || other.inside || other.id == ignoreUnitId)
+                continue;
+            return false;
+        }
+        for (const UnitState& other : state.units) {
+            if (!other.alive || other.id == ignoreUnitId) continue;
+            if (other.harvestPhase == 2 && other.targetX >= 0 &&
+                other.targetY >= 0 && other.targetX == sx &&
+                other.targetY == sy) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    if (preferX >= 0 && preferY >= 0 &&
+        std::max(std::abs(preferX - bx), std::abs(preferY - by)) == need &&
+        isCellFreeForDrop(preferX, preferY)) {
+        outX = preferX;
+        outY = preferY;
+        return true;
+    }
+
     int bestDist = 1 << 30;
+    bool found = false;
     for (int dy = -need; dy <= need; ++dy) {
         for (int dx = -need; dx <= need; ++dx) {
             if (std::abs(dx) != need && std::abs(dy) != need) continue;
             const int sx = bx + dx;
             const int sy = by + dy;
-            if (!state.grid.free(sx, sy)) continue;
+            if (!isCellFreeForDrop(sx, sy)) continue;
 
-            bool busy = false;
-            for (int idx = state.firstUnitAtCell(sx, sy); idx >= 0;
-                 idx = state.nextUnitInCell(idx)) {
-                const UnitState& other = state.units[std::size_t(idx)];
-                if (!other.alive || other.inside ||
-                    other.id == ignoreUnitId)
-                    continue;
-                busy = true;
-                break;
-            }
-            if (busy) continue;
-
-            for (const UnitState& other : state.units) {
-                if (!other.alive || other.id == ignoreUnitId) continue;
-                if (other.harvestPhase == 2 && other.targetX == sx &&
-                    other.targetY == sy) {
-                    busy = true;
-                    break;
-                }
-            }
-            if (busy) continue;
-
-            const int d =
-                std::max(std::abs(sx - ux), std::abs(sy - uy));
-            if (d < bestDist) {
+            const int d = std::max(std::abs(sx - ux), std::abs(sy - uy));
+            // Детерминированный tie-break: при равном расстоянии
+            // предпочитаем меньший sy, затем меньший sx. Без этого
+            // порядок обхода определял выбор, и двое рабочих могли
+            // «обменяться» целями на следующем тике.
+            if (d < bestDist ||
+                (d == bestDist &&
+                 (sy < outY || (sy == outY && sx < outX)))) {
                 bestDist = d;
                 outX = sx;
                 outY = sy;
+                found = true;
             }
         }
     }
+    return found;
 }
 
 bool assignReachableForest(SimState& state, const Content& content,
@@ -1052,11 +1098,25 @@ void updateHarvest(SimState& state, const Content& content,
                                     other.x / kCellUnits,
                                     other.y / kCellUnits, true, &bx, &by,
                                     &bsize)) {
-                                moveOrderInternal(state, other.id, bx, by,
-                                                  true);
-                            } else {
-                                other.action = UnitAction::Idle;
+                                int dropX = -1;
+                                int dropY = -1;
+                                if (pickDropoffCell(state, bx, by, bsize,
+                                                    other.x / kCellUnits,
+                                                    other.y / kCellUnits,
+                                                    other.id, -1, -1,
+                                                    dropX, dropY) &&
+                                    moveOrderInternal(state, other.id, dropX,
+                                                      dropY, true)) {
+                                    other.timer = 0;
+                                    break;
+                                }
                             }
+                            other.action = UnitAction::Idle;
+                            other.path.clear();
+                            other.pathIndex = 0;
+                            other.targetX = -1;
+                            other.targetY = -1;
+                            other.timer = kDropoffRetryTicks;
                         }
                     }
                     break;
@@ -1098,11 +1158,21 @@ void updateHarvest(SimState& state, const Content& content,
                 std::printf("[добыча] %d взял %d, приёмник (%d,%d) размер %d\n", u.id,
                             u.carryAmount, bx, by, bsize);
             u.harvestPhase = 2;
-            int dropX = bx;
-            int dropY = by;
-            pickDropoffCell(state, bx, by, bsize, u.x / kCellUnits,
-                            u.y / kCellUnits, u.id, dropX, dropY);
-            moveOrderInternal(state, u.id, dropX, dropY, true);
+            int dropX = -1;
+            int dropY = -1;
+            if (pickDropoffCell(state, bx, by, bsize, u.x / kCellUnits,
+                                u.y / kCellUnits, u.id, -1, -1,
+                                dropX, dropY) &&
+                moveOrderInternal(state, u.id, dropX, dropY, true)) {
+                u.timer = 0;
+            } else {
+                u.action = UnitAction::Idle;
+                u.path.clear();
+                u.pathIndex = 0;
+                u.targetX = -1;
+                u.targetY = -1;
+                u.timer = kDropoffRetryTicks;
+            }
             continue;
         }
 
@@ -1134,19 +1204,23 @@ void updateHarvest(SimState& state, const Content& content,
                             u.id, u.x / kCellUnits, u.y / kCellUnits, bx, by,
                             int(u.action), u.path.size());
             if (!nearCell(u, bx, by, dropNeed) || !alignedToCellCenter(u)) {
-                int dropX = bx;
-                int dropY = by;
-                pickDropoffCell(state, bx, by, bsize,
-                                u.x / kCellUnits, u.y / kCellUnits, u.id,
-                                dropX, dropY);
-                if (u.action == UnitAction::Idle) {
-                    if (!moveOrderInternal(state, u.id, dropX, dropY,
+                if (u.action != UnitAction::Move && u.timer <= 0) {
+                    int dropX = -1;
+                    int dropY = -1;
+                    if (!pickDropoffCell(state, bx, by, bsize,
+                                         u.x / kCellUnits,
+                                         u.y / kCellUnits, u.id,
+                                         u.targetX, u.targetY,
+                                         dropX, dropY) ||
+                        !moveOrderInternal(state, u.id, dropX, dropY,
                                            true)) {
                         u.action = UnitAction::Idle;
-                        continue;
+                        u.path.clear();
+                        u.pathIndex = 0;
+                        u.targetX = -1;
+                        u.targetY = -1;
+                        u.timer = kDropoffRetryTicks;
                     }
-                } else if (u.action != UnitAction::Move) {
-                    moveOrderInternal(state, u.id, dropX, dropY, true);
                 }
                 continue;
             }
