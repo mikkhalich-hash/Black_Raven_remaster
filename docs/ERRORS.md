@@ -337,3 +337,9 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 `loadJsonFile` → `NotFound`/`ParseError`; доменные ошибки — `InvalidData`,
 field `ranges` (нет массива, элемент не объект, границы, пересечение,
 пустой список). Паритет: `--terrain-parity`.
+
+## Модуль 9: resources (primitive)
+
+Переведён на `tl::expected<ResourceData, LoadError>`; обёртка сохранена.
+`loadJsonFile` → `NotFound`/`ParseError`; field: `resources`, `digits`,
+`harvest` или id ресурса. Паритет — `--primitives-parity` (секция resources).

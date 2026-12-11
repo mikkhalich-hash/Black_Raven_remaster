@@ -1820,6 +1820,53 @@ int runTerrainParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runPrimitivesParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    // resources
+    struct ResCase {
+        const char* path;
+        bool expectOk;
+    };
+    const ResCase resCases[] = {
+        {"assets/data/resources.json", true},
+        {"tests/data/resources/missing.json", false},
+        {"tests/data/resources/broken.json", false},
+        {"tests/data/resources/no_resources.json", false},
+        {"tests/data/resources/not_array.json", false},
+        {"tests/data/resources/item_not_object.json", false},
+        {"tests/data/resources/empty.json", false},
+        {"tests/data/resources/bad_digits.json", false},
+        {"tests/data/resources/dup_id.json", false},
+        {"tests/data/resources/harvest_bad.json", false},
+    };
+    for (const ResCase& c : resCases) {
+        ResourceData oldOut;
+        const std::string oldErr = loadResources(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadResources(c.path);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            ok = oldOut.kinds.size() == nr->kinds.size() &&
+                 oldOut.digits == nr->digits &&
+                 oldOut.moneyIndex == nr->moneyIndex;
+            if (ok)
+                for (std::size_t i = 0; i < oldOut.kinds.size(); ++i)
+                    if (oldOut.kinds[i].id != nr->kinds[i].id) ok = false;
+        }
+        check(c.path, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет primitives пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;

@@ -147,6 +147,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
     if (opts.cliTest == "content-parity") return br::runContentParity();
     if (opts.cliTest == "tasks-parity") return br::runTasksParity();
     if (opts.cliTest == "terrain-parity") return br::runTerrainParity();
+    if (opts.cliTest == "primitives-parity") return br::runPrimitivesParity();
 
     if (opts.simTest || opts.headlessTicks >= 0) {
         // Симуляция без окна: тот же путь, что в игре, но без SDL.
