@@ -412,17 +412,28 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         }
     }
 
-    // Слой 2: сначала здания, затем юниты (отсортированные по Y),
-    // чтобы юниты всегда выводились поверх крыш зданий (у 3x3 конёк
-    // выступает на 4 px вверх за пределы блока).
+    // Слой 2: здания (отсортированные по нижней границе на земле),
+    // затем юниты (отсортированные по Y).
     const br::View view{cam.x, cam.y, cam.zoom, offX, offY};
-    for (const br::BuildingBlock& b : blocks) {
+    // Буфер индексов переиспользуется между кадрами: сортировка нужна
+    // каждый кадр, а аллокация на кадр в отрисовке нежелательна.
+    static thread_local std::vector<std::size_t> sortedBlocks;
+    sortedBlocks.resize(blocks.size());
+    for (std::size_t i = 0; i < blocks.size(); ++i) sortedBlocks[i] = i;
+    std::stable_sort(sortedBlocks.begin(), sortedBlocks.end(),
+                     [&](std::size_t ia, std::size_t ib) {
+                         const br::BuildingBlock& a = blocks[ia];
+                         const br::BuildingBlock& b = blocks[ib];
+                         const int botA = a.cy + (a.size == 3 ? 2 : 1);
+                         const int botB = b.cy + (b.size == 3 ? 2 : 1);
+                         return botA < botB;
+                     });
+    for (std::size_t idx : sortedBlocks) {
+        const br::BuildingBlock& b = blocks[idx];
         const float bx0 = float(b.cx - 1) * scale - cam.x + offX;
-        const float over = (b.size == 3) ? 4.0f * float(cam.zoom) : 0.0f;
-        const float by0 =
-            float(b.cy - 1) * scale - cam.y + offY - over;
+        const float by0 = float(b.cy - 1) * scale - cam.y + offY;
         const float bw = float(b.size == 2 ? 2 : 3) * scale;
-        const float bh = float(b.size == 2 ? 2 : 3) * scale + over;
+        const float bh = bw;
         if (bx0 + bw < 0.0f || by0 + bh < 0.0f || bx0 > viewW ||
             by0 > viewH)
             continue;

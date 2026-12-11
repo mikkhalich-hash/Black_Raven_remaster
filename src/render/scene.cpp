@@ -47,9 +47,6 @@ void drawBuilding(SDL_Renderer* ren, const MapData& map, const TileAtlas& atlas,
     if (atlas.fromPng() && atlas.texture()) {
         const int center = int(map.tile(b.cx, b.cy));
         if (const BuildingFrame* f = buildingFrame(frames, center)) {
-            // У 3x3-зданий конёк крыши выступает на 4 px выше клетки:
-            // сдвигаем весь блок целиком, чтобы между рядами не было щели.
-            const float over = (f->size == 3) ? 4.0f * float(v.zoom) : 0.0f;
             for (int row = 0; row < f->size; ++row) {
                 for (int col = 0; col < f->size; ++col) {
                     const int tile = f->tiles[std::size_t(row * f->size + col)];
@@ -60,7 +57,7 @@ void drawBuilding(SDL_Renderer* ren, const MapData& map, const TileAtlas& atlas,
                         continue;
                     const SDL_FRect src = atlas.srcRect(tile);
                     const SDL_FRect dst{viewX(v, x, Tileset::kTileSide),
-                                        viewY(v, y, Tileset::kTileSide) - over,
+                                        viewY(v, y, Tileset::kTileSide),
                                         cell, cell};
                     SDL_RenderTexture(ren, atlas.texture(), &src, &dst);
                 }
