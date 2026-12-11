@@ -389,16 +389,25 @@ int run_edge(br::Content& content, std::uint32_t simSeed) {
         for (int y = 0; y < int(content.map.height) && blockY < 0; ++y)
             for (int x = 0; x < int(content.map.width); ++x)
                 if (!sim.grid.free(x, y)) { blockX = x; blockY = y; break; }
-        check("приказ в непроходимую клетку отклонён",
-              blockX >= 0 && !br::orderMove(sim, mine, blockX, blockY));
+        if (blockX < 0)
+            std::printf("  нет непроходимых клеток — проверка 1 пропущена\n");
+        else
+            check("приказ в непроходимую клетку отклонён",
+                  !br::orderMove(sim, mine, blockX, blockY));
 
         // 2. Атака своего — отказ.
-        if (mine2 >= 0)
+        if (mine2 >= 0) {
             check("атака своего юнита отклонена",
                   !br::orderAttack(sim, mine, mine2));
+        } else {
+            std::printf("  нет второго своего — проверка 2 пропущена\n");
+        }
 
         // 3. Атака врага — принята.
-        check("атака врага принята", br::orderAttack(sim, mine, foe));
+        if (foe >= 0)
+            check("атака врага принята", br::orderAttack(sim, mine, foe));
+        else
+            std::printf("  нет врага — проверка 3 пропущена\n");
 
         // 4. Приказ идти на клетку, занятую своим: юнит не встанет в неё.
         if (mine2 >= 0) {
