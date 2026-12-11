@@ -76,6 +76,14 @@ target_link_libraries(brdata PUBLIC brcore)
 target_include_directories(brdata PUBLIC src)
 target_include_directories(brcore PUBLIC src)
 
+# core/ — самый чистый модуль: предупреждения здесь считаются ошибками.
+# Остальные цели (brdata/brrender/игра/редактор) пока без -Werror.
+if(MSVC)
+    target_compile_options(brcore PRIVATE /W4 /WX)
+else()
+    target_compile_options(brcore PRIVATE -Wall -Wextra -Werror)
+endif()
+
 # ---- отрисовка: SDL-зависимая часть, общая для игры и редактора ----
 add_library(brrender STATIC
   src/render/camera.cpp

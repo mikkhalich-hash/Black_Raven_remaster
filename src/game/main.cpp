@@ -191,9 +191,7 @@ int main(int argc, char** argv) {
         }
     }
     br::MapData& map = content.map;
-    br::TerrainData& terrain = content.terrain;
     br::Rules& rules = content.rules;
-    br::Tileset& tiles = content.tiles;
     br::UnitCatalog& catalog = content.catalog;
     o.mapPath = content.mapPath;
     AppState app;
