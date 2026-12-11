@@ -1,6 +1,9 @@
 # Задание: раскатка primitive-загрузчиков
 
-Статус: выполняется. Полный текст задания — в истории чата; здесь — рабочий чеклист.
+Статус: **выполнено**. Теги: `pre-primitives`, `primitives-migrated`,
+`wrappers-removed`, `werror-all`. Итог: 13 primitive-загрузчиков на
+`tl::expected`, старые обёртки удалены, `-Werror` на всех целях,
+`ctest` 54/54, `ci_check.py` exit 0.
 
 ## Цель
 
