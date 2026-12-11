@@ -1862,6 +1862,41 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // tech
+    struct TechCase {
+        const char* path;
+        bool expectOk;
+    };
+    const TechCase techCases[] = {
+        {"assets/data/tech.json", true},
+        {"tests/data/tech/missing.json", false},
+        {"tests/data/tech/broken.json", false},
+        {"tests/data/tech/no_research.json", false},
+        {"tests/data/tech/empty_research.json", false},
+        {"tests/data/tech/bad_order.json", false},
+        {"tests/data/tech/neg_cost.json", false},
+        {"tests/data/tech/six_branches.json", false},
+    };
+    for (const TechCase& c : techCases) {
+        TechTree oldOut;
+        const std::string oldErr = loadTech(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadTech(c.path);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            ok = oldOut.research.size() == nr->research.size() &&
+                 oldOut.baseWarriorForce == nr->baseWarriorForce;
+            if (ok)
+                for (std::size_t i = 0; i < oldOut.research.size(); ++i)
+                    if (oldOut.research[i].id != nr->research[i].id ||
+                        oldOut.research[i].levels.size() !=
+                            nr->research[i].levels.size())
+                        ok = false;
+        }
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;

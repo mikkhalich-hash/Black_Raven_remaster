@@ -343,3 +343,10 @@ field `ranges` (нет массива, элемент не объект, гра�
 Переведён на `tl::expected<ResourceData, LoadError>`; обёртка сохранена.
 `loadJsonFile` → `NotFound`/`ParseError`; field: `resources`, `digits`,
 `harvest` или id ресурса. Паритет — `--primitives-parity` (секция resources).
+
+## Модуль 10: tech (primitive)
+
+Переведён на `tl::expected<TechTree, LoadError>`; обёртка сохранена.
+`loadJsonFile` → `NotFound`/`ParseError`; field: `research` (нет раздела,
+порядок/число веток) или id ветки (уровни/цена). Паритет — секция tech в
+`--primitives-parity`.
