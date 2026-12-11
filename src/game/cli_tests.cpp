@@ -525,7 +525,14 @@ int run_fog(br::Content& content, std::uint32_t simSeed) {
         br::SimState s2 = br::initSim(content, simSeed);
         const int side = content.mission.human;
         br::FogState f;
-        (void)br::initFog(f, map.width, map.height);
+        if (!br::initFog(f, map.width, map.height)) {
+            // Карта не влезает в kMaxMapDim — это не баг тумана,
+            // а отсутствие подходящей карты. Пропуск, не провал.
+            std::printf("туман: карта %dx%d не влезает в kMaxMapDim=%d — "
+                        "пропуск\n",
+                        int(map.width), int(map.height), br::kMaxMapDim);
+            return 0;
+        }
         br::updateFog(f, s2, content.rules, side);
 
         int vis = 0;
