@@ -292,8 +292,10 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
             std::fclose(f);
         }
         Mission loaded;
-        const std::string err = loadMission(path, loaded);
-        runner.check("mission: dump/load без ошибок", err.empty());
+        const auto missionR = loadMission(path);
+        const bool missionOk = missionR.has_value();
+        if (missionOk) loaded = *missionR;
+        runner.check("mission: dump/load без ошибок", missionOk);
         runner.check("mission: кавычки сохранены", loaded.name == m.name);
         runner.check("mission: перевод строки сохранён", loaded.briefing == m.briefing);
         std::filesystem::remove(utf8Path(path));

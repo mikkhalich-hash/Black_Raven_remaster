@@ -248,9 +248,9 @@ tl::expected<Content, LoadError> loadContent(
         const std::string missionPath = findMissionPath(out.manifest, stem);
         out.mission.id = stem;
         if (fileExistsUtf8(missionPath)) {
-            std::string e = loadMission(missionPath, out.mission);
-            if (!e.empty())
-                return fromStr(std::move(e), missionPath, "миссия");
+            auto r = loadMission(missionPath);
+            if (!r) return fromErr(r.error(), "миссия");
+            out.mission = std::move(*r);
         } else {
             out.mission.name = jsonString(out.map.missionJson, "name");
             out.mission.human = jsonInt(out.map.missionJson, "human", 0);

@@ -6,6 +6,7 @@
 #include "core/mission.h"
 
 #include "core/json.h"
+#include "core/load_util.h"
 
 namespace br {
 
@@ -46,12 +47,21 @@ std::string thenName(TriggerThen t) {
 
 }  // namespace
 
-std::string loadMission(const std::string& path, Mission& out) {
-    out = Mission{};
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
-    if (!root.isObject()) return path + ": ожидался объект";
+tl::expected<Mission, LoadError> loadMission(const std::string& path) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
+    Mission out;
+
+    auto bad = [&](std::string msg) {
+        const std::string prefix = path + ": ";
+        if (msg.compare(0, prefix.size(), prefix) == 0)
+            msg = msg.substr(prefix.size());
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        path, {}, std::move(msg)});
+    };
+
+    if (!root.isObject()) return bad(path + ": ожидался объект");
 
     if (const json::Value* v = root.find("id"))
         out.id = v->asString(out.id);
@@ -75,12 +85,12 @@ std::string loadMission(const std::string& path, Mission& out) {
                 if (const json::Value* v = z.find("h")) zone.h = v->asInt(1);
                 if (const json::Value* v = z.find("side")) zone.side = v->asInt(-1);
                 if (zone.w <= 0 || zone.h <= 0)
-                    return path + ": у зоны " + std::to_string(zone.id) +
-                           " неположительный размер";
+                    return bad(path + ": у зоны " + std::to_string(zone.id) +
+                           " неположительный размер");
                 for (const Zone& other : out.zones)
                     if (other.id == zone.id)
-                        return path + ": зона " + std::to_string(zone.id) +
-                               " повторяется";
+                        return bad(path + ": зона " + std::to_string(zone.id) +
+                               " повторяется");
                 out.zones.push_back(zone);
             }
         }
@@ -105,14 +115,27 @@ std::string loadMission(const std::string& path, Mission& out) {
                     for (const Zone& zone : out.zones)
                         if (zone.id == tr.zone) found = true;
                     if (!found)
-                        return path + ": триггер " + std::to_string(tr.id) +
+                        return bad(path + ": триггер " + std::to_string(tr.id) +
                                " ссылается на неизвестную зону " +
-                               std::to_string(tr.zone);
+                               std::to_string(tr.zone));
                 }
                 out.triggers.push_back(tr);
             }
         }
     }
+    return out;
+}
+
+std::string loadMission(const std::string& path, Mission& out) {
+    auto result = loadMission(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 

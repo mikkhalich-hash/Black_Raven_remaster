@@ -14,6 +14,9 @@
 
 #include "core/map.h"
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Описание миссии.
@@ -31,6 +34,8 @@ struct Mission {
 //
 // Вход: path — путь к файлу; out — куда записать.
 // Выход: пустая строка при успехе; иначе текст ошибки.
+[[nodiscard]] tl::expected<Mission, LoadError> loadMission(
+    const std::string& path);
 std::string loadMission(const std::string& path, Mission& out);
 
 // Собирает миссию в JSON (для экспорта из карты).

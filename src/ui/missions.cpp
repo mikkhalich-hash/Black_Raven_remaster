@@ -84,8 +84,9 @@ std::vector<MissionEntry> listMissions(const AssetManifest* manifest) {
             if (path.size() < 5 ||
                 path.substr(path.size() - 5) != ".json")
                 continue;
-            Mission m;
-            if (!loadMission(path, m).empty()) continue;
+            auto missionR = loadMission(path);
+            if (!missionR) continue;
+            const Mission& m = *missionR;
             if (m.id.empty()) continue;
             MissionEntry entry;
             entry.id = m.id;
