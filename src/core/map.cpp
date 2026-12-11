@@ -146,12 +146,27 @@ constexpr std::uint8_t kSecZones = 8;
 tl::expected<MapData, LoadError> loadMap(const std::string& path) {
     MapData out;
 
+    auto mapField = [](const std::string& msg) -> std::string {
+        if (msg.find("версия") != std::string::npos) return "version";
+        if (msg.find("TILES") != std::string::npos) return "TILES";
+        if (msg.find("UNITS") != std::string::npos) return "UNITS";
+        if (msg.find("секци") != std::string::npos) return "sections";
+        if (msg.find("заголов") != std::string::npos ||
+            msg.find("BRMP") != std::string::npos)
+            return "header";
+        if (msg.find("размер") != std::string::npos ||
+            msg.find("карта") != std::string::npos)
+            return "size";
+        return {};
+    };
+
     auto bad = [&](std::string msg) {
         const std::string prefix = path + ": ";
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
-        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, {}, std::move(msg)});
+        std::string field = mapField(msg);
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
     };
 
     if (!fileExistsUtf8(path)) {
@@ -177,8 +192,10 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
         const std::string prefix = path + ": ";
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
+        std::string field = mapField(msg);
         return tl::unexpected(LoadError{LoadError::Code::ParseError,
-                                        path, {}, std::move(msg)});
+                                        path, std::move(field),
+                                        std::move(msg)});
     };
 
     if (buf.size() < 16) return badParse("файл короче заголовка");
@@ -195,7 +212,7 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
     // версия 4 — 2 байта (uint16_t LE) на тайл.
     if (out.version != 2 && out.version != 3 && out.version != 4) {
         return tl::unexpected(LoadError{
-            LoadError::Code::Unsupported, path, {},
+            LoadError::Code::Unsupported, path, "version",
             "неподдерживаемая версия " + std::to_string(out.version)});
     }
     if (out.width < 8 || out.height < 8 || out.width > 256 || out.height > 256)

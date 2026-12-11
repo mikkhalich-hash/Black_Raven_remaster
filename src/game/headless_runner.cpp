@@ -185,10 +185,10 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
         std::printf("  после %d тиков: тик %d, rng %u\n", opts.headlessTicks,
                     sim.tick, sim.rng);
         if (!opts.savePath.empty()) {
-            const std::string serr =
-                br::data::saveGame(sim, content, opts.savePath);
-            if (!serr.empty()) {
-                std::printf("  сохранение: %s\n", serr.c_str());
+            auto saveR = br::data::saveGame(sim, content, opts.savePath);
+            if (!saveR) {
+                std::printf("  сохранение: %s\n",
+                            br::formatError(saveR.error()).c_str());
                 return 1;
             }
             std::printf("  сохранено: %s\n", opts.savePath.c_str());

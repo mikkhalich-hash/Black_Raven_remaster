@@ -57,8 +57,23 @@ tl::expected<Mission, LoadError> loadMission(const std::string& path) {
         const std::string prefix = path + ": ";
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
-        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, "mission", std::move(msg)});
+        std::string field = "mission";
+        auto extract = [&](const char* marker, const char* name) {
+            const std::size_t mlen = std::string(marker).size();
+            const std::size_t pos = msg.find(marker);
+            if (pos == std::string::npos) return;
+            std::size_t b = pos + mlen;
+            while (b < msg.size() && msg[b] == ' ') ++b;
+            const std::size_t start = b;
+            while (b < msg.size() && msg[b] >= '0' && msg[b] <= '9') ++b;
+            field = name;
+            if (b > start) field += "[" + msg.substr(start, b - start) + "]";
+        };
+        extract("зоны", "zones");
+        extract("зона", "zones");
+        extract("триггер", "triggers");
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
     };
 
     if (!root.isObject()) return bad(path + ": ожидался объект");

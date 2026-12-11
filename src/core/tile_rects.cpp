@@ -19,8 +19,20 @@ tl::expected<TileRects, LoadError> loadTileRects(
         const std::string prefix = path + ": ";
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
-        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, "tile_rects", std::move(msg)});
+        std::string field = "tile_rects";
+        const std::size_t rp = msg.find("rects[");
+        if (rp != std::string::npos) {
+            const std::size_t end = msg.find(']', rp);
+            field = end == std::string::npos
+                        ? "rects"
+                        : msg.substr(rp, end - rp + 1);
+        } else if (msg.find("sets") != std::string::npos) {
+            field = "sets";
+        } else if (msg.find("rects") != std::string::npos) {
+            field = "rects";
+        }
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
     };
 
 

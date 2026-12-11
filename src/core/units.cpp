@@ -66,8 +66,16 @@ tl::expected<UnitCatalog, LoadError> loadUnitCatalog(
         const std::string prefix = path + ": ";
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
-        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, "units", std::move(msg)});
+        std::string field = "units";
+        const std::size_t idPos = msg.find("id=");
+        if (idPos != std::string::npos) {
+            std::size_t p = idPos + 3;
+            const std::size_t b = p;
+            while (p < msg.size() && msg[p] >= '0' && msg[p] <= '9') ++p;
+            if (p > b) field = msg.substr(b, p - b);
+        }
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
     };
 
     if (!root.isObject()) return bad(path + ": ожидался объект верхнего уровня");

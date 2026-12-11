@@ -508,3 +508,25 @@ rules units/buildings, manifest paths и т.п.), а на синтетике —
 `mission`, ...); `map` размечен по кодам (`ParseError` для формата,
 `InvalidData` для размеров, `Unsupported` для версии). Более точные
 `field` (id юнита, `rects[i]`, ключ центра) — возможное уточнение.
+
+## Стадия 3: savegame на tl::expected
+
+`saveGame`/`loadGame`/`quickSaveRotate`/`quickLoadLatest` возвращают
+`tl::expected` (`void` или путь слота), `[[nodiscard]]`. Коды:
+`NotFound` (нет файла), `IoError` (запись/открытие), `ParseError`
+(JSON), `InvalidData` (CRC/поля/размеры), `Unsupported` (чужой
+`format`). Формат `blackraven.save/1` не менялся.
+
+Загрузка атомарна для `state`/`content`: разбор идёт в локальные копии,
+запись в выходные параметры — только после успеха. `fog`/`groups`
+по-прежнему могут обновляться до финального коммита (ограничение
+задокументировано). Все вызывающие (`main`, `session_commands`,
+`headless_runner`, тесты) переведены на `expected`; добавлен
+`formatError(const LoadError&)`.
+
+### Точные field
+
+`units` — id юнита или `units`; `mission` — `zones[<id>]`/`triggers[<id>]`;
+`tile_rects` — `rects[<i>]`/`sets`; `building_frames` — `frames[<center>]`;
+`rules` — `units`/`buildings`; `map` — `version`/`header`/`TITLE`/`UNITS`/
+`sections`/`size`. Golden-тесты проверяют representative-кейсы.

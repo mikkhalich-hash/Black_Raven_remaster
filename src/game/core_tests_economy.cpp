@@ -1947,16 +1947,15 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         s.buildHelperFrac.emplace_back(42, 750);
         const std::string tmpSave = "test_build_helper_frac_tmp.json";
         TempPathGuard guard(tmpSave, false);
-        const std::string saveErr = data::saveGame(s, content, tmpSave);
+        auto saveR = data::saveGame(s, content, tmpSave);
         runner.check("сохранение buildHelperFrac без ошибок",
-                     saveErr.empty());
-        if (saveErr.empty()) {
+                     saveR.has_value());
+        if (saveR) {
             SimState loaded;
             Content loadedContent = content;
-            const std::string loadErr =
-                data::loadGame(loaded, loadedContent, tmpSave);
+            auto loadR = data::loadGame(loaded, loadedContent, tmpSave);
             runner.check("загрузка buildHelperFrac без ошибок",
-                         loadErr.empty());
+                         loadR.has_value());
             bool found = false;
             for (const auto& kv : loaded.buildHelperFrac) {
                 if (kv.first == 42 && kv.second == 750) found = true;

@@ -268,15 +268,13 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
 
 
 void GameSession::quickSave() {
-    std::string usedPath;
-    const std::string err =
-        br::data::quickSaveRotate(sim_, content_, &fog_, app_.groups,
-                                  &usedPath);
-    if (err.empty()) {
-        showStatusBanner("Быстрое сохранение (" + usedPath + ")",
+    auto r = br::data::quickSaveRotate(sim_, content_, &fog_, app_.groups);
+    if (r) {
+        showStatusBanner("Быстрое сохранение (" + *r + ")",
                          SDL_Color{140, 245, 140, 255}, 2500);
-        std::printf("сохранено: %s\n", usedPath.c_str());
+        std::printf("сохранено: %s\n", r->c_str());
     } else {
+        const std::string err = br::formatError(r.error());
         showStatusBanner("Ошибка сохранения: " + err,
                          SDL_Color{255, 120, 120, 255}, 3000);
         std::printf("сейв: %s\n", err.c_str());
@@ -285,13 +283,11 @@ void GameSession::quickSave() {
 
 void GameSession::quickLoad() {
     const std::string oldTileset = content_.tilesetId;
-    std::string usedPath;
-    const std::string err =
-        br::data::quickLoadLatest(sim_, content_, &fog_, app_.groups,
-                                  &usedPath);
-    if (err.empty()) {
-        applyLoadedState(oldTileset, usedPath);
+    auto r = br::data::quickLoadLatest(sim_, content_, &fog_, app_.groups);
+    if (r) {
+        applyLoadedState(oldTileset, *r);
     } else {
+        const std::string err = br::formatError(r.error());
         showStatusBanner("Ошибка загрузки: " + err,
                          SDL_Color{255, 120, 120, 255}, 3000);
         std::printf("загрузка: %s\n", err.c_str());
@@ -378,14 +374,15 @@ void GameSession::saveToSlotMenu() {
     if (choice < 0 || std::size_t(choice) >= paths.size()) return;
 
     const std::string& target = paths[std::size_t(choice)];
-    const std::string err =
+    auto saved =
         br::data::saveGame(sim_, content_, target, &fog_, app_.groups);
-    if (err.empty()) {
+    if (saved) {
         showStatusBanner("Сохранено в " + target,
                          SDL_Color{140, 245, 140, 255}, 2500);
         std::printf("сохранено: %s\n", target.c_str());
     } else {
-        showStatusBanner("Ошибка сохранения: " + err,
+        showStatusBanner("Ошибка сохранения: " +
+                             br::formatError(saved.error()),
                          SDL_Color{255, 120, 120, 255}, 3000);
     }
 }
@@ -408,12 +405,13 @@ void GameSession::loadFromSlotMenu() {
 
     const std::string& target = paths[std::size_t(choice)];
     const std::string oldTileset = content_.tilesetId;
-    const std::string err =
+    auto loaded =
         br::data::loadGame(sim_, content_, target, &fog_, app_.groups);
-    if (err.empty()) {
+    if (loaded) {
         applyLoadedState(oldTileset, target);
     } else {
-        showStatusBanner("Ошибка загрузки: " + err,
+        showStatusBanner("Ошибка загрузки: " +
+                             br::formatError(loaded.error()),
                          SDL_Color{255, 120, 120, 255}, 3000);
     }
 }

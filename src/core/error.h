@@ -23,8 +23,7 @@ struct LoadError {
         ParseError,  // синтаксис JSON/DAT
         InvalidData, // синтаксис ок, значения вне диапазона/типа
         Unsupported, // схема/версия не поддерживается
-    };
-    Code code = Code::InvalidData;
+    };    Code code = Code::InvalidData;
     std::string path;
     std::string field;    // пусто — ошибка не про конкретное поле
     std::string message;
@@ -51,5 +50,16 @@ struct LoadError {
           message(std::move(m)),
           category(std::move(cat)) {}
 };
+
+// Единое форматирование ошибки для логов и UI:
+// "<category>: <path>: <message> (<field>)".
+inline std::string formatError(const LoadError& e) {
+    std::string text;
+    if (!e.category.empty()) text += e.category + ": ";
+    if (!e.path.empty()) text += e.path + ": ";
+    text += e.message;
+    if (!e.field.empty()) text += " (" + e.field + ")";
+    return text;
+}
 
 }  // namespace br

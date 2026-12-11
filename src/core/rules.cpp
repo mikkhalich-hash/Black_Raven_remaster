@@ -75,13 +75,18 @@ tl::expected<Rules, LoadError> loadRulesFiles(
                 break;
             }
         }
+        const std::string field = (at == unitsPath) ? "units" : "buildings";
         return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        at, "rules", std::move(msg)});
+                                        std::move(at), field, std::move(msg)});
     };
 
     // --- units.json ---
     auto unitsLoaded = loadJsonFile(unitsPath);
-    if (!unitsLoaded) return tl::unexpected(unitsLoaded.error());
+    if (!unitsLoaded) {
+        LoadError e = unitsLoaded.error();
+        if (e.field.empty()) e.field = "units";
+        return tl::unexpected(std::move(e));
+    }
     const json::Value& unitsRoot = *unitsLoaded;
     const json::Value* units = unitsRoot.find("units");
     if (!units || !units->isArray()) return bad(unitsPath + ": нет массива units");
@@ -177,7 +182,11 @@ tl::expected<Rules, LoadError> loadRulesFiles(
 
     // --- buildings.json ---
     auto buildingsLoaded = loadJsonFile(buildingsPath);
-    if (!buildingsLoaded) return tl::unexpected(buildingsLoaded.error());
+    if (!buildingsLoaded) {
+        LoadError e = buildingsLoaded.error();
+        if (e.field.empty()) e.field = "buildings";
+        return tl::unexpected(std::move(e));
+    }
     const json::Value& bRoot = *buildingsLoaded;
     const json::Value* blds = bRoot.find("buildings");
     if (!blds || !blds->isArray())

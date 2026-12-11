@@ -187,7 +187,8 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     content.limits.sides[1].maxB1 = 3;
     content.limits.sides[1].maxB2 = 4;
     content.limits.sides[1].tower = 2;
-    std::string err = data::saveGame(sim, content, path, &fog, groups);
+    auto saveR = data::saveGame(sim, content, path, &fog, groups);
+    std::string err = saveR ? std::string() : formatError(saveR.error());
     check("сохранение", err.empty());
     if (!err.empty()) {
         std::printf("  %s\n", err.c_str());
@@ -202,7 +203,8 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     SimState loaded;
     FogState loadedFog;
     std::vector<int> loadedGroups[10];
-    err = data::loadGame(loaded, copy, path, &loadedFog, loadedGroups);
+    auto loadR = data::loadGame(loaded, copy, path, &loadedFog, loadedGroups);
+    err = loadR ? std::string() : formatError(loadR.error());
     check("загрузка", err.empty());
     if (!err.empty()) {
         std::printf("  %s\n", err.c_str());
@@ -338,9 +340,42 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
             text.replace(pos, end - pos, "\"crc\": 0");
         writeFile(path, text);
         SimState broken;
+        broken.tick = 123;
         Content brokenContent = content;
-        const std::string crcErr = data::loadGame(broken, brokenContent, path);
-        check("повреждённый файл отвергнут", !crcErr.empty());
+        const std::string mapPathBefore = brokenContent.mapPath;
+        const std::size_t tilesBefore = brokenContent.map.tiles.size();
+        auto crcR = data::loadGame(broken, brokenContent, path);
+        check("повреждённый файл отвергнут", !crcR.has_value());
+        check("при ошибке состояние не изменилось", broken.tick == 123);
+        check("при ошибке контент не изменился",
+              brokenContent.mapPath == mapPathBefore &&
+                  brokenContent.map.tiles.size() == tilesBefore);
+    }
+
+    // Коды ошибок savegame.
+    {
+        const std::string p = "core_test_bad_format.json";
+        TempPathGuard guard(p, false);
+        writeFile(p, "{\"format\":\"blackraven.save/99\",\"crc\":0,"
+                     "\"payload\":{}}");
+        SimState s;
+        Content c = content;
+        auto r = data::loadGame(s, c, p);
+        check("чужой формат → Unsupported",
+              !r && r.error().code == br::LoadError::Code::Unsupported);
+    }
+    {
+        SimState s;
+        Content c = content;
+        auto r = data::loadGame(s, c, "core_test_missing_save.json");
+        check("нет файла сейва → NotFound",
+              !r && r.error().code == br::LoadError::Code::NotFound);
+    }
+    {
+        SimState s = initSim(content, simSeed);
+        auto r = data::saveGame(s, content, "build");
+        check("запись в каталог → IoError",
+              !r && r.error().code == br::LoadError::Code::IoError);
     }
 
     // Ротация двух быстрых слотов и реестр 8 основных слотов.
@@ -351,34 +386,25 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
 
         SimState qSim = initSim(content, simSeed);
         qSim.tick = 100;
-        std::string used1;
+        auto q1 = data::quickSaveRotate(qSim, content, nullptr, nullptr);
         check("быстрый сейв 1 -> quicksave_1.json",
-              data::quickSaveRotate(qSim, content, nullptr, nullptr, &used1)
-                      .empty() &&
-                  used1 == "quicksave_1.json");
+              q1 && *q1 == "quicksave_1.json");
 
         qSim.tick = 250;
-        std::string used2;
+        auto q2 = data::quickSaveRotate(qSim, content, nullptr, nullptr);
         check("быстрый сейв 2 -> quicksave_2.json",
-              data::quickSaveRotate(qSim, content, nullptr, nullptr, &used2)
-                      .empty() &&
-                  used2 == "quicksave_2.json");
+              q2 && *q2 == "quicksave_2.json");
 
         SimState qLoaded;
         Content qCopy = content;
-        std::string loadedPath;
+        auto ql = data::quickLoadLatest(qLoaded, qCopy, nullptr, nullptr);
         check("быстрая загрузка выбирает последний слот",
-              data::quickLoadLatest(qLoaded, qCopy, nullptr, nullptr,
-                                    &loadedPath)
-                      .empty() &&
-                  loadedPath == "quicksave_2.json" && qLoaded.tick == 250);
+              ql && *ql == "quicksave_2.json" && qLoaded.tick == 250);
 
         qSim.tick = 400;
-        std::string used3;
+        auto q3 = data::quickSaveRotate(qSim, content, nullptr, nullptr);
         check("быстрый сейв 3 по кругу -> quicksave_1.json",
-              data::quickSaveRotate(qSim, content, nullptr, nullptr, &used3)
-                      .empty() &&
-                  used3 == "quicksave_1.json");
+              q3 && *q3 == "quicksave_1.json");
 
         const std::vector<data::SaveSlotInfo> slots = data::listSaveSlots();
         check("реестр содержит 2 быстрых + 8 основных слотов",

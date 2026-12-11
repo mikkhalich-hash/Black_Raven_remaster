@@ -246,11 +246,11 @@ int main(int argc, char** argv) {
     br::FogState fog;
     bool fogLoadedFromSave = false;
     if (!o.loadPath.empty()) {
-        const std::string lerr =
-            br::data::loadGame(sim, content, o.loadPath, &fog,
-                               app.groups);
-        if (!lerr.empty()) {
-            std::printf("загрузка: %s\n", lerr.c_str());
+        auto loadR = br::data::loadGame(sim, content, o.loadPath, &fog,
+                                        app.groups);
+        if (!loadR) {
+            std::printf("загрузка: %s\n",
+                        br::formatError(loadR.error()).c_str());
             return 1;
         }
         fogLoadedFromSave = true;
@@ -296,10 +296,11 @@ int main(int argc, char** argv) {
 
     // Сохранение после прогрева (--save FILE).
     if (!o.savePath.empty()) {
-        const std::string serr =
+        auto saveR =
             br::data::saveGame(sim, content, o.savePath, &fog, app.groups);
-        if (!serr.empty()) {
-            std::printf("сохранение: %s\n", serr.c_str());
+        if (!saveR) {
+            std::printf("сохранение: %s\n",
+                        br::formatError(saveR.error()).c_str());
             return 1;
         }
         std::printf("сохранено: %s (тик %d)\n", o.savePath.c_str(), sim.tick);
@@ -790,11 +791,12 @@ int main(int argc, char** argv) {
 
                 app = AppState{};
                 buildPreview = BuildPreview{};
-                const std::string lerr = br::data::loadGame(
+                auto loadR = br::data::loadGame(
                     sim, content, foundPaths[std::size_t(lChoice)], &fog,
                     app.groups);
-                if (!lerr.empty()) {
-                    std::printf("загрузка: %s\n", lerr.c_str());
+                if (!loadR) {
+                    std::printf("загрузка: %s\n",
+                                br::formatError(loadR.error()).c_str());
                     continue;
                 }
                 if (content.levelFile.fromJson &&

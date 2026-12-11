@@ -810,8 +810,8 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
 
         const std::string path = "core_test_research_order.json";
         TempPathGuard tempGuard1("core_test_research_order.json", false);
-        const std::string serr = data::saveGame(sim, content, path);
-        runner.check("сейв: сохранение веток исследований", serr.empty());
+        auto saveR = data::saveGame(sim, content, path);
+        runner.check("сейв: сохранение веток исследований", saveR.has_value());
 
         json::Value root;
         std::string perr;
@@ -829,9 +829,9 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
 
         Content copy = content;
         SimState loaded;
-        const std::string lerr = data::loadGame(loaded, copy, path);
+        auto loadR = data::loadGame(loaded, copy, path);
         runner.check("сейв: загрузка восстановила уровни веток",
-              lerr.empty() && loaded.research[0].archer == 1 &&
+              loadR && loaded.research[0].archer == 1 &&
                   loaded.research[0].blade == 2 &&
                   loaded.research[0].shield == 3 &&
                   loaded.research[0].development == 4);
@@ -869,13 +869,13 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
             const int unitId = u.id;
             const std::string path = "core_test_stashed_cargo.json";
         TempPathGuard tempGuard2("core_test_stashed_cargo.json", false);
-            const std::string serr = data::saveGame(sim, content, path);
+            auto saveR = data::saveGame(sim, content, path);
             Content copy = content;
             SimState loaded;
-            const std::string lerr = data::loadGame(loaded, copy, path);
+            auto loadR = data::loadGame(loaded, copy, path);
             const UnitState* lu = loaded.findUnit(unitId);
             const bool cargoOk =
-                serr.empty() && lerr.empty() && lu &&
+                saveR.has_value() && loadR.has_value() && lu &&
                 lu->stashedCarryType == 7 && lu->stashedCarryKind == 1 &&
                 lu->stashedCarryAmount == 3 &&
                 lu->stashedHarvestX == 12 && lu->stashedHarvestY == 13 &&
@@ -2383,6 +2383,37 @@ int runGoldenLoaders() {
         check("golden: content missing → NotFound/category",
               !r && r.error().code == LoadError::Code::NotFound &&
                   !r.error().category.empty());
+    }
+
+    {
+        auto r = loadUnitCatalog("tests/data/units/bad_name.json");
+        check("golden: units bad_name → field id", !r && r.error().field == "0");
+    }
+    {
+        auto r = loadMission("tests/data/mission/dup_zone.json");
+        check("golden: mission dup_zone → field zones[1]",
+              !r && r.error().field == "zones[1]");
+    }
+    {
+        auto r = loadTileRects("tests/data/tile_rects/bad_rect.json", "w1land");
+        check("golden: tile_rects bad_rect → field rects[0]",
+              !r && r.error().field == "rects[0]");
+    }
+    {
+        auto r = loadBuildingFrames("tests/data/building_frames/bad_center.json",
+                                    "w1land");
+        check("golden: building_frames bad_center → field frames[x]",
+              !r && r.error().field == "frames[x]");
+    }
+    {
+        auto r = loadRules("tests/data/rules/broken_units");
+        check("golden: rules broken_units → field units",
+              !r && r.error().field == "units");
+    }
+    {
+        auto r = loadMap("build/map_version.brmap");
+        check("golden: map version → field version",
+              !r && r.error().field == "version");
     }
 
     std::printf("итог: %s\n",

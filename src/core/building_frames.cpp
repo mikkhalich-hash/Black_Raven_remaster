@@ -34,8 +34,26 @@ tl::expected<BuildingFrames, LoadError> loadBuildingFrames(
         const std::string prefix = path + ": ";
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
-        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, "building_frames", std::move(msg)});
+        std::string field = "building_frames";
+        std::size_t cp = msg.find("центра ");
+        std::size_t markerLen = std::string("центра ").size();
+        if (cp == std::string::npos) {
+            cp = msg.find("центр ");
+            markerLen = std::string("центр ").size();
+        }
+        if (cp != std::string::npos) {
+            const std::size_t start = cp + markerLen;
+            std::size_t end = start;
+            while (end < msg.size() && msg[end] != ' ' && msg[end] != ',')
+                ++end;
+            field = "frames[" + msg.substr(start, end - start) + "]";
+        } else if (msg.find("sets") != std::string::npos) {
+            field = "sets";
+        } else if (msg.find("frames") != std::string::npos) {
+            field = "frames";
+        }
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
     };
 
     out.byTile.assign(kTileCount, BuildingFrame{});

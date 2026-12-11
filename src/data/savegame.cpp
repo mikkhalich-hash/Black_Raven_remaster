@@ -11,6 +11,7 @@
 #include "core/building_frames.h"
 #include "core/file_io.h"
 #include "core/json.h"
+#include "core/load_util.h"
 #include "core/map.h"
 #include "core/level.h"
 #include "core/mission.h"
@@ -42,10 +43,12 @@ std::uint32_t crc32Of(const std::string& data) {
 
 std::uint32_t crc32(const std::string& data) { return crc32Of(data); }
 
-std::string saveGame(const SimState& state, const Content& content,
-                     const std::string& path, const FogState* fog,
-                     const std::vector<int>* groups,
-                     const std::string& screenshot) {
+tl::expected<void, LoadError> saveGame(const SimState& state,
+                                       const Content& content,
+                                       const std::string& path,
+                                       const FogState* fog,
+                                       const std::vector<int>* groups,
+                                       const std::string& screenshot) {
     json::Value payload = jobj();
     put(payload, "format", jstr("blackraven.save/1"));
     // Метаданные для списка сохранений: уровень, сторона, дата и миниатюра.
@@ -334,32 +337,54 @@ std::string saveGame(const SimState& state, const Content& content,
     put(root, "payload", std::move(payload));
 
     std::FILE* f = br::openFileUtf8(path, "wb");
-    if (!f) return "не записать " + path;
+    if (!f) {
+        return tl::unexpected(LoadError{LoadError::Code::IoError, path, {},
+                                        "не записать файл сейва"});
+    }
     const std::string text = json::dump(root);
     // Ошибку записи stdio сообщает на fwrite/fclose, а не на открытии:
     // без проверки «полный диск» давал бы обрезанный файл и ложный успех.
     const bool written =
         std::fwrite(text.data(), 1, text.size(), f) == text.size();
     const bool closed = std::fclose(f) == 0;
-    if (!written || !closed) return "не записать " + path;
+    if (!written || !closed) {
+        return tl::unexpected(LoadError{LoadError::Code::IoError, path, {},
+                                        "не записать файл сейва"});
+    }
     return {};
 }
 
-std::string loadGame(SimState& state, Content& content,
-                     const std::string& path, FogState* fog,
-                     std::vector<int>* groups) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return path + ": " + err;
+tl::expected<void, LoadError> loadGame(SimState& outState,
+                                       Content& outContent,
+                                       const std::string& path,
+                                       FogState* fog,
+                                       std::vector<int>* groups) {
+    SimState state;
+    Content content = outContent;
+
+    auto bad = [&](std::string msg) {
+        const std::string prefix = path + ": ";
+        if (msg.compare(0, prefix.size(), prefix) == 0)
+            msg = msg.substr(prefix.size());
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        path, {}, std::move(msg)});
+    };
+
+    auto loadedRoot = loadJsonFile(path);
+    if (!loadedRoot) return tl::unexpected(loadedRoot.error());
+    const json::Value& root = *loadedRoot;
     const json::Value* fmt = field(root, "format");
-    if (!fmt || fmt->asString() != "blackraven.save/1")
-        return path + ": неподдерживаемый формат сохранения";
+    if (!fmt || fmt->asString() != "blackraven.save/1") {
+        return tl::unexpected(LoadError{LoadError::Code::Unsupported,
+                                        path, {}, "неподдерживаемый "
+                                                    "формат сохранения"});
+    }
     const json::Value* payload = field(root, "payload");
-    if (!payload) return path + ": нет payload";
+    if (!payload) return bad(path + ": нет payload");
     const std::uint32_t crc =
         std::uint32_t(getNum(root, "crc", 0.0));
     if (crc != crc32Of(json::dump(*payload)))
-        return path + ": контрольная сумма не совпала (файл повреждён)";
+        return bad(path + ": контрольная сумма не совпала (файл повреждён)");
 
     // Форму карты проверяем ДО того, как менять content: ниже перезаписываются
     // метаданные уровня, лимиты и тайлсет, а разбор карты идёт уже после них.
@@ -368,19 +393,19 @@ std::string loadGame(SimState& state, Content& content,
     // SimState.
     {
         const json::Value* mapJson = field(*payload, "map");
-        if (!mapJson) return path + ": нет карты";
+        if (!mapJson) return bad(path + ": нет карты");
         const int w = getInt(*mapJson, "width", 0);
         const int h = getInt(*mapJson, "height", 0);
         if (w < 8 || h < 8 || w > 256 || h > 256)
-            return path + ": плохой размер карты";
+            return bad(path + ": плохой размер карты");
         const json::Value* tiles = field(*mapJson, "tiles");
         if (!tiles || int(tiles->items().size()) != w * h)
-            return path + ": тайлы не совпадают с размером";
+            return bad(path + ": тайлы не совпадают с размером");
         // Тайлы пишутся в map.tiles как uint16_t: диапазон проверяем здесь же,
         // иначе -1 стал бы 65535, а 70000 — 4464.
         for (const json::Value& t : tiles->items()) {
             const int v = t.asInt(-1);
-            if (v < 0 || v > 65535) return path + ": тайл вне 0..65535";
+            if (v < 0 || v > 65535) return bad(path + ": тайл вне 0..65535");
         }
     }
 
@@ -497,7 +522,11 @@ std::string loadGame(SimState& state, Content& content,
                 content.manifest, "tileset_w" + std::to_string(biome));
             if (!tsPath.empty() && assetExists(tsPath)) {
                 auto ts = loadTileset(tsPath);
-                if (!ts) return tsPath + ": " + ts.error().message;
+                if (!ts) {
+                    return tl::unexpected(LoadError{
+                        LoadError::Code::InvalidData, tsPath, {},
+                        ts.error().message});
+                }
                 content.tiles = std::move(*ts);
                 content.tilesetPath = tsPath;
             }
@@ -517,27 +546,35 @@ std::string loadGame(SimState& state, Content& content,
             if (!rectsPath.empty() && assetExists(rectsPath)) {
                 content.tileRectsPath = rectsPath;
                 auto rects = loadTileRects(rectsPath, content.tilesetId);
-                if (!rects) return rectsPath + ": " + rects.error().message;
+                if (!rects) {
+                    return tl::unexpected(LoadError{
+                        LoadError::Code::InvalidData, rectsPath, {},
+                        rects.error().message});
+                }
                 content.tileRects = std::move(*rects);
             }
             const std::string fp =
                 resolveAsset(content.manifest, "building_frames");
             if (!fp.empty() && assetExists(fp)) {
                 auto frames = loadBuildingFrames(fp, content.tilesetId);
-                if (!frames) return fp + ": " + frames.error().message;
+                if (!frames) {
+                    return tl::unexpected(LoadError{
+                        LoadError::Code::InvalidData, fp, {},
+                        frames.error().message});
+                }
                 content.buildingFrames = std::move(*frames);
             }
         }
     }
 
     const json::Value* mapJson = field(*payload, "map");
-    if (!mapJson) return path + ": нет карты";
+    if (!mapJson) return bad(path + ": нет карты");
     const int w = getInt(*mapJson, "width", 0);
     const int h = getInt(*mapJson, "height", 0);
-    if (w < 8 || h < 8 || w > 256 || h > 256) return path + ": плохой размер карты";
+    if (w < 8 || h < 8 || w > 256 || h > 256) return bad(path + ": плохой размер карты");
     const json::Value* tiles = field(*mapJson, "tiles");
     if (!tiles || int(tiles->items().size()) != w * h)
-        return path + ": тайлы не совпадают с размером";
+        return bad(path + ": тайлы не совпадают с размером");
     content.map.width = std::uint16_t(w);
     content.map.height = std::uint16_t(h);
     content.map.tiles.resize(std::size_t(w) * std::size_t(h));
@@ -918,8 +955,8 @@ std::string loadGame(SimState& state, Content& content,
     // Туман войны: текущий обзор + ранее разведанные подклетки.
     if (fog) {
         if (!initFog(*fog, int(content.map.width), int(content.map.height)))
-            return path + ": туман: размер карты вне 0.." +
-                   std::to_string(kMaxMapDim);
+            return bad(path + ": туман: размер карты вне 0.." +
+                   std::to_string(kMaxMapDim));
         updateFog(*fog, state, content.rules, state.playerSide);
         if (const json::Value* fogObj = field(*payload, "fog");
             fogObj && fogObj->isObject()) {
@@ -953,6 +990,8 @@ std::string loadGame(SimState& state, Content& content,
             }
         }
     }
+    outState = std::move(state);
+    outContent = std::move(content);
     return {};
 }
 
@@ -1068,38 +1107,39 @@ std::string mainSavePath(int index) {
     return "save_slot" + std::to_string(clamped + 1) + ".json";
 }
 
-std::string quickSaveRotate(const SimState& state, const Content& content,
-                            const FogState* fog,
-                            const std::vector<int>* groups,
-                            std::string* outUsedPath) {
+tl::expected<std::string, LoadError> quickSaveRotate(
+    const SimState& state, const Content& content, const FogState* fog,
+    const std::vector<int>* groups) {
     const int last = readLastQuickSlot();
     const int next = (last < 0) ? 0 : ((last + 1) % kQuickSaveSlots);
     const std::string target = quickSavePath(next);
-    const std::string err = saveGame(state, content, target, fog, groups);
-    if (err.empty()) {
-        writeLastQuickSlot(next);
-        if (outUsedPath) *outUsedPath = target;
-    }
-    return err;
+    auto saved = saveGame(state, content, target, fog, groups);
+    if (!saved) return tl::unexpected(saved.error());
+    writeLastQuickSlot(next);
+    return target;
 }
 
-std::string quickLoadLatest(SimState& state, Content& content, FogState* fog,
-                            std::vector<int>* groups,
-                            std::string* outUsedPath) {
+tl::expected<std::string, LoadError> quickLoadLatest(SimState& state,
+                                                     Content& content,
+                                                     FogState* fog,
+                                                     std::vector<int>* groups) {
     const int last = readLastQuickSlot();
     if (last >= 0 && fileExistsUtf8(quickSavePath(last))) {
         const std::string target = quickSavePath(last);
-        if (outUsedPath) *outUsedPath = target;
-        return loadGame(state, content, target, fog, groups);
+        auto loaded = loadGame(state, content, target, fog, groups);
+        if (!loaded) return tl::unexpected(loaded.error());
+        return target;
     }
     for (int i = 0; i < kQuickSaveSlots; ++i) {
         const std::string p = quickSavePath(i);
         if (fileExistsUtf8(p)) {
-            if (outUsedPath) *outUsedPath = p;
-            return loadGame(state, content, p, fog, groups);
+            auto loaded = loadGame(state, content, p, fog, groups);
+            if (!loaded) return tl::unexpected(loaded.error());
+            return p;
         }
     }
-    return "нет быстрых сохранений";
+    return tl::unexpected(LoadError{LoadError::Code::NotFound, {},
+                                    {}, "нет быстрых сохранений"});
 }
 
 std::vector<SaveSlotInfo> listSaveSlots() {

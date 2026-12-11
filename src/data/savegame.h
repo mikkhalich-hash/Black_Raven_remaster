@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "core/content.h"
+#include "core/error.h"
+#include "core/expected.h"
 #include "core/fog.h"
 #include "core/sim.h"
 
@@ -24,19 +26,19 @@ namespace data {
 // триггеров/цен ресурсов.
 //
 // Выход: пустая строка при успехе; иначе текст ошибки.
-std::string saveGame(const SimState& state, const Content& content,
-                     const std::string& path,
-                     const FogState* fog = nullptr,
-                     const std::vector<int>* groups = nullptr,
-                     const std::string& screenshot = std::string());
+[[nodiscard]] tl::expected<void, LoadError> saveGame(
+    const SimState& state, const Content& content, const std::string& path,
+    const FogState* fog = nullptr,
+    const std::vector<int>* groups = nullptr,
+    const std::string& screenshot = std::string());
 
 // Загружает состояние. Побочные эффекты: меняет content.map.tiles,
 // content.buildings и content.buildingMask (карта могла измениться за бой).
 //
 // Выход: пустая строка при успехе; иначе текст ошибки.
-std::string loadGame(SimState& state, Content& content,
-                     const std::string& path, FogState* fog = nullptr,
-                     std::vector<int>* groups = nullptr);
+[[nodiscard]] tl::expected<void, LoadError> loadGame(
+    SimState& state, Content& content, const std::string& path,
+    FogState* fog = nullptr, std::vector<int>* groups = nullptr);
 
 // CRC32 (IEEE 802.3) — для проверки целостности сейва.
 std::uint32_t crc32(const std::string& data);
@@ -64,14 +66,13 @@ struct SaveSlotInfo {
 
 std::string mainSavePath(int index);
 
-std::string quickSaveRotate(const SimState& state, const Content& content,
-                            const FogState* fog,
-                            const std::vector<int>* groups,
-                            std::string* outUsedPath = nullptr);
+[[nodiscard]] tl::expected<std::string, LoadError> quickSaveRotate(
+    const SimState& state, const Content& content, const FogState* fog,
+    const std::vector<int>* groups);
 
-std::string quickLoadLatest(SimState& state, Content& content, FogState* fog,
-                            std::vector<int>* groups,
-                            std::string* outUsedPath = nullptr);
+[[nodiscard]] tl::expected<std::string, LoadError> quickLoadLatest(
+    SimState& state, Content& content, FogState* fog,
+    std::vector<int>* groups);
 
 std::vector<SaveSlotInfo> listSaveSlots();
 
