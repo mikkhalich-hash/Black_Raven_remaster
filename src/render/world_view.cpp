@@ -543,7 +543,17 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         items.push_back({bottom, 1, i});
     }
     std::sort(items.begin(), items.end(),
-              [](const Item& a, const Item& b) { return a.bottom < b.bottom; });
+              [&](const Item& a, const Item& b) {
+                  // Трупы — строго перед живыми: иначе труп, лежащий на
+                  // 1 субпиксель ниже бойца на той же клетке, рисуется
+                  // поверх него. При совпадении alive и bottom — по
+                  // индексу, чтобы не мерцало от кадра к кадру.
+                  const bool aliveA = sim.units[a.index].alive;
+                  const bool aliveB = sim.units[b.index].alive;
+                  if (aliveA != aliveB) return !aliveA;
+                  if (a.bottom != b.bottom) return a.bottom < b.bottom;
+                  return a.index < b.index;
+              });
 
     for (const Item& it : items) {
         const br::UnitState& u = sim.units[it.index];
