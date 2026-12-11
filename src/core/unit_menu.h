@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
 #include "core/json.h"
 
 namespace br {
@@ -49,8 +51,15 @@ bool parseStrictNonNegInt(const std::string& text, int& out);
 bool parseMenuActions(const json::Value& arr, std::vector<MenuAction>& out,
                       std::string& err);
 
-// Читает unit_menu.json. Ошибки — строкой; отсутствие/пустота объекта
-// types, кнопка без kind и pages не-объект считаются ошибкой.
+// Читает unit_menu.json, возвращая типизированный результат.
+//
+// Ошибки: NotFound — файла нет; ParseError — синтаксис JSON сломан;
+// InvalidData — нет объекта types, тип/страница вне диапазона, пустой
+// объект types, ошибка в действиях (field = ключ типа).
+[[nodiscard]] tl::expected<UnitMenu, LoadError> loadUnitMenu(
+    const std::string& path);
+
+// Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
 std::string loadUnitMenu(const std::string& path, UnitMenu& out);
 
 }  // namespace br
