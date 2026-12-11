@@ -320,10 +320,9 @@ tl::expected<Content, LoadError> loadContent(
     if (const std::string framesPath =
             resolveAsset(out.manifest, "building_frames");
         !framesPath.empty() && assetExists(framesPath)) {
-        std::string e =
-            loadBuildingFrames(framesPath, out.tilesetId, out.buildingFrames);
-        if (!e.empty())
-            return fromStr(std::move(e), framesPath, "рамки зданий");
+        auto r = loadBuildingFrames(framesPath, out.tilesetId);
+        if (!r) return fromErr(r.error(), "рамки зданий");
+        out.buildingFrames = std::move(*r);
     }
 
     // 8. Остальные данные: исследования, звуки, эффекты, заклинания,

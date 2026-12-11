@@ -2,6 +2,7 @@
 #include "core/building_frames.h"
 
 #include "core/json.h"
+#include "core/load_util.h"
 
 namespace br {
 
@@ -22,29 +23,38 @@ bool parseTileKey(const std::string& text, int& out) {
 
 }  // namespace
 
-std::string loadBuildingFrames(const std::string& path,
-                               const std::string& tilesetId,
-                               BuildingFrames& out) {
+tl::expected<BuildingFrames, LoadError> loadBuildingFrames(
+    const std::string& path, const std::string& tilesetId) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
+    BuildingFrames out;
+
+    auto bad = [&](std::string msg) {
+        const std::string prefix = path + ": ";
+        if (msg.compare(0, prefix.size(), prefix) == 0)
+            msg = msg.substr(prefix.size());
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        path, {}, std::move(msg)});
+    };
+
     out.byTile.assign(kTileCount, BuildingFrame{});
 
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
 
     const json::Value* sets = root.find("sets");
-    if (!sets || !sets->isObject()) return path + ": нет объекта sets";
+    if (!sets || !sets->isObject()) return bad(path + ": нет объекта sets");
 
     const json::Value* set = sets->find(tilesetId);
-    if (!set) return {};   // для этого набора рамок нет
+    if (!set) return out;   // для этого набора рамок нет
 
     const json::Value* frames = set->find("frames");
-    if (!frames || !frames->isObject()) return path + ": нет объекта frames";
+    if (!frames || !frames->isObject()) return bad(path + ": нет объекта frames");
 
     for (const auto& kv : frames->obj) {
         int center = -1;
         if (!parseTileKey(kv.first, center))
-            return path + ": центр " + kv.first + " вне 0.." +
-                   std::to_string(kTileCount - 1);
+            return bad(path + ": центр " + kv.first + " вне 0.." +
+                   std::to_string(kTileCount - 1));
 
         BuildingFrame frame;
         frame.tiles.fill(-1);   // контракт: -1 — пустой тайл; для size=2
@@ -53,34 +63,49 @@ std::string loadBuildingFrames(const std::string& path,
                          ? kv.second.find("size")->asInt(0)
                          : 0;
         if (frame.size != 2 && frame.size != 3)
-            return path + ": у центра " + kv.first + " размер не 2/3";
+            return bad(path + ": у центра " + kv.first + " размер не 2/3");
 
         const json::Value* tiles = kv.second.find("tiles");
         if (!tiles || !tiles->isArray() ||
             int(tiles->items().size()) != frame.size)
-            return path + ": у центра " + kv.first + " не " +
-                   std::to_string(frame.size) + " строк";
+            return bad(path + ": у центра " + kv.first + " не " +
+                   std::to_string(frame.size) + " строк");
 
         int n = 0;
         int rowIndex = 0;
         for (const json::Value& row : tiles->items()) {
             if (!row.isArray() || int(row.items().size()) != frame.size)
-                return path + ": у центра " + kv.first + " строка " +
+                return bad(path + ": у центра " + kv.first + " строка " +
                        std::to_string(rowIndex) + " не " +
-                       std::to_string(frame.size);
+                       std::to_string(frame.size));
             for (const json::Value& cell : row.items()) {
                 const int tile = cell.asInt(-1);
                 if (tile < -1 || tile >= kTileCount)
-                    return path + ": у центра " + kv.first + " строка " +
+                    return bad(path + ": у центра " + kv.first + " строка " +
                            std::to_string(rowIndex) + " тайл " +
                            std::to_string(tile) + " вне -1.." +
-                           std::to_string(kTileCount - 1);
+                           std::to_string(kTileCount - 1));
                 frame.tiles[std::size_t(n++)] = tile;
             }
             ++rowIndex;
         }
         out.byTile[std::size_t(center)] = frame;
     }
+    return out;
+}
+
+std::string loadBuildingFrames(const std::string& path,
+                               const std::string& tilesetId,
+                               BuildingFrames& out) {
+    auto result = loadBuildingFrames(path, tilesetId);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 

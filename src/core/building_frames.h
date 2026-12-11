@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Число тайлов в наборе w1land..w4land. Верхняя граница всех индексов
@@ -36,6 +39,8 @@ struct BuildingFrames {
 //
 // Вход: path — building_frames.json; tilesetId — id набора из карты.
 // Выход: пустая строка при успехе; если набора нет, рамки пустые.
+[[nodiscard]] tl::expected<BuildingFrames, LoadError> loadBuildingFrames(
+    const std::string& path, const std::string& tilesetId);
 std::string loadBuildingFrames(const std::string& path,
                                const std::string& tilesetId,
                                BuildingFrames& out);
