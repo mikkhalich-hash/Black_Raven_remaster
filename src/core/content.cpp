@@ -114,6 +114,14 @@ tl::expected<Content, LoadError> loadContent(
     };
     auto fromStr = [](std::string msg, const std::string& path,
                       const char* category) -> tl::unexpected<LoadError> {
+        // primitive-загрузчики часто уже добавили "<path>: " к тексту
+        // (json::parseFile). Путь теперь хранится в LoadError.path —
+        // снимаем дубль, иначе обёртка печатает путь дважды.
+        if (!path.empty()) {
+            const std::string prefix = path + ": ";
+            if (msg.compare(0, prefix.size(), prefix) == 0)
+                msg = msg.substr(prefix.size());
+        }
         return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
                                         {}, std::move(msg), category});
     };
