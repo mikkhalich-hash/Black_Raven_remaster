@@ -42,7 +42,12 @@ cmake --build "$BUILD_DIR" --clean-first
 echo "== T8 в ctest -V =="
 # -V печатает вывод тестов; если T8 (roles.forest) не запустился — fail.
 # Это защита от «44/44», когда объектник новее исходника по mtime.
-if ! ctest --test-dir "$BUILD_DIR" -V 2>&1 | grep -q 'roles\.forest'; then
+# Вывод пишем в файл: `ctest -V | grep -q` под pipefail может упасть
+# из-за SIGPIPE в ctest, хотя совпадение найдено.
+ctest_log="$(mktemp)"
+trap 'rm -f "$ctest_log"' EXIT
+ctest --test-dir "$BUILD_DIR" -V >"$ctest_log" 2>&1 || true
+if ! grep -q 'roles\.forest' "$ctest_log"; then
     echo "FAIL: тест roles.forest не выполнился (сборка устарела?)"
     exit 1
 fi
