@@ -35,7 +35,7 @@ tl::expected<BuildingFrames, LoadError> loadBuildingFrames(
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
         return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, {}, std::move(msg)});
+                                        path, "building_frames", std::move(msg)});
     };
 
     out.byTile.assign(kTileCount, BuildingFrame{});

@@ -500,3 +500,11 @@ rules units/buildings, manifest paths и т.п.), а на синтетике —
 (кроме `savegame` и агрегатора `scanLevels`) возвращают
 `tl::expected`; строковых файловых загрузчиков в `src/core` больше нет.
 Теги: `loaders-complete`, `werror-strict`.
+
+## Стадия 2, C1: field для mechanical-модулей
+
+`units`, `mission`, `tile_rects`, `building_frames`, `rules` теперь
+заполняют `LoadError.field` хотя бы на уровне подсистемы (`units`,
+`mission`, ...); `map` размечен по кодам (`ParseError` для формата,
+`InvalidData` для размеров, `Unsupported` для версии). Более точные
+`field` (id юнита, `rects[i]`, ключ центра) — возможное уточнение.

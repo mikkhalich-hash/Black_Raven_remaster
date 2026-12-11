@@ -76,7 +76,7 @@ tl::expected<Rules, LoadError> loadRulesFiles(
             }
         }
         return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        at, {}, std::move(msg)});
+                                        at, "rules", std::move(msg)});
     };
 
     // --- units.json ---

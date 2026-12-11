@@ -20,7 +20,7 @@ tl::expected<TileRects, LoadError> loadTileRects(
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
         return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, {}, std::move(msg)});
+                                        path, "tile_rects", std::move(msg)});
     };
 
 

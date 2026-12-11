@@ -67,7 +67,7 @@ tl::expected<UnitCatalog, LoadError> loadUnitCatalog(
         if (msg.compare(0, prefix.size(), prefix) == 0)
             msg = msg.substr(prefix.size());
         return tl::unexpected(LoadError{LoadError::Code::InvalidData,
-                                        path, {}, std::move(msg)});
+                                        path, "units", std::move(msg)});
     };
 
     if (!root.isObject()) return bad(path + ": ожидался объект верхнего уровня");
