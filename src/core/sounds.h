@@ -11,6 +11,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Один звуковой эффект.
@@ -30,10 +33,16 @@ struct SoundData {
     const SoundEffect* byId(int id) const;
 };
 
-// Читает sounds.json.
+// Читает sounds.json, возвращая типизированный результат.
 //
-// Вход: path; out — куда записать.
-// Выход: пустая строка при успехе; иначе текст ошибки.
+// Ошибки: NotFound/ParseError — см. loadJsonFile; InvalidData —
+// не объект, effects не массив, id вне диапазона, пустой wav,
+// повтор id, пустой список, impact_by_unit_type не массив, тип удара
+// вне диапазона, ссылка на неизвестный звук.
+[[nodiscard]] tl::expected<SoundData, LoadError> loadSounds(
+    const std::string& path);
+
+// Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
 std::string loadSounds(const std::string& path, SoundData& out);
 
 }  // namespace br
