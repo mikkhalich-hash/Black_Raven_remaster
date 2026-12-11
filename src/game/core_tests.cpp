@@ -215,6 +215,46 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                          lerr.find("params") != std::string::npos);
     }
     {
+        // T8: битый roles.forest через мод — внятная ошибка, не падение.
+        std::error_code ec;
+        std::filesystem::create_directories(
+            "build/ctest_roles_mod/roles_bad/data", ec);
+        {
+            std::ofstream bad(
+                "build/ctest_roles_mod/roles_bad/data/tiles_semantics.json",
+                std::ios::binary);
+            bad << "{\"roles\":{\"forest\":[\"abc\"]}}";
+        }
+        std::string manifestText;
+        {
+            std::ifstream in("assets/manifest.json", std::ios::binary);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            manifestText = ss.str();
+        }
+        const std::string from = "\"mods_dir\": \"mods\"";
+        const std::string to = "\"mods_dir\": \"build/ctest_roles_mod\"";
+        const std::size_t pos = manifestText.find(from);
+        if (pos != std::string::npos)
+            manifestText.replace(pos, from.size(), to);
+        const std::string modsFrom = "\"mods\": []";
+        const std::string modsTo = "\"mods\": [\"roles_bad\"]";
+        const std::size_t mpos = manifestText.find(modsFrom);
+        if (mpos != std::string::npos)
+            manifestText.replace(mpos, modsFrom.size(), modsTo);
+        {
+            std::ofstream out("build/ctest_roles_manifest.json",
+                              std::ios::binary);
+            out << manifestText;
+        }
+        Content badContent;
+        const std::string err =
+            loadContent("build/ctest_roles_manifest.json", "", badContent);
+        runner.check("контент: roles.forest: не-число — внятная ошибка",
+                     err.find("roles.forest: ожидалось число") !=
+                         std::string::npos);
+    }
+    {
         const bool exact =
             parseEndCondition("wave_activation") ==
             EndCondition::WaveActivation;
