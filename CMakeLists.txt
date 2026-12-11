@@ -77,8 +77,10 @@ target_link_libraries(brdata PUBLIC brcore)
 target_include_directories(brdata PUBLIC src)
 target_include_directories(brcore PUBLIC src third_party)
 
-# core/ — самый чистый модуль: предупреждения здесь считаются ошибками.
-# Остальные цели (brdata/brrender/игра/редактор) пока без -Werror.
+# Все пять целей собираются с -Werror.
+# brcore объявлен первым — флаги ставим сразу; brdata/brrender/blackraven/
+# braeditor получают те же флаги ниже, в foreach «предупреждения = ошибки
+# для остальных целей» (к тому моменту все цели уже объявлены).
 if(MSVC)
     target_compile_options(brcore PRIVATE /W4 /WX)
 else()
