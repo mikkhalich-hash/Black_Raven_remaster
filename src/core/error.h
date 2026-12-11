@@ -12,6 +12,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 
 namespace br {
 
@@ -37,6 +38,18 @@ struct LoadError {
     // LoadError{code, path, field, message} продолжали компилироваться
     // без изменений.
     std::string category;
+
+    // Конструктор вместо агрегатной инициализации: существующие вызовы
+    // LoadError{code, path, field, message} не должны давать
+    // -Wmissing-field-initializers при включённом -Werror в core/.
+    LoadError() = default;
+    LoadError(Code c, std::string p, std::string f, std::string m,
+              std::string cat = std::string())
+        : code(c),
+          path(std::move(p)),
+          field(std::move(f)),
+          message(std::move(m)),
+          category(std::move(cat)) {}
 };
 
 }  // namespace br
