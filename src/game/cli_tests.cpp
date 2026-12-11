@@ -118,17 +118,14 @@ int run_fight(br::Content& content, std::uint32_t simSeed) {
         // Враг теперь сам нападает на подошедших (охрана, ksSCAN), поэтому
         // дуэль должна быть заведомо решаемой: ослабляем цель до 20 HP.
         // Иначе тест зависел бы от того, кто первым успел ударить.
+        constexpr int kFoeStartHp = 20;
         for (br::UnitState& u : sim.units)
             if (u.id == foe) {
-                u.hp = 20;
+                u.hp = kFoeStartHp;
                 u.defense = 0;
             }
 
-        const int foeHpStart = [&] {
-            for (const br::UnitState& u : sim.units)
-                if (u.id == foe) return u.hp;
-            return 0;
-        }();
+        const int foeHpStart = kFoeStartHp;
 
         // Изолируем дуэль: иначе новая логика ближнего боя может
         // переключить атакующего на другого врага рядом.
