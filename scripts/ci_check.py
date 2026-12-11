@@ -6,6 +6,10 @@
 
 Использование:
     python scripts/ci_check.py [build-dir]   # по умолчанию build
+
+Примечание: в голом cmd.exe с кодовой страницей cp866 русский текст
+всё равно будет нечитаем — терминал не понимает UTF-8. Запускайте из
+Windows Terminal / VS Code / PowerShell 7 или предварительно `chcp 65001`.
 """
 
 from __future__ import annotations
@@ -14,6 +18,14 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
+
+# Windows-консоль (cp866 / cp1251) не понимает UTF-8: русские сообщения
+# превращаются в кракозябры. reconfigure доступен в Python 3.7+.
+# errors="replace" — чтобы на экзотических кодовых страницах скрипт
+# не падал с UnicodeEncodeError, а печатал «?».
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 SOURCE_EXTS = (".cpp", ".h", ".hpp", ".cxx", ".cc")
 T8_MARKER = "roles.forest"
