@@ -27,4 +27,13 @@ int runBuildingMenuParity();
 // То же для loadUnitMenu.
 int runUnitMenuParity();
 
+// То же для loadEffects.
+int runEffectsParity();
+
+// То же для loadCorpses.
+int runCorpsesParity();
+
+// То же для loadSounds.
+int runSoundsParity();
+
 }  // namespace br

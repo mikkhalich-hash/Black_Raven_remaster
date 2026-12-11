@@ -141,6 +141,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
     if (opts.cliTest == "building-menu-parity")
         return br::runBuildingMenuParity();
     if (opts.cliTest == "unit-menu-parity") return br::runUnitMenuParity();
+    if (opts.cliTest == "effects-parity") return br::runEffectsParity();
 
     if (opts.simTest || opts.headlessTicks >= 0) {
         // Симуляция без окна: тот же путь, что в игре, но без SDL.

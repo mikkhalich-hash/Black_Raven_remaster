@@ -1445,6 +1445,74 @@ int runUnitMenuParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runEffectsParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/data/effects.json", true},
+        {"tests/data/effects/missing.json", false},
+        {"tests/data/effects/broken.json", false},
+        {"tests/data/effects/not_object.json", false},
+        {"tests/data/effects/sprites_not_array.json", false},
+        {"tests/data/effects/sprite_no_id.json", false},
+        {"tests/data/effects/bad_geometry.json", false},
+        {"tests/data/effects/bad_offset.json", false},
+        {"tests/data/effects/missing_file.json", false},
+        {"tests/data/effects/empty_sprites.json", false},
+        {"tests/data/effects/bad_projectile.json", false},
+        {"tests/data/effects/unknown_projectile_sprite.json", false},
+    };
+
+    for (const Case& c : cases) {
+        EffectsData oldOut;
+        const std::string oldErr = loadEffects(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadEffects(c.path);
+        const bool newOk = newResult.has_value();
+
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const EffectsData& n = *newResult;
+            ok = oldOut.sprites.size() == n.sprites.size() &&
+                 oldOut.projectiles.size() == n.projectiles.size();
+            if (ok) {
+                for (const EffectSprite& s : oldOut.sprites) {
+                    if (oldOut.spriteIndex(s.id) != n.spriteIndex(s.id)) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok) {
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        } else if (!oldOk) {
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.path.empty()) {
+                std::printf("    пустой message/path на %s\n", c.path);
+                ok = false;
+            }
+        }
+        check(c.path, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет loadEffects пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;
