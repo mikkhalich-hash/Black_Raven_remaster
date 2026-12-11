@@ -113,19 +113,19 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         razed.alive = false;
         sim.razedBuildings.push_back(razed);
     }
-    sim.aiRallyX = 12;
-    sim.aiRallyY = 13;
-    sim.aiWaveRemaining = 2;
-    sim.aiWaveUnitType = 13;
-    sim.aiTargetUnitId = 5;
-    sim.aiTargetBuildingId = 6;
+    sim.ai[sim.aiSide()].rallyX = 12;
+    sim.ai[sim.aiSide()].rallyY = 13;
+    sim.ai[sim.aiSide()].waveRemaining = 2;
+    sim.ai[sim.aiSide()].waveUnitType = 13;
+    sim.ai[sim.aiSide()].targetUnitId = 5;
+    sim.ai[sim.aiSide()].targetBuildingId = 6;
     sim.waveActivated = true;
     sim.waveActivationOffset = 32;
     sim.timedAssault = true;
     sim.bossPatched = true;
     sim.caveHeroSeen = true;
     sim.aiDifficult = 1;
-    sim.aiUpgradeCounter = 41;
+    sim.ai[sim.aiSide()].upgradeCounter = 41;
     {
         SpellField f;
         f.spell = 14;
@@ -301,17 +301,23 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               copy.limits.sides[1].maxB2 == 4 &&
               copy.limits.sides[1].tower == 2 &&
               copy.limits.lev1st == content.limits.lev1st &&
-              copy.limits.pntX == content.limits.pntX);
+              copy.limits.pntX == content.limits.pntX &&
+              copy.limits.peonWood == content.limits.peonWood &&
+              copy.limits.peonGold == content.limits.peonGold);
     check("планировщик ИИ сохранён",
-          loaded.aiRallyX == 12 && loaded.aiRallyY == 13 &&
-              loaded.aiWaveRemaining == 2 && loaded.aiWaveUnitType == 13 &&
-              loaded.aiTargetUnitId == 5 && loaded.aiTargetBuildingId == 6);
+          loaded.ai[loaded.aiSide()].rallyX == 12 &&
+              loaded.ai[loaded.aiSide()].rallyY == 13 &&
+              loaded.ai[loaded.aiSide()].waveRemaining == 2 &&
+              loaded.ai[loaded.aiSide()].waveUnitType == 13 &&
+              loaded.ai[loaded.aiSide()].targetUnitId == 5 &&
+              loaded.ai[loaded.aiSide()].targetBuildingId == 6);
     check("флаги миссий сохранены",
           loaded.waveActivated && loaded.waveActivationOffset == 32 &&
               loaded.timedAssault && loaded.bossPatched &&
               loaded.caveHeroSeen);
     check("сложность и счётчик апгрейдов ИИ сохранены",
-          loaded.aiDifficult == 1 && loaded.aiUpgradeCounter == 41);
+          loaded.aiDifficult == 1 &&
+              loaded.ai[loaded.aiSide()].upgradeCounter == 41);
     check("смерч сохранён",
           loaded.spellFields.size() == 1 &&
               loaded.spellFields[0].drops == 6 &&

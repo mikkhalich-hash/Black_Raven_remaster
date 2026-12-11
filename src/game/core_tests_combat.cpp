@@ -105,13 +105,29 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
             recruit->aiRole = AiRole::WaveRecruit;
             recruit->x = 40 * kCellUnits;
             recruit->y = 40 * kCellUnits;
-            triggerHelpMe(sim, 1, 20, 20, attacker, 6);
+            // levTYP == 1: охрана поднимается в атаку и ставит замену.
+            triggerHelpMe(sim, 1, 20, 20, attacker, 6, 1);
             runner.check("ИИ: охранник перешёл в атаку",
                   guard->aiRole == AiRole::Attacker &&
                       guard->targetId == attacker);
             runner.check("ИИ: новобранец занял пост",
                   recruit->aiRole == AiRole::Guard &&
                       recruit->homeX == 20 && recruit->homeY == 20);
+
+            // P3.1: без levTYP охранник остаётся Guard (после боя вернётся
+            // домой), подмены на посту нет.
+            guard->aiRole = AiRole::Guard;
+            guard->targetId = -1;
+            guard->targetBuildingId = -1;
+            guard->action = UnitAction::Idle;
+            recruit->aiRole = AiRole::WaveRecruit;
+            recruit->homeX = -1;
+            recruit->homeY = -1;
+            triggerHelpMe(sim, 1, 20, 20, attacker, 6, 0);
+            runner.check("ИИ: без levTYP охрана остаётся на посту",
+                  guard->aiRole == AiRole::Guard &&
+                      guard->targetId == attacker &&
+                      recruit->aiRole == AiRole::WaveRecruit);
         }
     }
 

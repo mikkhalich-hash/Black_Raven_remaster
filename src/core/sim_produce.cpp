@@ -416,11 +416,18 @@ void updateProduce(SimState& state, const Content& content) {
             u.homeY = sy;
             const UnitSprite* sp = content.catalog.byId(u.type);
             const std::string role = sp ? sp->role : std::string();
-            u.aiRole = (role == "worker") ? AiRole::Lumberjack
-                                          : AiRole::WaveRecruit;
+            if (role == "worker")
+                u.aiRole = AiRole::Lumberjack;
+            else if (isSiegeUnit(content, u.type))
+                // P1.6: осадные не ждут сбора — сразу в атаку.
+                u.aiRole = AiRole::Attacker;
+            else
+                u.aiRole = AiRole::WaveRecruit;
         }
         state.units.push_back(u);
-        if (b.rallyX >= 0 && b.rallyY >= 0 &&
+        const bool aiSiege =
+            u.owner != state.playerSide && isSiegeUnit(content, u.type);
+        if (!aiSiege && b.rallyX >= 0 && b.rallyY >= 0 &&
             orderMove(state, u.id, b.rallyX, b.rallyY)) {
             if (UnitState* nu = state.findUnit(u.id))
                 nu->waypoints = b.rallyWaypoints;

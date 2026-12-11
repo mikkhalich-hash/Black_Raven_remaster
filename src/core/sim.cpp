@@ -127,13 +127,17 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     // остаются «спокойными»: так работают тесты, редактор и отладка.
     sim.aiEnabled = content.levelFile.fromJson ? 1 : 0;
     sim.aiDifficult = content.levelFile.difficult > 0 ? 1 : 0;
+    sim.aiLevTyp = content.limits.valid ? content.limits.levTyp : 0;
     sim.playerSide = content.mission.human;
     int firstWave = (content.limits.valid && content.limits.lev1st > 0)
                         ? content.limits.lev1st
                         : 0;
     // UP_DIF (Глава 08 §7): на высокой сложности задержка первой волны.
     if (sim.aiDifficult) firstWave = (firstWave >> 1) + (firstWave >> 2);
-    sim.aiWaveTimer = firstWave * 8;
+    // P5: таймер волны — у каждой AI-стороны свой. В кампании AI одна,
+    // в демо-битве (playerSide < 0) — обе.
+    for (int s = 0; s < 2; ++s)
+        if (s != sim.playerSide) sim.ai[s].waveTimer = firstWave * 8;
     sim.endCondition = sim.aiEnabled ? content.levelFile.end
                                      : EndCondition::Standard;
     // Сколько врагов было на старте: нужно, чтобы «стандартная» победа не
@@ -269,7 +273,15 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             const UnitSprite* sp = content.catalog.byId(rec.type);
             const std::string role = sp ? sp->role : std::string();
             if (role == "worker") {
-                u.aiRole = AiRole::Lumberjack;
+                // P4.2: стартовый тип задаёт профессию, как NEWenm:
+                // 0/9 — ремонтник, 1/10 — лесоруб, 2/11 — рудокоп.
+                const int baseType = (rec.type >= 9) ? rec.type - 9 : rec.type;
+                if (baseType == 1)
+                    u.aiRole = AiRole::Lumberjack;
+                else if (baseType == 2)
+                    u.aiRole = AiRole::Miner;
+                else
+                    u.aiRole = AiRole::Builder;
             } else if (role == "priest") {
                 u.aiRole = AiRole::ClericGuard;
             } else if (role == "wizard") {
@@ -313,18 +325,21 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     }
 
     // Точка сбора ИИ: pntX/pntY из LEVEL, иначе центр главного здания.
-    // Важно: sim.buildings уже заполнен выше.
-    if (content.limits.valid && content.limits.pntX >= 0 &&
-        content.limits.pntY >= 0) {
-        sim.aiRallyX = content.limits.pntX;
-        sim.aiRallyY = content.limits.pntY;
-    } else {
+    // Важно: sim.buildings уже заполнен выше. P5: у каждой AI-стороны своя.
+    for (int s = 0; s < 2; ++s) {
+        if (s == sim.playerSide) continue;
+        if (content.limits.valid && content.limits.pntX >= 0 &&
+            content.limits.pntY >= 0) {
+            sim.ai[s].rallyX = content.limits.pntX;
+            sim.ai[s].rallyY = content.limits.pntY;
+            continue;
+        }
         for (const BuildingState& b : sim.buildings) {
-            if (!b.alive || b.owner == sim.playerSide) continue;
+            if (!b.alive || b.owner != s) continue;
             const BuildingInfo* info = content.rules.building(b.type);
             if (info && (info->key == "main" || info->key == "main_kungi")) {
-                sim.aiRallyX = b.cx;
-                sim.aiRallyY = b.cy;
+                sim.ai[s].rallyX = b.cx;
+                sim.ai[s].rallyY = b.cy;
                 break;
             }
         }

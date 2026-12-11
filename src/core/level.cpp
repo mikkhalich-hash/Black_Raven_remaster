@@ -74,7 +74,20 @@ tl::expected<LevelLimits, LoadError> loadLevelLimits(
     lim.pntY = fieldInt(*sides, "pntY", 31);
     lim.pntDel = fieldInt(*sides, "pntDEL", 22);
     lim.pntTar = fieldInt(*sides, "pntTAR", 0);
-    lim.peonW = fieldInt(*sides, "peon_W", 0);
+    // peon_W: в оригинале два байта (лес, золото). Принимаем и массив,
+    // и одно число (тогда золото = 1), и отсутствие поля (2/1).
+    if (const json::Value* pw = sides->find("peon_W")) {
+        if (pw->isArray()) {
+            const std::vector<json::Value>& v = pw->items();
+            lim.peonWood = v.empty() ? 2 : std::max(0, v[0].asInt(2));
+            lim.peonGold = v.size() < 2 ? 1 : std::max(0, v[1].asInt(1));
+            lim.peonW = lim.peonWood;
+        } else {
+            lim.peonW = fieldInt(*sides, "peon_W", 0);
+            lim.peonWood = std::max(0, lim.peonW);
+            lim.peonGold = 1;
+        }
+    }
     if (const json::Value* rally = root.find("rally")) {
         if (!rally->isObject()) return invalid("LEVEL: rally должен быть объектом");
         lim.pntX = fieldInt(*rally, "pntX", lim.pntX);

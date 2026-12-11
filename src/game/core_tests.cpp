@@ -551,7 +551,7 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         }
 
         sim.tick = 5;
-        sim.aiWaveTimer = 41;   // AI уменьшит до 40 (= 5 тиков pntACT)
+        sim.ai[sim.aiSide()].waveTimer = 41;   // AI уменьшит до 40 (= 5 тиков pntACT)
         stepSim(sim, content);
 
         int activated = 0;
@@ -1093,7 +1093,8 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
     {
         SimState demo = initSim(content, simSeed);
         demo.aiEnabled = 1;
-        demo.aiAlert = 1;
+        demo.ai[0].alert = 1;
+        demo.ai[1].alert = 1;
         demo.playerSide = -1;
         demo.units.clear();
         demo.buildings.clear();
@@ -1102,7 +1103,8 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
               demo.outcome == MissionOutcome::None);
         demo = initSim(content, simSeed);
         demo.aiEnabled = 1;
-        demo.aiAlert = 1;
+        demo.ai[0].alert = 1;
+        demo.ai[1].alert = 1;
         demo.playerSide = -1;
         demo.units.clear();
 
@@ -1140,7 +1142,8 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
 
         for (UnitState& u : demo.units)
             if (u.owner != 0) u.alive = false;
-        demo.aiAlert = 0;
+        demo.ai[0].alert = 0;
+        demo.ai[1].alert = 0;
         for (UnitState& u : demo.units) {
             if (u.owner != 0) continue;
             u.targetId = -1;
@@ -1169,7 +1172,8 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         for (std::uint32_t s = 1; s <= 12; ++s) {
             SimState classSim = initSim(content, simSeed + s);
             classSim.aiEnabled = 1;
-            classSim.aiAlert = 1;
+            classSim.ai[0].alert = 1;
+            classSim.ai[1].alert = 1;
             classSim.playerSide = -1;
             classSim.units.clear();
             for (int t = 0; t < 6; ++t) stepSim(classSim, content);

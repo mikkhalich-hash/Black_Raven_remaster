@@ -79,7 +79,7 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
     target.hp -= damage;
     if (byId >= 0 && target.owner != state.playerSide)
         triggerHelpMe(state, target.owner, target.x / kCellUnits,
-                      target.y / kCellUnits, byId, 6);
+                      target.y / kCellUnits, byId, 6, state.aiLevTyp);
     if (target.hp <= 0) {
         if (target.buildType >= 0)
             handoffPrimaryBuilder(state, target.id, target.buildId,
@@ -1043,16 +1043,52 @@ void updateCombat(SimState& state, const Content& content) {
         const int uy = u.y / kCellUnits;
         const int weaponRange =
             std::max(1, attackRangeCells(content, u.type));
+
+        // P4.3 (ARvsKT): на высокой сложности лучник ИИ в 2 клетках от
+        // вражеской катапульты выбирает её целью раньше остальных.
+        if (u.owner != state.playerSide && state.aiDifficult &&
+            st->attackType == "bow") {
+            int siege = -1;
+            int siegeD = 1 << 30;
+            for (const UnitState& foe : state.units) {
+                if (!foe.alive || foe.inside || foe.owner == u.owner ||
+                    foe.owner == 2)
+                    continue;
+                if (!isSiegeUnit(content, foe.type)) continue;
+                const int d = std::max(std::abs(ux - foe.x / kCellUnits),
+                                       std::abs(uy - foe.y / kCellUnits));
+                if (d <= 2 && d < siegeD) {
+                    siegeD = d;
+                    siege = foe.id;
+                }
+            }
+            if (siege >= 0) {
+                orderAttack(state, u.id, siege);
+                continue;
+            }
+        }
+
         int best = -1;
         int bestD = 0;
         for (const UnitState& foe : state.units) {
-            if (!foe.alive || foe.owner == u.owner || foe.owner == 2) continue;
-            // У ИИ радиус обнаружения — ksSCAN типа цели, у игрока — sSCAN.
+            if (!foe.alive || foe.inside || foe.owner == u.owner ||
+                foe.owner == 2)
+                continue;
+            // У ИИ радиус зависит от роли: охрана — ksSCAN типа цели,
+            // атакующие — 9, маги — 11 (P2.3).
             int reach = st->scan > 0 ? st->scan : 2;
             if (u.stance == UnitStance::Hold) reach = weaponRange;
             if (u.owner != state.playerSide) {
                 const UnitStats* foeSt = content.rules.unit(foe.type);
-                if (foeSt && foeSt->guardScan > 0) reach = foeSt->guardScan;
+                if (isMageUnit(content, u.type))
+                    reach = 11;
+                else if (u.aiRole == AiRole::Attacker ||
+                         int(u.aiRole) >= 12)
+                    reach = 9;
+                else
+                    reach = (foeSt && foeSt->guardScan > 0)
+                                ? foeSt->guardScan
+                                : 4;
             }
             const int fx = foe.x / kCellUnits;
             const int fy = foe.y / kCellUnits;

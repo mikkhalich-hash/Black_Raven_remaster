@@ -177,7 +177,7 @@ int runAIHoldTests(Content& content, std::uint32_t simSeed) {
     };
     check("есть дальние военные юниты", !far.empty());
     check("до обнаружения никто не ушёл", moved == 0);
-    check("флаг тревоги не выставлен", sim.aiAlert == 0);
+    check("флаг тревоги не выставлен", sim.ai[side].alert == 0);
     std::printf("  дальних: %zu, сдвинулось: %d\n", far.size(), moved);
     std::printf("итог: %s\n", fails == 0 ? "ИИ держит позицию"
                                          : "ЕСТЬ ОШИБКИ");
@@ -289,8 +289,8 @@ int runAITargetTests(Content& content, std::uint32_t simSeed) {
                 worker = u.id;
             }
         }
-        sim.aiAlert = 1;
-        sim.aiWaveTimer = 0;
+        sim.ai[side].alert = 1;
+        sim.ai[side].waveTimer = 0;
         bool targetsWorker = false;
         for (int t = 0; t < 400 && !targetsWorker; ++t) {
             stepSim(sim, content);
@@ -309,8 +309,8 @@ int runAITargetTests(Content& content, std::uint32_t simSeed) {
                 u.alive = false;
                 u.hp = 0;
             }
-        sim.aiAlert = 1;
-        sim.aiWaveTimer = 0;
+        sim.ai[side].alert = 1;
+        sim.ai[side].waveTimer = 0;
         bool targetsBuilding = false;
         for (int t = 0; t < 400 && !targetsBuilding; ++t) {
             stepSim(sim, content);
@@ -325,7 +325,7 @@ int runAITargetTests(Content& content, std::uint32_t simSeed) {
     {
         SimState sim = initSim(content, simSeed);
         sim.research[side].blade = 0;
-        sim.aiUpgradeCounter = 52;
+        sim.ai[side].upgradeCounter = 52;
         sim.tick = 97;
         stepSim(sim, content);
         check("UP_TIM: технологии ИИ автоматически растут",

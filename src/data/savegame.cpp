@@ -96,21 +96,40 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
     put(payload, "playerSide", jnum(state.playerSide));
     put(payload, "aiEnabled", jnum(state.aiEnabled));
     put(payload, "aiDifficult", jnum(state.aiDifficult));
-    put(payload, "aiUpgradeCounter", jnum(state.aiUpgradeCounter));
-    put(payload, "aiWaveTimer", jnum(state.aiWaveTimer));
-    put(payload, "aiWaveSize", jnum(state.aiWaveSize));
-    put(payload, "aiAlert", jnum(state.aiAlert));
+    put(payload, "aiLevTyp", jnum(state.aiLevTyp));
     put(payload, "waveActivated", jbool(state.waveActivated));
     put(payload, "waveActivationOffset", jnum(state.waveActivationOffset));
     put(payload, "timedAssault", jbool(state.timedAssault));
     put(payload, "bossPatched", jbool(state.bossPatched));
     put(payload, "caveHeroSeen", jbool(state.caveHeroSeen));
-    put(payload, "aiRallyX", jnum(state.aiRallyX));
-    put(payload, "aiRallyY", jnum(state.aiRallyY));
-    put(payload, "aiWaveRemaining", jnum(state.aiWaveRemaining));
-    put(payload, "aiWaveUnitType", jnum(state.aiWaveUnitType));
-    put(payload, "aiTargetUnit", jnum(state.aiTargetUnitId));
-    put(payload, "aiTargetBuilding", jnum(state.aiTargetBuildingId));
+    // P5: состояние каждой AI-стороны. Старые ключи (aiWaveTimer и т.п.)
+    // пишем зеркалом активной стороны — старые сборки смогут прочитать сейв.
+    const AiState& activeAi = state.ai[state.aiSide()];
+    put(payload, "aiUpgradeCounter", jnum(activeAi.upgradeCounter));
+    put(payload, "aiWaveTimer", jnum(activeAi.waveTimer));
+    put(payload, "aiWaveSize", jnum(activeAi.waveSize));
+    put(payload, "aiAlert", jnum(activeAi.alert));
+    put(payload, "aiRallyX", jnum(activeAi.rallyX));
+    put(payload, "aiRallyY", jnum(activeAi.rallyY));
+    put(payload, "aiWaveRemaining", jnum(activeAi.waveRemaining));
+    put(payload, "aiWaveUnitType", jnum(activeAi.waveUnitType));
+    put(payload, "aiTargetUnit", jnum(activeAi.targetUnitId));
+    put(payload, "aiTargetBuilding", jnum(activeAi.targetBuildingId));
+    for (int s = 0; s < 2; ++s) {
+        const AiState& a = state.ai[s];
+        const std::string p = "ai" + std::to_string(s);
+        put(payload, (p + "UpgradeCounter").c_str(), jnum(a.upgradeCounter));
+        put(payload, (p + "WaveTimer").c_str(), jnum(a.waveTimer));
+        put(payload, (p + "WaveSize").c_str(), jnum(a.waveSize));
+        put(payload, (p + "Alert").c_str(), jnum(a.alert));
+        put(payload, (p + "RallyX").c_str(), jnum(a.rallyX));
+        put(payload, (p + "RallyY").c_str(), jnum(a.rallyY));
+        put(payload, (p + "WaveRemaining").c_str(), jnum(a.waveRemaining));
+        put(payload, (p + "WaveUnitType").c_str(), jnum(a.waveUnitType));
+        put(payload, (p + "TargetUnit").c_str(), jnum(a.targetUnitId));
+        put(payload, (p + "TargetBuilding").c_str(),
+            jnum(a.targetBuildingId));
+    }
     put(payload, "enemiesAtStart", jnum(state.enemiesAtStart));
     put(payload, "endCondition", jnum(int(state.endCondition)));
     put(payload, "revealX", jnum(state.revealX));
@@ -151,6 +170,8 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
         put(limits, "pntDel", jnum(content.limits.pntDel));
         put(limits, "pntTar", jnum(content.limits.pntTar));
         put(limits, "peonW", jnum(content.limits.peonW));
+        put(limits, "peonWood", jnum(content.limits.peonWood));
+        put(limits, "peonGold", jnum(content.limits.peonGold));
         json::Value sides = jarr();
         for (int i = 0; i < 2; ++i) {
             const SideLimits& s = content.limits.sides[i];
@@ -480,6 +501,11 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             fresh.pntDel = getInt(*limits, "pntDel", fresh.pntDel);
             fresh.pntTar = getInt(*limits, "pntTar", fresh.pntTar);
             fresh.peonW = getInt(*limits, "peonW", fresh.peonW);
+            // Старые сейвы знают только peonW — из него получаем лес.
+            fresh.peonWood = getInt(
+                *limits, "peonWood",
+                fresh.peonW > 0 ? fresh.peonW : fresh.peonWood);
+            fresh.peonGold = getInt(*limits, "peonGold", fresh.peonGold);
             if (const json::Value* sides = field(*limits, "sides")) {
                 for (int i = 0; i < 2 && i < int(sides->items().size()); ++i) {
                     const json::Value& o = sides->items()[std::size_t(i)];
@@ -632,22 +658,45 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
     state.playerSide = getInt(*payload, "playerSide", content.mission.human);
     state.aiEnabled = getInt(*payload, "aiEnabled", 0);
     state.aiDifficult = getInt(*payload, "aiDifficult", 0);
-    state.aiUpgradeCounter = getInt(*payload, "aiUpgradeCounter", 0);
-    state.aiWaveTimer = getInt(*payload, "aiWaveTimer");
-    state.aiWaveSize = getInt(*payload, "aiWaveSize");
-    state.aiAlert = getInt(*payload, "aiAlert");
+    state.aiLevTyp = getInt(
+        *payload, "aiLevTyp",
+        content.limits.valid ? content.limits.levTyp : 0);
     state.waveActivated = getBool(*payload, "waveActivated", false);
     state.waveActivationOffset =
         getInt(*payload, "waveActivationOffset", 0);
     state.timedAssault = getBool(*payload, "timedAssault", false);
     state.bossPatched = getBool(*payload, "bossPatched", false);
     state.caveHeroSeen = getBool(*payload, "caveHeroSeen", false);
-    state.aiRallyX = getInt(*payload, "aiRallyX", -1);
-    state.aiRallyY = getInt(*payload, "aiRallyY", -1);
-    state.aiWaveRemaining = getInt(*payload, "aiWaveRemaining", 0);
-    state.aiWaveUnitType = getInt(*payload, "aiWaveUnitType", -1);
-    state.aiTargetUnitId = getInt(*payload, "aiTargetUnit", -1);
-    state.aiTargetBuildingId = getInt(*payload, "aiTargetBuilding", -1);
+    // P5: читаем новые ключи ai0*/ai1*; если их нет — старые плоские
+    // ключи достаются активной AI-стороне (совместимость сейвов).
+    {
+        const int aiSide = state.aiSide();
+        auto aiInt = [&](int s, const char* suffix, const char* oldKey,
+                         int fallback) -> int {
+            const std::string key = "ai" + std::to_string(s) + suffix;
+            if (field(*payload, key.c_str()))
+                return getInt(*payload, key.c_str(), fallback);
+            if (s == aiSide) return getInt(*payload, oldKey, fallback);
+            return fallback;
+        };
+        for (int s = 0; s < 2; ++s) {
+            AiState& a = state.ai[s];
+            a.upgradeCounter =
+                aiInt(s, "UpgradeCounter", "aiUpgradeCounter", 0);
+            a.waveTimer = aiInt(s, "WaveTimer", "aiWaveTimer", 0);
+            a.waveSize = aiInt(s, "WaveSize", "aiWaveSize", 0);
+            a.alert = aiInt(s, "Alert", "aiAlert", 0);
+            a.rallyX = aiInt(s, "RallyX", "aiRallyX", -1);
+            a.rallyY = aiInt(s, "RallyY", "aiRallyY", -1);
+            a.waveRemaining =
+                aiInt(s, "WaveRemaining", "aiWaveRemaining", 0);
+            a.waveUnitType =
+                aiInt(s, "WaveUnitType", "aiWaveUnitType", -1);
+            a.targetUnitId = aiInt(s, "TargetUnit", "aiTargetUnit", -1);
+            a.targetBuildingId =
+                aiInt(s, "TargetBuilding", "aiTargetBuilding", -1);
+        }
+    }
     state.enemiesAtStart = getInt(*payload, "enemiesAtStart");
     state.endCondition = EndCondition(getInt(*payload, "endCondition", 0));
     state.revealX = getInt(*payload, "revealX", -1);

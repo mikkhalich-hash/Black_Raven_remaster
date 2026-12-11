@@ -317,6 +317,26 @@ struct SpellField {
     int vy = 0;             // дрейф смерча по Y
 };
 
+// Стратегическое состояние одной стороны, ведомой ИИ (P5: ai[2]).
+//
+// В оригинале pntX/pntY, pntNUM, pntDEL, pntUNI, pntTAR, pntEN — шесть байт
+// на сторону. В ремастере раньше все поля лежали в SimState одним набором,
+// поэтому две стороны AI конфликтовали. Теперь у каждой стороны свой набор;
+// кампания по-прежнему ведёт только одну сторону, но архитектура готова к
+// двум.
+struct AiState {
+    int waveTimer = 0;       // тиков до следующей волны (pntDEL)
+    int waveSize = 0;        // размер последней волны (отладка)
+    int waveRemaining = 0;   // сколько бойцов осталось собрать (pntNUM)
+    int waveUnitType = -1;   // тип однородной волны (pntUNI), -1 — смешанная
+    int rallyX = -1;         // точка сбора (pntX/pntY)
+    int rallyY = -1;
+    int targetUnitId = -1;   // общая цель-юнит (pntTAR, 0..47)
+    int targetBuildingId = -1;  // общая цель-здание (pntTAR, 0x80|B_IX)
+    int alert = 0;           // 1 — враг обнаружен, можно наступать
+    int upgradeCounter = 0;  // TIC_UP для UP_TIM
+};
+
 struct SimState {
     std::vector<UnitState> units;       // по порядку создания, id внутри
     std::vector<BuildingState> buildings;
@@ -389,26 +409,26 @@ struct SimState {
     // aiEnabled == 0 сохраняет прежнее поведение «все стоят».
     int aiEnabled = 0;
     int aiDifficult = 0;         // DIFFIC: 0 — норма, 1 — сложно
-    int aiUpgradeCounter = 0;    // TIC_UP для UP_TIM (авто-апгрейды ИИ)
+    int aiLevTyp = 0;            // levTYP: 1 — HELPme поднимает охрану в атаку
     int playerSide = 0;
     bool godMode = false;        // отладка: неуязвимость игрока
-    int aiWaveTimer = 0;   // тиков до следующей волны
-    int aiWaveSize = 0;    // размер последней волны (для отладки)
-    int aiAlert = 0;       // 1 — враг обнаружен, можно наступать
+
+    // Стратегическое состояние каждой стороны (P5). Для кампании активно
+    // только ai[aiSide()], но демо-битва и будущий «ИИ против ИИ» используют
+    // оба элемента независимо.
+    AiState ai[2];
+
+    // Сторона, которой управляет ИИ (в кампании — противоположная игроку).
+    int aiSide() const { return playerSide == 0 ? 1 : 0; }
+    AiState& aiAt(int side) { return ai[side & 1]; }
+    const AiState& aiAt(int side) const { return ai[side & 1]; }
+
     // Служебные флаги скриптовых миссий (WaveActivation/TimedAssault/BossPatch).
     bool waveActivated = false;
     int waveActivationOffset = 0;   // смещение слота (0, 16, 32, 48) для миссии 113
     bool timedAssault = false;
     bool bossPatched = false;
     bool caveHeroSeen = false;
-
-    // Стратегический планировщик ИИ (pntACT).
-    int aiRallyX = -1;
-    int aiRallyY = -1;
-    int aiWaveRemaining = 0;
-    int aiWaveUnitType = -1;
-    int aiTargetUnitId = -1;
-    int aiTargetBuildingId = -1;
 
     // Условие конца миссии из JSON-уровня и число врагов на старте.
     // Для обычных .brmap условия задаются триггерами, как раньше.

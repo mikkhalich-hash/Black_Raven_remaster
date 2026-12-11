@@ -19,7 +19,8 @@ namespace {
 
 void configureDemoSim(br::SimState& sim, const br::Content& content) {
     sim.aiEnabled = 1;
-    sim.aiAlert = 1;
+    sim.ai[0].alert = 1;
+    sim.ai[1].alert = 1;
     sim.playerSide = -1;
     sim.research[0] = sim.research[1];
     sim.research[0].horse = 0;

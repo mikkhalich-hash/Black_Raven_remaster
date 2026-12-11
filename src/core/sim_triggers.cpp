@@ -154,7 +154,8 @@ void checkLevelEnd(SimState& state, const Content& content) {
         case EndCondition::WaveActivation: {
             // Миссия 113 (W~113.A80): при pntDEL == 5 (5 * 8 = 40 игровых
             // тиков до волны) активируются следующие 16 юнитов ИИ.
-            if (state.waveActivationOffset < 48 && state.aiWaveTimer == 40) {
+            if (state.waveActivationOffset < 48 &&
+                state.ai[state.aiSide()].waveTimer == 40) {
                 int aiIndex = 0;
                 int activated = 0;
                 for (UnitState& u : state.units) {
@@ -188,7 +189,8 @@ void checkLevelEnd(SimState& state, const Content& content) {
             // принудительно переводятся в наступление.
             if (!state.timedAssault && state.tick >= 3000) {
                 state.timedAssault = true;
-                state.aiAlert = 1;
+                for (int s = 0; s < 2; ++s)
+                    if (s != state.playerSide) state.ai[s].alert = 1;
                 for (UnitState& u : state.units) {
                     if (!u.alive || u.owner == player) continue;
                     if (u.harvestX >= 0) cancelHarvest(state, u.id);
