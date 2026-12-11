@@ -4,6 +4,7 @@
 #include "core/tech.h"
 
 #include "core/json.h"
+#include "core/load_util.h"
 
 namespace br {
 
@@ -21,11 +22,17 @@ std::string fieldStr(const json::Value& obj, const char* key) {
 
 }  // namespace
 
-std::string loadTech(const std::string& path, TechTree& out) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
+tl::expected<TechTree, LoadError> loadTech(const std::string& path) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
 
+    auto bad = [&](std::string field, std::string msg) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        std::move(field), std::move(msg)});
+    };
+
+    TechTree out;
     if (const json::Value* base = root.find("base")) {
         out.baseWarriorForce = fieldInt(*base, "warrior_force", 3);
         out.baseHorsemanForce = fieldInt(*base, "horseman_force", 4);
@@ -36,7 +43,7 @@ std::string loadTech(const std::string& path, TechTree& out) {
 
     out.research.clear();
     const json::Value* list = root.find("research");
-    if (!list) return path + ": нет раздела research";
+    if (!list) return bad("research", "нет раздела research");
 
     for (const json::Value& item : list->items()) {
         Research r;
@@ -45,11 +52,11 @@ std::string loadTech(const std::string& path, TechTree& out) {
         r.building = fieldStr(item, "building");
         r.buildingType = fieldInt(item, "building_type", -1);
         r.effect = fieldStr(item, "effect");
-        if (r.id.empty()) return path + ": у ветки нет id";
+        if (r.id.empty()) return bad("research", "у ветки нет id");
 
         const json::Value* levels = item.find("levels");
         if (!levels || levels->items().empty())
-            return path + ": у ветки " + r.id + " нет уровней";
+            return bad(r.id, "у ветки " + r.id + " нет уровней");
 
         int previous = 0;
         for (const json::Value& lv : levels->items()) {
@@ -65,9 +72,9 @@ std::string loadTech(const std::string& path, TechTree& out) {
             l.scan = fieldInt(lv, "scan", 0);
             l.speed = fieldInt(lv, "speed", 0);
             if (l.level <= previous)
-                return path + ": уровни ветки " + r.id + " идут не по порядку";
+                return bad(r.id, "уровни ветки " + r.id + " идут не по порядку");
             if (l.cost < 0 || l.time < 0)
-                return path + ": отрицательная цена или время в " + r.id;
+                return bad(r.id, "отрицательная цена или время в " + r.id);
             previous = l.level;
             r.levels.push_back(l);
         }
@@ -80,15 +87,33 @@ std::string loadTech(const std::string& path, TechTree& out) {
     static const char* const kExpected[] = {
         "archer", "blade", "shield", "horse",
         "cleric_spells", "wizard_spells", "development"};
-    if (out.research.size() != 7)
-        return path + ": ожидалось 7 веток, найдено " +
-               std::to_string(out.research.size());
+    if (out.research.size() != 7) {
+        return bad("research",
+                   "ожидалось 7 веток, найдено " +
+                       std::to_string(out.research.size()));
+    }
     for (std::size_t i = 0; i < 7; ++i) {
-        if (out.research[i].id != kExpected[i])
-            return path + ": ветка " + std::to_string(i) + " — «" +
-                   out.research[i].id + "», ожидалась «" + kExpected[i] + "»";
+        if (out.research[i].id != kExpected[i]) {
+            return bad("research",
+                       "ветка " + std::to_string(i) + " — «" +
+                           out.research[i].id + "», ожидалась «" +
+                           kExpected[i] + "»");
+        }
     }
 
+    return out;
+}
+
+std::string loadTech(const std::string& path, TechTree& out) {
+    auto result = loadTech(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 

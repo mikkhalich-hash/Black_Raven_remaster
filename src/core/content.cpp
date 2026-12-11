@@ -315,8 +315,9 @@ tl::expected<Content, LoadError> loadContent(
     //    трупы и каталог юнитов (цветные PNG; .dat-листы не читаем).
     {
         const std::string p = resolveAsset(out.manifest, "tech");
-        std::string e = loadTech(p, out.tech);
-        if (!e.empty()) return fromStr(std::move(e), p, "исследования");
+        auto r = loadTech(p);
+        if (!r) return fromErr(r.error(), "исследования");
+        out.tech = std::move(*r);
     }
 
     {

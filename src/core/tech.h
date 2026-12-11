@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Один уровень исследования.
@@ -58,6 +61,8 @@ struct TechTree {
 //
 // Вход: path; out — куда записать.
 // Выход: пустая строка при успехе, иначе текст ошибки.
+[[nodiscard]] tl::expected<TechTree, LoadError> loadTech(
+    const std::string& path);
 std::string loadTech(const std::string& path, TechTree& out);
 
 // Ищет ветку по идентификатору.
