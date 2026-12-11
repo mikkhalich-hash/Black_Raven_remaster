@@ -98,16 +98,30 @@ std::vector<std::string> checkContentAssets(const AssetManifest& manifest) {
     return missingAssets(manifest, names);
 }
 
-std::string loadContent(const std::string& manifestPath,
-                        const std::string& mapPath, Content& out,
-                        const std::vector<std::string>& modsOverride,
-                        const MapData* preparedMap) {
-    // Повторная загрузка (рестарт, следующая миссия) не должна тащить
-    // данные предыдущего уровня: сбрасываем всё выходное состояние.
-    out = Content{};
+tl::expected<Content, LoadError> loadContent(
+    const std::string& manifestPath, const std::string& mapPath,
+    const std::vector<std::string>& modsOverride,
+    const MapData* preparedMap) {
+    Content out;
+
+    // Хелперы для единообразной упаковки ошибок:
+    //   fromErr — для migrated expected-загрузчиков;
+    //   fromStr — для string-based (до полной миграции primitives).
+    auto fromErr = [](LoadError e, const char* category)
+        -> tl::unexpected<LoadError> {
+        if (e.category.empty()) e.category = category;
+        return tl::unexpected(std::move(e));
+    };
+    auto fromStr = [](std::string msg, const std::string& path,
+                      const char* category) -> tl::unexpected<LoadError> {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        {}, std::move(msg), category});
+    };
+
     // 1. Манифест.
-    std::string err = loadManifest(manifestPath, out.manifest);
-    if (!err.empty()) return "манифест: " + err;
+    auto manifestR = loadManifest(manifestPath);
+    if (!manifestR) return fromErr(manifestR.error(), "манифест");
+    out.manifest = std::move(*manifestR);
     if (!modsOverride.empty()) out.manifest.mods = modsOverride;
 
     // Включённый мод без каталога — не ошибка, но сказать об этом надо:
@@ -131,31 +145,44 @@ std::string loadContent(const std::string& manifestPath,
     if (!missing.empty()) {
         std::string text = "не хватает ассетов:";
         for (const std::string& m : missing) text += "\n  " + m;
-        return text;
+        return fromStr(std::move(text), manifestPath, "манифест");
     }
 
     // Карта: если путь не задан явно, имя map_default должно быть
     // в манифесте. Если оно есть, но файла нет — loadMap ниже сообщит
     // об этом с конкретным путём.
     if (mapPath.empty() && out.manifest.find("map_default") == nullptr)
-        return "манифест: нет ассета map_default";
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        manifestPath, "map_default",
+                                        "нет ассета map_default",
+                                        "манифест"});
 
     // 3. Местность.
-    err = loadTerrain(resolveAsset(out.manifest, "terrain"), out.terrain);
-    if (!err.empty()) return "местность: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "terrain");
+        std::string e = loadTerrain(p, out.terrain);
+        if (!e.empty()) return fromStr(std::move(e), p, "местность");
+    }
 
     // 4. Правила.
-    err = loadRules(out.manifest, out.rules);
-    if (!err.empty()) return "правила: " + err;
+    {
+        std::string e = loadRules(out.manifest, out.rules);
+        if (!e.empty()) return fromStr(std::move(e), {}, "правила");
+    }
 
     // 4в. Роли тайлов (лес/шахта) — из tiles_semantics.json.
-    err = loadTileRoles(resolveAsset(out.manifest, "tiles_semantics"),
-                        out.tileRoles);
-    if (!err.empty()) return "роли тайлов: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "tiles_semantics");
+        std::string e = loadTileRoles(p, out.tileRoles);
+        if (!e.empty()) return fromStr(std::move(e), p, "роли тайлов");
+    }
 
     // 5. Ресурсы.
-    err = loadResources(resolveAsset(out.manifest, "resources"), out.resources);
-    if (!err.empty()) return "ресурсы: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "resources");
+        std::string e = loadResources(p, out.resources);
+        if (!e.empty()) return fromStr(std::move(e), p, "ресурсы");
+    }
 
     // 6. Карта: путь из аргумента или по умолчанию. Для JSON-уровня карта
     // уже собрана загрузчиком data/level_json — файл не перечитываем.
@@ -164,13 +191,14 @@ std::string loadContent(const std::string& manifestPath,
     if (preparedMap) {
         out.map = *preparedMap;
     } else {
-        err = loadMap(out.mapPath, out.map);
-        if (!err.empty()) return "карта: " + err;
+        std::string e = loadMap(out.mapPath, out.map);
+        if (!e.empty()) return fromStr(std::move(e), out.mapPath, "карта");
     }
 
     // Пределы миссии из секции LEVEL (может отсутствовать — тогда нули).
     {
-        const std::string limErr = loadLevelLimits(out.map.levelJson, out.limits);
+        const std::string limErr =
+            loadLevelLimits(out.map.levelJson, out.limits);
         if (!limErr.empty())
             out.warnings.push_back("лимиты миссии: " + limErr);
     }
@@ -180,8 +208,11 @@ std::string loadContent(const std::string& manifestPath,
     out.buildings = collectBuildings(out.map, &out.buildingMask);
 
     // Тексты заданий (брифинги) — из tasks/tasks.json.
-    err = loadTasks(resolveAsset(out.manifest, "tasks"), out.tasks);
-    if (!err.empty()) return "задания: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "tasks");
+        std::string e = loadTasks(p, out.tasks);
+        if (!e.empty()) return fromStr(std::move(e), p, "задания");
+    }
 
     // Миссия: внешний файл data/missions/<id>.json, иначе — из секций карты.
     {
@@ -189,8 +220,9 @@ std::string loadContent(const std::string& manifestPath,
         const std::string missionPath = findMissionPath(out.manifest, stem);
         out.mission.id = stem;
         if (fileExistsUtf8(missionPath)) {
-            err = loadMission(missionPath, out.mission);
-            if (!err.empty()) return "миссия: " + err;
+            std::string e = loadMission(missionPath, out.mission);
+            if (!e.empty())
+                return fromStr(std::move(e), missionPath, "миссия");
         } else {
             out.mission.name = jsonString(out.map.missionJson, "name");
             out.mission.human = jsonInt(out.map.missionJson, "human", 0);
@@ -199,7 +231,8 @@ std::string loadContent(const std::string& manifestPath,
         }
         // Файл миссии замещает зоны и триггеры карты.
         if (!out.mission.zones.empty()) out.map.zones = out.mission.zones;
-        if (!out.mission.triggers.empty()) out.map.triggers = out.mission.triggers;
+        if (!out.mission.triggers.empty())
+            out.map.triggers = out.mission.triggers;
         if (out.mission.name.empty()) out.mission.name = stem;
         // Строки брифинга по id из tasks.json.
         if (!out.mission.briefing.empty())
@@ -210,10 +243,16 @@ std::string loadContent(const std::string& manifestPath,
     // 7. Набор тайлов — номер берётся из раздела карты.
     out.tilesetId = jsonString(out.map.tilesetJson, "id");
     const char* asset = tilesetAsset(out.tilesetId);
-    if (!asset) return "карта: неизвестный набор тайлов " + out.tilesetId;
+    if (!asset)
+        return tl::unexpected(LoadError{
+            LoadError::Code::InvalidData, out.mapPath, "tileset",
+            "неизвестный набор тайлов " + out.tilesetId, "карта"});
     out.tilesetPath = resolveAsset(out.manifest, asset);
-    err = loadTileset(out.tilesetPath, out.tiles);
-    if (!err.empty()) return "тайлы: " + err;
+    {
+        std::string e = loadTileset(out.tilesetPath, out.tiles);
+        if (!e.empty())
+            return fromStr(std::move(e), out.tilesetPath, "тайлы");
+    }
 
     // Цветной атлас того же набора — необязательный: если файла нет,
     // остаётся обычная раскраска по terrain.json.
@@ -227,53 +266,101 @@ std::string loadContent(const std::string& manifestPath,
     // Таблица координат тайлов в исходном листе 256x576.
     out.tileRectsPath = resolveAsset(out.manifest, "tile_rects");
     if (!out.tileRectsPath.empty() && assetExists(out.tileRectsPath)) {
-        err = loadTileRects(out.tileRectsPath, out.tilesetId, out.tileRects);
-        if (!err.empty()) return "координаты тайлов: " + err;
+        std::string e =
+            loadTileRects(out.tileRectsPath, out.tilesetId, out.tileRects);
+        if (!e.empty())
+            return fromStr(std::move(e), out.tileRectsPath,
+                           "координаты тайлов");
     }
 
     // Меню юнитов: тип -> список кнопок.
     const std::string menuPath = resolveAsset(out.manifest, "unit_menu");
     if (!menuPath.empty() && assetExists(menuPath)) {
-        err = loadUnitMenu(menuPath, out.unitMenu);
-        if (!err.empty()) return "меню юнитов: " + err;
+        auto r = loadUnitMenu(menuPath);
+        if (!r) return fromErr(r.error(), "меню юнитов");
+        out.unitMenu = std::move(*r);
     }
 
     // Меню зданий: ключ -> последовательность кнопок.
     const std::string bmenuPath = resolveAsset(out.manifest, "building_menu");
     if (!bmenuPath.empty() && assetExists(bmenuPath)) {
-        err = loadBuildingMenus(bmenuPath, out.buildingMenus);
-        if (!err.empty()) return "меню зданий: " + err;
+        auto r = loadBuildingMenus(bmenuPath);
+        if (!r) return fromErr(r.error(), "меню зданий");
+        out.buildingMenus = std::move(*r);
     }
 
     // Рамки зданий: центр -> 3x3/2x2 цветных тайла. Если набора нет
     // (подземелья W3), список остаётся пустым — рисуем общими тайлами.
-    if (const std::string framesPath = resolveAsset(out.manifest, "building_frames");
+    if (const std::string framesPath =
+            resolveAsset(out.manifest, "building_frames");
         !framesPath.empty() && assetExists(framesPath)) {
-        err = loadBuildingFrames(framesPath, out.tilesetId, out.buildingFrames);
-        if (!err.empty()) return "рамки зданий: " + err;
+        std::string e =
+            loadBuildingFrames(framesPath, out.tilesetId, out.buildingFrames);
+        if (!e.empty())
+            return fromStr(std::move(e), framesPath, "рамки зданий");
     }
 
     // 8. Остальные данные: исследования, звуки, эффекты, заклинания,
     //    трупы и каталог юнитов (цветные PNG; .dat-листы не читаем).
-    err = loadTech(resolveAsset(out.manifest, "tech"), out.tech);
-    if (!err.empty()) return "исследования: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "tech");
+        std::string e = loadTech(p, out.tech);
+        if (!e.empty()) return fromStr(std::move(e), p, "исследования");
+    }
 
-    err = loadSounds(resolveAsset(out.manifest, "sounds"), out.sounds);
-    if (!err.empty()) return "звуки: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "sounds");
+        auto r = loadSounds(p);
+        if (!r) return fromErr(r.error(), "звуки");
+        out.sounds = std::move(*r);
+    }
 
-    err = loadEffects(resolveAsset(out.manifest, "effects"), out.effects);
-    if (!err.empty()) return "эффекты: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "effects");
+        auto r = loadEffects(p);
+        if (!r) return fromErr(r.error(), "эффекты");
+        out.effects = std::move(*r);
+    }
 
-    err = loadSpells(resolveAsset(out.manifest, "spells"), out.spells);
-    if (!err.empty()) return "заклинания: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "spells");
+        std::string e = loadSpells(p, out.spells);
+        if (!e.empty()) return fromStr(std::move(e), p, "заклинания");
+    }
 
-    err = loadCorpses(resolveAsset(out.manifest, "corpses"), out.corpses);
-    if (!err.empty()) return "трупы: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "corpses");
+        auto r = loadCorpses(p);
+        if (!r) return fromErr(r.error(), "трупы");
+        out.corpses = std::move(*r);
+    }
 
-    err = loadUnitCatalog(resolveAsset(out.manifest, "units_sprites"), out.catalog);
-    if (!err.empty()) return "каталог юнитов: " + err;
+    {
+        const std::string p = resolveAsset(out.manifest, "units_sprites");
+        std::string e = loadUnitCatalog(p, out.catalog);
+        if (!e.empty())
+            return fromStr(std::move(e), p, "каталог юнитов");
+    }
     // Цветные PNG юнитов обязательны; чёрно-белые .dat-листы не читаем.
 
+    return out;
+}
+
+std::string loadContent(const std::string& manifestPath,
+                        const std::string& mapPath, Content& out,
+                        const std::vector<std::string>& modsOverride,
+                        const MapData* preparedMap) {
+    auto r = loadContent(manifestPath, mapPath, modsOverride, preparedMap);
+    if (!r) {
+        const LoadError& e = r.error();
+        std::string text;
+        if (!e.category.empty()) text += e.category + ": ";
+        if (!e.path.empty()) text += e.path + ": ";
+        text += e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*r);
     return {};
 }
 
