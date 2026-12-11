@@ -17,6 +17,8 @@
 
 #include "core/assets.h"
 #include "core/building_frames.h"
+#include "core/error.h"
+#include "core/expected.h"
 #include "core/corpses.h"
 #include "core/effects.h"
 #include "core/level.h"
@@ -119,6 +121,24 @@ std::string loadContent(const std::string& manifestPath,
                         const std::string& mapPath, Content& out,
                         const std::vector<std::string>& modsOverride = {},
                         const MapData* preparedMap = nullptr);
+
+// Новая сигнатура: типизированный результат (hybrid-миграция).
+//
+// Логика — та же. Отличие в возврате: ошибка — LoadError с
+// code/category/path/field/message. Для ошибок внутренних загрузчиков
+// `category` заполняется подсистемой ("манифест", "местность", ...),
+// `path`/`field` пробрасываются из внутреннего LoadError.
+//
+// ВНИМАНИЕ: на ошибке `warnings` теряются (Content создаётся локально
+// и не возвращается). Это соответствует прежнему контракту: старая
+// функция возвращала текст ошибки, а `out` был в неопределённом
+// состоянии. Если понадобятся warnings при ошибке — отдельный
+// overload с `Content& out` + `expected<void, LoadError>`.
+[[nodiscard]] tl::expected<Content, LoadError> loadContent(
+    const std::string& manifestPath,
+    const std::string& mapPath,
+    const std::vector<std::string>& modsOverride = {},
+    const MapData* preparedMap = nullptr);
 
 // Проверяет наличие всех обязательных ассетов.
 //
