@@ -3,8 +3,8 @@
 
 #include <limits>
 
-#include "core/file_io.h"
 #include "core/json.h"
+#include "core/load_util.h"
 #include "core/unit_limits.h"
 
 namespace br {
@@ -72,21 +72,9 @@ bool parseMenuActions(const json::Value& arr, std::vector<MenuAction>& out,
 }
 
 tl::expected<UnitMenu, LoadError> loadUnitMenu(const std::string& path) {
-    if (!fileExistsUtf8(path)) {
-        return tl::unexpected(LoadError{LoadError::Code::NotFound, path, {},
-                                        "файл не найден"});
-    }
-
-    json::Value root;
-    std::string parseErr;
-    if (!json::parseFile(path, root, parseErr)) {
-        // parseFile возвращает "<path>: <ошибка>"; путь уже в LoadError.path.
-        const std::string prefix = path + ": ";
-        if (parseErr.compare(0, prefix.size(), prefix) == 0)
-            parseErr = parseErr.substr(prefix.size());
-        return tl::unexpected(LoadError{LoadError::Code::ParseError, path, {},
-                                        std::move(parseErr)});
-    }
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
 
     UnitMenu out;
 
