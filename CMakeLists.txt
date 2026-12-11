@@ -60,6 +60,7 @@ src/core/content_validate.cpp
   src/core/path.cpp
   src/core/level.cpp
   src/core/level_file.cpp
+  src/core/load_util.cpp
   src/core/spells.cpp
   src/core/resources.cpp
   src/core/rules.cpp
