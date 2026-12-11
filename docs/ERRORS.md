@@ -491,3 +491,12 @@ rules units/buildings, manifest paths и т.п.), а на синтетике —
 Паритет-тесты после удаления обёрток стали status-only; golden —
 основная проверка данных. Попутно `loadMap` размечен по кодам:
 формат/обрезка — `ParseError`, размеры — `InvalidData`.
+
+## Стадия 2, E: CI и итог
+
+`scripts/ci_check.py` теперь проверяет не только `roles.forest`, но и
+маркеры `паритет primitives пройден`, `golden-проверки пройдены`,
+`паритет loadContent пройден` в выводе `ctest -V`. Все загрузчики
+(кроме `savegame` и агрегатора `scanLevels`) возвращают
+`tl::expected`; строковых файловых загрузчиков в `src/core` больше нет.
+Теги: `loaders-complete`, `werror-strict`.

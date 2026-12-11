@@ -29,6 +29,13 @@ if hasattr(sys.stdout, "reconfigure"):
 
 SOURCE_EXTS = (".cpp", ".h", ".hpp", ".cxx", ".cc")
 T8_MARKER = "roles.forest"
+# Маркеры ключевых проверок: если тест не выполнился (устаревшая сборка,
+# удалённая регистрация), ctest -V не содержит его вывода.
+KEY_MARKERS = (
+    "паритет primitives пройден",
+    "golden-проверки пройдены",
+    "паритет loadContent пройден",
+)
 
 
 def script_root() -> Path:
@@ -83,6 +90,10 @@ def check_t8(build_dir: Path) -> bool:
             for line in tail:
                 print(f"  {line}")
         return False
+    for marker in KEY_MARKERS:
+        if marker not in output:
+            print(f"FAIL: вывод «{marker}» не найден в ctest -V")
+            return False
     print("  ок")
     return True
 
