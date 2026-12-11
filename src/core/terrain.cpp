@@ -1,26 +1,21 @@
-// core/terrain — чтение terrain.json и вопросы о местности.
+// core/terrain — местность: реализация.
 //
 // Подробное описание — в core/terrain.h.
-//
-// Зависимости: core/json.h, <cstdlib>.
-// Потокобезопасность: только чтение после загрузки.
 #include "core/terrain.h"
 
-#include <cstdlib>
-
+#include "core/color.h"
 #include "core/json.h"
+#include "core/load_util.h"
 
 namespace br {
 
 namespace {
 
-// Читает целое поле объекта.
 int fieldInt(const json::Value& obj, const char* key, int fallback) {
     const json::Value* v = obj.find(key);
     return v ? v->asInt(fallback) : fallback;
 }
 
-// Читает строковое поле объекта.
 std::string fieldStr(const json::Value& obj, const char* key) {
     const json::Value* v = obj.find(key);
     return v ? v->asString() : std::string();
@@ -28,23 +23,29 @@ std::string fieldStr(const json::Value& obj, const char* key) {
 
 }  // namespace
 
-std::string loadTerrain(const std::string& path, TerrainData& out) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
+tl::expected<TerrainData, LoadError> loadTerrain(const std::string& path) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
 
+    auto bad = [&](std::string msg) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        "ranges", std::move(msg)});
+    };
+
+    TerrainData out;
     out.goMax = fieldInt(root, "go_max", 0);
     if (const json::Value* def = root.find("default_passable"))
         out.defaultPassable = def->asBool(false);
 
     const json::Value* ranges = root.find("ranges");
-    if (!ranges || !ranges->isArray()) return path + ": нет массива ranges";
+    if (!ranges || !ranges->isArray()) return bad("нет массива ranges");
 
     out.ranges.clear();
     out.ranges.reserve(ranges->items().size());
 
     for (const json::Value& item : ranges->items()) {
-        if (!item.isObject()) return path + ": элемент ranges не объект";
+        if (!item.isObject()) return bad("элемент ranges не объект");
 
         TerrainRange r;
         r.from = fieldInt(item, "from", -1);
@@ -53,18 +54,32 @@ std::string loadTerrain(const std::string& path, TerrainData& out) {
         r.name = fieldStr(item, "name");
         r.ink = parseColor(fieldStr(item, "ink"), 0x808080);
         r.paper = parseColor(fieldStr(item, "paper"), 0x000000);
-        r.passable = item.find("passable") ? item.find("passable")->asBool(false)
-                                           : out.defaultPassable;
+        r.passable = item.find("passable")
+                         ? item.find("passable")->asBool(false)
+                         : out.defaultPassable;
 
         if (r.from < 0 || r.to < r.from || r.to > 4095)
-            return path + ": диапазон " + r.kind + " с неверными границами";
+            return bad("диапазон " + r.kind + " с неверными границами");
         if (!out.ranges.empty() && r.from <= out.ranges.back().to)
-            return path + ": диапазоны пересекаются (" + r.kind + ")";
+            return bad("диапазоны пересекаются (" + r.kind + ")");
 
         out.ranges.push_back(std::move(r));
     }
 
-    if (out.ranges.empty()) return path + ": пустой список диапазонов";
+    if (out.ranges.empty()) return bad("пустой список диапазонов");
+    return out;
+}
+
+std::string loadTerrain(const std::string& path, TerrainData& out) {
+    auto result = loadTerrain(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 

@@ -12,6 +12,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 #include "core/color.h"
 
 namespace br {
@@ -44,6 +47,9 @@ struct TerrainData {
 // Вход: path — путь к terrain.json; out — куда записать.
 // Выход: пустая строка при успехе; иначе текст ошибки с номером диапазона.
 // Побочные эффекты: заполняет out.
+[[nodiscard]] tl::expected<TerrainData, LoadError> loadTerrain(
+    const std::string& path);
+
 std::string loadTerrain(const std::string& path, TerrainData& out);
 
 // Диапазон, к которому относится номер тайла.

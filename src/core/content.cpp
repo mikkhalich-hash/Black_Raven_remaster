@@ -168,8 +168,9 @@ tl::expected<Content, LoadError> loadContent(
     // 3. Местность.
     {
         const std::string p = resolveAsset(out.manifest, "terrain");
-        std::string e = loadTerrain(p, out.terrain);
-        if (!e.empty()) return fromStr(std::move(e), p, "местность");
+        auto r = loadTerrain(p);
+        if (!r) return fromErr(r.error(), "местность");
+        out.terrain = std::move(*r);
     }
 
     // 4. Правила.
