@@ -322,3 +322,11 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 4. `units` (loadUnitCatalog), `map` — объекты.
 5. `level_json` — сборщик карты.
 6. Удаление обёрток → `-Werror` для game/ui/render.
+
+## Модуль 7: tasks (primitive)
+
+Переведён на `tl::expected<TaskTexts, LoadError>`; старая обёртка
+сохранена. `loadJsonFile` даёт `NotFound`/`ParseError`; единственная
+доменная ошибка — корень не массив (`InvalidData`, field `tasks`).
+Записи без `id` по-прежнему молча пропускаются. Паритет:
+`--tasks-parity` (ctest `tasks-parity`).

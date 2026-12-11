@@ -1718,6 +1718,52 @@ int runContentParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runTasksParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/data/tasks/tasks.json", true},
+        {"tests/data/tasks/missing.json", false},
+        {"tests/data/tasks/broken.json", false},
+        {"tests/data/tasks/not_array.json", false},
+    };
+    for (const Case& c : cases) {
+        TaskTexts oldOut;
+        const std::string oldErr = loadTasks(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadTasks(c.path);
+        const bool newOk = newResult.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const TaskTexts& n = *newResult;
+            ok = oldOut.items.size() == n.items.size();
+            if (ok)
+                for (std::size_t i = 0; i < oldOut.items.size(); ++i)
+                    if (oldOut.items[i].id != n.items[i].id) ok = false;
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok)
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        else if (!oldOk) {
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.path.empty()) ok = false;
+        }
+        check(c.path, ok);
+    }
+    std::printf("итог: %s\n", fails ? "есть ошибки" : "паритет loadTasks пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;
