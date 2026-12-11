@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Спрайт эффекта/снаряда.
@@ -53,10 +56,17 @@ struct EffectsData {
     const EffectProjectile* projectile(int type) const;
 };
 
-// Читает effects.json.
+// Читает effects.json, возвращая типизированный результат.
 //
-// Вход: path; out — куда записать.
-// Выход: пустая строка при успехе; иначе текст ошибки.
+// Ошибки: NotFound/ParseError — см. loadJsonFile; InvalidData —
+// не объект, sprites не массив, у спрайта нет id, некорректная
+// геометрия, смещение вне диапазона, не найден файл спрайта, пустой
+// список sprites, projectiles не массив, некорректный type, снаряд
+// ссылается на неизвестный спрайт. field = id спрайта или ключ.
+[[nodiscard]] tl::expected<EffectsData, LoadError> loadEffects(
+    const std::string& path);
+
+// Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
 std::string loadEffects(const std::string& path, EffectsData& out);
 
 }  // namespace br
