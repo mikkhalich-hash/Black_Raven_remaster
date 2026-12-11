@@ -259,3 +259,18 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
   нормализация, а не ошибка.
 * **Паритет:** `--corpses-parity` (ctest `corpses-parity`), фикстуры в
   `tests/data/corpses/`; сравниваются все поля таблицы и фазы.
+
+## Модуль 6: sounds
+
+Переведён на `tl::expected<SoundData, LoadError>`; старая обёртка
+сохранена.
+
+* **Пути к WAV не резолвятся** и не проверяются на существование —
+  `wav` остаётся строкой из JSON, как и раньше. Поэтому здесь нет
+  `resolveRelativePath` и `NotFound` для ассетов: только JSON-уровень.
+* **`id` звука ограничен `0..kMaxUnitTypeId`** — это существующая
+  странность (id звука не тип юнита), сохранена ради паритета.
+* **`impact_by_unit_type` сортируется по порядку в файле,** массив
+  `impactByUnit` инициализируется `kMaxUnitTypes` значениями `-1`.
+* **Паритет:** `--sounds-parity` (ctest `sounds-parity`), фикстуры в
+  `tests/data/sounds/`; сравниваются ids эффектов и весь `impactByUnit`.
