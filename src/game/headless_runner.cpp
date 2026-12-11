@@ -144,6 +144,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
     if (opts.cliTest == "effects-parity") return br::runEffectsParity();
     if (opts.cliTest == "corpses-parity") return br::runCorpsesParity();
     if (opts.cliTest == "sounds-parity") return br::runSoundsParity();
+    if (opts.cliTest == "content-parity") return br::runContentParity();
 
     if (opts.simTest || opts.headlessTicks >= 0) {
         // Симуляция без окна: тот же путь, что в игре, но без SDL.

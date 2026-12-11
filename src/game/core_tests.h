@@ -36,4 +36,7 @@ int runCorpsesParity();
 // То же для loadSounds.
 int runSoundsParity();
 
+// То же для loadContent (hybrid: 6 migrated + 13 string-based).
+int runContentParity();
+
 }  // namespace br

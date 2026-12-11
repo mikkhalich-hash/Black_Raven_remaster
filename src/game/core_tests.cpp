@@ -1662,6 +1662,62 @@ int runSoundsParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runContentParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    struct Case {
+        const char* manifestPath;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/manifest.json", true},
+        {"tests/data/content/missing_manifest.json", false},
+        {"tests/data/content/broken_manifest.json", false},
+        {"tests/data/content/no_terrain.json", false},
+    };
+
+    for (const Case& c : cases) {
+        Content oldOut;
+        const std::string oldErr = loadContent(c.manifestPath, "", oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadContent(c.manifestPath, "");
+        const bool newOk = newResult.has_value();
+
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const Content& n = *newResult;
+            ok = oldOut.mapPath == n.mapPath &&
+                 oldOut.tilesetId == n.tilesetId &&
+                 oldOut.warnings.size() == n.warnings.size() &&
+                 oldOut.buildings.size() == n.buildings.size();
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n",
+                                 c.manifestPath);
+        }
+        if (!ok) {
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        } else if (!oldOk) {
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.category.empty()) {
+                std::printf("    пустой message/category на %s\n",
+                            c.manifestPath);
+                ok = false;
+            }
+        }
+        check(c.manifestPath, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет loadContent пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;
