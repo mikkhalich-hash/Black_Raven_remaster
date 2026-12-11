@@ -191,6 +191,7 @@ int runCampaignSmoke(const std::string& manifestPath,
 
         const std::size_t unitsAtStart = sim.units.size();
         Problems problems;
+        std::string lastEvent;
         int ticksRun = 0;
         for (; ticksRun < ticks; ++ticksRun) {
             stepSim(sim, content);
@@ -200,6 +201,7 @@ int runCampaignSmoke(const std::string& manifestPath,
             applyBuiltTiles(sim, content);
             applyRazedWalls(sim, content);
             checkState(content, sim, ticksRun, problems);
+            if (!sim.events.empty()) lastEvent = sim.events.back();
             if (sim.outcome != MissionOutcome::None) {
                 ++ticksRun;
                 break;
@@ -222,6 +224,10 @@ int runCampaignSmoke(const std::string& manifestPath,
                         problems.count);
             ++failed;
         }
+        // Чем закончилась миссия — по событию, а не по догадке: так видно,
+        // сработал ли триггер победы/поражения или просто кончились тики.
+        if (sim.outcome != MissionOutcome::None && !lastEvent.empty())
+            std::printf("      исход: %s\n", lastEvent.c_str());
     }
 
     std::printf("кампания-смоук: миссий %zu, ошибок %d\n", levels.size(),
