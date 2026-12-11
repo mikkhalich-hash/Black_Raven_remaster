@@ -394,7 +394,7 @@ void GameSession::loadFromSlotMenu() {
     std::vector<std::string> paths;
     for (const auto& s : allSlots) {
         if (!s.exists) continue;
-        items.push_back({s.title, true});
+        items.push_back({s.title, !s.broken});
         paths.push_back(s.path);
     }
     items.push_back({"Назад", true});

@@ -1085,14 +1085,19 @@ void fillSlotSummary(SaveSlotInfo& info, const std::string& prefix) {
     json::Value root;
     std::string err;
     if (!json::parseFile(info.path, root, err)) {
-        info.title = prefix + ": " + info.path;
+        info.broken = true;
+        info.error = "не разобрать JSON: " + err;
+        info.title = prefix + ": повреждён";
+        return;
+    }
+    auto env = validateSaveEnvelope(root, info.path);
+    if (!env) {
+        info.broken = true;
+        info.error = formatError(env.error());
+        info.title = prefix + ": повреждён";
         return;
     }
     const json::Value* pl = field(root, "payload");
-    if (!pl) {
-        info.title = prefix + ": " + info.path;
-        return;
-    }
     info.tick = getInt(*pl, "tick", 0);
     if (const json::Value* lv = field(*pl, "level")) {
         if (const json::Value* nm = field(*lv, "name"))

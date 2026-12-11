@@ -775,7 +775,7 @@ int main(int argc, char** argv) {
                 std::vector<std::string> foundPaths;
                 for (const auto& s : allSlots) {
                     if (!s.exists) continue;
-                    loadItems.push_back({s.title, true});
+                    loadItems.push_back({s.title, !s.broken});
                     foundPaths.push_back(s.path);
                 }
                 if (loadItems.empty()) continue;

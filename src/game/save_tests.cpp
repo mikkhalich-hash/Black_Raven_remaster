@@ -407,6 +407,32 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               !r && r.error().code == br::LoadError::Code::IoError);
     }
 
+    // Реестр слотов: валидный не помечен, битый — помечен и диагностирован.
+    {
+        const std::string qpath = "quicksave_1.json";
+        TempPathGuard guard(qpath);
+        SimState s = initSim(content, simSeed);
+        auto sr = data::saveGame(s, content, qpath);
+        check("слот для проверки записан", sr.has_value());
+        bool validOk = false;
+        for (const auto& x : data::listSaveSlots()) {
+            if (x.path == qpath) validOk = x.exists && !x.broken;
+        }
+        check("валидный слот не помечен битым", validOk);
+
+        writeFile(qpath, "{\"format\":\"blackraven.save/99\",\"crc\":0,"
+                         "\"payload\":{}}");
+        bool brokenOk = false;
+        bool titleOk = false;
+        for (const auto& x : data::listSaveSlots()) {
+            if (x.path != qpath) continue;
+            brokenOk = x.broken && !x.error.empty();
+            titleOk = x.title.find("повреждён") != std::string::npos;
+        }
+        check("битый слот помечен broken+error", brokenOk);
+        check("битый слот: подпись «повреждён»", titleOk);
+    }
+
     // Ротация двух быстрых слотов и реестр 8 основных слотов.
     {
         TempPathGuard quick1("quicksave_1.json");

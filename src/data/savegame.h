@@ -64,6 +64,9 @@ struct SaveSlotInfo {
     bool exists = false;
     bool isQuick = false;
     bool isLatestQuick = false;
+    // Слот существует, но не читается (битый JSON/формат/CRC).
+    bool broken = false;
+    std::string error;  // formatError(...) для broken
     int tick = 0;
     // Метаданные для списка сохранений (пункты «уровень/дата/время/скриншот»).
     std::string levelName;    // название уровня из сейва
