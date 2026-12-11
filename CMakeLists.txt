@@ -74,7 +74,7 @@ add_library(brdata STATIC
 )
 target_link_libraries(brdata PUBLIC brcore)
 target_include_directories(brdata PUBLIC src)
-target_include_directories(brcore PUBLIC src)
+target_include_directories(brcore PUBLIC src third_party)
 
 # core/ — самый чистый модуль: предупреждения здесь считаются ошибками.
 # Остальные цели (brdata/brrender/игра/редактор) пока без -Werror.

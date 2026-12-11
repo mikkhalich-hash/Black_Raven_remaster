@@ -19,6 +19,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Манифест ассетов: корень, именованные пути и список модов.
@@ -37,18 +40,36 @@ struct AssetManifest {
     const std::string* find(const std::string& name) const;
 };
 
-// Читает манифест.
+// Читает манифест, возвращая типизированный результат.
 //
 // Логика:
-//   1. Разбирается JSON: root, mods_dir, mods, paths.
+//   1. Разбирается JSON: root, mods_dir, missions_dir, mods, paths.
 //   2. Проверяется, что пути не пустые и имена не повторяются.
+//   3. mods — массив или null (null = модов нет).
 //
-// Вход: path — путь к manifest.json; out — куда записать.
+// Вход: path — путь к manifest.json.
+// Выход: expected с манифестом или LoadError:
+//   NotFound    — файла нет;
+//   ParseError  — синтаксис JSON сломан;
+//   InvalidData — пути небезопасны/пусты, paths не объект, имена
+//                 повторяются, mods не массив, недопустимый id мода.
+//
+// Контракт: при ошибке никакие поля не «частично» заполнены —
+// expected содержит либо полный AssetManifest, либо ошибку.
+[[nodiscard]] tl::expected<AssetManifest, LoadError> loadManifest(
+    const std::string& path);
+
+// Устаревшая обёртка над новой сигнатурой: склеивает LoadError в строку
+// для вызывающих, не готовых к expected. Удалить, когда
+// `grep -rn "loadManifest(.*, .*&"` покажет ноль вызовов старой формы
+// (кроме теста паритета).
+//
+// [[nodiscard]] намеренно НЕ ставим: старый контракт позволял игнорировать
+// возврат и проверять out.empty()/out.root — код, который это делает,
+// будет переписан на новый вызов, а не заглушён.
+//
+// Вход: path — путь к manifest.json; out — куда записать манифест.
 // Выход: пустая строка при успехе; иначе текст ошибки.
-// Побочные эффекты: заполняет out.
-//
-// Поле mods должно быть массивом или null (null = модов нет);
-// любой другой тип — ошибка.
 std::string loadManifest(const std::string& path, AssetManifest& out);
 
 // Проверяет, что файл существует.
