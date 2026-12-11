@@ -37,6 +37,9 @@ inline constexpr std::size_t kMaxJsonBytes = 64u * 1024u * 1024u;
 struct Value {
     enum class Type { Null, Bool, Number, String, Array, Object };
 
+    Value() = default;
+    explicit Value(Type t) : type(t) {}
+
     Type type = Type::Null;
     bool b = false;
     double num = 0.0;

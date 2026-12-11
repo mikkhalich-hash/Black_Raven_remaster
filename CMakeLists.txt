@@ -159,6 +159,15 @@ endif()
 add_executable(braeditor src/editor/main.cpp)
 target_link_libraries(braeditor PRIVATE brrender brdata)
 
+# ---- предупреждения = ошибки для остальных целей ----
+foreach(tgt brdata brrender blackraven braeditor)
+  if(MSVC)
+    target_compile_options(${tgt} PRIVATE /W4 /WX)
+  else()
+    target_compile_options(${tgt} PRIVATE -Wall -Wextra -Werror)
+  endif()
+endforeach()
+
 # ---- SDL3.dll рядом с исполняемыми файлами ----
 if(SDL3_DLL AND EXISTS "${SDL3_DLL}")
   foreach(tgt blackraven braeditor)
