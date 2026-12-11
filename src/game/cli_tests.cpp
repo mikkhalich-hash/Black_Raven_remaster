@@ -420,10 +420,8 @@ int run_edge(br::Content& content, std::uint32_t simSeed) {
         }
 
         // 3. Атака врага — принята.
-        if (foe >= 0)
-            check("атака врага принята", br::orderAttack(sim, mine, foe));
-        else
-            std::printf("  нет врага — проверка 3 пропущена\n");
+        // foe >= 0 гарантирован проверкой выше (return 1 при foe < 0).
+        check("атака врага принята", br::orderAttack(sim, mine, foe));
 
         // 4. Приказ идти на клетку, занятую своим: юнит не встанет в неё.
         if (mine2 >= 0) {
@@ -1288,6 +1286,8 @@ int run_economy(br::Content& content, std::uint32_t simSeed) {
 }
 
 int run_keys(br::Content& content, std::uint32_t simSeed) {
+    (void)content;
+    (void)simSeed;
 
         // Раскладка: печатаем, какие клавиши привязаны к командам.
         br::KeyConfig kc = br::defaultKeys();
@@ -1772,6 +1772,7 @@ int run_research(br::Content& content, std::uint32_t simSeed) {
 }
 
 int run_resources(br::Content& content, std::uint32_t simSeed) {
+    (void)simSeed;
 
         // Самопроверка хранилища ресурсов: старт, предел, списание.
         br::ResourcePool pool(content.resources);
