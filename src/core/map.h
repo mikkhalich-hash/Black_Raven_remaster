@@ -16,6 +16,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Один юнит, выставленный на карте.
@@ -190,6 +193,8 @@ const std::string& mapSection(const MapData& map, std::uint8_t id);
 //   размер вне 8..256; width*height > 65536; обрезанная секция; TILES
 //   отсутствует или неверной длины; UNITS несогласована.
 // Побочные эффекты: только заполнение out.
+[[nodiscard]] tl::expected<MapData, LoadError> loadMap(
+    const std::string& path);
 std::string loadMap(const std::string& path, MapData& out);
 
 // Записывает карту обратно в файл .brmap.

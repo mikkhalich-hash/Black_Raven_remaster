@@ -219,8 +219,9 @@ tl::expected<Content, LoadError> loadContent(
     if (preparedMap) {
         out.map = *preparedMap;
     } else {
-        std::string e = loadMap(out.mapPath, out.map);
-        if (!e.empty()) return fromStr(std::move(e), out.mapPath, "карта");
+        auto r = loadMap(out.mapPath);
+        if (!r) return fromErr(r.error(), "карта");
+        out.map = std::move(*r);
     }
 
     // Пределы миссии из секции LEVEL (может отсутствовать — тогда нули).

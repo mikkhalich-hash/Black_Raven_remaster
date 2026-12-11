@@ -143,10 +143,26 @@ constexpr std::uint8_t kSecZones = 8;
 //   3. Цикл по секциям: читаем id и size, проверяем границы, разбираем
 //      известные id, неизвестные пропускаем.
 //   4. После цикла проверяем, что TILES была.
-std::string loadMap(const std::string& path, MapData& out) {
-    out = MapData{};
+tl::expected<MapData, LoadError> loadMap(const std::string& path) {
+    MapData out;
+
+    auto bad = [&](std::string msg) {
+        const std::string prefix = path + ": ";
+        if (msg.compare(0, prefix.size(), prefix) == 0)
+            msg = msg.substr(prefix.size());
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        path, {}, std::move(msg)});
+    };
+
+    if (!fileExistsUtf8(path)) {
+        return tl::unexpected(LoadError{LoadError::Code::NotFound, path,
+                                        {}, "файл карты не найден"});
+    }
     FILE* f = openFileUtf8(path, "rb");
-    if (!f) return "не открыть файл: " + path;
+    if (!f) {
+        return tl::unexpected(LoadError{LoadError::Code::IoError, path,
+                                        {}, "не открыть файл карты"});
+    }
 
     // Файл небольшой (единицы килобайт), поэтому читаем целиком:
     // так проще проверять границы, чем при потоковом разборе.
@@ -157,8 +173,8 @@ std::string loadMap(const std::string& path, MapData& out) {
         buf.insert(buf.end(), chunk, chunk + n);
     std::fclose(f);
 
-    if (buf.size() < 16) return "файл короче заголовка";
-    if (std::memcmp(buf.data(), "BRMP", 4) != 0) return "не тот формат (нет BRMP)";
+    if (buf.size() < 16) return bad("файл короче заголовка");
+    if (std::memcmp(buf.data(), "BRMP", 4) != 0) return bad("не тот формат (нет BRMP)");
 
     out.version = rd16(&buf[4]);
     out.width = rd16(&buf[6]);
@@ -169,24 +185,27 @@ std::string loadMap(const std::string& path, MapData& out) {
 
     // Версия 2 — записи юнитов по 5 байт, версия 3 — по 6 (1 байт на тайл),
     // версия 4 — 2 байта (uint16_t LE) на тайл.
-    if (out.version != 2 && out.version != 3 && out.version != 4)
-        return "неподдерживаемая версия " + std::to_string(out.version);
+    if (out.version != 2 && out.version != 3 && out.version != 4) {
+        return tl::unexpected(LoadError{
+            LoadError::Code::Unsupported, path, {},
+            "неподдерживаемая версия " + std::to_string(out.version)});
+    }
     if (out.width < 8 || out.height < 8 || out.width > 256 || out.height > 256)
-        return "недопустимый размер карты";
+        return bad("недопустимый размер карты");
     // Ограничение и на произведение: 256*256 уже на пределе u16, но
     // проверяем явно, чтобы не полагаться на совпадение типов.
-    if (out.width * out.height > 65536) return "карта слишком большая";
+    if (out.width * out.height > 65536) return bad("карта слишком большая");
 
     std::size_t pos = 16;
     bool haveTiles = false;
 
     // Секции идут подряд. Каждая: 1 байт id, 4 байта длины, данные.
     for (std::uint16_t i = 0; i < sections; ++i) {
-        if (pos + 5 > buf.size()) return "секция обрезана";
+        if (pos + 5 > buf.size()) return bad("секция обрезана");
         const std::uint8_t id = buf[pos];
         const std::uint32_t size = rd32(&buf[pos + 1]);
         pos += 5;
-        if (pos + size > buf.size()) return "данные секции обрезаны";
+        if (pos + size > buf.size()) return bad("данные секции обрезаны");
 
         const std::uint8_t* data = buf.data() + pos;
 
@@ -200,13 +219,13 @@ std::string loadMap(const std::string& path, MapData& out) {
             case kSecTiles:
                 if (out.version >= 4) {
                     if (size != std::size_t(out.width) * out.height * 2)
-                        return "размер TILES не совпал";
+                        return bad("размер TILES не совпал");
                     out.tiles.resize(std::size_t(out.width) * out.height);
                     for (std::size_t k = 0; k < out.tiles.size(); ++k)
                         out.tiles[k] = rd16(data + k * 2);
                 } else {
                     if (size != std::size_t(out.width) * out.height)
-                        return "размер TILES не совпал";
+                        return bad("размер TILES не совпал");
                     out.tiles.resize(size);
                     for (std::size_t k = 0; k < size; ++k)
                         out.tiles[k] = std::uint16_t(data[k]);
@@ -215,11 +234,11 @@ std::string loadMap(const std::string& path, MapData& out) {
                 break;
 
             case kSecUnits: {
-                if (size < 2) return "секция UNITS короче 2 байт";
+                if (size < 2) return bad("секция UNITS короче 2 байт");
                 const std::uint16_t count = rd16(data);
                 const std::size_t rec = (out.version >= 3) ? 6 : 5;
                 if (2 + std::size_t(count) * rec > size)
-                    return "UNITS: count больше данных";
+                    return bad("UNITS: count больше данных");
                 out.units.resize(count);
                 for (std::uint16_t k = 0; k < count; ++k) {
                     const std::uint8_t* r = data + 2 + k * rec;
@@ -256,7 +275,7 @@ std::string loadMap(const std::string& path, MapData& out) {
         pos += size;
     }
 
-    if (!haveTiles) return "нет обязательной секции TILES";
+    if (!haveTiles) return bad("нет обязательной секции TILES");
 
     // Секции триггеров и зон разбираем после чтения: JSON парсится
     // отдельным модулем, а сырые байты уже лежат в out.sections, поэтому
@@ -265,13 +284,26 @@ std::string loadMap(const std::string& path, MapData& out) {
         if (s.id == kSecZones) {
             const std::string e = parseZones(
                 std::string(s.data.begin(), s.data.end()), out.zones);
-            if (!e.empty()) return path + ": " + e;
+            if (!e.empty()) return bad(path + ": " + e);
         } else if (s.id == kSecTriggers) {
             const std::string e = parseTriggers(
                 std::string(s.data.begin(), s.data.end()), out.triggers);
-            if (!e.empty()) return path + ": " + e;
+            if (!e.empty()) return bad(path + ": " + e);
         }
     }
+    return out;
+}
+
+std::string loadMap(const std::string& path, MapData& out) {
+    auto result = loadMap(path);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        if (!e.field.empty()) text += " (" + e.field + ")";
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 
