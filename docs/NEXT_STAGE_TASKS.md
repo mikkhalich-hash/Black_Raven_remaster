@@ -1,6 +1,10 @@
 # Задание: стадия 2 — завершение load* и качество ошибок
 
-Статус: выполняется.
+Статус: **выполнено**. Теги `loaders-complete`, `werror-strict`.
+Итог: `loadLevelLimits`, `level_file`, `loadUnitSheets` (удалён),
+`data::loadLevelJson` (LevelDocument) типизированы; golden-тесты
+`--golden-loaders`; `-Wunused-parameter` включён; CI проверяет
+маркеры ключевых тестов; `ctest` 55/55.
 
 ## Цель
 
