@@ -9,6 +9,7 @@
 
 #include "core/assets.h"
 #include "core/json.h"
+#include "core/load_util.h"
 #include "core/unit_limits.h"
 
 namespace br {
@@ -60,15 +61,30 @@ const BuildingInfo* Rules::buildingByKey(const std::string& key) const {
     return nullptr;
 }
 
-std::string loadRulesFiles(const std::string& unitsPath,
-                           const std::string& buildingsPath, Rules& out) {
-    std::string err;
+tl::expected<Rules, LoadError> loadRulesFiles(
+    const std::string& unitsPath, const std::string& buildingsPath) {
+    Rules out;
+
+    auto bad = [&](std::string msg) {
+        std::string at = unitsPath;
+        for (const std::string* cand : {&unitsPath, &buildingsPath}) {
+            const std::string prefix = *cand + ": ";
+            if (msg.compare(0, prefix.size(), prefix) == 0) {
+                at = *cand;
+                msg = msg.substr(prefix.size());
+                break;
+            }
+        }
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData,
+                                        at, {}, std::move(msg)});
+    };
 
     // --- units.json ---
-    json::Value unitsRoot;
-    if (!json::parseFile(unitsPath, unitsRoot, err)) return err;
+    auto unitsLoaded = loadJsonFile(unitsPath);
+    if (!unitsLoaded) return tl::unexpected(unitsLoaded.error());
+    const json::Value& unitsRoot = *unitsLoaded;
     const json::Value* units = unitsRoot.find("units");
-    if (!units || !units->isArray()) return unitsPath + ": нет массива units";
+    if (!units || !units->isArray()) return bad(unitsPath + ": нет массива units");
 
     out.units.clear();
     for (const json::Value& item : units->items()) {
@@ -140,18 +156,18 @@ std::string loadRulesFiles(const std::string& unitsPath,
             }
         }
 
-        if (u.id < 0) return unitsPath + ": у юнита нет id";
+        if (u.id < 0) return bad(unitsPath + ": у юнита нет id");
         if (u.name.empty())
-            return unitsPath + ": пустое имя у типа " + std::to_string(u.id);
+            return bad(unitsPath + ": пустое имя у типа " + std::to_string(u.id));
         if (u.health <= 0)
-            return unitsPath + ": у типа " + std::to_string(u.id) +
-                   " неположительное здоровье";
+            return bad(unitsPath + ": у типа " + std::to_string(u.id) +
+                   " неположительное здоровье");
         if (u.defense < 0 || u.defense > 4)
-            return unitsPath + ": у типа " + std::to_string(u.id) +
-                   " защита вне 0..4";
+            return bad(unitsPath + ": у типа " + std::to_string(u.id) +
+                   " защита вне 0..4");
         out.units.push_back(std::move(u));
     }
-    if (out.units.empty()) return unitsPath + ": пустой список юнитов";
+    if (out.units.empty()) return bad(unitsPath + ": пустой список юнитов");
     out.unitIndexById.assign(kMaxUnitTypes, -1);
     for (std::size_t i = 0; i < out.units.size(); ++i) {
         const int id = out.units[i].id;
@@ -160,11 +176,12 @@ std::string loadRulesFiles(const std::string& unitsPath,
     }
 
     // --- buildings.json ---
-    json::Value bRoot;
-    if (!json::parseFile(buildingsPath, bRoot, err)) return err;
+    auto buildingsLoaded = loadJsonFile(buildingsPath);
+    if (!buildingsLoaded) return tl::unexpected(buildingsLoaded.error());
+    const json::Value& bRoot = *buildingsLoaded;
     const json::Value* blds = bRoot.find("buildings");
     if (!blds || !blds->isArray())
-        return buildingsPath + ": нет массива buildings";
+        return bad(buildingsPath + ": нет массива buildings");
 
     out.buildings.clear();
     for (const json::Value& item : blds->items()) {
@@ -228,10 +245,10 @@ std::string loadRulesFiles(const std::string& unitsPath,
         // Обратная совместимость: produces без menu = меню найма.
         if (b.menu == BuildingMenu::None && !b.produces.empty())
             b.menu = BuildingMenu::Hire;
-        if (b.id < 0) return buildingsPath + ": у здания нет id";
+        if (b.id < 0) return bad(buildingsPath + ": у здания нет id");
         out.buildings.push_back(std::move(b));
     }
-    if (out.buildings.empty()) return buildingsPath + ": пустой список";
+    if (out.buildings.empty()) return bad(buildingsPath + ": пустой список");
 
     out.buildingIndexById.assign(256, -1);
     for (std::size_t i = 0; i < out.buildings.size(); ++i) {
@@ -244,20 +261,41 @@ std::string loadRulesFiles(const std::string& unitsPath,
 
     // tech.json читается один раз в loadTech (Content::tech): дублирующий
     // разбор здесь больше не нужен.
+    return out;
+}
+
+// Совместимость: оба файла из одного каталога.
+tl::expected<Rules, LoadError> loadRules(const std::string& dir) {
+    return loadRulesFiles(dir + "/units.json", dir + "/buildings.json");
+}
+
+tl::expected<Rules, LoadError> loadRules(const AssetManifest& manifest) {
+    return loadRulesFiles(resolveAsset(manifest, "units_rules"),
+                          resolveAsset(manifest, "buildings"));
+}
+
+std::string loadRules(const std::string& dir, Rules& out) {
+    auto result = loadRules(dir);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        return text;
+    }
+    out = std::move(*result);
     return {};
 }
 
-
-// Совместимость: оба файла из одного каталога.
-std::string loadRules(const std::string& dir, Rules& out) {
-    return loadRulesFiles(dir + "/units.json", dir + "/buildings.json", out);
-}
-
-// Моды могут подменить только units.json или только buildings.json —
-// каждый путь разрешается отдельно по манифесту.
 std::string loadRules(const AssetManifest& manifest, Rules& out) {
-    return loadRulesFiles(resolveAsset(manifest, "units_rules"),
-                          resolveAsset(manifest, "buildings"), out);
+    auto result = loadRules(manifest);
+    if (!result) {
+        const LoadError& e = result.error();
+        std::string text =
+            e.path.empty() ? e.message : e.path + ": " + e.message;
+        return text;
+    }
+    out = std::move(*result);
+    return {};
 }
 
 }  // namespace br

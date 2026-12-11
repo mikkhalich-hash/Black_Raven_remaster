@@ -191,8 +191,9 @@ tl::expected<Content, LoadError> loadContent(
 
     // 4. Правила.
     {
-        std::string e = loadRules(out.manifest, out.rules);
-        if (!e.empty()) return fromStr(std::move(e), {}, "правила");
+        auto r = loadRules(out.manifest);
+        if (!r) return fromErr(r.error(), "правила");
+        out.rules = std::move(*r);
     }
 
     // 4в. Роли тайлов (лес/шахта) — из tiles_semantics.json.
