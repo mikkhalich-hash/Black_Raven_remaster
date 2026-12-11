@@ -141,12 +141,15 @@ tl::expected<Content, LoadError> loadContent(
         // манифеста; небезопасный id не должен даже участвовать в
         // проверке существования каталога.
         if (!safeModId(id)) {
-            out.warnings.push_back("недопустимый id мода: " + id);
+            out.warnings.push_back(LoadError{LoadError::Code::InvalidData,
+                                             {}, "mods",
+                                             "недопустимый id мода: " + id});
             continue;
         }
         const std::string dir = out.manifest.modsDir + "/" + id;
         if (!fileExistsUtf8(dir))
-            out.warnings.push_back("мод не найден: " + dir);
+            out.warnings.push_back(LoadError{LoadError::Code::NotFound, dir,
+                                             "mods", "мод не найден"});
     }
 
     // 2. Наличие обязательных файлов.
@@ -215,7 +218,9 @@ tl::expected<Content, LoadError> loadContent(
     {
         auto limR = loadLevelLimits(out.map.levelJson);
         if (!limR) {
-            out.warnings.push_back("лимиты миссии: " + limR.error().message);
+            LoadError e = limR.error();
+            e.category = "лимиты миссии";
+            out.warnings.push_back(std::move(e));
         } else {
             out.limits = *limR;
         }

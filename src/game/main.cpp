@@ -187,8 +187,9 @@ int main(int argc, char** argv) {
             std::printf("%s\n", cErr.c_str());
             return 1;
         }
-        for (const std::string& w : content.warnings)
-            std::printf("внимание: %s\n", w.c_str());
+        for (const br::LoadError& w : content.warnings)
+            std::printf("внимание: %s\n",
+                        br::formatError(w).c_str());
         if (!br::validateContent(content, /*strict=*/true, nullptr)) {
             std::fprintf(stderr, "контент повреждён, выход\n");
             return 1;

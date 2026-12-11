@@ -51,6 +51,18 @@ struct LoadError {
           category(std::move(cat)) {}
 };
 
+// Стабильное ASCII-имя кода — для логов, тестов и UI (текст не контракт).
+inline const char* errorCodeName(LoadError::Code code) {
+    switch (code) {
+        case LoadError::Code::NotFound: return "not_found";
+        case LoadError::Code::IoError: return "io_error";
+        case LoadError::Code::ParseError: return "parse_error";
+        case LoadError::Code::InvalidData: return "invalid_data";
+        case LoadError::Code::Unsupported: return "unsupported";
+    }
+    return "unknown";
+}
+
 // Единое форматирование ошибки для логов и UI:
 // "<category>: <path>: <message> (<field>)".
 inline std::string formatError(const LoadError& e) {

@@ -71,9 +71,12 @@ tl::expected<LevelFile, LoadError> loadLevelFileFromJson(
     };
 
     if (!root.isObject()) return bad(path + ": ожидался объект уровня");
-    if (strField(root, "schema") != "black-raven.level/1")
-        return bad(path + ": неизвестная схема «" + strField(root, "schema") +
-               "»");
+    const std::string schema = strField(root, "schema");
+    if (schema != "black-raven.level/1") {
+        return tl::unexpected(LoadError{
+            LoadError::Code::Unsupported, path, "schema",
+            "неизвестная схема «" + schema + "»"});
+    }
 
     LevelFile v;
     v.path = path;

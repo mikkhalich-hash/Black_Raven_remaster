@@ -2416,6 +2416,26 @@ int runGoldenLoaders() {
               !r && r.error().field == "version");
     }
 
+    {
+        json::Value root;
+        std::string jerr;
+        json::parse(R"({"schema":"black-raven.level/99"})", root, jerr);
+        auto r = loadLevelFileFromJson(root, "test");
+        check("golden: level schema /99 → Unsupported",
+              !r && r.error().code == LoadError::Code::Unsupported &&
+                  r.error().field == "schema");
+    }
+    {
+        using C = LoadError::Code;
+        check("golden: errorCodeName стабилен",
+              std::string(errorCodeName(C::NotFound)) == "not_found" &&
+                  std::string(errorCodeName(C::IoError)) == "io_error" &&
+                  std::string(errorCodeName(C::ParseError)) == "parse_error" &&
+                  std::string(errorCodeName(C::InvalidData)) ==
+                      "invalid_data" &&
+                  std::string(errorCodeName(C::Unsupported)) == "unsupported");
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "golden-проверки пройдены");
     return fails == 0 ? 0 : 1;

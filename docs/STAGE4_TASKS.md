@@ -241,3 +241,6 @@
 Фаза A1: вынести `validateSaveEnvelope`, добавить константы формата и
 использовать валидатор в `loadGame` (поведение не меняется), затем A2 —
 writer v2 + чтение v1 с no-op миграцией и тест на подмену версии.
+
+Статус: выполнено. Теги `save-format-v2`, `atomic-fog-groups`,
+`slot-warnings`, `errors-policy`.

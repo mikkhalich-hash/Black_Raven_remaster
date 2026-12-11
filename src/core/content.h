@@ -78,7 +78,7 @@ struct Content {
 
     // Некритичные замечания при загрузке: например, включён мод,
     // каталога которого нет.
-    std::vector<std::string> warnings;
+    std::vector<LoadError> warnings;
 
     std::string mapPath;          // откуда прочитана карта
     std::string tilesetId;        // идентификатор набора тайлов

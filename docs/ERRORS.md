@@ -530,3 +530,32 @@ rules units/buildings, manifest paths и т.п.), а на синтетике —
 `tile_rects` — `rects[<i>]`/`sets`; `building_frames` — `frames[<center>]`;
 `rules` — `units`/`buildings`; `map` — `version`/`header`/`TITLE`/`UNITS`/
 `sections`/`size`. Golden-тесты проверяют representative-кейсы.
+
+## Стадия 4: формат v2, атомарность, слоты, политика
+
+**Формат.** `kSaveFormatV1`/`kSaveFormatV2`; writer пишет v2, loader
+принимает v1 и v2. Конверт (format/payload/CRC) вынесен в
+`validateSaveEnvelope`; CRC проверяется по сохранённому payload, затем
+v1 проходит через `migrateSavePayload` (пока no-op). Неизвестная
+версия — `Unsupported`, `field="format"`. Старый exe новые сейвы не
+прочитает — ожидаемо.
+
+**Атомарность.** `fog` и `groups` готовятся в локальных `stagedFog`/
+`stagedGroups`, коммит — вместе с `state`/`content` после успеха.
+Контракт: при ошибке не меняется ни одна из четырёх частей.
+
+**Слоты.** `SaveSlotInfo.broken/error`; `fillSlotSummary` проверяет
+конверт и CRC, битый слот получает подпись «повреждён», меню загрузки
+показывает его disabled.
+
+**Политика ошибок.**
+* `field` — имя ключа (`root`, `paths`, `mods`), id (`0`, `zones[1]`)
+  или индекс (`rects[0]`); `message` без пути и без field; `path` —
+  всегда файл; `category` — только агрегатор.
+* `errorCodeName()` — стабильные ASCII-имена кодов; UI/тесты
+  используют `code`, текст не контракт.
+* `Content::warnings` — `std::vector<LoadError>` (моды, лимиты).
+* схемы: `level_file` mismatch → `Unsupported`, `field="schema"`
+  (как map/savegame).
+* `detail` — **не добавляем**: `code`+`path`+`field`+`category`
+  достаточно.

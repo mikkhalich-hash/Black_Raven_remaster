@@ -763,8 +763,9 @@ int main(int argc, char** argv) {
             std::printf("%s\n", cErr.c_str());
             return 1;
         }
-        for (const std::string& w : content.warnings)
-            std::printf("внимание: %s\n", w.c_str());
+        for (const br::LoadError& w : content.warnings)
+            std::printf("внимание: %s\n",
+                        br::formatError(w).c_str());
     }
     br::MapData& map = content.map;
     br::TerrainData& terrain = content.terrain;
