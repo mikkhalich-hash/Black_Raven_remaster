@@ -479,3 +479,15 @@ LevelFile meta; }`. Вызывающие (`game_content`, `level_tests`,
 `cancelProduceOrder` (`sim_produce.cpp`) и `catalog` в `drawUi`
 (`ui/hud.cpp`) — оба помечены `(void)`. Сборка всех целей с
 `-Wall -Wextra -Werror` без исключений.
+
+## Стадия 2, C2: golden-проверки
+
+Добавлен `--golden-loaders` (ctest `golden-loaders`): на реальных
+ассетах проверяются конкретные значения (7 веток tech, 64x64 map,
+rules units/buildings, manifest paths и т.п.), а на синтетике —
+ожидаемые `code`/`field` (`InvalidData/ranges`, `digits`, `tasks`,
+`Unsupported` для версии карты, `ParseError` для обрезанной карты и
+пустого tileset, `NotFound` для отсутствующего terrain).
+Паритет-тесты после удаления обёрток стали status-only; golden —
+основная проверка данных. Попутно `loadMap` размечен по кодам:
+формат/обрезка — `ParseError`, размеры — `InvalidData`.

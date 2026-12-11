@@ -2224,6 +2224,172 @@ int runPrimitivesParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runGoldenLoaders() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    // Фикстуры для бинарных проверок создаём сами: golden не должен
+    // зависеть от порядка тестов.
+    {
+        std::ofstream empty("build/tileset_empty.dat", std::ios::binary);
+        auto writeHeader = [](const char* path, std::uint16_t version) {
+            std::ofstream f(path, std::ios::binary);
+            f.write("BRMP", 4);
+            auto put16 = [&](std::uint16_t v) {
+                f.put(char(v & 0xFF));
+                f.put(char((v >> 8) & 0xFF));
+            };
+            put16(version);
+            put16(8);
+            put16(8);
+            f.put(char(16));
+            f.put(char(2));
+            put16(0);
+            f.put(char(0));
+            f.put(char(0));
+        };
+        writeHeader("build/map_version.brmap", 99);
+        writeHeader("build/map_short.brmap", 4);
+        {
+            std::ofstream f("build/map_short.brmap", std::ios::binary);
+            f.write("BRMP", 4);
+        }
+    }
+
+    // Реальные ассеты: успех и конкретные ожидаемые значения.
+    {
+        auto r = loadTasks("assets/data/tasks/tasks.json");
+        check("golden: tasks загружен", r && !r->items.empty());
+    }
+    {
+        auto r = loadTerrain("assets/data/terrain.json");
+        check("golden: terrain загружен", r && !r->ranges.empty());
+    }
+    {
+        auto r = loadResources("assets/data/resources.json");
+        check("golden: resources загружен",
+              r && r->kinds.size() >= 2 && r->moneyIndex >= 0 &&
+                  r->woodIndex >= 0);
+    }
+    {
+        auto r = loadTech("assets/data/tech.json");
+        check("golden: tech — ровно 7 веток",
+              r && r->research.size() == 7 &&
+                  r->research[0].id == "archer");
+    }
+    {
+        auto r = loadSpells("assets/data/spells.json");
+        check("golden: spells загружены", r && !r->spells.empty());
+    }
+    {
+        auto r = loadUnitCatalog("assets/data/units_sprites.json");
+        check("golden: units загружены", r && !r->units.empty());
+    }
+    {
+        auto r = loadMission("assets/data/missions/w101_s4.json");
+        check("golden: mission загружена", r && !r->id.empty());
+    }
+    {
+        auto r = loadTileRects("assets/data/tile_rects.json", "w1land");
+        check("golden: tile_rects загружены", r && !r->byTile.empty());
+    }
+    {
+        auto r = loadBuildingFrames("assets/data/building_frames.json",
+                                    "w1land");
+        bool any = false;
+        if (r)
+            for (const auto& f : r->byTile)
+                if (f.size) any = true;
+        check("golden: building_frames загружены", r && any);
+    }
+    {
+        auto r = loadRules("assets/data");
+        check("golden: rules загружены",
+              r && !r->units.empty() && !r->buildings.empty());
+    }
+    {
+        auto r = loadTileset("assets/data/w1spr.dat");
+        check("golden: tileset загружен", r && r->count > 0);
+    }
+    {
+        auto r = loadMap("assets/data/maps/w101_s4.brmap");
+        check("golden: map загружена",
+              r && r->width == 64 && r->height == 64 &&
+                  r->tiles.size() == 64u * 64u);
+    }
+    {
+        auto r = loadManifest("assets/manifest.json");
+        check("golden: manifest загружен",
+              r && r->root == "assets" && !r->paths.empty());
+    }
+    {
+        auto r = loadContent("assets/manifest.json", "");
+        check("golden: loadContent загружен",
+              r && !r->mapPath.empty() && r->rules.units.size() > 0);
+    }
+    {
+        auto r = data::loadLevelJson("assets/levels/level_human_01.json");
+        check("golden: loadLevelJson загружен",
+              r && r->meta.number == 1 && r->map.width > 0);
+    }
+
+    // Ошибки: конкретные коды и (где обещано) field.
+    {
+        auto r = loadTerrain("tests/data/terrain/bad_bounds.json");
+        check("golden: terrain bad_bounds → InvalidData/ranges",
+              !r && r.error().code == LoadError::Code::InvalidData &&
+                  r.error().field == "ranges");
+    }
+    {
+        auto r = loadResources("tests/data/resources/bad_digits.json");
+        check("golden: resources bad_digits → field digits",
+              !r && r.error().field == "digits");
+    }
+    {
+        auto r = loadTasks("tests/data/tasks/not_array.json");
+        check("golden: tasks not_array → field tasks",
+              !r && r.error().field == "tasks");
+    }
+    {
+        auto r = loadUnitCatalog("tests/data/units/no_units.json");
+        check("golden: units no_units → InvalidData",
+              !r && r.error().code == LoadError::Code::InvalidData);
+    }
+    {
+        auto r = loadTileset("build/tileset_empty.dat");
+        check("golden: tileset пустой → ParseError",
+              !r && r.error().code == LoadError::Code::ParseError);
+    }
+    {
+        auto r = loadMap("build/map_version.brmap");
+        check("golden: map version 99 → Unsupported",
+              !r && r.error().code == LoadError::Code::Unsupported);
+    }
+    {
+        auto r = loadMap("build/map_short.brmap");
+        check("golden: map short → ParseError",
+              !r && r.error().code == LoadError::Code::ParseError);
+    }
+    {
+        auto r = loadTerrain("tests/data/terrain/missing.json");
+        check("golden: terrain missing → NotFound",
+              !r && r.error().code == LoadError::Code::NotFound);
+    }
+    {
+        auto r = loadContent("tests/data/content/missing_manifest.json", "");
+        check("golden: content missing → NotFound/category",
+              !r && r.error().code == LoadError::Code::NotFound &&
+                  !r.error().category.empty());
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "golden-проверки пройдены");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;

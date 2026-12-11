@@ -219,6 +219,7 @@ set(BR_HEADLESS_FLAGS
   --settings-test
   --research-screen-test
   --music-test
+  --golden-loaders
   --primitives-parity
   --terrain-parity
   --tasks-parity

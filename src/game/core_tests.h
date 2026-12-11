@@ -44,4 +44,7 @@ int runTasksParity();
 int runTerrainParity();
 int runPrimitivesParity();
 
+// Golden-проверки реальных ассетов и кодов ошибок.
+int runGoldenLoaders();
+
 }  // namespace br

@@ -173,8 +173,16 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
         buf.insert(buf.end(), chunk, chunk + n);
     std::fclose(f);
 
-    if (buf.size() < 16) return bad("файл короче заголовка");
-    if (std::memcmp(buf.data(), "BRMP", 4) != 0) return bad("не тот формат (нет BRMP)");
+    auto badParse = [&](std::string msg) {
+        const std::string prefix = path + ": ";
+        if (msg.compare(0, prefix.size(), prefix) == 0)
+            msg = msg.substr(prefix.size());
+        return tl::unexpected(LoadError{LoadError::Code::ParseError,
+                                        path, {}, std::move(msg)});
+    };
+
+    if (buf.size() < 16) return badParse("файл короче заголовка");
+    if (std::memcmp(buf.data(), "BRMP", 4) != 0) return badParse("не тот формат (нет BRMP)");
 
     out.version = rd16(&buf[4]);
     out.width = rd16(&buf[6]);
@@ -201,11 +209,11 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
 
     // Секции идут подряд. Каждая: 1 байт id, 4 байта длины, данные.
     for (std::uint16_t i = 0; i < sections; ++i) {
-        if (pos + 5 > buf.size()) return bad("секция обрезана");
+        if (pos + 5 > buf.size()) return badParse("секция обрезана");
         const std::uint8_t id = buf[pos];
         const std::uint32_t size = rd32(&buf[pos + 1]);
         pos += 5;
-        if (pos + size > buf.size()) return bad("данные секции обрезаны");
+        if (pos + size > buf.size()) return badParse("данные секции обрезаны");
 
         const std::uint8_t* data = buf.data() + pos;
 
@@ -219,13 +227,13 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
             case kSecTiles:
                 if (out.version >= 4) {
                     if (size != std::size_t(out.width) * out.height * 2)
-                        return bad("размер TILES не совпал");
+                        return badParse("размер TILES не совпал");
                     out.tiles.resize(std::size_t(out.width) * out.height);
                     for (std::size_t k = 0; k < out.tiles.size(); ++k)
                         out.tiles[k] = rd16(data + k * 2);
                 } else {
                     if (size != std::size_t(out.width) * out.height)
-                        return bad("размер TILES не совпал");
+                        return badParse("размер TILES не совпал");
                     out.tiles.resize(size);
                     for (std::size_t k = 0; k < size; ++k)
                         out.tiles[k] = std::uint16_t(data[k]);
@@ -234,11 +242,11 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
                 break;
 
             case kSecUnits: {
-                if (size < 2) return bad("секция UNITS короче 2 байт");
+                if (size < 2) return badParse("секция UNITS короче 2 байт");
                 const std::uint16_t count = rd16(data);
                 const std::size_t rec = (out.version >= 3) ? 6 : 5;
                 if (2 + std::size_t(count) * rec > size)
-                    return bad("UNITS: count больше данных");
+                    return badParse("UNITS: count больше данных");
                 out.units.resize(count);
                 for (std::uint16_t k = 0; k < count; ++k) {
                     const std::uint8_t* r = data + 2 + k * rec;
@@ -275,7 +283,7 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
         pos += size;
     }
 
-    if (!haveTiles) return bad("нет обязательной секции TILES");
+    if (!haveTiles) return badParse("нет обязательной секции TILES");
 
     // Секции триггеров и зон разбираем после чтения: JSON парсится
     // отдельным модулем, а сырые байты уже лежат в out.sections, поэтому
