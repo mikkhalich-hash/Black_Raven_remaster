@@ -125,6 +125,11 @@ bool testNarrowPassageHarvestNoLoop() {
 
     for (int t = 0; t < kMaxTicks; ++t) {
         br::stepSim(sim, content);
+        // applyFelledTrees не вызывается из stepSim (pre-check):
+        // без явного вызова пень не ставится, дерево остаётся «лесом»,
+        // и рабочий может вернуться к тому же дереву — тест не проверит
+        // исчерпание источника.
+        br::applyFelledTrees(sim, content);
 
         for (const br::UnitState& u : sim.units) {
             if (!u.alive || u.owner != side) continue;
