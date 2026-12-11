@@ -202,3 +202,28 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 3. `tests: data fixtures for <module> parity`.
 4. `tests: parity for <loadX> old vs new`.
 5. `docs: record <module> migration in ERRORS.md`.
+
+## Модуль 3: unit_menu
+
+Переведён на `tl::expected<UnitMenu, LoadError>`; старая обёртка
+сохранена.
+
+* **`parseMenuActions` — общая точка с `building_menu`,** обе вызывают
+  его без изменений. Переводить на typed errors — отдельная задача
+  после обоих модулей.
+* **`field` для ошибок типа/страницы — ключ типа** (`"types"` только
+  для отсутствующего/пустого объекта types). В `message` остаются
+  прежние подробности («тип 99 вне 0..63», «страница 0 вне 1..»).
+* **Паритет:** `--unit-menu-parity` (ctest `unit-menu-parity`),
+  фикстуры в `tests/data/unit_menu/`. Проверяются `byType`, `main` и
+  `pages` по размерам и ключам, а также непустые `path`/`message` при
+  провале.
+
+### Итог по модулям 2–3
+
+Старые обёртки `loadBuildingMenus(path, out)` и `loadUnitMenu(path, out)`
+живут: `loadContent` вызывает их, пока не переписан. Следующий шаг —
+`effects`/`corpses`/`sounds`, где пора вынести общий
+`loadJsonFile(path) -> expected<json::Value, LoadError>` (три
+одинаковых блока `fileExistsUtf8 + parseFile + strip prefix` уже
+появились в трёх модулях).
