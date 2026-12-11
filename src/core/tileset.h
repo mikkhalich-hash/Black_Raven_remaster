@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Набор тайлов ландшафта.
@@ -59,6 +62,8 @@ struct Tileset {
 // Выход: пустая строка при успехе, иначе текст ошибки.
 // Ошибки: файл не открыт; размер не кратен 32; файл пуст.
 // Побочные эффекты: заполняет out.
+[[nodiscard]] tl::expected<Tileset, LoadError> loadTileset(
+    const std::string& path);
 std::string loadTileset(const std::string& path, Tileset& out);
 
 }  // namespace br

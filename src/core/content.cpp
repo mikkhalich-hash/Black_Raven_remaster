@@ -278,9 +278,9 @@ tl::expected<Content, LoadError> loadContent(
             "неизвестный набор тайлов " + out.tilesetId, "карта"});
     out.tilesetPath = resolveAsset(out.manifest, asset);
     {
-        std::string e = loadTileset(out.tilesetPath, out.tiles);
-        if (!e.empty())
-            return fromStr(std::move(e), out.tilesetPath, "тайлы");
+        auto r = loadTileset(out.tilesetPath);
+        if (!r) return fromErr(r.error(), "тайлы");
+        out.tiles = std::move(*r);
     }
 
     // Цветной атлас того же набора — необязательный: если файла нет,
