@@ -5,6 +5,7 @@
 #include <string>
 
 #include "core/sim.h"
+#include "ui/hud.h"
 
 namespace br {
 
@@ -104,6 +105,19 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
         check("без лесопилки: orderProduce отклонён с той же причиной",
               blocked && produceWhy == expectedReq);
 
+        const std::vector<CmdButton> btnsNoSawmill =
+            buildCommands(sim, content, {}, fortId, side);
+        bool archerBtnLocked = false;
+        for (const CmdButton& cb : btnsNoSawmill) {
+            if (cb.kind == CmdKind::Hire && cb.arg == 3) {
+                archerBtnLocked = (cb.unitType == 3 && !cb.enabled &&
+                                   cb.disabledReason == expectedReq);
+                break;
+            }
+        }
+        check("без лесопилки: кнопка лучника в HUD видна с причиной блокировки",
+              archerBtnLocked);
+
         if (sawmillType >= 0) {
             BuildingState saw;
             saw.id = sim.nextBuildingId++;
@@ -130,6 +144,19 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
             std::string whyReady;
             check("готовая лесопилка: orderProduce принимает заказ",
                   orderProduce(sim, content, fortId, 3, &whyReady));
+
+            const std::vector<CmdButton> btnsReady =
+                buildCommands(sim, content, {}, fortId, side);
+            bool archerBtnUnlocked = false;
+            for (const CmdButton& cb : btnsReady) {
+                if (cb.kind == CmdKind::Hire && cb.arg == 3) {
+                    archerBtnUnlocked = (cb.unitType == 3 && cb.enabled &&
+                                         cb.disabledReason.empty());
+                    break;
+                }
+            }
+            check("готовая лесопилка: кнопка лучника в HUD разблокирована",
+                  archerBtnUnlocked);
             // Заказ был нужен только для проверки — снимаем, чтобы он не влиял
             // на подсчёт выпущенных юнитов в следующих шагах.
             cancelProduceOrder(sim, content, fortId);

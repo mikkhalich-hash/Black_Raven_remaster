@@ -161,7 +161,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             clampCamera(ecam, content.map);
 
             FogState efog;
-            initFog(efog, content.map.width, content.map.height);
+            (void)initFog(efog, content.map.width, content.map.height);
             updateFog(efog, esim, content.rules, side);
 
             br::TileAtlas tileAtlas;
@@ -225,6 +225,74 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             check("SDL-событие: двойной клик выделил обоих рабочих",
                   session.appState().selection.size() == 2 && session.appState().selection[0] == w1.id &&
                       session.appState().selection[1] == w2.id && !session.appState().boxActive);
+
+            // Зум: колесо над картой меняет масштаб, над правой панелью —
+            // нет. Идём через GameSession, чтобы проверить и уведомление.
+            {
+                const int z0 = ecam.zoom;
+                SDL_Event wheel{};
+                wheel.type = SDL_EVENT_MOUSE_WHEEL;
+                wheel.wheel.y = -1.0f;
+                wheel.wheel.mouse_x = 32.0f;
+                wheel.wheel.mouse_y = 32.0f;
+                SDL_PushEvent(&wheel);
+                while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+                check("колесо над картой уменьшает зум",
+                      ecam.zoom == std::max(gUi.camera.zoomMin, z0 - 1));
+
+                const int z1 = ecam.zoom;
+                SDL_Event overPanel{};
+                overPanel.type = SDL_EVENT_MOUSE_WHEEL;
+                overPanel.wheel.y = -1.0f;
+                overPanel.wheel.mouse_x = float(kWidth) - 4.0f;
+                overPanel.wheel.mouse_y = 32.0f;
+                SDL_PushEvent(&overPanel);
+                while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+                check("колесо над правой панелью не меняет зум",
+                      ecam.zoom == z1);
+            }
+
+            // Рамка, край которой уходит на нижнюю панель, всё равно
+            // выделяет юнитов (раньше отпускание над панелью её отменяло).
+            {
+                session.appState().selection.clear();
+                const float ux = ecam.worldToScreenX(
+                    float(w1.x) / float(kSubPixel), content.map);
+                const float uy = ecam.worldToScreenY(
+                    float(w1.y) / float(kSubPixel), content.map);
+                const float startX = std::max(2.0f, ux - 60.0f);
+                const float startY = std::max(2.0f, uy - 60.0f);
+                const float endX = std::min(
+                    ux + 60.0f, panelFrame(kWidth, kHeight).x - 1.0f);
+
+                SDL_Event down{};
+                down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                down.button.button = SDL_BUTTON_LEFT;
+                down.button.clicks = 1;
+                down.button.x = startX;
+                down.button.y = startY;
+                SDL_PushEvent(&down);
+
+                SDL_Event motion{};
+                motion.type = SDL_EVENT_MOUSE_MOTION;
+                motion.motion.x = endX;
+                motion.motion.y = float(kHeight) - 2.0f;  // уже панель
+                SDL_PushEvent(&motion);
+
+                SDL_Event upEv{};
+                upEv.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                upEv.button.button = SDL_BUTTON_LEFT;
+                upEv.button.clicks = 1;
+                upEv.button.x = endX;
+                upEv.button.y = float(kHeight) - 2.0f;
+                SDL_PushEvent(&upEv);
+
+                while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+                bool picked = false;
+                for (int id : session.appState().selection)
+                    if (id == w1.id) picked = true;
+                check("рамка до нижней панели выделяет юнитов", picked);
+            }
 
             // 5. Двойное нажатие клавиши группы '1': первое выбирает отряд,
             // второе переносит камеру в центр отряда.
@@ -586,7 +654,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             fogTestContent.map.height = 16;
             fogTestContent.map.tiles.assign(16 * 16, 1);
             FogState emptyFog;
-            initFog(emptyFog, 16, 16);
+            (void)initFog(emptyFog, 16, 16);
             UiContext hCtx;
             hCtx.cmdPage = 2;
             const std::vector<CmdButton> hBtns = buildCommands(
@@ -698,6 +766,81 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             check("настройки: переключение разрешения (строка 11) и масштаба (строка 12)",
                   settingsOk);
         }
+
+        // 12.1. Кнопка «По умолчанию»: все пункты возвращаются к базовым.
+        {
+            GameSettings defSet;
+            defSet.musicVolume = 10;
+            defSet.soundVolume = 15;
+            defSet.gameSpeed = 250;
+            defSet.difficult = 1;
+            defSet.mapZoom = 1;
+            defSet.showUnitStanceBadges = false;
+
+            const SDL_FRect defBtn = settingsDefaultsRect();
+            SDL_Event click{};
+            click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            click.button.button = SDL_BUTTON_LEFT;
+            click.button.clicks = 1;
+            click.button.x = defBtn.x + defBtn.w * 0.5f;
+            click.button.y = defBtn.y + defBtn.h * 0.5f;
+            SDL_PushEvent(&click);
+
+            // Выходим Esc: после сброса раскладка меняется, и клик по
+            // «Готово» пришёлся бы по старым координатам.
+            SDL_Event esc{};
+            esc.type = SDL_EVENT_KEY_DOWN;
+            esc.key.scancode = SDL_SCANCODE_ESCAPE;
+            SDL_PushEvent(&esc);
+
+            const bool defChanged =
+                runSettings(ren, fontAtlas, defSet, nullptr, nullptr);
+            const GameSettings base;
+            check("настройки: кнопка «По умолчанию» сбрасывает значения",
+                  defChanged && defSet.musicVolume == base.musicVolume &&
+                      defSet.soundVolume == base.soundVolume &&
+                      defSet.gameSpeed == base.gameSpeed &&
+                      defSet.difficult == base.difficult &&
+                      defSet.mapZoom == base.mapZoom &&
+                      defSet.showUnitStanceBadges ==
+                          base.showUnitStanceBadges);
+            check("настройки: зум карты по умолчанию 3x",
+                  GameSettings{}.mapZoom == 3);
+            check("скорость: 100 % = прежние 50 % темпа",
+                  std::abs(gameSpeedFactor(100) - 0.5) < 1e-9 &&
+                      std::abs(gameSpeedFactor(300) - 1.5) < 1e-9);
+
+            applyDisplaySettings(win, ren, settings, false);
+            syncGameCameraViewport(ecam, kWidth, kHeight);
+        }
+
+        // 13. Перевод экранных координат в клетку (screenToCell) на маленькой
+        // центрированной карте: клик левее/выше (0, 0) должен давать -1, а не 0.
+        {
+            MapData smallMap;
+            smallMap.width = 16;
+            smallMap.height = 16;
+            smallMap.tiles.assign(16 * 16, 1);
+
+            Camera smallCam;
+            smallCam.zoom = 2;
+            smallCam.x = 0.0f;
+            smallCam.y = 0.0f;
+            smallCam.viewW = 1000.0f;
+            smallCam.viewH = 650.0f;
+
+            int cxIn = 99, cyIn = 99;
+            screenToCell(244.0f + 4.0f, 69.0f + 4.0f, smallCam, smallMap,
+                         cxIn, cyIn);
+
+            int cxOut = 99, cyOut = 99;
+            screenToCell(244.0f - 8.0f, 69.0f - 8.0f, smallCam, smallMap,
+                         cxOut, cyOut);
+
+            check("screenToCell: левее и выше границы карты даёт (-1, -1)",
+                  cxIn == 0 && cyIn == 0 && cxOut == -1 && cyOut == -1);
+        }
+        destroyHudTextures(ehud);
         }
         if (ren) SDL_DestroyRenderer(ren);
         if (win) SDL_DestroyWindow(win);

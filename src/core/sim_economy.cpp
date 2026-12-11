@@ -329,11 +329,15 @@ void exitMineToFreeCell(const SimState& state, UnitState& u) {
         }
     }
 
-    auto cellOccupied = [&](int x, int y) {
+    auto cellOccupied = [&](int x, int y, int exitPass) {
         for (const UnitState& other : state.units) {
             if (!other.alive || other.inside || other.id == u.id) continue;
-            if (other.x / kCellUnits == x && other.y / kCellUnits == y)
-                return true;
+            if (other.x / kCellUnits != x || other.y / kCellUnits != y)
+                continue;
+            // Первый проход ищет полностью свободную клетку. Во втором
+            // разрешаем встать к союзнику, но не на врага.
+            if (exitPass == 0) return true;
+            if (other.owner != u.owner) return true;
         }
         return false;
     };
@@ -352,7 +356,7 @@ void exitMineToFreeCell(const SimState& state, UnitState& u) {
                     const int x = mx + dx;
                     const int y = my + dy;
                     if (!state.grid.free(x, y)) continue;
-                    if (pass == 0 && cellOccupied(x, y)) continue;
+                    if (cellOccupied(x, y, pass)) continue;
                     const int dist = std::abs(x - anchorX) + std::abs(y - anchorY);
                     if (dist < bestDist) {
                         bestDist = dist;
@@ -493,8 +497,6 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
     const UnitSprite* sp = content.catalog.byId(u->type);
     if (!sp || sp->role != "worker") return false;
 
-    if (fog && !fogSeen(*fog, cellX, cellY)) return false;
-
     int tx = cellX;
     int ty = cellY;
     bool ok = false;
@@ -502,14 +504,15 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
         // Клик мог прийти по кайме рудника: приводим к клетке центра.
         int bx = cellX;
         int by = cellY;
-        if (buildingCenterAt(content.map, cellX, cellY, &bx, &by) &&
-            isMineTile(content, content.map, bx, by)) {
-            if (fog && !fogSeen(*fog, bx, by)) return false;
-            tx = bx;
-            ty = by;
-            ok = true;
-        }
+        if (!buildingCenterAt(content.map, cellX, cellY, &bx, &by) ||
+            !isMineTile(content, content.map, bx, by))
+            return false;
+        tx = bx;
+        ty = by;
+        ok = true;
     } else {
+        // Для леса решает клетка клика: дерево должно быть разведано.
+        if (fog && !fogSeen(*fog, cellX, cellY)) return false;
         ok = isForestTile(content, content.map, cellX, cellY);
         if (ok && !hasFreeApproach(state, cellX, cellY, u->id)) {
             // Клик в глубь чащи: рубим доступную кромку рядом.
@@ -519,6 +522,30 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
         }
     }
     if (!ok) return false;
+
+    // Видимость рудника проверяем по всему блоку, а не по клетке клика:
+    // подсказка под курсором (game/session.cpp) считает так же, поэтому
+    // «рамка видна» и «приказ принят» принимают одинаковое решение. Раньше
+    // клик по ещё не разведанной кайме отклонялся, рабочий просто шёл к
+    // краю рудника, и нужен был второй клик.
+    if (mine && fog) {
+        int size = 3;
+        for (const BuildingState& b : state.buildings)
+            if (b.alive && b.cx == tx && b.cy == ty) {
+                size = b.size;
+                break;
+            }
+        const int lo = -1;
+        const int hi = (size >= 3) ? 1 : 0;
+        bool anySeen = false;
+        for (int dy = lo; dy <= hi && !anySeen; ++dy)
+            for (int dx = lo; dx <= hi; ++dx)
+                if (fogSeen(*fog, tx + dx, ty + dy)) {
+                    anySeen = true;
+                    break;
+                }
+        if (!anySeen) return false;
+    }
 
     if (u->carryAmount > 0 || u->carryKind >= 0 ||
         u->baseType >= 0 || u->type == 1 || u->type == 2 || u->type == 10 ||

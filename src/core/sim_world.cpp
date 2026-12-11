@@ -1,6 +1,7 @@
 // core/sim_world — синхронизация событий симуляции с картой и сеткой пути.
 #include "core/sim_world.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
@@ -76,7 +77,9 @@ void applyRazedWalls(br::SimState& sim, br::Content& content) {
         if (rw.x < 0 || rw.y < 0 || rw.x >= w || rw.y >= h) continue;
         const std::size_t idx =
             std::size_t(rw.y) * std::size_t(w) + std::size_t(rw.x);
-        if (content.map.tiles[idx] == 66)
+        const std::vector<int>& walls = content.tileRoles.wall;
+        if (std::find(walls.begin(), walls.end(),
+                      int(content.map.tiles[idx])) != walls.end())
             content.map.tiles[idx] = 1;
         if (!sim.grid.blocked.empty() && idx < sim.grid.blocked.size())
             sim.grid.blocked[idx] = 0;

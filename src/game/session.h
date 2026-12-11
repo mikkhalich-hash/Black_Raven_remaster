@@ -4,6 +4,8 @@
 // движение камеры и шаг симуляции (update), отрисовку сцены и интерфейса
 // (render). Все зависимости передаются в конструктор по ссылке — сессия
 // не владеет атласами, симуляцией и данными, а только управляет кадром.
+// Состояние UI и выделения хранится в AppState (поле app_); глобального
+// синглтона состояния интерфейса больше нет.
 //
 // Зависимости: game/camera.h, game/selection.h, game/keys.h, game/cli_options.h,
 // ui/hud.h, render/world_view.h, core/*.
@@ -202,6 +204,11 @@ private:
     std::string statusBannerText_;
     SDL_Color statusBannerColor_{255, 235, 130, 255};
     std::uint64_t statusBannerUntilMs_ = 0;
+    bool statusBannerRight_ = false;
     void showStatusBanner(const std::string& text, SDL_Color color,
-                          Uint64 durationMs = 2500);
+                          Uint64 durationMs = 2500, bool right = false);
+
+    // Зум карты: с уведомлением справа о новом значении.
+    void applyZoom(int zoom);
+    void applyZoomAt(int zoom, float screenX, float screenY);
 };

@@ -55,14 +55,31 @@ bool fileExistsUtf8(const std::string& path) {
 #endif
 }
 
+bool isSafeRelativePath(const std::string& path) {
+    if (path.empty()) return false;
+    if (path.front() == '/' || path.front() == '\\') return false;
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const std::size_t end = path.find_first_of("/\\", start);
+        const std::string part =
+            path.substr(start, end == std::string::npos ? std::string::npos
+                                                        : end - start);
+        if (part == ".." || part.find(':') != std::string::npos) return false;
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return true;
+}
+
 std::string resolveRelativePath(const std::string& baseFile,
                                 const std::string& relPath) {
-    if (relPath.empty() || relPath.front() == '/' || relPath.front() == '\\')
-        return relPath;
+    if (!isSafeRelativePath(relPath)) return std::string();
     const std::size_t slash = baseFile.find_last_of("/\\");
-    if (slash == std::string::npos) return relPath;
+    // baseFile без каталога: ищем рядом — фактически в текущем каталоге.
+    if (slash == std::string::npos)
+        return fileExistsUtf8(relPath) ? relPath : std::string();
     const std::string candidate = baseFile.substr(0, slash + 1) + relPath;
-    return fileExistsUtf8(candidate) ? candidate : relPath;
+    return fileExistsUtf8(candidate) ? candidate : std::string();
 }
 
 }  // namespace br

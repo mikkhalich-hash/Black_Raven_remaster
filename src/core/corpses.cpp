@@ -12,6 +12,12 @@ namespace br {
 
 namespace {
 
+// Разумные пределы: защита от переполнения offset + view*frameBytes
+// в рендере и от гигантских кадров.
+constexpr int kMaxSpriteDim   = 256;
+constexpr int kMaxFrameBytes  = 64 * 1024;
+constexpr int kMaxOffset      = 1 << 28;   // 256 МиБ
+
 int fieldInt(const json::Value& obj, const char* key, int fallback) {
     const json::Value* v = obj.find(key);
     return v ? v->asInt(fallback) : fallback;
@@ -37,6 +43,14 @@ std::string loadCorpses(const std::string& path, CorpseTable& out) {
         out.width = fieldInt(*sp, "width", 32);
         out.height = fieldInt(*sp, "height", 16);
         out.frameBytes = fieldInt(*sp, "frame_bytes", 64);
+        if (out.width <= 0 || out.height <= 0 || out.frameBytes <= 0 ||
+            out.width > kMaxSpriteDim || out.height > kMaxSpriteDim ||
+            out.frameBytes > kMaxFrameBytes)
+            return path +
+                   ": некорректная геометрия спрайта (width/height/frame_bytes)";
+        if (out.offset < 0 || out.offset > kMaxOffset)
+            return path + ": смещение спрайта вне 0.." +
+                   std::to_string(kMaxOffset);
     }
     if (const json::Value* big = root.find("big")) {
         out.bigView = fieldInt(*big, "view", -1);
@@ -49,16 +63,35 @@ std::string loadCorpses(const std::string& path, CorpseTable& out) {
         out.bigFrameBytes = fieldInt(
             *big, "frame_bytes",
             ((out.bigWidth + 7) / 8) * out.bigHeight * 2);
+        if (out.bigWidth <= 0 || out.bigHeight <= 0 || out.bigFrameBytes <= 0 ||
+            out.bigWidth > kMaxSpriteDim || out.bigHeight > kMaxSpriteDim ||
+            out.bigFrameBytes > kMaxFrameBytes)
+            return path + ": некорректная геометрия крупного спрайта";
+        if (out.bigOffset < 0 || out.bigOffset > kMaxOffset)
+            return path + ": смещение крупного спрайта вне 0.." +
+                   std::to_string(kMaxOffset);
     }
     if (out.file.empty() && out.png.empty())
         return path + ": не указан источник спрайтов для обычных трупов";
 
     // Файл спрайтов ищем рядом с json: в данных путь относительный
     // (wmisc.dat), а игра запускается из каталога port.
-    out.file = resolveRelativePath(path, out.file);
-    out.png = resolveRelativePath(path, out.png);
-    out.bigFile = resolveRelativePath(path, out.bigFile);
-    out.bigPng = resolveRelativePath(path, out.bigPng);
+    // Путь ищем рядом с json; если рядом нет — оставляем исходный
+    // (он задан от корня проекта). Небезопасные пути отклоняем.
+    auto resolvePath = [&path](const std::string& name) {
+        if (name.empty()) return std::string();
+        if (!isSafeRelativePath(name)) return std::string();
+        const std::string resolved = resolveRelativePath(path, name);
+        if (!resolved.empty()) return resolved;
+        // Рядом с json файла нет; пробуем как есть от корня проекта —
+        // только если файл реально существует. Иначе возвращаем пусто:
+        // ниже сработает проверка «не найден файл спрайтов».
+        return fileExistsUtf8(name) ? name : std::string();
+    };
+    out.file = resolvePath(out.file);
+    out.png = resolvePath(out.png);
+    out.bigFile = resolvePath(out.bigFile);
+    out.bigPng = resolvePath(out.bigPng);
     if (out.file.empty() && out.png.empty())
         return path + ": не найден файл спрайтов для обычных трупов";
 

@@ -7,10 +7,10 @@
 //
 // Текстуры панели (panel.png из WBAR) и лист пиктограмм кнопок
 // (WHUMBUTT/WORCBUTT) грузятся через loadHudTextures и освобождаются через
-// destroyHudTextures, чтобы main.cpp не трогал их напрямую.
+// destroyHudTextures; владелец — HudState в SdlRuntime.
 //
-// Зависимости: game/selection.h (группы), core (content, rules, sim, tech),
-// render (atlas, font, units).
+// Зависимости: core (content, rules, sim, tech), render (atlas, font, units),
+// ui/ui_config.h.
 // Потокобезопасность: не требуется (главный поток).
 #pragma once
 

@@ -1,7 +1,7 @@
-// core/map — реализация чтения карты .brmap.
+// core/map — чтение и запись карты .brmap: реализация.
 //
-// Формат: docs/FORMATS/map.md. Числа little-endian.
-// Модуль не зависит от SDL и внешних библиотек.
+// Формат: docs/FORMATS/map.md. Числа little-endian. loadMap принимает v2/v3
+// с байтовыми тайлами и v4 с uint16_t; saveMap всегда пишет v4.
 //
 // Зависимости: <cstdio>, <cstring>, <cstdint>, <string>, <vector>.
 // Потокобезопасность: не требуется.
@@ -38,12 +38,13 @@ std::string jsonFieldStr(const json::Value& obj, const char* key) {
 // отбрасывается, координаты обрезаются по карте позже (при использовании).
 //
 // Вход: text — JSON секции; out — куда сложить зоны.
-void parseZones(const std::string& text, std::vector<Zone>& out) {
+// Выход: пустая строка при успехе; иначе текст ошибки с меткой секции.
+std::string parseZones(const std::string& text, std::vector<Zone>& out) {
     json::Value root;
     std::string err;
-    if (!json::parse(text, root, err)) return;
+    if (!json::parse(text, root, err)) return "ZONES: " + err;
     const json::Value* list = root.find("zones");
-    if (!list) return;
+    if (!list) return {};
     for (const json::Value& item : list->items()) {
         Zone z;
         z.id = jsonFieldInt(item, "id", -1);
@@ -56,6 +57,7 @@ void parseZones(const std::string& text, std::vector<Zone>& out) {
         if (z.id < 0 || z.w <= 0 || z.h <= 0) continue;
         out.push_back(z);
     }
+    return {};
 }
 
 // Разбирает секцию TRIGGERS (id 7).
@@ -67,12 +69,13 @@ void parseZones(const std::string& text, std::vector<Zone>& out) {
 //   then: win | lose | message
 //
 // Вход: text — JSON секции; out — куда сложить триггеры.
-void parseTriggers(const std::string& text, std::vector<Trigger>& out) {
+// Выход: пустая строка при успехе; иначе текст ошибки с меткой секции.
+std::string parseTriggers(const std::string& text, std::vector<Trigger>& out) {
     json::Value root;
     std::string err;
-    if (!json::parse(text, root, err)) return;
+    if (!json::parse(text, root, err)) return "TRIGGERS: " + err;
     const json::Value* list = root.find("triggers");
-    if (!list) return;
+    if (!list) return {};
     for (const json::Value& item : list->items()) {
         Trigger t;
         t.id = jsonFieldInt(item, "id", -1);
@@ -96,6 +99,7 @@ void parseTriggers(const std::string& text, std::vector<Trigger>& out) {
         if (t.id < 0 || t.when == TriggerWhen::None) continue;
         out.push_back(t);
     }
+    return {};
 }
 
 // Читает 16-битное число little-endian из двух байт.
@@ -259,9 +263,13 @@ std::string loadMap(const std::string& path, MapData& out) {
     // сохранение карты их не теряет.
     for (const RawSection& s : out.sections) {
         if (s.id == kSecZones) {
-            parseZones(std::string(s.data.begin(), s.data.end()), out.zones);
+            const std::string e = parseZones(
+                std::string(s.data.begin(), s.data.end()), out.zones);
+            if (!e.empty()) return path + ": " + e;
         } else if (s.id == kSecTriggers) {
-            parseTriggers(std::string(s.data.begin(), s.data.end()), out.triggers);
+            const std::string e = parseTriggers(
+                std::string(s.data.begin(), s.data.end()), out.triggers);
+            if (!e.empty()) return path + ": " + e;
         }
     }
     return {};

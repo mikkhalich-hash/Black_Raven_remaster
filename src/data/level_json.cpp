@@ -234,18 +234,27 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         UnitRecord rec;
         // side_raw — поле конвертера; side — имя из мастер-документа.
         // Владелец абсолютный (раса), XOR с MASTER здесь не применяется.
-        rec.owner = std::uint8_t(
-            intField(u, "side_raw", intField(u, "side", -1)));
-        rec.type = std::uint8_t(intField(u, "type", -1));
-        rec.x = std::uint8_t(intField(u, "x", -1));
-        rec.y = std::uint8_t(intField(u, "y", -1));
+        // Диапазоны проверяет json::intInRange до сужения до uint8_t: иначе,
+        // например, "x": 260 превратился бы в 4 и прошёл проверку поля как
+        // другой юнит.
+        int owner = -1;
+        if (!json::intInRange(u, "side_raw", 0, 2, owner) &&
+            !json::intInRange(u, "side", 0, 2, owner))
+            return path + ": side_raw юнита вне 0..2";
+        int type = -1;
+        if (!json::intInRange(u, "type", 0, kMaxUnitTypeId, type))
+            return path + ": тип юнита вне 0.." + std::to_string(kMaxUnitTypeId);
+        int ux = -1;
+        int uy = -1;
+        if (!json::intInRange(u, "x", 1, width - 1, ux) ||
+            !json::intInRange(u, "y", 1, height - 1, uy))
+            return path + ": юнит вне игрового поля";
+        rec.owner = std::uint8_t(owner);
+        rec.type = std::uint8_t(type);
+        rec.x = std::uint8_t(ux);
+        rec.y = std::uint8_t(uy);
         rec.level = 0;
         rec.direction = 0;
-        if (rec.owner > 2) return path + ": side_raw юнита вне 0..2";
-        if (rec.type >= kMaxUnitTypes)
-            return path + ": тип юнита вне 0.." + std::to_string(kMaxUnitTypeId);
-        if (rec.x < 1 || rec.x >= width || rec.y < 1 || rec.y >= height)
-            return path + ": юнит вне игрового поля";
         sides.insert(rec.owner);
         map.units.push_back(rec);
     }
@@ -259,10 +268,13 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         for (const json::Value& o : objects->items()) {
             if (lower(strField(o, "kind")) != "mine") continue;
             MineStock stock;
-            stock.x = intField(o, "x", -1);
-            stock.y = intField(o, "y", -1);
-            stock.trips = intField(o, "gold_units", 100);
-            if (stock.x < 1 || stock.y < 1) continue;
+            // Запас ходок проверяем сразу: отрицательный сделал бы шахту
+            // пустой с первого же тика.
+            if (!json::intInRange(o, "x", 1, width - 1, stock.x) ||
+                !json::intInRange(o, "y", 1, height - 1, stock.y))
+                continue;
+            if (!json::intInRange(o, "gold_units", 0, 100000, stock.trips))
+                stock.trips = 100;
             map.mineStocks.push_back(stock);
         }
     }
@@ -389,8 +401,18 @@ std::string scanLevels(const std::string& dir, std::vector<LevelFile>& out) {
     if (!std::filesystem::is_directory(dir, ec))
         return "каталог уровней не найден: " + dir;
     std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (!entry.is_regular_file()) continue;
+    // directory_iterator сообщает об ошибке через ec, а не исключением.
+    // Без этой проверки каталог, который не удалось перечислить (права,
+    // сбой ввода-вывода), давал бы «успех» с пустым списком миссий — меню
+    // выглядело бы как «уровни не установлены».
+    std::filesystem::directory_iterator it(dir, ec);
+    if (ec)
+        return "каталог уровней не читается: " + dir + " (" + ec.message() +
+               ")";
+    for (; it != std::filesystem::directory_iterator(); ++it) {
+        const std::filesystem::directory_entry& entry = *it;
+        std::error_code fileEc;
+        if (!entry.is_regular_file(fileEc) || fileEc) continue;
         if (lower(entry.path().extension().string()) != ".json") continue;
         paths.push_back(entry.path());
     }
@@ -415,9 +437,16 @@ std::string scanLevels(const AssetManifest& manifest,
         resolveAssetDirs(manifest, "levels");
     if (dirs.empty()) return "каталог уровней не найден";
 
+    std::string firstErr;
     for (const std::string& dir : dirs) {
         std::vector<LevelFile> batch;
-        if (!scanLevels(dir, batch).empty()) continue;
+        const std::string dirErr = scanLevels(dir, batch);
+        if (!dirErr.empty()) {
+            // Ошибку одного каталога не глотаем: если из остальных ничего не
+            // нашлось, вызывающий должен увидеть причину, а не пустой список.
+            if (firstErr.empty()) firstErr = dirErr;
+            continue;
+        }
         for (LevelFile& lf : batch) {
             bool replaced = false;
             for (LevelFile& existing : out) {
@@ -437,6 +466,7 @@ std::string scanLevels(const AssetManifest& manifest,
                       return a.campaign < b.campaign;
                   return a.number < b.number;
               });
+    if (out.empty() && !firstErr.empty()) return firstErr;
     return {};
 }
 

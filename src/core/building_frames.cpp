@@ -14,7 +14,7 @@ bool parseTileKey(const std::string& text, int& out) {
     for (char c : text) {
         if (c < '0' || c > '9') return false;
         value = value * 10 + (c - '0');
-        if (value >= 385) return false;
+        if (value >= kTileCount) return false;
     }
     out = value;
     return true;
@@ -25,7 +25,7 @@ bool parseTileKey(const std::string& text, int& out) {
 std::string loadBuildingFrames(const std::string& path,
                                const std::string& tilesetId,
                                BuildingFrames& out) {
-    out.byTile.assign(385, BuildingFrame{});
+    out.byTile.assign(kTileCount, BuildingFrame{});
 
     json::Value root;
     std::string err;
@@ -42,10 +42,13 @@ std::string loadBuildingFrames(const std::string& path,
 
     for (const auto& kv : frames->obj) {
         int center = -1;
-        if (!parseTileKey(kv.first, center) || center < 0 || center >= 385)
-            return path + ": центр " + kv.first + " вне 0..384";
+        if (!parseTileKey(kv.first, center))
+            return path + ": центр " + kv.first + " вне 0.." +
+                   std::to_string(kTileCount - 1);
 
         BuildingFrame frame;
+        frame.tiles.fill(-1);   // контракт: -1 — пустой тайл; для size=2
+                                // хвост массива не заполняется циклом ниже
         frame.size = kv.second.find("size")
                          ? kv.second.find("size")->asInt(0)
                          : 0;
@@ -67,10 +70,11 @@ std::string loadBuildingFrames(const std::string& path,
                        std::to_string(frame.size);
             for (const json::Value& cell : row.items()) {
                 const int tile = cell.asInt(-1);
-                if (tile < -1 || tile >= 385)
+                if (tile < -1 || tile >= kTileCount)
                     return path + ": у центра " + kv.first + " строка " +
                            std::to_string(rowIndex) + " тайл " +
-                           std::to_string(tile) + " вне -1..384";
+                           std::to_string(tile) + " вне -1.." +
+                           std::to_string(kTileCount - 1);
                 frame.tiles[std::size_t(n++)] = tile;
             }
             ++rowIndex;

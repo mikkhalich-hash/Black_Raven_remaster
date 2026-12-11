@@ -11,8 +11,7 @@
 // Esc — закрыть. Мышь: клик по строке выбирает; по действию — выполняет;
 // по числовой строке левая половина «−», правая «+».
 //
-// Зависимости: SDL3, core/content.h, core/sim.h, game/camera.h,
-// render/font.h, game/state.h (выделение).
+// Зависимости: SDL3, core/content.h, core/sim.h, render/font.h.
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -27,9 +26,11 @@ namespace br {
 
 // Что игрок выбрал в отладочном экране для размещения на карте.
 struct DebugRequest {
-    int spawnType = -1;   // создать юнита этого типа
-    int buildType = -1;   // построить здание этого типа
-    int finaleCamp = 0;   // 1 — финал людей, 2 — финал кунгов
+    int spawnType = -1;         // создать юнита этого типа
+    int buildType = -1;         // построить здание этого типа
+    int finaleCamp = 0;         // 1 — финал людей, 2 — финал кунгов
+    bool selectMission = false; // открыть экран выбора миссии
+    bool winMission = false;    // немедленно выиграть текущую миссию
 };
 
 // --- Операции отладки (используются экраном и CLI-тестом) ---

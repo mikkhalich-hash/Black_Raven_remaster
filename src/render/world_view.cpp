@@ -2,7 +2,7 @@
 //
 // Подробное описание — в render/world_view.h.
 //
-// Зависимости: game/camera.h, core и render.
+// Зависимости: render/camera.h, core и render.
 #include "render/world_view.h"
 
 #include <algorithm>
@@ -375,6 +375,15 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
     const float viewW = cam.viewW > 0.0f ? cam.viewW : 1280.0f;
     const float viewH = cam.viewH > 0.0f ? cam.viewH : 720.0f;
 
+    // cam.viewH обрезан по верхнему краю нижней панели HUD: под ней лежит
+    // часть карты, которую тоже надо дорисовать. Панель полупрозрачная,
+    // поэтому фон и туман войны продлеваем до фактического низа вывода —
+    // иначе сквозь неё просвечивали неразведанные тайлы.
+    int outW = 0;
+    int outH = 0;
+    if (ren) SDL_GetCurrentRenderOutputSize(ren, &outW, &outH);
+    const float fogViewH = std::max(viewH, float(outH));
+
     // Если карта меньше окна — центрируем её; иначе прижимаем к левому краю.
     const float offX = cam.worldToScreenX(0.0f, map) + cam.x;
     const float offY = cam.worldToScreenY(0.0f, map) + cam.y;
@@ -385,7 +394,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
 
     for (std::uint16_t cy = 0; cy < map.height; ++cy) {
         const float dy = float(cy) * scale - cam.y + offY;
-        if (dy > viewH || dy + scale < 0) continue;
+        if (dy > fogViewH || dy + scale < 0) continue;
         for (std::uint16_t cx = 0; cx < map.width; ++cx) {
             const bool underBuilding =
                 buildingMask[std::size_t(cy) * map.width + cx] != 0;
@@ -422,9 +431,10 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
 
     // Выделенное здание: золотистая рамка вокруг блока и полоска прочности.
     if (selectedBuilding >= 0) {
-        for (const br::BuildingState& b : sim.buildings) {
-            if (!b.alive || b.id != selectedBuilding) continue;
-            if (fog && fogEnabled && !br::fogSeen(*fog, b.cx, b.cy)) break;
+        if (const br::BuildingState* bPtr = sim.findBuilding(selectedBuilding);
+            bPtr && bPtr->alive &&
+            (!fog || !fogEnabled || br::fogSeen(*fog, bPtr->cx, bPtr->cy))) {
+            const br::BuildingState& b = *bPtr;
 
             const float bx = float(b.cx - 1) * scale - cam.x + offX;
             const float by = float(b.cy - 1) * scale - cam.y + offY;
@@ -493,15 +503,15 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                     SDL_RenderFillRect(ren, &fill);
                 }
             }
-            break;
         }
     }
 
     // Наведение на здание: пунктирные уголки, если оно не выделено.
     if (hoveredBuildingId >= 0 && hoveredBuildingId != selectedBuilding) {
-        for (const br::BuildingState& b : sim.buildings) {
-            if (!b.alive || b.id != hoveredBuildingId) continue;
-            if (fog && fogEnabled && !br::fogSeen(*fog, b.cx, b.cy)) break;
+        if (const br::BuildingState* bPtr = sim.findBuilding(hoveredBuildingId);
+            bPtr && bPtr->alive &&
+            (!fog || !fogEnabled || br::fogSeen(*fog, bPtr->cx, bPtr->cy))) {
+            const br::BuildingState& b = *bPtr;
             const float bx = float(b.cx - 1) * scale - cam.x + offX;
             const float by = float(b.cy - 1) * scale - cam.y + offY;
             const float bw = (b.size == 2 ? 2.0f : 3.0f) * scale;
@@ -511,7 +521,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                     ren, bx - 1.0f, by - 1.0f, bw + 2.0f, bh + 2.0f,
                     std::max(8.0f, bw * 0.22f), 2.0f,
                     SDL_Color{235, 235, 235, 210});
-            break;
         }
     }
 
@@ -578,6 +587,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const bool big = corpseAtlas->isBig(corpseTable, u.corpseView);
             const SDL_FRect csrc =
                 corpseAtlas->srcRect(corpseTable, u.corpseView);
+            // Пустой прямоугольник — вида нет (например, крупный труп без
+            // своей текстуры): рисовать из области вне атласа нельзя.
+            if (csrc.w <= 0.0f || csrc.h <= 0.0f) continue;
             const float cw = big ? scale * 1.5f : scale;
             const float ch = cw;
             const SDL_FRect cdst{px + (scale - cw) * 0.5f, py + scale - ch,
@@ -831,6 +843,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const float drawH = src.h * es * sizeScale;
             const SDL_FRect dst{ex - drawW / 2.0f, ey - drawH / 2.0f,
                                 drawW, drawH};
+            if (dst.x + dst.w < 0.0f || dst.y + dst.h < 0.0f ||
+                dst.x > viewW || dst.y > viewH) continue;
             SDL_RenderTexture(ren, effectAtlas->texture(), &src, &dst);
         }
         SDL_SetTextureAlphaMod(effectAtlas->texture(), 255);
@@ -859,6 +873,10 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const float wy = float(b.cy * br::kCellPixels + 4);
             const float ex = wx * es - cam.x + offX;
             const float ey = wy * es - cam.y + offY;
+            const float margin = 24.0f * es;
+            if (ex + margin < 0.0f || ey + margin < 0.0f ||
+                ex - margin > viewW || ey - margin - 16.0f * es > viewH)
+                continue;
             const int frame = (ticks / 4 + b.id) % 3;
 
             const SDL_FRect fSrc =
@@ -898,7 +916,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             int(std::ceil((float(viewW) + cam.x - offX) / subScale)));
         const int sy1 = std::min(
             fog->subHeight,
-            int(std::ceil((float(viewH) + cam.y - offY) / subScale)));
+            int(std::ceil((fogViewH + cam.y - offY) / subScale)));
 
         for (int sy = sy0; sy < sy1; ++sy) {
             const float cellY = float(sy) * subScale - cam.y + offY;

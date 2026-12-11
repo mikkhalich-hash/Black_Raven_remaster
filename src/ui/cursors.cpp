@@ -13,6 +13,7 @@ int gActive = -1;
 }  // namespace
 
 void initCursors(const AssetManifest* manifest) {
+    if ((SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) == 0) return;
     struct Spec {
         const char* file;
         int hotX;
@@ -43,6 +44,7 @@ void initCursors(const AssetManifest* manifest) {
 }
 
 void setCursor(CursorKind kind) {
+    if ((SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) == 0) return;
     int idx = int(kind);
     if (idx < 0 || idx >= kCount || !gCursors[idx])
         idx = int(CursorKind::Default);
@@ -52,12 +54,16 @@ void setCursor(CursorKind kind) {
 }
 
 void shutdownCursors() {
-    if (SDL_Cursor* sys = SDL_GetDefaultCursor()) SDL_SetCursor(sys);
-    for (int i = 0; i < kCount; ++i) {
-        if (gCursors[i]) {
-            SDL_DestroyCursor(gCursors[i]);
-            gCursors[i] = nullptr;
+    if ((SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) != 0) {
+        if (SDL_Cursor* sys = SDL_GetDefaultCursor()) SDL_SetCursor(sys);
+        for (int i = 0; i < kCount; ++i) {
+            if (gCursors[i]) {
+                SDL_DestroyCursor(gCursors[i]);
+                gCursors[i] = nullptr;
+            }
         }
+    } else {
+        for (int i = 0; i < kCount; ++i) gCursors[i] = nullptr;
     }
     gActive = -1;
 }

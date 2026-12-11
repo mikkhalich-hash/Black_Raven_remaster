@@ -197,7 +197,7 @@ void hitArea(SimState& state, int owner, int cx, int cy, int force, int byId,
     }
 }
 
-// Урон частоколу (тайл 66): два попадания разрушают секцию.
+// Урон частоколу (роль wall): два попадания разрушают секцию.
 void damageWallCell(SimState& state, const Content& content, int wx, int wy,
                     int hits) {
     if (wx < 0 || wy < 0 || wx >= content.map.width ||
@@ -205,7 +205,8 @@ void damageWallCell(SimState& state, const Content& content, int wx, int wy,
         return;
     const int tile =
         content.map.tile(std::uint16_t(wx), std::uint16_t(wy));
-    if (tile != 66) return;
+    const std::vector<int>& walls = content.tileRoles.wall;
+    if (std::find(walls.begin(), walls.end(), tile) == walls.end()) return;
     for (const RazedWall& rw : state.razedWalls)
         if (rw.x == wx && rw.y == wy) return;
 
@@ -419,13 +420,21 @@ bool orderAttack(SimState& state, int attackerId, int targetId, bool force) {
     if (attacker->id == target->id) return false;
     if (!force && attacker->owner == target->owner) return false;
 
+    // Повторный приказ по той же цели не сбрасывает фазу удара: иначе
+    // спам кликов обнулял бы перезарядку и ускорял атаку.
+    const bool sameTargetAttacking =
+        attacker->targetId == targetId &&
+        attacker->action == UnitAction::Attack;
+
     attacker->raiseTargetId = -1;
     attacker->targetId = targetId;
     attacker->targetBuildingId = -1;
     attacker->attackCellX = -1;
     attacker->attackCellY = -1;
-    attacker->attackPhase = 0;
-    attacker->attackTicksLeft = 0;
+    if (!sameTargetAttacking) {
+        attacker->attackPhase = 0;
+        attacker->attackTicksLeft = 0;
+    }
     // Если цель далеко — сначала подход; систему боя это не ломает:
     // она сама переключит действие, когда дистанция позволит.
     attacker->action = UnitAction::Attack;
@@ -441,15 +450,23 @@ bool orderAttackBuilding(SimState& state, int attackerId, int buildingId) {
     // Шахту нельзя разрушить; свои здания атаковать разрешено (как в оригинале).
     if (target->type == 255) return false;
 
+    // Как и orderAttack: повторный приказ по тому же зданию не сбрасывает
+    // фазу удара и перезарядку.
+    const bool sameTargetAttacking =
+        attacker->targetBuildingId == buildingId &&
+        attacker->action == UnitAction::Attack;
+
     attacker->targetId = -1;
     attacker->targetBuildingId = buildingId;
     attacker->attackCellX = -1;
     attacker->attackCellY = -1;
     attacker->raiseTargetId = -1;
     attacker->repairBuildingId = -1;
-    attacker->attackPhase = 0;
-    attacker->attackTicksLeft = 0;
-    attacker->timer = 0;
+    if (!sameTargetAttacking) {
+        attacker->attackPhase = 0;
+        attacker->attackTicksLeft = 0;
+        attacker->timer = 0;
+    }
     attacker->action = UnitAction::Attack;
     return true;
 }
@@ -479,6 +496,40 @@ void spawnBuildingExplosion(SimState& state, const Content& content,
     boom.directional = false;
     boom.isImpact = true;
     state.effects.push_back(boom);
+}
+
+// Урон зданию с обработкой разрушения: общий путь для сплеша катапульты.
+void damageBuildingById(SimState& state, const Content& content, int id,
+                        int dmg) {
+    BuildingState* b = state.findBuilding(id);
+    if (!b || !b->alive) return;
+    if (!(state.godMode && b->owner == state.playerSide)) b->hp -= dmg;
+    if (b->owner == state.playerSide) {
+        state.led[0] = 100;
+        state.led[3] = 60;
+        state.ledX[0] = state.ledX[3] = b->cx;
+        state.ledY[0] = state.ledY[3] = b->cy;
+    }
+    if (b->hp > 0) return;
+    b->hp = 0;
+    b->alive = false;
+    if (b->owner == state.playerSide) {
+        state.led[2] = 100;
+        state.ledX[2] = b->cx;
+        state.ledY[2] = b->cy;
+    }
+    state.razedBuildings.push_back(*b);
+    spawnBuildingExplosion(state, content, *b);
+    state.events.push_back("здание " + std::to_string(b->id) +
+                           " разрушено");
+    for (UnitState& other : state.units)
+        if (other.targetBuildingId == b->id) {
+            other.targetBuildingId = -1;
+            if (other.action == UnitAction::Attack)
+                other.action = UnitAction::Idle;
+            other.attackPhase = 0;
+            other.attackTicksLeft = 0;
+        }
 }
 
 void updateBuildingAttacks(SimState& state, const Content& content) {
@@ -630,6 +681,11 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
                     e.impactBuilding = true;
                     e.impactBuildingId = target->id;
                     e.impactBuildingDamage = damage;
+                    // Катапульта бьёт по площади: задевает соседние клетки.
+                    e.impactForce = damage;
+                    e.impactOwner = u.owner;
+                    e.impactArea = true;
+                    e.impactBy = u.id;
                     state.effects.push_back(e);
                     delayed = true;
                 }
@@ -1533,6 +1589,26 @@ void updateEffects(SimState& state, const Content& content) {
                     for (int dx = -1; dx <= 1; ++dx)
                         damageWallCell(state, content, cx + dx, cy + dy,
                                        (dx == 0 && dy == 0) ? 3 : 1);
+                // Осколки задевают и соседние здания. Основную цель
+                // пропускаем: её урон уже нанесён ветвью impactBuilding.
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int bcx = 0;
+                        int bcy = 0;
+                        if (!buildingCenterAt(content.map, cx + dx, cy + dy,
+                                              &bcx, &bcy))
+                            continue;
+                        for (const BuildingState& b : state.buildings) {
+                            if (!b.alive || b.cx != bcx || b.cy != bcy)
+                                continue;
+                            if (e.impactBuilding &&
+                                b.id == e.impactBuildingId)
+                                continue;
+                            damageBuildingById(state, content, b.id,
+                                               e.impactForce);
+                        }
+                    }
+                }
                 state.soundEvents.push_back(2);
             }
             // На месте попадания — вспышка (если задана), но не цепочкой.

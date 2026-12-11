@@ -3,6 +3,8 @@
 // Перенесено из core/sim.cpp без изменения поведения.
 #include "core/sim_internal.h"
 
+#include <algorithm>
+
 namespace br {
 
 // Проверяет триггеры миссии. Подробное описание — в sim.h.
@@ -251,20 +253,30 @@ void checkLevelEnd(SimState& state, const Content& content) {
                         : "миссия провалена: армия и база потеряны");
                 break;
             }
-            // Выход — клетка с тайлом 5; туда должен дойти князь или Гризольда.
+            // Выход — клетка из роли cave_exit; туда должен дойти герой.
             bool heroAlive = false;
             for (const UnitState& u : state.units) {
                 if (!u.alive || u.owner != player) continue;
-                if (u.type != 22 && u.type != 23) continue;
+                const UnitSprite* sp = content.catalog.byId(u.type);
+                // Роль hero из данных; 22/23 — совместимость со старыми наборами.
+                const bool isHero = (sp && sp->role == "hero") ||
+                                    u.type == 22 || u.type == 23;
+                if (!isHero) continue;
                 heroAlive = true;
                 const int cx = u.x / kCellUnits;
                 const int cy = u.y / kCellUnits;
                 if (cx >= 0 && cy >= 0 && cx < int(content.map.width) &&
-                    cy < int(content.map.height) &&
-                    (content.map.tile(std::uint16_t(cx), std::uint16_t(cy))) == 5) {
-                    state.outcome = MissionOutcome::Win;
-                    state.events.push_back("миссия выполнена: выход найден");
-                    break;
+                    cy < int(content.map.height)) {
+                    const int tile = int(content.map.tile(
+                        std::uint16_t(cx), std::uint16_t(cy)));
+                    const std::vector<int>& exits = content.tileRoles.caveExit;
+                    if (std::find(exits.begin(), exits.end(), tile) !=
+                        exits.end()) {
+                        state.outcome = MissionOutcome::Win;
+                        state.events.push_back(
+                            "миссия выполнена: выход найден");
+                        break;
+                    }
                 }
             }
             if (heroAlive) state.caveHeroSeen = true;

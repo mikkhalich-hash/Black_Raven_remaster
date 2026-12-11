@@ -124,10 +124,11 @@ void GameSession::updateCursor() {
     br::setCursor(want);
 }
 void GameSession::showStatusBanner(const std::string& text, SDL_Color color,
-                                   Uint64 durationMs) {
+                                   Uint64 durationMs, bool right) {
     statusBannerText_ = text;
     statusBannerColor_ = color;
     statusBannerUntilMs_ = SDL_GetTicks() + durationMs;
+    statusBannerRight_ = right;
 }
 
 GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
@@ -314,7 +315,8 @@ void GameSession::update() {
     clampCamera(cam_, map_);
 
     // Симуляция: фиксированный шаг, независимо от частоты кадров.
-    const double speed = double(settings_.gameSpeed) / 100.0;
+    // Калибровка шкалы: 100 % соответствуют прежним 50 % темпа.
+    const double speed = br::gameSpeedFactor(settings_.gameSpeed);
     accumulator_ += dtSec * speed;
     if (accumulator_ > 0.5) accumulator_ = 0.5;   // защита от рывка
     bool stepped = false;
@@ -349,6 +351,14 @@ void GameSession::update() {
     if (sim_.outcome != br::MissionOutcome::None && !endMenu_.visible() &&
         !endShown_) {
         endShown_ = true;
+        // Незавершённый ввод после конца миссии не имеет смысла: приказы
+        // всё равно запрещены, а призрак постройки продолжал бы висеть
+        // под курсором за спиной экрана итога.
+        app_.pendingOrder = 0;
+        app_.pendingPath = false;
+        app_.pendingWall = false;
+        app_.pendingSpell = -1;
+        buildPreview_ = BuildPreview{};
         const bool win = (sim_.outcome == br::MissionOutcome::Win);
         bool hasNext = false;
         if (win && content_.levelFile.fromJson &&
@@ -392,27 +402,24 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
 
     // 2. Живой юнит под курсором (приоритет над зданиями).
     const int hitUnitId = unitUnderCursor(mx, my, cam_, map_, sim_, -1);
-    if (hitUnitId >= 0) {
-        for (const br::UnitState& u : sim_.units) {
-            if (u.id != hitUnitId || !u.alive || u.inside) continue;
-            const int ux = u.x / br::kCellUnits;
-            const int uy = u.y / br::kCellUnits;
-            if (fogEnabled_ && u.owner != playerSide_ &&
-                !br::fogVisible(fog_, ux, uy)) {
-                break;
-            }
-            res.unitId = u.id;
-            res.owner = u.owner;
+    if (const br::UnitState* u = sim_.findUnit(hitUnitId);
+        u && u->alive && !u->inside) {
+        const int ux = u->x / br::kCellUnits;
+        const int uy = u->y / br::kCellUnits;
+        if (!fogEnabled_ || u->owner == playerSide_ ||
+            br::fogVisible(fog_, ux, uy)) {
+            res.unitId = u->id;
+            res.owner = u->owner;
             res.targetCx = ux;
             res.targetCy = uy;
 
             std::string title;
-            if (sim_.bossPatched && u.type == 15) title = "Талабрук";
-            else if (const br::UnitSprite* sp = catalog_.byId(u.type)) title = sp->name;
+            if (sim_.bossPatched && u->type == 15) title = "Талабрук";
+            else if (const br::UnitSprite* sp = catalog_.byId(u->type)) title = sp->name;
             else title = "Юнит";
 
-            const br::UnitStats* st = rules_.unit(u.type);
-            res.label = "Цель: " + title + " — здоровье " + std::to_string(u.hp);
+            const br::UnitStats* st = rules_.unit(u->type);
+            res.label = "Цель: " + title + " — здоровье " + std::to_string(u->hp);
             if (st && st->health > 0) res.label += "/" + std::to_string(st->health);
             return res;
         }
@@ -508,10 +515,14 @@ UiContext GameSession::buildUiContext() const {
     ctx.pendingSpell = app_.pendingSpell;
     ctx.boxActive = app_.boxActive;
     ctx.boxDragging = app_.boxDragging;
-    ctx.boxX0 = app_.boxX0;
-    ctx.boxY0 = app_.boxY0;
-    ctx.boxX1 = app_.boxX1;
-    ctx.boxY1 = app_.boxY1;
+    // Рамку рисуем только в игровой области: иначе её край ложится поверх
+    // нижней панели/правой колонки.
+    const float boxMaxX = panelFrame(kWidth, kHeight).x;
+    const float boxMaxY = float(kHeight - gUi.bottom.height);
+    ctx.boxX0 = std::clamp(app_.boxX0, 0.0f, boxMaxX);
+    ctx.boxY0 = std::clamp(app_.boxY0, 0.0f, boxMaxY);
+    ctx.boxX1 = std::clamp(app_.boxX1, 0.0f, boxMaxX);
+    ctx.boxY1 = std::clamp(app_.boxY1, 0.0f, boxMaxY);
 
     unitGroupIndex_.assign(std::size_t(std::max(0, sim_.nextUnitId)), -1);
     for (int g = 0; g < 10; ++g) {
@@ -708,7 +719,14 @@ void GameSession::render() {
         if (SDL_GetTicks() < statusBannerUntilMs_) {
             const float bw =
                 float(hudFont_.textWidth(statusBannerText_, 1)) + 14.0f;
-            const SDL_FRect box{4.0f, 76.0f, bw, 20.0f};
+            // Уведомление о зуме показываем справа, у края боковой панели.
+            float bx = 4.0f;
+            if (statusBannerRight_) {
+                const float rightEdge =
+                    panelFrame(uiCtx.viewW, uiCtx.viewH).x - 8.0f;
+                bx = std::max(4.0f, rightEdge - bw);
+            }
+            const SDL_FRect box{bx, 76.0f, bw, 20.0f};
             SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(ren_, 14, 16, 24, 210);
             SDL_RenderFillRect(ren_, &box);
@@ -717,7 +735,7 @@ void GameSession::render() {
                                    statusBannerColor_.g,
                                    statusBannerColor_.b, 255);
             SDL_RenderRect(ren_, &box);
-            hudFont_.draw(ren_, 10.0f, 82.0f, 1, statusBannerText_,
+            hudFont_.draw(ren_, bx + 6.0f, 82.0f, 1, statusBannerText_,
                           statusBannerColor_);
         } else {
             statusBannerText_.clear();

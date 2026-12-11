@@ -23,7 +23,7 @@ struct TileRect {
 };
 
 struct TileRects {
-    std::vector<TileRect> byTile;   // обычно 384
+    std::vector<TileRect> byTile;   // обычно 385 (0..384)
 };
 
 // Размер исходного атласа W?LAND: 256×576 px (16×16 тайлов).

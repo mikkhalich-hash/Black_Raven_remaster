@@ -14,6 +14,11 @@ namespace br {
 
 namespace {
 
+constexpr int kMaxSpriteDim   = 256;
+constexpr int kMaxFrameBytes  = 64 * 1024;
+constexpr int kMaxOffset      = 1 << 28;
+constexpr int kMaxDirections  = 16;
+
 std::string fieldStr(const json::Value& obj, const char* key,
                      const std::string& fallback = std::string()) {
     const json::Value* v = obj.find(key);
@@ -56,10 +61,22 @@ std::string loadEffects(const std::string& path, EffectsData& out) {
     if (!json::parseFile(path, root, err)) return err;
     if (!root.isObject()) return path + ": ожидался объект";
 
-    // Файл .dat ищем рядом с json (в данных путь относительный). Если
-    // рядом нет — оставляем исходный путь: загрузчик сообщит об ошибке.
+    // Путь ищем рядом с json; если рядом нет — оставляем исходный
+    // (он задан от корня проекта). Небезопасные пути отклоняем.
     auto resolve = [&path](std::string& name) {
-        name = resolveRelativePath(path, name);
+        if (name.empty()) return;
+        if (!isSafeRelativePath(name)) {
+            name.clear();
+            return;
+        }
+        const std::string resolved = resolveRelativePath(path, name);
+        if (!resolved.empty()) {
+            name = resolved;
+            return;
+        }
+        // Файла рядом с json нет и от корня проекта нет — сигналим
+        // «не найден» через пустое имя (ниже есть проверка).
+        if (!fileExistsUtf8(name)) name.clear();
     };
 
     out.sprites.clear();
@@ -78,10 +95,22 @@ std::string loadEffects(const std::string& path, EffectsData& out) {
             s.directional = fieldBool(item, "directional", false);
             s.directions = fieldInt(item, "directions", 1);
             if (s.id.empty()) return path + ": у спрайта нет id";
+            if (s.width <= 0 || s.height <= 0 || s.frameBytes <= 0 ||
+                s.width > kMaxSpriteDim || s.height > kMaxSpriteDim ||
+                s.frameBytes > kMaxFrameBytes)
+                return path + ": у спрайта «" + s.id +
+                       "» некорректная геометрия";
+            if (s.offset < 0 || s.offset > kMaxOffset)
+                return path + ": у спрайта «" + s.id +
+                       "» смещение вне 0.." + std::to_string(kMaxOffset);
             if (s.frames <= 0) s.frames = 1;
             if (s.directions < 1) s.directions = 1;
+            if (s.directions > kMaxDirections) s.directions = kMaxDirections;
             resolve(s.file);
             if (!s.png.empty()) resolve(s.png);
+            if (s.file.empty() && s.png.empty())
+                return path + ": у спрайта «" + s.id +
+                       "» не найден файл (путь отклонён или отсутствует)";
             out.sprites.push_back(std::move(s));
         }
     }

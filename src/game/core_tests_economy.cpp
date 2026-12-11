@@ -780,6 +780,93 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         }
     }
 
+    // 30.1. Выход из шахты не встаёт на клетку, занятую врагом.
+    {
+        Content mineContent = content;
+        mineContent.map.width = 20;
+        mineContent.map.height = 20;
+        mineContent.map.tiles.assign(20 * 20, 1);
+
+        int mineType = -1;
+        for (const BuildingInfo& bi : mineContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+
+        if (mineType >= 0) {
+            placeBuildingTiles(mineContent.map, 78, 3, 10, 10);
+
+            SimState sim = initSim(mineContent, simSeed);
+            sim.units.clear();
+            sim.buildings.clear();
+
+            BuildingState mineBld;
+            mineBld.id = sim.nextBuildingId++;
+            mineBld.type = mineType;
+            mineBld.owner = 2;
+            mineBld.cx = 10;
+            mineBld.cy = 10;
+            mineBld.size = 3;
+            mineBld.hp = 1000;
+            mineBld.stock = 10;
+            mineBld.alive = true;
+            sim.buildings.push_back(mineBld);
+
+            UnitState w;
+            w.id = sim.nextUnitId++;
+            w.type = 0;
+            w.owner = 0;
+            w.x = 10 * kCellUnits + kCellUnits / 2;
+            w.y = 10 * kCellUnits + kCellUnits / 2;
+            w.hp = 50;
+            w.alive = true;
+            w.harvestX = 10;
+            w.harvestY = 10;
+            w.harvestMine = true;
+            w.harvestPhase = 1;
+            w.harvestTimer = 1;
+            w.inside = true;
+            sim.units.push_back(w);
+
+            // Враги на всём ближайшем свободном кольце вокруг шахты.
+            for (int dy = -2; dy <= 2; ++dy) {
+                for (int dx = -2; dx <= 2; ++dx) {
+                    if (std::max(std::abs(dx), std::abs(dy)) != 2) continue;
+                    const int gx = 10 + dx;
+                    const int gy = 10 + dy;
+                    if (!sim.grid.free(gx, gy)) continue;
+                    UnitState e;
+                    e.id = sim.nextUnitId++;
+                    e.type = 4;
+                    e.owner = 1;
+                    e.x = gx * kCellUnits + kCellUnits / 2;
+                    e.y = gy * kCellUnits + kCellUnits / 2;
+                    e.hp = 100;
+                    e.alive = true;
+                    sim.units.push_back(e);
+                }
+            }
+
+            stepSim(sim, mineContent);
+
+            const UnitState* afterMine = nullptr;
+            for (const UnitState& u : sim.units)
+                if (u.id == w.id) afterMine = &u;
+            int wx = 10;
+            int wy = 10;
+            if (afterMine) {
+                wx = afterMine->x / kCellUnits;
+                wy = afterMine->y / kCellUnits;
+            }
+            bool onEnemy = false;
+            for (const UnitState& e : sim.units) {
+                if (!e.alive || e.inside || e.owner != 1) continue;
+                if (e.x / kCellUnits == wx && e.y / kCellUnits == wy)
+                    onEnemy = true;
+            }
+            runner.check("шахта: рабочий не выходит на клетку с врагом",
+                         afterMine && !afterMine->inside && !onEnemy);
+        }
+    }
+
     // 31. Сглаживание маршрута, отказ ремонта и блокировка стройплощадки.
     {
         Content bContent = content;

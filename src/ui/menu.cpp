@@ -6,6 +6,10 @@
 #include "ui/ui_config.h"
 #include "ui/menu.h"
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 
 namespace br {
 
@@ -16,10 +20,10 @@ constexpr float kRowH = 26.0f;
 constexpr float kRowGap = 6.0f;
 
 // Пункты меню паузы (порядок = индекс выбора).
-const char* const kPauseLabels[8] = {
-    "Продолжить",      "Сохранить игру", "Загрузить игру",
-    "Задание",         "Музыка",         "Настройки",
-    "В главное меню",  "Выход из игры"};
+const char* const kPauseLabels[9] = {
+    "Продолжить",      "Начать с начала", "Сохранить игру",
+    "Загрузить игру",  "Задание",         "Музыка",
+    "Настройки",       "В главное меню",  "Выход из игры"};
 
 // Попадает ли точка в прямоугольник.
 bool inside(const SDL_FRect& r, float x, float y) {
@@ -74,16 +78,52 @@ void showSplashScreen(SDL_Renderer* ren, const std::string& imagePath,
     SDL_DestroyTexture(tex);
 }
 
-std::vector<SDL_FRect> menuRects(std::size_t count) {
+std::vector<SDL_FRect> menuRectsW(std::size_t count, float rowW) {
     std::vector<SDL_FRect> rects;
     const float totalH = float(count) * (kRowH + kRowGap);
     float y = float(kHeight) * 0.5f - totalH / 2.0f + 20.0f;
     for (std::size_t i = 0; i < count; ++i) {
         rects.push_back(
-            SDL_FRect{(float(kWidth) - kRowW) / 2.0f, y, kRowW, kRowH});
+            SDL_FRect{(float(kWidth) - rowW) / 2.0f, y, rowW, kRowH});
         y += kRowH + kRowGap;
     }
     return rects;
+}
+
+// Метрики списка: ширина строки под самую длинную подпись и её масштаб.
+// Иначе у выбранного пункта чёрный текст выходит за жёлтую плашку и
+// становится невидимым на чёрном фоне (длинные названия слотов сохранения).
+struct MenuMetrics {
+    int itemScale = 2;
+    float rowW = kRowW;
+};
+
+MenuMetrics menuMetrics(const br::FontAtlas& font,
+                        const std::vector<MenuItem>& items, bool retro) {
+    auto widestAt = [&](int scale) {
+        int w = 0;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const std::string line =
+                retro ? (std::to_string(i + 1) + " " + items[i].label)
+                      : items[i].label;
+            w = std::max(w, font.textWidth(line, scale));
+        }
+        return float(w);
+    };
+    MenuMetrics m;
+    const float limit = std::max(160.0f, float(kWidth) - 16.0f);
+    m.itemScale = 2;
+    float textW = widestAt(m.itemScale);
+    if (textW + 24.0f > limit) {
+        m.itemScale = 1;
+        textW = widestAt(m.itemScale);
+    }
+    m.rowW = std::clamp(textW + 24.0f, kRowW, limit);
+    return m;
+}
+
+std::vector<SDL_FRect> menuRects(std::size_t count) {
+    return menuRectsW(count, kRowW);
 }
 
 std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
@@ -126,13 +166,14 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
     }
 
     // Пункты: выбранный инвертирован (жёлтый фон, чёрный текст).
-    const std::vector<SDL_FRect> rects = menuRects(items.size());
+    const MenuMetrics mm = menuMetrics(font, items, retroWindow);
+    const std::vector<SDL_FRect> rects = menuRectsW(items.size(), mm.rowW);
     if (retroWindow && !rects.empty()) {
         const float padX = 24.0f;
         const float padY = 18.0f;
         const float winX = rects.front().x - padX;
         const float winY = rects.front().y - padY;
-        const float winW = kRowW + padX * 2.0f;
+        const float winW = mm.rowW + padX * 2.0f;
         const float winH =
             (rects.back().y + rects.back().h - rects.front().y) + padY * 2.0f;
 
@@ -160,8 +201,18 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
                   SDL_Color{255, 220, 60, 255});
     }
 
-    const int itemScale = 2;
+    const int itemScale = mm.itemScale;
     const float itemH = float(br::FontAtlas::textHeight(itemScale));
+    // Подпись не должна вылезать за плашку: чёрный текст на чёрном фоне
+    // у выбранного пункта был бы невидим.
+    auto fitted = [&](const std::string& prefix, const std::string& label) {
+        const float avail = mm.rowW - 28.0f -
+                            float(font.textWidth(prefix, itemScale));
+        if (float(font.textWidth(label, itemScale)) <= avail)
+            return prefix + label;
+        return prefix +
+               font.fitText(label, std::max(8.0f, avail), itemScale);
+    };
     for (std::size_t i = 0; i < items.size(); ++i) {
         const SDL_FRect& row = rects[i];
         const bool sel = int(i) == selected;
@@ -177,13 +228,13 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
         const float textY = row.y + (kRowH - itemH) / 2.0f;
         if (retroWindow) {
             const std::string line =
-                std::to_string(i + 1) + " " + items[i].label;
+                fitted(std::to_string(i + 1) + " ", items[i].label);
             font.draw(ren, row.x + 14.0f, textY, itemScale, line, color);
         } else {
-            const int lw = font.textWidth(items[i].label, itemScale);
-            font.draw(ren, row.x + (kRowW - float(lw)) / 2.0f,
-                      textY, itemScale, items[i].label,
-                      color);
+            const std::string label = fitted("", items[i].label);
+            const int lw = font.textWidth(label, itemScale);
+            font.draw(ren, row.x + (mm.rowW - float(lw)) / 2.0f,
+                      textY, itemScale, label, color);
         }
     }
     return rects;
@@ -194,6 +245,9 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
             bool allowEsc,
             const std::function<void()>& renderBackground) {
     if (items.empty()) return -1;
+    // Ширина строк — как в drawMenu: клик и наведение должны попадать в
+    // фактическую плашку пункта, а не в старую фиксированную ширину.
+    const MenuMetrics mm = menuMetrics(font, items, false);
     int sel = 0;
     for (std::size_t i = 0; i < items.size(); ++i)
         if (items[i].enabled) {
@@ -238,14 +292,16 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
                     return -1;
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
-                const std::vector<SDL_FRect> rs = menuRects(items.size());
+                const std::vector<SDL_FRect> rs =
+                    menuRectsW(items.size(), mm.rowW);
                 for (std::size_t i = 0; i < rs.size(); ++i)
                     if (items[i].enabled &&
                         inside(rs[i], ev.motion.x, ev.motion.y))
                         sel = int(i);
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                        ev.button.button == SDL_BUTTON_LEFT) {
-                const std::vector<SDL_FRect> rs = menuRects(items.size());
+                const std::vector<SDL_FRect> rs =
+                    menuRectsW(items.size(), mm.rowW);
                 for (std::size_t i = 0; i < rs.size(); ++i)
                     if (items[i].enabled &&
                         inside(rs[i], ev.button.x, ev.button.y)) {
@@ -269,20 +325,68 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 
 PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
     if (!visible_) return PauseResult::None;
-    const int n = 8;
+
+    if (confirmRestart_) {
+        const std::vector<SDL_FRect> rs =
+            rects_.empty() ? menuRects(2) : rects_;
+        if (ev.type == SDL_EVENT_KEY_DOWN) {
+            const SDL_Scancode sc = ev.key.scancode;
+            if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W ||
+                sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
+                sel_ = 1 - sel_;
+            } else if (sc == SDL_SCANCODE_ESCAPE) {
+                confirmRestart_ = false;
+                sel_ = 1;
+                rects_.clear();
+            } else if (sc == SDL_SCANCODE_RETURN ||
+                       sc == SDL_SCANCODE_KP_ENTER ||
+                       sc == SDL_SCANCODE_SPACE) {
+                if (sel_ == 0) return PauseResult::Restart;
+                confirmRestart_ = false;
+                sel_ = 1;
+                rects_.clear();
+            }
+        } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+            for (std::size_t i = 0; i < rs.size(); ++i)
+                if (inside(rs[i], ev.motion.x, ev.motion.y)) sel_ = int(i);
+        } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                   ev.button.button == SDL_BUTTON_LEFT) {
+            for (std::size_t i = 0; i < rs.size(); ++i) {
+                if (!inside(rs[i], ev.button.x, ev.button.y)) continue;
+                if (i == 0) return PauseResult::Restart;
+                confirmRestart_ = false;
+                sel_ = 1;
+                rects_.clear();
+                break;
+            }
+        }
+        return PauseResult::None;
+    }
+
+    const int n = 9;
     const std::vector<SDL_FRect> rs = rects_.empty() ? menuRects(n) : rects_;
-    auto enabledAt = [&](int idx) { return idx != 2 || canLoad_; };
+    auto enabledAt = [&](int idx) { return idx != 3 || canLoad_; };
     auto resultAt = [&](int idx) {
         switch (idx) {
             case 0: return PauseResult::Resume;
-            case 1: return PauseResult::SaveGame;
-            case 2: return PauseResult::LoadGame;
-            case 3: return PauseResult::Briefing;
-            case 4: return PauseResult::Music;
-            case 5: return PauseResult::Settings;
-            case 6: return PauseResult::MainMenu;
+            case 1: return PauseResult::Restart;
+            case 2: return PauseResult::SaveGame;
+            case 3: return PauseResult::LoadGame;
+            case 4: return PauseResult::Briefing;
+            case 5: return PauseResult::Music;
+            case 6: return PauseResult::Settings;
+            case 7: return PauseResult::MainMenu;
             default: return PauseResult::Quit;
         }
+    };
+    auto triggerAt = [&](int idx) -> PauseResult {
+        if (idx == 1) {
+            confirmRestart_ = true;
+            sel_ = 1;  // по умолчанию выбран «Нет»
+            rects_.clear();
+            return PauseResult::None;
+        }
+        return resultAt(idx);
     };
 
     if (ev.type == SDL_EVENT_KEY_DOWN) {
@@ -308,7 +412,7 @@ PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
         } else if (sc == SDL_SCANCODE_RETURN ||
                    sc == SDL_SCANCODE_KP_ENTER ||
                    sc == SDL_SCANCODE_SPACE) {
-            if (enabledAt(sel_)) return resultAt(sel_);
+            if (enabledAt(sel_)) return triggerAt(sel_);
         }
     } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
         for (std::size_t i = 0; i < rs.size(); ++i)
@@ -321,7 +425,7 @@ PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
             if (!enabledAt(int(i))) continue;
             if (!inside(rs[i], ev.button.x, ev.button.y)) continue;
             sel_ = int(i);
-            return resultAt(sel_);
+            return triggerAt(sel_);
         }
     }
     return PauseResult::None;
@@ -330,9 +434,16 @@ PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
 void PauseMenu::draw(SDL_Renderer* ren, br::FontAtlas& font,
                      const std::string& mission) {
     if (!visible_) return;
+    if (confirmRestart_) {
+        const std::vector<MenuItem> items = {{"Да, начать заново"}, {"Нет"}};
+        rects_ = drawMenu(ren, font, "НАЧАТЬ С НАЧАЛА?",
+                          "Текущий прогресс миссии будет потерян",
+                          items, sel_, true);
+        return;
+    }
     std::vector<MenuItem> items;
-    for (int i = 0; i < 8; ++i)
-        items.push_back(MenuItem{kPauseLabels[i], i != 2 || canLoad_});
+    for (int i = 0; i < 9; ++i)
+        items.push_back(MenuItem{kPauseLabels[i], i != 3 || canLoad_});
     rects_ = drawMenu(ren, font, "ПАУЗА", mission, items, sel_, true);
 }
 

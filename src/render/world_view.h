@@ -7,7 +7,6 @@
 // Зависимости: render/camera.h, core (map, sim, content, rules, fog, terrain,
 // tileset, units, sprites), render (atlas, units, corpses, font, scene).
 // Потокобезопасность: не требуется (главный поток).
-// Потокобезопасность: не требуется (главный поток).
 #pragma once
 
 #include <SDL3/SDL.h>

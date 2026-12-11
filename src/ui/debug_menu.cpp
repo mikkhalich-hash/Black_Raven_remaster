@@ -29,10 +29,12 @@ constexpr int kRowBuildType = 12;
 constexpr int kRowBuild = 13;
 constexpr int kRowFog = 14;
 constexpr int kRowGodMode = 15;
-constexpr int kRowFinaleHuman = 16;
-constexpr int kRowFinaleKung = 17;
-constexpr int kRowClose = 18;
-constexpr int kRows = 19;
+constexpr int kRowSelectMission = 16;
+constexpr int kRowWinMission = 17;
+constexpr int kRowFinaleHuman = 18;
+constexpr int kRowFinaleKung = 19;
+constexpr int kRowClose = 20;
+constexpr int kRows = 21;
 
 // Порядок и id веток должны совпадать с assets/data/tech.json (core/tech.cpp).
 constexpr const char* kTechIds[7] = {"archer", "blade",         "shield",
@@ -41,6 +43,7 @@ constexpr const char* kTechIds[7] = {"archer", "blade",         "shield",
 
 // Уровень ветки в SideResearch по id.
 int* techField(SimState& sim, int side, const std::string& id) {
+    if (side < 0 || side > 1) return nullptr;
     SideResearch& r = sim.research[side];
     if (id == "archer") return &r.archer;
     if (id == "blade") return &r.blade;
@@ -109,7 +112,10 @@ int debugSpawnUnit(SimState& sim, const Content& content, int side, int type,
     u.direction = 0;
     u.hp = st->health;
     u.mana = st->mana;
-    u.defense = sim.research[side].shield;
+    // research[2] — фиксированный массив: сторона вне 0..1 (наблюдатель или
+    // значение из миссии/сейва) дала бы чтение за его границей.
+    u.defense = (side >= 0 && side <= 1) ? sim.research[side].shield
+                                         : st->defense;
     u.action = UnitAction::Idle;
     sim.units.push_back(u);
     return u.id;
@@ -241,6 +247,12 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
         } else if (row == kRowGodMode) {
             sim.godMode = !sim.godMode;
             changed = true;
+        } else if (row == kRowSelectMission) {
+            req.selectMission = true;
+            running = false;
+        } else if (row == kRowWinMission) {
+            req.winMission = true;
+            running = false;
         } else if (row == kRowFinaleHuman) {
             req.finaleCamp = 1;
             running = false;
@@ -366,12 +378,14 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
             std::string value;
             if (i == kRowMoney) {
                 label = "Золото";
-                const ResourcePool& p = sim.pools[std::size_t(side)];
+                const std::size_t poolSide = (side == 1) ? 1 : 0;
+                const ResourcePool& p = sim.pools[poolSide];
                 const int kind = p.kindOfRole("money");
                 value = std::to_string(kind >= 0 ? p.amount(side, kind) : 0);
             } else if (i == kRowWood) {
                 label = "Лес";
-                const ResourcePool& p = sim.pools[std::size_t(side)];
+                const std::size_t poolSide = (side == 1) ? 1 : 0;
+                const ResourcePool& p = sim.pools[poolSide];
                 const int kind = p.kindOfRole("wood");
                 value = std::to_string(kind >= 0 ? p.amount(side, kind) : 0);
             } else if (i >= kRowTech0 && i <= kRowTech1) {
@@ -403,6 +417,10 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
             } else if (i == kRowGodMode) {
                 label = std::string("Бессмертие: ") +
                         (sim.godMode ? "ВКЛ" : "ВЫКЛ");
+            } else if (i == kRowSelectMission) {
+                label = "Выбор миссии";
+            } else if (i == kRowWinMission) {
+                label = "Выиграть миссию";
             } else if (i == kRowFinaleHuman) {
                 label = "Финал: Люди";
             } else if (i == kRowFinaleKung) {

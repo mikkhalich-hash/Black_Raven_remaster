@@ -98,8 +98,16 @@ bool CorpseAtlas::build(SDL_Renderer* ren, const CorpseTable& table) {
 SDL_FRect CorpseAtlas::srcRect(const CorpseTable& table, int view) const {
     if (view < 0 || view >= frames_) return SDL_FRect{0, 0, 0, 0};
     if (isBig(table, view)) return SDL_FRect{0, 0, float(bigW_), float(bigH_)};
-    // Если крупный вид стоит не последним, мелкие после него сдвигаются.
+    // Крупный вид живёт в отдельной текстуре и ячейки в общей не занимает,
+    // поэтому мелкие виды после него сдвинуты на одну ячейку. Если же самой
+    // текстуры нет (PNG не загрузился), вида нет вовсе — и ячейки для него
+    // в общей тоже нет. Иначе для вида bigView получался бы прямоугольник
+    // за правой границей атласа.
+    if (table.bigView >= 0 && view == table.bigView)
+        return SDL_FRect{0, 0, 0, 0};
     const int index = (table.bigView >= 0 && view > table.bigView) ? view - 1 : view;
+    const int cells = width_ / kCell;
+    if (index < 0 || index >= cells) return SDL_FRect{0, 0, 0, 0};
     return SDL_FRect{float(index * kCell), 0.0f, float(kCell), float(kCell)};
 }
 

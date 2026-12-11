@@ -18,6 +18,7 @@
 
 #include <cstdio>
 
+#include "render/scene.h"
 #include "ui/hud.h"
 
 struct SdlRuntime {
@@ -51,6 +52,9 @@ struct SdlRuntime {
             std::printf("рендерер: %s\n", SDL_GetError());
             return false;
         }
+        // Новый рендерер — новое поколение: кэши текстур UI (миникарта,
+        // брифинг) увидят расхождение и пересоздадут свои текстуры.
+        br::noteRendererCreated();
         loadHudTextures(ren, hud);
         ok = true;
         return true;

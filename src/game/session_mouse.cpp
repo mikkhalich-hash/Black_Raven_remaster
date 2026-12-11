@@ -22,6 +22,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         const SDL_FRect hr = helpButtonRect(kWidth, kHeight);
         if (ev.button.x >= hr.x && ev.button.x <= hr.x + hr.w &&
             ev.button.y >= hr.y && ev.button.y <= hr.y + hr.h) {
+            app_.boxActive = false;
+            app_.boxDragging = false;
             helpVisible_ = true;
             return;
         }
@@ -154,6 +156,60 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         return;
     }
 
+    // ПКМ по кнопке найма/исследования в правой панели отменяет заказ.
+    // Проверяем до общего запрета кликов по HUD, иначе отмена не сработает.
+    if (ev.button.button == keyCfg_.mouseOrder) {
+        for (std::size_t ci = 0; ci < hud_.commandRects.size(); ++ci) {
+            const SDL_FRect& r = hud_.commandRects[ci];
+            const bool hitBtn = ev.button.x >= r.x &&
+                                ev.button.x <= r.x + r.w &&
+                                ev.button.y >= r.y &&
+                                ev.button.y <= r.y + r.h;
+            if (!hitBtn) continue;
+            if (ci < hud_.commands.size() &&
+                hud_.commands[ci].kind == CmdKind::Hire &&
+                app_.selectedBuilding >= 0) {
+                std::string why;
+                if (br::cancelProduceOrder(sim_, content_,
+                                           app_.selectedBuilding, &why))
+                    std::printf("найм: последний заказ отменён\n");
+                else
+                    std::printf("найм: отменить нельзя: %s\n", why.c_str());
+            } else if (ci < hud_.commands.size() &&
+                       hud_.commands[ci].kind == CmdKind::Research &&
+                       app_.selectedBuilding >= 0) {
+                if (br::cancelResearch(sim_, content_, playerSide_,
+                                       hud_.commands[ci].arg))
+                    std::printf("исследование: отменено\n");
+            }
+            return;
+        }
+    }
+
+    // ЛКМ по кнопке команды обрабатываем до проверки HUD: иначе клик по
+    // правой панели будет отброшен как «клик по фону».
+    if (ev.button.button == keyCfg_.mouseSelect) {
+        for (std::size_t ci = 0; ci < hud_.commandRects.size(); ++ci) {
+            const SDL_FRect& r = hud_.commandRects[ci];
+            const bool hitBtn = ev.button.x >= r.x &&
+                                ev.button.x <= r.x + r.w &&
+                                ev.button.y >= r.y &&
+                                ev.button.y <= r.y + r.h;
+            if (!hitBtn || ci >= hud_.commands.size()) continue;
+            const CmdButton& cb = hud_.commands[ci];
+            if (!cb.enabled) {
+                if (!cb.disabledReason.empty())
+                    std::printf("команда: нельзя: %s\n",
+                                cb.disabledReason.c_str());
+                app_.commandClick = true;
+                return;
+            }
+            if (!executeCommandButton(cb)) continue;
+            app_.commandClick = true;
+            return;   // кнопка обработана
+        }
+    }
+
     int cx = 0;
     int cy = 0;
     screenToCell(ev.button.x, ev.button.y, cam_, map_, cx, cy);
@@ -170,6 +226,17 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         std::printf("приказ: отменено\n");
         return;
     }
+
+    // Клики по правой колонке WBAR (мимо миникарты/кнопок) и нижней полосе HUD
+    // не должны проваливаться на карту (ни ЛКМ, ни ПКМ).
+    const float panelLeft = panelFrame(kWidth, kHeight).x;
+    const float bottomTop = float(kHeight - gUi.bottom.height);
+    const SDL_FRect resBox = resourcesBarRect(hud_);
+    const bool inResBox =
+        (resBox.w > 0.0f && resBox.h > 0.0f &&
+         ev.button.x >= resBox.x && ev.button.x <= resBox.x + resBox.w &&
+         ev.button.y >= resBox.y && ev.button.y <= resBox.y + resBox.h);
+    if (ev.button.x >= panelLeft || ev.button.y >= bottomTop || inResBox) return;
 
     if (app_.pendingWall) {
         if (ev.button.button == keyCfg_.mouseSelect) {
@@ -336,36 +403,11 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     int(ev.button.x), int(ev.button.y), cx, cy, tileNum);
     }
 
-    // ПКМ по кнопке найма отменяет последний заказ (или текущий с возвратом).
-    if (ev.button.button == keyCfg_.mouseOrder) {
-        for (std::size_t ci = 0; ci < hud_.commandRects.size(); ++ci) {
-            const SDL_FRect& r = hud_.commandRects[ci];
-            const bool hit = ev.button.x >= r.x && ev.button.x <= r.x + r.w &&
-                             ev.button.y >= r.y && ev.button.y <= r.y + r.h;
-            if (!hit) continue;
-            if (ci < hud_.commands.size() && hud_.commands[ci].kind == CmdKind::Hire &&
-                app_.selectedBuilding >= 0) {
-                std::string why;
-                if (br::cancelProduceOrder(sim_, content_, app_.selectedBuilding,
-                                           &why))
-                    std::printf("найм: последний заказ отменён\n");
-                else
-                    std::printf("найм: отменить нельзя: %s\n", why.c_str());
-            } else if (ci < hud_.commands.size() &&
-                       hud_.commands[ci].kind == CmdKind::Research &&
-                       app_.selectedBuilding >= 0) {
-                // ПКМ по кнопке активного исследования также отменяет его.
-                if (br::cancelResearch(sim_, content_, playerSide_,
-                                       hud_.commands[ci].arg))
-                    std::printf("исследование: отменено\n");
-            }
-            // Клик по панели не должен превращаться в приказ по карте.
-            return;
-        }
-    }
-
     // Режим заклинания: ЛКМ выбирает цель и применяет магию.
     if (app_.pendingSpell >= 0 && ev.button.button == keyCfg_.mouseSelect) {
+        // Как и у остальных приказов, после конца миссии заклинание не
+        // применяется: orderSpell менял бы уже завершённую симуляцию.
+        if (!ordersAllowed()) return;
         const br::SpellDef* sd = content_.spells.find(app_.pendingSpell);
         app_.commandClick = true;
         if (!sd) {
@@ -420,33 +462,6 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
     }
 
     if (ev.button.button == keyCfg_.mouseSelect) {
-        for (std::size_t ci = 0; ci < hud_.commandRects.size(); ++ci) {
-            const SDL_FRect& r = hud_.commandRects[ci];
-            const bool hit = ev.button.x >= r.x && ev.button.x <= r.x + r.w &&
-                             ev.button.y >= r.y && ev.button.y <= r.y + r.h;
-            if (!hit || ci >= hud_.commands.size()) continue;
-            const CmdButton& cb = hud_.commands[ci];
-            if (!cb.enabled) {
-                if (!cb.disabledReason.empty())
-                    std::printf("команда: нельзя: %s\n",
-                                cb.disabledReason.c_str());
-                app_.commandClick = true;
-                return;
-            }
-            if (!executeCommandButton(cb)) continue;
-            app_.commandClick = true;
-            return;   // кнопка обработана
-        }
-
-        // Нажали кнопку меню — не проверяем клик по карте и зданиям.
-        if (app_.commandClick) return;
-
-        // Клик по фону правой панели WBAR или нижней полосе HUD не должен
-        // проваливаться в карту и снимать выделение со здания/отряда.
-        const float panelLeft = panelFrame(kWidth, kHeight).x;
-        const float bottomTop = float(kHeight - gUi.bottom.height);
-        if (ev.button.x >= panelLeft || ev.button.y >= bottomTop) return;
-
         // На двойном клике не начинаем рамку выделения: выбор всех однотипных
         // юнитов сработает при отпускании (handleMouseUp) или сразу по нажатию.
         if (ev.button.clicks >= 2) {
@@ -525,7 +540,12 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 u->stance = br::UnitStance::Normal;
         }
 
-        const bool cellSeen = !fogEnabled_ || br::fogSeen(fog_, cx, cy);
+        // Видимость: у здания/рудника решает блок целиком — подсказка под
+        // курсором (findHoverTargetAt) показывает рамку по тому же правилу,
+        // поэтому клик по кайме разведанного рудника не должен считаться
+        // кликом в туман.
+        bool cellSeen = !fogEnabled_ || br::fogSeen(fog_, cx, cy);
+        if (!cellSeen && hit.buildingId >= 0) cellSeen = true;
 
         // Неразведанный туман: только движение, без атаки/добычи.
         if (!cellSeen) {
@@ -694,6 +714,25 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
     }
     if (ev.button.button != keyCfg_.mouseSelect) return;
 
+    // Рамка выделения: отпускание в любом месте завершает выбор — в том
+    // числе над нижней панелью или правой колонкой, куда может зайти край
+    // рамки. Угол подрезаем по игровой области, чтобы в выбор не попали
+    // юниты, закрытые панелью (и клик не провалился в интерфейс).
+    if (app_.boxActive && app_.boxDragging) {
+        app_.boxX1 = std::clamp(app_.boxX1, 0.0f,
+                                panelFrame(kWidth, kHeight).x);
+        app_.boxY1 = std::clamp(app_.boxY1, 0.0f,
+                                float(kHeight - gUi.bottom.height));
+        const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+        const int count = selectInBox(app_, sim_, cam_, map_, playerSide_, shift,
+                                      app_.selection);
+        std::printf("рамка: выделено %d\n", count);
+        lastClickUnitId_ = -1;
+        app_.boxActive = false;
+        app_.boxDragging = false;
+        return;
+    }
+
     // Отпускание ЛКМ над индикатором WBAR не должно снимать выделение.
     {
         const UiWbarLeds& wl = gUi.panel.wbarLeds;
@@ -715,13 +754,17 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
         return;
     }
 
-    if (app_.boxActive && app_.boxDragging) {
-        const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
-        const int count = selectInBox(app_, sim_, cam_, map_, playerSide_, shift,
-                                      app_.selection);
-        std::printf("рамка: выделено %d\n", count);
-        lastClickUnitId_ = -1;
-    } else {
+    // Отпускание ЛКМ над правой панелью WBAR или нижней полосой HUD не
+    // выделяет юнитов и не снимает текущее выделение.
+    if (ev.button.x >= panelFrame(kWidth, kHeight).x ||
+        ev.button.y >= float(kHeight - gUi.bottom.height)) {
+        app_.boxActive = false;
+        app_.boxDragging = false;
+        return;
+    }
+
+    // Одиночный клик: рамку (если она была протянута) завершили выше.
+    {
         const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
         const HoverTarget hit = findHoverTargetAt(ev.button.x, ev.button.y);
 

@@ -61,6 +61,7 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 enum class PauseResult {
     None = 0,
     Resume,     // продолжить
+    Restart,    // начать с начала
     SaveGame,   // сохранить игру
     LoadGame,   // загрузить игру
     Briefing,   // показать окно задания
@@ -76,11 +77,15 @@ public:
     // Открывает меню (сброс выбора).
     void open(bool canLoad = true) {
         visible_ = true;
+        confirmRestart_ = false;
         canLoad_ = canLoad;
         sel_ = 0;
     }
     // Закрывает меню.
-    void close() { visible_ = false; }
+    void close() {
+        visible_ = false;
+        confirmRestart_ = false;
+    }
     // Открыто ли меню.
     bool visible() const { return visible_; }
 
@@ -97,6 +102,7 @@ public:
 
 private:
     bool visible_ = false;
+    bool confirmRestart_ = false;
     bool canLoad_ = true;
     int sel_ = 0;
     std::vector<SDL_FRect> rects_;   // из последней отрисовки (для мыши)

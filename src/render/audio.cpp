@@ -37,9 +37,14 @@ void MusicPlayer::shutdown() {
 // Открывает устройство и поток вывода. Описание — в audio.h.
 bool MusicPlayer::init() {
     if (stream_) return true;
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        std::printf("звук: SDL_InitSubSystem: %s\n", SDL_GetError());
-        return false;
+    // SDL_InitSubSystem увеличивает счётчик подсистемы, а init зовётся из
+    // каждого playWav (то есть на каждую смену трека). Без этой проверки
+    // счётчик рос бы неограниченно, а SDL_Quit его уже не обнулит.
+    if ((SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) == 0) {
+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            std::printf("звук: SDL_InitSubSystem: %s\n", SDL_GetError());
+            return false;
+        }
     }
 
     // Формат, который мы отдаём в поток: S16, стерео, 44100. Если карта
@@ -56,6 +61,12 @@ bool MusicPlayer::init() {
         return false;
     }
     deviceFreq_ = spec.freq;
+    {
+        // Заказываем память под буфер обратного вызова заранее (~90 мс
+        // S16-стерео): в самом колбэке выделять её нельзя.
+        std::lock_guard<std::mutex> guard(lock_);
+        out_.reserve(16384);
+    }
     return true;
 }
 
@@ -71,12 +82,18 @@ void MusicPlayer::callback(void* userdata, SDL_AudioStream* stream, int addition
 
     std::lock_guard<std::mutex> guard(self->lock_);
 
-    std::vector<std::uint8_t> out(std::size_t(additional), 0);
+    // Буфер переиспользуется: обратный вызов идёт в потоке реального
+    // времени, и выделение памяти там даёт задержки. Ёмкость заказывается
+    // заранее в init(), поэтому resize ниже обычно не выделяет ничего.
+    std::vector<std::uint8_t>& out = self->out_;
+    const std::size_t need = std::size_t(additional);
+    if (out.size() < need) out.resize(need);
+    std::memset(out.data(), 0, need);
     if (self->playing_ && !self->pcm_.empty()) {
         std::size_t written = 0;
         const std::size_t size = self->pcm_.size();
-        while (written < out.size()) {
-            const std::size_t chunk = std::min(out.size() - written, size - self->pos_);
+        while (written < need) {
+            const std::size_t chunk = std::min(need - written, size - self->pos_);
             std::memcpy(out.data() + written, self->pcm_.data() + self->pos_, chunk);
             written += chunk;
             self->pos_ += chunk;
@@ -94,14 +111,14 @@ void MusicPlayer::callback(void* userdata, SDL_AudioStream* stream, int addition
         // Громкость: 0..100 в коэффициент.
         if (self->volume_ != 100) {
             auto* samples = reinterpret_cast<Sint16*>(out.data());
-            const std::size_t count = out.size() / sizeof(Sint16);
+            const std::size_t count = need / sizeof(Sint16);
             const int v = std::clamp(self->volume_, 0, 100);
             for (std::size_t i = 0; i < count; ++i)
                 samples[i] = Sint16(samples[i] * v / 100);
         }
     }
-    self->pushed_ += std::uint64_t(out.size());
-    SDL_PutAudioStreamData(stream, out.data(), int(out.size()));
+    self->pushed_ += std::uint64_t(need);
+    SDL_PutAudioStreamData(stream, out.data(), int(need));
 }
 
 bool MusicPlayer::playWav(const std::string& path, bool loop) {
@@ -123,20 +140,25 @@ bool MusicPlayer::playWav(const std::string& path, bool loop) {
 
     std::vector<std::uint8_t> pcm;
     SDL_AudioStream* conv = SDL_CreateAudioStream(&spec, &target);
-    if (conv) {
-        SDL_PutAudioStreamData(conv, data, int(length));
-        SDL_FlushAudioStream(conv);
-
-        std::uint8_t buf[8192];
-        int got;
-        while ((got = SDL_GetAudioStreamData(conv, buf, int(sizeof buf))) > 0)
-            pcm.insert(pcm.end(), buf, buf + got);
-        SDL_DestroyAudioStream(conv);
-    } else {
-        // Конвертер не создался — играем как есть, если формат совпал.
-        pcm.assign(data, data + length);
+    if (!conv) {
+        std::printf("звук: не создать конвертер для %s: %s\n", path.c_str(),
+                    SDL_GetError());
+        SDL_free(data);
+        return false;
     }
+
+    SDL_PutAudioStreamData(conv, data, int(length));
+    SDL_FlushAudioStream(conv);
+
+    std::uint8_t buf[8192];
+    int got = 0;
+    while ((got = SDL_GetAudioStreamData(conv, buf, int(sizeof buf))) > 0)
+        pcm.insert(pcm.end(), buf, buf + got);
+    SDL_DestroyAudioStream(conv);
     SDL_free(data);
+
+    // Выравниваем по границе стерео-сэмпла (S16 * 2 канала = 4 байта).
+    pcm.resize(pcm.size() & ~std::size_t(3));
     if (pcm.empty()) return false;
 
     {

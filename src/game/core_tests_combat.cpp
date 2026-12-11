@@ -251,6 +251,105 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                   sim.grid.free(12, 10));
     }
 
+    // 25.1. Сплеш катапульты по зданию задевает соседнего врага.
+    {
+        Content sc = content;
+        sc.map.width = 20;
+        sc.map.height = 20;
+        sc.map.tiles.assign(20 * 20, 1);
+
+        SimState sim = initSim(sc, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+
+        BuildingState bld;
+        bld.id = sim.nextBuildingId++;
+        bld.type = 0;
+        bld.owner = 1;
+        bld.cx = 10;
+        bld.cy = 10;
+        bld.size = 2;
+        bld.hp = 500;
+        bld.alive = true;
+        sim.buildings.push_back(bld);
+
+        UnitState cat;
+        cat.id = sim.nextUnitId++;
+        cat.type = 7;
+        cat.owner = 0;
+        cat.x = 6 * kCellUnits + kCellUnits / 2;
+        cat.y = 10 * kCellUnits + kCellUnits / 2;
+        cat.hp = 200;
+        cat.alive = true;
+        sim.units.push_back(cat);
+
+        UnitState foe;
+        foe.id = sim.nextUnitId++;
+        foe.type = 0;
+        foe.owner = 1;
+        foe.x = 11 * kCellUnits + kCellUnits / 2;
+        foe.y = 10 * kCellUnits + kCellUnits / 2;
+        foe.hp = 200;
+        foe.alive = true;
+        sim.units.push_back(foe);
+
+        orderAttackBuilding(sim, cat.id, bld.id);
+        for (int t = 0; t < 120; ++t) stepSim(sim, sc);
+
+        const BuildingState* afterB = sim.findBuilding(bld.id);
+        const UnitState* afterF = sim.findUnit(foe.id);
+        runner.check("катапульта: сплеш по зданию задевает соседнего врага",
+                     afterB && afterB->alive && afterB->hp < 500 &&
+                         afterF && afterF->hp < 200);
+    }
+
+    // 25.2. Повторный приказ по той же цели не сбрасывает перезарядку.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.units.clear();
+
+        UnitState a;
+        a.id = sim.nextUnitId++;
+        a.type = 4;
+        a.owner = 0;
+        a.x = 5 * kCellUnits + kCellUnits / 2;
+        a.y = 5 * kCellUnits + kCellUnits / 2;
+        a.hp = 100;
+        a.alive = true;
+
+        UnitState t;
+        t.id = sim.nextUnitId++;
+        t.type = 4;
+        t.owner = 1;
+        t.x = 7 * kCellUnits + kCellUnits / 2;
+        t.y = 5 * kCellUnits + kCellUnits / 2;
+        t.hp = 100;
+        t.alive = true;
+
+        UnitState t2 = t;
+        t2.id = sim.nextUnitId++;
+        sim.units.push_back(a);
+        sim.units.push_back(t);
+        sim.units.push_back(t2);
+
+        orderAttack(sim, a.id, t.id);
+        UnitState* at = sim.findUnit(a.id);
+        at->action = UnitAction::Attack;
+        at->attackPhase = 1;
+        at->attackTicksLeft = 7;
+
+        orderAttack(sim, a.id, t.id);
+        const bool kept =
+            at->attackPhase == 1 && at->attackTicksLeft == 7;
+        orderAttack(sim, a.id, t2.id);
+        const bool reset =
+            at->attackPhase == 0 && at->attackTicksLeft == 0;
+
+        runner.check("бой: спам приказа по той же цели не сбрасывает удар",
+                     kept);
+        runner.check("бой: смена цели сбрасывает фазу удара", reset);
+    }
+
     // 39. Каденция ударов воина и наследование бонуса «Клинка» для героев.
     {
         Content cContent = content;

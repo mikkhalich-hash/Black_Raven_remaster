@@ -5,6 +5,7 @@
 #include <string>
 
 #include "core/sim.h"
+#include "core/content_validate.h"
 
 namespace br {
 
@@ -14,6 +15,50 @@ UnitState* findUnit(SimState& sim, int id) {
     for (UnitState& u : sim.units)
         if (u.id == id) return &u;
     return nullptr;
+}
+
+// Отпечаток состояния для проверки детерминизма: явное перечисление полей,
+// чтобы забытое поле не пряталось за memcmp (паддинг, ABI).
+std::string simFingerprint(const SimState& sim) {
+    std::string s;
+    char buf[512];
+
+    for (const UnitState& u : sim.units) {
+        std::snprintf(
+            buf, sizeof buf,
+            "U %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %zu %zu\n",
+            u.id, u.type, u.owner, u.x, u.y, u.hp, u.mana, u.defense,
+            int(u.alive), int(u.action), int(u.stance), u.direction, u.timer,
+            u.targetId, u.attackPhase, u.attackTicksLeft, u.corpseView,
+            u.corpseTicks, u.invulnTicks, int(u.summoned), u.path.size(),
+            u.waypoints.size());
+        s += buf;
+    }
+    for (const BuildingState& b : sim.buildings) {
+        std::snprintf(buf, sizeof buf,
+                      "B %d %d %d %d %d %d %d %d %d %d %zu\n", b.id, b.type,
+                      b.owner, b.cx, b.cy, b.hp, int(b.alive), b.buildProgress,
+                      b.stock, b.produceType, b.queue.size());
+        s += buf;
+    }
+    for (const ShotEffect& e : sim.effects) {
+        std::snprintf(buf, sizeof buf,
+                      "E %d %d %d %d %d %d %d %d %d %d\n", e.sprite, e.frame,
+                      e.x0, e.y0, e.x1, e.y1, e.ticks, e.duration, e.direction,
+                      int(e.directional));
+        s += buf;
+    }
+    for (const SpellField& f : sim.spellFields) {
+        std::snprintf(buf, sizeof buf, "F %d %d %d %d %d %d %d %d %d %d\n",
+                      f.x, f.y, f.radius, f.damage, f.damageRandom, f.period,
+                      f.ticks, f.owner, f.spell, f.drops);
+        s += buf;
+    }
+    std::snprintf(buf, sizeof buf, "R %d %d %d %d T %d RPG %u N %d %d\n",
+                  sim.revealX, sim.revealY, sim.revealRadius, sim.revealTicks,
+                  sim.tick, sim.rng, sim.nextUnitId, sim.nextBuildingId);
+    s += buf;
+    return s;
 }
 
 }  // namespace
@@ -27,6 +72,7 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
 
     check("в книге 12 заклинаний", content.spells.spells.size() == 12);
     check("цены маны заданы", content.spells.maxMana == 240);
+    check("контент проходит validateContent", validateContent(content, true));
 
     SimState sim = initSim(content, simSeed);
     // Тест проверяет сами эффекты; исследования открываем заранее.
@@ -478,6 +524,63 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
         const UnitState* vAfter = findUnit(tsim, victim.id);
         check("смерч (14): наносит урон врагу в зоне действия",
               ok && vAfter && vAfter->hp < 100);
+    }
+
+    // 14. «Чёрное зрение» (20): заклинание-разведка по точке.
+    // casterAllows для 16..21 требует роль priest, поэтому кастует священник.
+    {
+        SimState nsim = initSim(content, simSeed);
+        nsim.research[0].cleric = 3;
+        nsim.units.clear();
+
+        UnitState priest{};
+        priest.id = nsim.nextUnitId++;
+        priest.type = 5;
+        priest.owner = 0;
+        priest.x = 10 * kCellUnits + kCellUnits / 2;
+        priest.y = 10 * kCellUnits + kCellUnits / 2;
+        priest.hp = 100;
+        priest.alive = true;
+        priest.mana = content.spells.maxMana;
+        nsim.units.push_back(priest);
+
+        const SpellDef* sp = content.spells.find(20);
+        check("заклинание 20 есть в книге", sp != nullptr);
+        if (sp) {
+            check("заклинание 20 — SpellEffect::Reveal",
+                  sp->effect == SpellEffect::Reveal);
+            std::string err;
+            const bool ok = orderSpell(nsim, content, priest.id, 20, -1, 12,
+                                       10, &err);
+            if (!ok) std::printf("  заклинание 20: %s\n", err.c_str());
+            check("чёрное зрение (20): кастуется и задаёт область",
+                  ok && nsim.revealTicks == 50 && nsim.revealX == 12 &&
+                      nsim.revealY == 10 && nsim.revealRadius == 2);
+            if (ok) {
+                for (int t = 0; t < 50; ++t) stepSim(nsim, content);
+                check("чёрное зрение (20): таймер гаснет через 50 тиков",
+                      nsim.revealTicks == 0);
+            }
+        }
+    }
+
+    // 15. Детерминизм: один seed — одинаковое состояние.
+    {
+        SimState a = initSim(content, simSeed);
+        SimState b = initSim(content, simSeed);
+        a.research[0].wizard = 3;
+        b.research[0].wizard = 3;
+        for (int t = 0; t < 40; ++t) {
+            stepSim(a, content);
+            stepSim(b, content);
+        }
+        check("детерминизм: одинаковый seed — одинаковое состояние",
+              simFingerprint(a) == simFingerprint(b));
+
+        SimState c = initSim(content, simSeed ^ 0x9E3779B9u);
+        for (int t = 0; t < 40; ++t) stepSim(c, content);
+        check("детерминизм: разный seed — разное состояние",
+              simFingerprint(a) != simFingerprint(c));
     }
 
     std::printf("итог: %s\n", fails == 0 ? "магия работает" : "ЕСТЬ ОШИБКИ");

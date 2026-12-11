@@ -525,7 +525,7 @@ int run_fog(br::Content& content, std::uint32_t simSeed) {
         br::SimState s2 = br::initSim(content, simSeed);
         const int side = content.mission.human;
         br::FogState f;
-        br::initFog(f, map.width, map.height);
+        (void)br::initFog(f, map.width, map.height);
         br::updateFog(f, s2, content.rules, side);
 
         int vis = 0;
@@ -1853,15 +1853,15 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
 
             // 5. Меню паузы: сохранение, блокировка загрузки и навигация.
             {
-                const std::vector<SDL_FRect> pauseRects = br::menuRects(8);
+                const std::vector<SDL_FRect> pauseRects = br::menuRects(9);
                 br::PauseMenu pm;
                 pm.open(false);
 
                 SDL_Event saveClick{};
                 saveClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 saveClick.button.button = SDL_BUTTON_LEFT;
-                saveClick.button.x = pauseRects[1].x + 4.0f;
-                saveClick.button.y = pauseRects[1].y + 4.0f;
+                saveClick.button.x = pauseRects[2].x + 4.0f;
+                saveClick.button.y = pauseRects[2].y + 4.0f;
                 ++total;
                 if (pm.handleEvent(saveClick) == br::PauseResult::SaveGame)
                     ++ok;
@@ -1869,8 +1869,8 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
                 SDL_Event disabledLoadClick{};
                 disabledLoadClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 disabledLoadClick.button.button = SDL_BUTTON_LEFT;
-                disabledLoadClick.button.x = pauseRects[2].x + 4.0f;
-                disabledLoadClick.button.y = pauseRects[2].y + 4.0f;
+                disabledLoadClick.button.x = pauseRects[3].x + 4.0f;
+                disabledLoadClick.button.y = pauseRects[3].y + 4.0f;
                 ++total;
                 if (pm.handleEvent(disabledLoadClick) ==
                     br::PauseResult::None)
@@ -1891,11 +1891,40 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
                 SDL_Event enabledLoadClick{};
                 enabledLoadClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 enabledLoadClick.button.button = SDL_BUTTON_LEFT;
-                enabledLoadClick.button.x = pauseRects[2].x + 4.0f;
-                enabledLoadClick.button.y = pauseRects[2].y + 4.0f;
+                enabledLoadClick.button.x = pauseRects[3].x + 4.0f;
+                enabledLoadClick.button.y = pauseRects[3].y + 4.0f;
                 ++total;
                 if (pm.handleEvent(enabledLoadClick) ==
                     br::PauseResult::LoadGame)
+                    ++ok;
+
+                // «Начать с начала»: подтверждение, отмена по Esc и выбор «Да».
+                SDL_Event restartClick{};
+                restartClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                restartClick.button.button = SDL_BUTTON_LEFT;
+                restartClick.button.x = pauseRects[1].x + 4.0f;
+                restartClick.button.y = pauseRects[1].y + 4.0f;
+                pm.open(true);
+                ++total;
+                if (pm.handleEvent(restartClick) == br::PauseResult::None &&
+                    pm.visible())
+                    ++ok;
+
+                SDL_Event escKey{};
+                escKey.type = SDL_EVENT_KEY_DOWN;
+                escKey.key.scancode = SDL_SCANCODE_ESCAPE;
+                ++total;
+                if (pm.handleEvent(escKey) == br::PauseResult::None &&
+                    pm.visible())
+                    ++ok;
+
+                pm.handleEvent(restartClick);
+                SDL_Event upKey{};
+                upKey.type = SDL_EVENT_KEY_DOWN;
+                upKey.key.scancode = SDL_SCANCODE_UP;
+                pm.handleEvent(upKey);
+                ++total;
+                if (pm.handleEvent(enterKey) == br::PauseResult::Restart)
                     ++ok;
             }
         }

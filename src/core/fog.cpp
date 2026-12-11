@@ -16,7 +16,11 @@ bool insideSub(const FogState& fog, int sx, int sy) {
 
 // Открывает область вокруг точки в полуклетках (8x8 px) по круговой маске.
 void revealSubMask(FogState& fog, int scx, int scy, int cellRadius) {
+    // Битые vision из rules не должны приводить к переполнению int
+    // в r * r и к квадратичному обходу гигантской площади.
+    constexpr int kMaxRevealCells = 64;
     if (cellRadius < 0) cellRadius = 0;
+    if (cellRadius > kMaxRevealCells) cellRadius = kMaxRevealCells;
     const int r = cellRadius * kFogSubDiv + (kFogSubDiv - 1);
     const int r2 = r * r + r;
     for (int dy = -r; dy <= r; ++dy) {
@@ -34,25 +38,24 @@ void revealSubMask(FogState& fog, int scx, int scy, int cellRadius) {
     }
 }
 
-void revealBorder(FogState& fog) {
-    for (int sy = 0; sy < fog.subHeight; ++sy) {
-        for (int sx = 0; sx < fog.subWidth; ++sx) {
-            const int cx = sx / kFogSubDiv;
-            const int cy = sy / kFogSubDiv;
-            if (cx != 0 && cy != 0 && cx != fog.width - 1 &&
-                cy != fog.height - 1)
-                continue;
-            const std::size_t i = std::size_t(sy) * std::size_t(fog.subWidth) +
-                                  std::size_t(sx);
-            fog.visible[i] = 1;
-            fog.seen[i] = 1;
-        }
-    }
-}
-
 }  // namespace
 
-void initFog(FogState& fog, int width, int height) {
+bool initFog(FogState& fog, int width, int height) {
+    // Битые данные карты не должны приводить к переполнению int
+    // в width * kFogSubDiv и к выделению гигабайт под visible/seen.
+    if (width < 0 || height < 0 || width > kMaxMapDim || height > kMaxMapDim) {
+        // Сбрасываем и размеры, и буферы. Иначе, если вызывающий
+        // проигнорировал false ([[nodiscard]] — не гарантия), updateFog
+        // отработает на старой карте, а subWidth не совпадёт с размером
+        // visible/seen — fogSubVisible выйдет за границы.
+        fog.width = 0;
+        fog.height = 0;
+        fog.subWidth = 0;
+        fog.subHeight = 0;
+        fog.visible.clear();
+        fog.seen.clear();
+        return false;
+    }
     fog.width = width;
     fog.height = height;
     fog.subWidth = width * kFogSubDiv;
@@ -60,15 +63,17 @@ void initFog(FogState& fog, int width, int height) {
     const std::size_t count = std::size_t(fog.subWidth) * std::size_t(fog.subHeight);
     fog.visible.assign(count, 0);
     fog.seen.assign(count, 0);
-    revealBorder(fog);
+    return true;
 }
 
 void updateFog(FogState& fog, const SimState& state, const Rules& rules,
                int side) {
     if (fog.width <= 0 || fog.height <= 0) return;
     std::fill(fog.visible.begin(), fog.visible.end(), std::uint8_t(0));
-    revealBorder(fog);
 
+    static_assert(kCellUnits % kFogSubDiv == 0,
+                  "kCellUnits должен делиться на kFogSubDiv, иначе подклетки "
+                  "не совпадут с сеткой юнитов");
     constexpr int kSubUnit = kCellUnits / kFogSubDiv;
     for (const UnitState& u : state.units) {
         if (!u.alive || u.owner != side || u.inside) continue;

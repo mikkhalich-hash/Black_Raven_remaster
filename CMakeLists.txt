@@ -28,6 +28,7 @@ add_library(brcore STATIC
   src/core/assets.cpp
   src/core/file_io.cpp
   src/core/content.cpp
+src/core/content_validate.cpp
   src/core/map.cpp
   src/core/mission.cpp
   src/core/effects.cpp
@@ -103,6 +104,7 @@ add_executable(blackraven src/game/main.cpp
     src/game/queue_tests.cpp
     src/game/ai_tests.cpp
     src/game/spell_tests.cpp
+    src/game/all_tests.cpp
     src/game/save_tests.cpp
     src/game/render_tests.cpp
     src/game/input_tests.cpp
@@ -137,6 +139,10 @@ if(WIN32)
        BR_ICON_PATH)
   configure_file(src/game/blackraven.rc.in
                  "${CMAKE_BINARY_DIR}/blackraven.rc" @ONLY)
+  # windres не сообщает о зависимости .rc от .ico, поэтому пересборка
+  # ресурса после замены иконки иначе не запускается.
+  set_source_files_properties("${CMAKE_BINARY_DIR}/blackraven.rc"
+                              PROPERTIES OBJECT_DEPENDS "${BR_ICON_PATH}")
   target_sources(blackraven PRIVATE "${CMAKE_BINARY_DIR}/blackraven.rc")
 endif()
 

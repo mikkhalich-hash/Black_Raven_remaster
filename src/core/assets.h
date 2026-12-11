@@ -45,6 +45,9 @@ struct AssetManifest {
 // Вход: path — путь к manifest.json; out — куда записать.
 // Выход: пустая строка при успехе; иначе текст ошибки.
 // Побочные эффекты: заполняет out.
+//
+// Поле mods должно быть массивом или null (null = модов нет);
+// любой другой тип — ошибка.
 std::string loadManifest(const std::string& path, AssetManifest& out);
 
 // Проверяет, что файл существует.
@@ -64,10 +67,21 @@ bool assetExists(const std::string& path);
 std::string resolveAsset(const AssetManifest& manifest, const std::string& name);
 
 // Разрешает произвольный относительный путь с приоритетом модов.
+//
+// Небезопасный путь (абсолютный, с «..» или «:») не резолвится:
+// возвращается пустая строка — как «не найдено». Это защита
+// от path traversal из данных мода.
 std::string resolveRelativeAsset(const AssetManifest& manifest,
                                  const std::string& relPath);
 
+// Проверяет идентификатор мода: одно имя каталога, без разделителей
+// («/», «\»), без «:», без «.» и «..».
+bool safeModId(const std::string& id);
+
 // Все существующие каталоги для относительного пути: root, затем mods.
+// Вызывающие, которым нужен приоритет модов, обрабатывают каталоги по
+// порядку и дают более поздним (модам) перекрыть более ранние (root) —
+// так делает, например, scanLevels.
 std::vector<std::string> resolveAssetDirs(const AssetManifest& manifest,
                                           const std::string& relDir);
 

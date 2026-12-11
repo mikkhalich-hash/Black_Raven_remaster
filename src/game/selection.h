@@ -1,7 +1,7 @@
 // game/selection — выделение юнитов, группы, рамка, попадание под курсор.
 //
-// Здесь живёт всё «состояние интерфейса выбора»: текущее выделение, группы
-// 1..9, выбранное здание, рамка выделения и флаги кликов по панели/зданию.
+// Состояние выбора хранится в AppState (game/state.h) и принадлежит
+// GameSession; глобального синглтона нет.
 // Функции перевода экранных координат в мир используют методы камеры
 // (Camera::screenToWorld*), поэтому offX/offY больше не пересчитываются
 // вручную в каждой функции.
@@ -33,13 +33,14 @@ int corpseUnderCursor(float x, float y, const Camera& cam, const br::MapData& ma
 
 // Запоминает выделение в группу index (0..9): только живых.
 //
-// Вход: index; sim; selection. Выход: сколько записано.
+// Вход: app — состояние интерфейса; index; sim; selection.
+// Выход: сколько записано.
 int assignGroup(AppState& app, int index, const br::SimState& sim,
                 const std::vector<int>& selection);
 
 // Возвращает живых участников группы index и чистит мёртвых.
 //
-// Вход: index; sim. Выход: список id.
+// Вход: app; index; sim. Выход: список id живых участников.
 std::vector<int> selectGroup(AppState& app, int index, const br::SimState& sim);
 
 // Выделяет всех живых юнитов стороны того же типа (или роли рабочего),

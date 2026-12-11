@@ -27,7 +27,8 @@ namespace data {
 std::string saveGame(const SimState& state, const Content& content,
                      const std::string& path,
                      const FogState* fog = nullptr,
-                     const std::vector<int>* groups = nullptr);
+                     const std::vector<int>* groups = nullptr,
+                     const std::string& screenshot = std::string());
 
 // Загружает состояние. Побочные эффекты: меняет content.map.tiles,
 // content.buildings и content.buildingMask (карта могла измениться за бой).
@@ -52,6 +53,13 @@ struct SaveSlotInfo {
     bool isQuick = false;
     bool isLatestQuick = false;
     int tick = 0;
+    // Метаданные для списка сохранений (пункты «уровень/дата/время/скриншот»).
+    std::string levelName;    // название уровня из сейва
+    std::string campaign;     // human / kung
+    int levelNumber = 0;      // номер миссии
+    int playerSide = -1;      // за кого играли (0 — люди, 1 — кунги)
+    std::int64_t savedAt = 0; // время сохранения (unix, сек)
+    std::string screenshot;   // путь к миниатюре, если есть
 };
 
 std::string mainSavePath(int index);

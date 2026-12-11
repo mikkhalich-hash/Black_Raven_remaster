@@ -12,7 +12,7 @@
 #include "game/queue_tests.h"
 #include "game/render_tests.h"
 #include "game/save_tests.h"
-#include "game/spell_tests.h"
+#include "game/all_tests.h"
 
 #include "data/savegame.h"
 
@@ -129,7 +129,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
     if (opts.cliTest == "ai-target")
         return br::runAITargetTests(content, opts.simSeed);
     if (opts.cliTest == "spells")
-        return br::runSpellTests(content, opts.simSeed);
+        return br::runAllTests(content, opts.simSeed) == 0 ? 0 : 1;
     if (opts.cliTest == "save")
         return br::runSaveTests(content, opts.simSeed);
     if (opts.cliTest == "water") return br::runWaterTests();

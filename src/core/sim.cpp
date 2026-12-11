@@ -8,6 +8,7 @@
 #include "core/sim_internal.h"
 #include "core/sim_ai.h"
 
+#include <cstdio>
 #include <cstdlib>
 
 namespace br {
@@ -50,6 +51,36 @@ bool findFreeNear(const PathGrid& grid, int x, int y, int& outX, int& outY) {
         }
     }
     return false;
+}
+
+// Экранирует строку для вывода в JSON.
+//
+// Нужно для снапшота: имена зон и текст триггеров приходят из данных уровня
+// и могут содержать кавычки, обратную косую черту и управляющие символы,
+// иначе дамп перестаёт быть корректным JSON.
+std::string jsonEscape(const std::string& text) {
+    std::string out;
+    out.reserve(text.size() + 2);
+    for (char c : text) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char buf[8];
+                    std::snprintf(
+                        buf, sizeof buf, "\\u%04x",
+                        unsigned(static_cast<unsigned char>(c)));
+                    out += buf;
+                } else {
+                    out.push_back(c);
+                }
+        }
+    }
+    return out;
 }
 
 }  // namespace
@@ -510,6 +541,78 @@ std::string dumpSim(const SimState& state) {    std::string out;
                ", \"progress\": " + std::to_string(b.buildProgress) +
                ", \"alive\": " + (b.alive ? "true" : "false") + "}";
         if (i + 1 < state.buildings.size()) out += ",";
+        out += "\n";
+    }
+    out += "  ],\n";
+
+    // Ресурсы сторон: без них снапшот не ловил ошибки сериализации пулов
+    // (см. отчёт, дефект 1 — «ресурсы совпали» проверялись отдельной
+    // строкой теста).
+    out += "  \"pools\": [\n";
+    for (std::size_t s = 0; s < state.pools.size(); ++s) {
+        const ResourcePool& pool = state.pools[s];
+        out += "    [";
+        for (int k = 0; k < pool.kindCount(); ++k) {
+            if (k > 0) out += ", ";
+            out += std::to_string(pool.amount(int(s), k));
+        }
+        out += "]";
+        if (s + 1 < state.pools.size()) out += ",";
+        out += "\n";
+    }
+    out += "  ],\n";
+
+    // Изученные улучшения сторон.
+    out += "  \"research\": [\n";
+    for (int i = 0; i < 2; ++i) {
+        const SideResearch& r = state.research[i];
+        out += "    [" + std::to_string(r.archer) + ", " +
+               std::to_string(r.blade) + ", " + std::to_string(r.shield) +
+               ", " + std::to_string(r.horse) + ", " +
+               std::to_string(r.cleric) + ", " + std::to_string(r.wizard) +
+               ", " + std::to_string(r.development) + "]";
+        if (i + 1 < 2) out += ",";
+        out += "\n";
+    }
+    out += "  ],\n";
+
+    out += "  \"researchTicks\": [";
+    for (std::size_t i = 0; i < state.researchTicks.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += std::to_string(state.researchTicks[i]);
+    }
+    out += "],\n";
+
+    // Зоны и триггеры миссии вместе с флагом срабатывания: иначе сравнение
+    // снапшотов не замечало, что определения не попали в сейв.
+    out += "  \"zones\": [\n";
+    for (std::size_t i = 0; i < state.zones.size(); ++i) {
+        const Zone& z = state.zones[i];
+        out += "    {\"id\": " + std::to_string(z.id) + ", \"name\": \"" +
+               jsonEscape(z.name) + "\", \"x\": " + std::to_string(z.x) +
+               ", \"y\": " + std::to_string(z.y) +
+               ", \"w\": " + std::to_string(z.w) +
+               ", \"h\": " + std::to_string(z.h) +
+               ", \"side\": " + std::to_string(z.side) + "}";
+        if (i + 1 < state.zones.size()) out += ",";
+        out += "\n";
+    }
+    out += "  ],\n";
+
+    out += "  \"triggers\": [\n";
+    for (std::size_t i = 0; i < state.triggers.size(); ++i) {
+        const Trigger& t = state.triggers[i];
+        out += "    {\"id\": " + std::to_string(t.id) + ", \"name\": \"" +
+               jsonEscape(t.name) + "\", \"when\": " +
+               std::to_string(int(t.when)) +
+               ", \"zone\": " + std::to_string(t.zone) +
+               ", \"side\": " + std::to_string(t.side) +
+               ", \"count\": " + std::to_string(t.count) +
+               ", \"ticks\": " + std::to_string(t.ticks) +
+               ", \"then\": " + std::to_string(int(t.then)) +
+               ", \"text\": \"" + jsonEscape(t.text) + "\", \"fired\": " +
+               (t.fired ? "true" : "false") + "}";
+        if (i + 1 < state.triggers.size()) out += ",";
         out += "\n";
     }
     out += "  ]\n}";

@@ -17,12 +17,8 @@ int fieldInt(const json::Value& obj, const char* key, int fallback) {
 // Читает пределы одной стороны по префиксу (h или k).
 SideLimits readSide(const json::Value& sides, char prefix) {
     SideLimits s;
-    char key[8] = {0};
     auto read = [&](const char* name, int fallback) {
-        key[0] = prefix;
-        key[1] = '\0';
-        std::string full(key);
-        full += name;
+        const std::string full = std::string(1, prefix) + name;
         return fieldInt(sides, full.c_str(), fallback);
     };
     s.tower = read("TOWER", s.tower);
@@ -110,7 +106,6 @@ std::string loadLevelLimits(const std::string& json, LevelLimits& out) {
 
 int researchLimit(const LevelLimits& limits, int side,
                   const std::string& branchId) {
-    (void)limits;   // стартовые уровни хранятся здесь, потолки — в правилах
     if (side < 0 || side > 1) return 0;
     // h*/k* — стартовые уровни, а не потолок. Потолки — правила оригинала.
     if (branchId == "archer") return kMaxArcherLevel;

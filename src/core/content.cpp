@@ -16,23 +16,19 @@ namespace {
 // манифеста. Это не зависит от того, подменил ли мод весь каталог data.
 std::string findMissionPath(const AssetManifest& manifest,
                             const std::string& stem) {
-    const std::string rel = "data/missions/" + stem + ".json";
-    for (auto it = manifest.mods.rbegin(); it != manifest.mods.rend(); ++it) {
-        // modsOverride приходит из командной строки и не проходит проверку
-        // loadManifest — не позволяем выйти за modsDir.
-        if (it->empty() || *it == "." || *it == ".." ||
-            it->find_first_of("/\\:") != std::string::npos)
-            continue;
-        const std::string candidate = manifest.modsDir + "/" + *it + "/" + rel;
-        if (fileExistsUtf8(candidate)) return candidate;
-    }
-    return manifest.root + "/" + rel;
+    // "data/missions/<stem>.json" всегда безопасен: stem — имя файла
+    // без разделителей (fileStemUtf8). Правила обхода модов — общие
+    // с resolveRelativeAsset.
+    return resolveRelativeAsset(manifest, "data/missions/" + stem + ".json");
 }
 
 // Обязательные ассеты: без них игра не запустится.
 const char* const kRequired[] = {
     "terrain", "units_sprites", "units_rules", "buildings", "tech",
-    "resources", "map_default", "spells",
+    "resources", "spells",
+    // Читаются loadContent без проверки на пустой путь — их отсутствие
+    // даёт фатальную ошибку загрузки, поэтому проверяем заранее.
+    "tiles_semantics", "tasks", "sounds", "effects", "corpses",
 };
 
 // Имя ассета набора тайлов по идентификатору из карты.
@@ -54,19 +50,42 @@ const char* tilesetColorAsset(const std::string& id) {
     return nullptr;
 }
 
-// Читает roles из tiles_semantics.json (лес, центр шахты).
+// Читает roles из tiles_semantics.json (лес, центр шахты, частокол, выход).
 std::string loadTileRoles(const std::string& path, TileRoles& out) {
     json::Value root;
     std::string err;
     if (!json::parseFile(path, root, err)) return err;
-    if (const json::Value* roles = root.find("roles")) {
-        if (const json::Value* f = roles->find("forest"))
-            for (const json::Value& v : f->items())
-                out.forest.push_back(v.asInt(-1));
-        if (const json::Value* m = roles->find("mine_center"))
-            for (const json::Value& v : m->items())
-                out.mineCenter.push_back(v.asInt(-1));
-    }
+    const json::Value* roles = root.find("roles");
+    if (!roles) return {};
+    if (!roles->isObject()) return path + ": roles должен быть объектом";
+
+    // Индексы тайлов потом используются как индексы в массивах
+    // (симуляция, рендер) — значения вне 0..kTileCount-1 недопустимы.
+    auto readList = [&path](const json::Value& obj, const char* key,
+                            std::vector<int>& out) -> std::string {
+        const json::Value* list = obj.find(key);
+        if (!list) return {};
+        if (!list->isArray())
+            return path + ": roles." + key + " должен быть массивом";
+        out.clear();
+        for (const json::Value& v : list->items()) {
+            int tile = -1;
+            if (v.type != json::Value::Type::Number)
+                return path + ": roles." + key + ": ожидалось число";
+            if (!json::intInRange(v, 0, kTileCount - 1, tile))
+                return path + ": roles." + key + ": тайл вне 0.." +
+                       std::to_string(kTileCount - 1);
+            out.push_back(tile);
+        }
+        return {};
+    };
+
+    if (auto e = readList(*roles, "forest", out.forest); !e.empty()) return e;
+    if (auto e = readList(*roles, "mine_center", out.mineCenter); !e.empty())
+        return e;
+    if (auto e = readList(*roles, "wall", out.wall); !e.empty()) return e;
+    if (auto e = readList(*roles, "cave_exit", out.caveExit); !e.empty())
+        return e;
     return {};
 }
 
@@ -94,6 +113,13 @@ std::string loadContent(const std::string& manifestPath,
     // иначе непонятно, почему мод «не работает».
     out.warnings.clear();
     for (const std::string& id : out.manifest.mods) {
+        // modsOverride приходит из ключа --mods и не проходит проверку
+        // манифеста; небезопасный id не должен даже участвовать в
+        // проверке существования каталога.
+        if (!safeModId(id)) {
+            out.warnings.push_back("недопустимый id мода: " + id);
+            continue;
+        }
         const std::string dir = out.manifest.modsDir + "/" + id;
         if (!fileExistsUtf8(dir))
             out.warnings.push_back("мод не найден: " + dir);
@@ -106,6 +132,12 @@ std::string loadContent(const std::string& manifestPath,
         for (const std::string& m : missing) text += "\n  " + m;
         return text;
     }
+
+    // Карта: если путь не задан явно, имя map_default должно быть
+    // в манифесте. Если оно есть, но файла нет — loadMap ниже сообщит
+    // об этом с конкретным путём.
+    if (mapPath.empty() && out.manifest.find("map_default") == nullptr)
+        return "манифест: нет ассета map_default";
 
     // 3. Местность.
     err = loadTerrain(resolveAsset(out.manifest, "terrain"), out.terrain);
@@ -220,7 +252,8 @@ std::string loadContent(const std::string& manifestPath,
         if (!err.empty()) return "рамки зданий: " + err;
     }
 
-    // 8. Каталог юнитов и листы спрайтов.
+    // 8. Остальные данные: исследования, звуки, эффекты, заклинания,
+    //    трупы и каталог юнитов (цветные PNG; .dat-листы не читаем).
     err = loadTech(resolveAsset(out.manifest, "tech"), out.tech);
     if (!err.empty()) return "исследования: " + err;
 

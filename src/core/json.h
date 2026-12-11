@@ -13,12 +13,17 @@
 // Потокобезопасность: разбор не использует глобального состояния.
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace br {
 namespace json {
+
+// Верхняя граница размера JSON-файла. Защита от DoS через завышенный
+// файл: 64 МиБ хватает на самые большие атласы (units_sprites — единицы МиБ).
+inline constexpr std::size_t kMaxJsonBytes = 64u * 1024u * 1024u;
 
 // Узел JSON-дерева.
 //
@@ -91,6 +96,28 @@ std::string dump(const Value& v, int indent = 0);
 // Выход: true при успехе; false при ошибке (err — файл не открыт или
 //        синтаксис).
 bool parseFile(const std::string& path, Value& out, std::string& err);
+
+// Проверяет, что значение — целое число в диапазоне [lo, hi].
+//
+// Зачем: числа из JSON почти всегда сужаются до std::uint8_t / std::uint16_t
+// (координаты, типы, цвета). Если проверять диапазон уже после сужения,
+// ошибка в данных превращается в другие корректные данные: "x": 260 станет
+// 4 и пройдёт проверку поля, "crc": -1 станет 65535. Функция проверяет
+// число до любого приведения.
+//
+// Вход:
+//   v  — значение (элемент массива или поле объекта);
+//   lo, hi — допустимый диапазон включительно; out — результат.
+// Выход: true, если это число и оно попадает в диапазон (out записан);
+//        false — иначе (out не меняется).
+bool intInRange(const Value& v, int lo, int hi, int& out);
+
+// То же для поля объекта: читает obj[key] и проверяет диапазон.
+bool intInRange(const Value& obj, const char* key, int lo, int hi, int& out);
+
+// То же для неотрицательных значений — короче писать, чем указывать
+// INT_MAX каждый раз.
+bool intInRange(const Value& obj, const char* key, int lo, int& out);
 
 }  // namespace json
 }  // namespace br

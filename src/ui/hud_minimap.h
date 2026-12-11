@@ -8,9 +8,10 @@
 // берутся из MinimapLayoutConfig (assets/data/ui.json, блок "minimap"),
 // поэтому миникарту можно двигать без пересборки.
 //
-// Модуль только рисует и переводит координаты; состояние мира не меняет.
+// Модуль рисует и переводит координаты; состояние мира не меняет.
+// Ландшафт и туман кэшируются в потоковой текстуре до изменения tick/стороны.
 //
-// Зависимости: SDL3, core (content, sim, fog, terrain), game/camera,
+// Зависимости: SDL3, core (content, sim, fog, terrain), render/camera,
 // ui/ui_config.
 #pragma once
 

@@ -40,7 +40,9 @@ void fillLegacyLevel(Content& content) {
     lf.number = content.limits.valid ? content.limits.level : 0;
     lf.mapType = (!content.map.tiles.empty() && content.map.tiles[0] == 1) ? 1 : 0;
     const std::string tilesetId = jsonString(content.map.tilesetJson, "id");
-    if (tilesetId.size() == 5 && tilesetId[0] == 'w' && tilesetId[2] == 'l') {
+    // id набора тайлов — шесть символов: w1land .. w4land. При другой длине
+    // проверка индексов [0]/[2] пропускала бы неверный формат.
+    if (tilesetId.size() == 6 && tilesetId[0] == 'w' && tilesetId[2] == 'l') {
         const char digit = tilesetId[1];
         if (digit >= '1' && digit <= '4') lf.biome = digit - '0';
     }

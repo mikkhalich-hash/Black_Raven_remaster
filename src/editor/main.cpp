@@ -1,6 +1,7 @@
 // editor/main — редактор карт breditor.
 //
-// Этап M5: просмотр карты, камера и зум, палитра тайлов, кисть, сохранение.
+// Просмотр карты, свободная камера с зумом, палитра тайлов до 385,
+// кисти местности/юнитов/зданий, отмена, сохранение .brmap v4.
 // Спецификация по оригиналу — docs/EDITOR.md (разбор WMAPPER2.CPP).
 //
 // Управление:
@@ -36,9 +37,11 @@
 #include "core/tileset.h"
 #include "core/rules.h"
 #include "core/units.h"
+#include "render/camera.h"
 #include "render/atlas.h"
 #include "render/font.h"
 #include "render/scene.h"
+#include "render/screenshot.h"
 #include "render/units.h"
 
 namespace {
@@ -53,13 +56,6 @@ constexpr int kPalCell = 30;     // размер ячейки палитры
 // Шаги зума. Целые множители дают чёткие пиксели без сглаживания.
 constexpr int kZoomSteps[] = {1, 2, 3, 4, 6, 8};
 constexpr int kZoomCount = int(sizeof(kZoomSteps) / sizeof(kZoomSteps[0]));
-
-// Состояние камеры.
-struct Camera {
-    float x = 0.0f;
-    float y = 0.0f;
-    int zoom = 2;      // индекс в kZoomSteps
-};
 
 // Возвращает значение зума по индексу.
 int zoomValue(int index) {
@@ -93,7 +89,7 @@ struct Editor {
     int brush = 1;             // выбранный тайл (по умолчанию трава)
     int paletteFirst = 0;      // первый показанный тайл палитры
     bool dirty = false;        // были ли правки
-    std::vector<std::uint8_t> undo;   // копия тайлов до первой правки
+    std::vector<std::uint16_t> undo;   // копия тайлов до первой правки
     std::string status;        // сообщение внизу панели
 
     int mode = 0;              // 0 — местность, 1 — юниты, 2 — здания
@@ -104,6 +100,7 @@ struct Editor {
 };
 
 Camera gCam;
+int gZoomIdx = 2;    // индекс в kZoomSteps
 Editor gEdit;
 int gCursorX = -1;   // клетка под курсором
 int gCursorY = -1;
@@ -167,59 +164,29 @@ void buildBrushList(const br::Rules& rules) {
 // Число зданий в палитре.
 int buildingCount() { return int(gBuildings.size()); }
 
-// Смещения до клеток каймы.
-//
-// Таблица GSAT из оригинала даёт направление от клетки каймы к центру:
-// (1, 65, 64, 63, -1, -65, -64, -63). Значит сама кайма лежит в
-// противоположной стороне, и обход начинается с запада против часовой:
-//   120 — запад, 121 — северо-запад, 122 — север, 123 — северо-восток,
-//   124 — восток, 125 — юго-восток, 126 — юг, 127 — юго-запад.
-// Проверено по картам оригинала: у дома в (19,30) кайма лежит именно так.
-const int kEdgeDx[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
-const int kEdgeDy[8] = {0, -1, -1, -1, 0, 1, 1, 1};
-
-// Ставит здание: центр и клетки каймы.
-//
-// Логика:
-//   1. В центр пишется номер здания (например 86).
-//   2. В соседние клетки пишется 120 + номер стороны: так игра понимает,
-//      какой стороной здание повёрнуто к клетке (развёртка GSADR).
-//
-// Вход: map — карта; cx, cy — клетка центра; brush — выбранное здание.
-// Побочные эффекты: меняет map.tiles, помечает карту изменённой.
+// Ставит здание: центр и клетки каймы через общий помощник ядра.
 void placeBuilding(br::MapData& map, int cx, int cy, const BuildingBrush& brush) {
     if (cx < 0 || cy < 0 || cx >= map.width || cy >= map.height) return;
     if (gEdit.undo.empty()) gEdit.undo = map.tiles;
 
-    map.tiles[std::size_t(cy) * map.width + cx] = std::uint8_t(brush.center & 0x7F);
-
-    // У 3x3 сторон восемь, у 2x2 — три (восток, юго-восток, юг).
-    const int edges = (brush.size == 2) ? 3 : 8;
-    for (int i = 0; i < edges; ++i) {
-        const int x = cx + kEdgeDx[i];
-        const int y = cy + kEdgeDy[i];
-        if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
-        map.tiles[std::size_t(y) * map.width + x] = std::uint8_t(120 + i);
-    }
+    br::placeBuildingTiles(map, brush.center, brush.size, cx, cy);
     gEdit.dirty = true;
 }
 
-// Убирает здание: центр и кайма заменяются травой.
-//
-// Вход: map — карта; cx, cy — клетка центра; size — размер здания.
-// Побочные эффекты: меняет map.tiles.
+// Убирает здание: весь блок заменяется травой.
 void eraseBuilding(br::MapData& map, int cx, int cy, int size) {
     if (cx < 0 || cy < 0 || cx >= map.width || cy >= map.height) return;
     if (gEdit.undo.empty()) gEdit.undo = map.tiles;
 
-    map.tiles[std::size_t(cy) * map.width + cx] = 1;   // трава
-    const int edges = (size == 2) ? 3 : 8;
-    for (int i = 0; i < edges; ++i) {
-        const int x = cx + kEdgeDx[i];
-        const int y = cy + kEdgeDy[i];
-        if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
-        const std::uint8_t v = map.tiles[std::size_t(y) * map.width + x] & 0x7F;
-        if (v >= 120 && v <= 127) map.tiles[std::size_t(y) * map.width + x] = 1;
+    const int lo = -1;
+    const int hi = (size >= 3) ? 1 : 0;
+    for (int dy = lo; dy <= hi; ++dy) {
+        for (int dx = lo; dx <= hi; ++dx) {
+            const int x = cx + dx;
+            const int y = cy + dy;
+            if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
+            map.tiles[std::size_t(y) * map.width + x] = 1;
+        }
     }
     gEdit.dirty = true;
 }
@@ -332,17 +299,6 @@ bool applyTilesetSwitch(SDL_Renderer* ren, br::TileAtlas& atlas,
     return true;
 }
 
-// Ограничивает камеру пределами карты.
-void clampCamera(Camera& cam, const br::MapData& map) {
-    const int area = kWidth - kPanel;
-    const float worldW = float(map.width) * br::Tileset::kTileSide * zoomValue(cam.zoom);
-    const float worldH = float(map.height) * br::Tileset::kTileSide * zoomValue(cam.zoom);
-    if (worldW <= area) cam.x = 0.0f;
-    else cam.x = SDL_clamp(cam.x, 0.0f, worldW - area);
-    if (worldH <= kHeight) cam.y = 0.0f;
-    else cam.y = SDL_clamp(cam.y, 0.0f, worldH - kHeight);
-}
-
 // Геометрия палитры на экране.
 void paletteRect(SDL_FRect& out) {
     out = SDL_FRect{float(kWidth - kPanel + 10), 150.0f,
@@ -351,15 +307,9 @@ void paletteRect(SDL_FRect& out) {
 
 // Переводит точку экрана в клетку карты.
 void mouseToCell(float mx, float my, const br::MapData& map) {
-    const int area = kWidth - kPanel;
-    const float scale = float(zoomValue(gCam.zoom)) * float(br::Tileset::kTileSide);
-    const float worldW = float(map.width) * scale;
-    const float worldH = float(map.height) * scale;
-    const float offX = worldW < area ? (area - worldW) / 2.0f : 0.0f;
-    const float offY = worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
-
-    const int cx = int((mx - offX + gCam.x) / scale);
-    const int cy = int((my - offY + gCam.y) / scale);
+    int cx = -1;
+    int cy = -1;
+    screenToCell(mx, my, gCam, map, cx, cy);
     gCursorX = (cx >= 0 && cx < map.width) ? cx : -1;
     gCursorY = (cy >= 0 && cy < map.height) ? cy : -1;
 }
@@ -375,7 +325,7 @@ void mouseToCell(float mx, float my, const br::MapData& map) {
 void paintCell(br::MapData& map, int x, int y) {
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return;
     const std::size_t i = std::size_t(y) * map.width + x;
-    const std::uint8_t v = std::uint8_t(gEdit.brush & 0x7F);
+    const std::uint16_t v = std::uint16_t(gEdit.brush);
     if (map.tiles[i] == v) return;
 
     if (gEdit.undo.empty()) gEdit.undo = map.tiles;   // снимок для отмены
@@ -386,7 +336,7 @@ void paintCell(br::MapData& map, int x, int y) {
 // Берёт тайл из-под курсора в кисть (пипетка).
 void pickCell(const br::MapData& map, int x, int y) {
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return;
-    gEdit.brush = map.tile(std::uint16_t(x), std::uint16_t(y)) & 0x7F;
+    gEdit.brush = int(map.tile(std::uint16_t(x), std::uint16_t(y)));
 }
 
 // Ставит юнита в клетку.
@@ -467,11 +417,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     SDL_RenderClear(ren);
 
     const int area = kWidth - kPanel;
-    const float scale = float(zoomValue(cam.zoom)) * float(br::Tileset::kTileSide);
-    const float worldW = float(map.width) * scale;
-    const float worldH = float(map.height) * scale;
-    const float offX = worldW < area ? (area - worldW) / 2.0f : 0.0f;
-    const float offY = worldH < kHeight ? (kHeight - worldH) / 2.0f : 0.0f;
+    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+    const float offX = cam.worldToScreenX(0.0f, map) + cam.x;
+    const float offY = cam.worldToScreenY(0.0f, map) + cam.y;
 
     // Видимая область в клетках.
     const int cx0 = int((cam.x) / scale);
@@ -498,7 +446,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         }
     }
 
-    if (zoomValue(cam.zoom) >= 2) {
+    if (cam.zoom >= 2) {
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 50);
         for (int cx = SDL_max(0, cx0); cx <= cx1; ++cx) {
             const float px = float(cx) * scale - cam.x + offX;
@@ -538,7 +486,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
 
     // Слой 2: здания и юниты вместе, снизу вверх по нижней границе.
     struct Item { float bottom; int kind; std::size_t index; };
-    std::vector<Item> items;
+    static thread_local std::vector<Item> items;
+    items.clear();
     items.reserve(blocks.size() + map.units.size());
     for (std::size_t i = 0; i < blocks.size(); ++i)
         items.push_back({float(blocks[i].cy + 1) * scale, 0, i});
@@ -549,7 +498,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         return a.kind < b.kind;
     });
 
-    const br::View view{cam.x, cam.y, zoomValue(cam.zoom), offX, offY};
+    const br::View view{cam.x, cam.y, cam.zoom, offX, offY};
     for (const Item& it : items) {
         if (it.kind == 0) {
             br::drawBuilding(ren, map, atlas, frames, blocks[it.index], view,
@@ -585,7 +534,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         const SDL_FRect src = units.srcRect(u.type, frame);
         SDL_RenderTexture(ren, unitTex, &src, &dst);
     }
-    SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
+    for (int side = 0; side < 4; ++side)
+        if (SDL_Texture* t = units.texture(side))
+            SDL_SetTextureColorMod(t, 255, 255, 255);
 
     // Панель.
     const SDL_FRect panel{float(kWidth - kPanel), 0.0f, float(kPanel), float(kHeight)};
@@ -610,7 +561,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     if (gEdit.mode == 0) {
         for (int i = 0; i < kPalCols * kPalRows; ++i) {
             const int t = gEdit.paletteFirst + i;
-            if (t >= 384) break;
+            const int maxTiles = std::max(385, atlas.count());
+            if (t >= maxTiles) break;
             const int col = i % kPalCols;
             const int row = i / kPalCols;
             const SDL_FRect dst{pal.x + col * kPalCell + 1.0f,
@@ -659,7 +611,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                 SDL_RenderRect(ren, &dst);
             }
         }
-        SDL_SetTextureColorMod(units.texture(), 255, 255, 255);
+        for (int side = 0; side < 4; ++side)
+            if (SDL_Texture* t = units.texture(side))
+                SDL_SetTextureColorMod(t, 255, 255, 255);
     }
 
     // Свойства миссии.
@@ -734,15 +688,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     }
 }
 
-// Снимает кадр в BMP.
-bool saveShot(SDL_Renderer* ren, const char* path) {
-    SDL_Surface* surf = SDL_RenderReadPixels(ren, nullptr);
-    if (!surf) return false;
-    const bool ok = SDL_SaveBMP(surf, path);
-    SDL_DestroySurface(surf);
-    return ok;
-}
-
 }  // namespace
 
 // Точка входа редактора.
@@ -750,7 +695,7 @@ bool saveShot(SDL_Renderer* ren, const char* path) {
 // Аргументы:
 //   --map <путь>   карта .brmap (по умолчанию w101_s4)
 //   --shot <путь>  кадр в BMP и выход
-//   --zoom <1..4>  начальный зум
+//   --zoom <1|2|3|4|6|8>  начальный зум
 //   --out <путь>   куда сохранять (по умолчанию — в тот же файл)
 //
 // Выход: 0 успех, 1 ошибка загрузки или SDL, 2 не удался скриншот.
@@ -794,12 +739,15 @@ int main(int argc, char** argv) {
         else if (a == "--zoom" && i + 1 < argc) {
             // Принимаем множитель (1,2,3,4,6,8) и переводим в индекс шага.
             const int z = std::atoi(argv[++i]);
-            gCam.zoom = 0;
+            gZoomIdx = 0;
             for (int k = 0; k < kZoomCount; ++k)
-                if (abs(kZoomSteps[k] - z) < abs(kZoomSteps[gCam.zoom] - z))
-                    gCam.zoom = k;
+                if (abs(kZoomSteps[k] - z) < abs(kZoomSteps[gZoomIdx] - z))
+                    gZoomIdx = k;
         }
     }
+    gCam.zoom = zoomValue(gZoomIdx);
+    gCam.viewW = float(kWidth - kPanel);
+    gCam.viewH = float(kHeight);
     if (outPath.empty()) outPath = mapPath;
 
     // Содержание грузится одним вызовом — тем же, что в игре.
@@ -820,7 +768,6 @@ int main(int argc, char** argv) {
     br::Rules& rules = content.rules;
     br::Tileset& tiles = content.tiles;
     br::UnitCatalog& catalog = content.catalog;
-    br::UnitSheets& sheets = content.sheets;
     mapPath = content.mapPath;
     buildBrushList(content.rules);
     if (outPath == content.mapPath) outPath = mapPath;
@@ -844,6 +791,8 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+    // Новый рендерер — новое поколение кэшей текстур (render/scene.h).
+    br::noteRendererCreated();
 
     br::TileAtlas atlas;
     // Сначала пробуем готовый цветной атлас набора; иначе — раскраска
@@ -858,8 +807,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     br::UnitAtlas unitAtlas;
-    if (!unitAtlas.build(ren, catalog, sheets, false, "assets/sprites/units")) {
+    if (!unitAtlas.build(ren, catalog, "assets/sprites/units")) {
         std::printf("атлас юнитов: %s\n", SDL_GetError());
+        gFont.destroy();
         atlas.destroy();
         SDL_DestroyRenderer(ren);
         SDL_DestroyWindow(win);
@@ -885,7 +835,7 @@ int main(int argc, char** argv) {
         for (const std::string& op : paintOps) {
             int x = 0, y = 0, t = 0;
             if (std::sscanf(op.c_str(), "%d,%d,%d", &x, &y, &t) == 3) {
-                gEdit.brush = t & 0x7F;
+                gEdit.brush = std::clamp(t, 0, 65535);
                 paintCell(map, x, y);
             }
         }
@@ -969,7 +919,7 @@ int main(int argc, char** argv) {
         gCursorX = 12;
         gCursorY = 6;
         drawScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map, gCam, 0, 0);
-        const bool ok = saveShot(ren, shotPath.c_str());
+        const bool ok = br::saveScreenshot(ren, shotPath);
         gFont.destroy();
         unitAtlas.destroy();
         atlas.destroy();
@@ -1025,14 +975,17 @@ int main(int argc, char** argv) {
                         gEdit.unitSide = 2;
                     } else if (ev.key.key == SDLK_PLUS || ev.key.key == SDLK_EQUALS ||
                                ev.key.key == SDLK_KP_PLUS) {
-                        gCam.zoom = zoomUp(gCam.zoom);
+                        gZoomIdx = zoomUp(gZoomIdx);
+                        gCam.zoom = zoomValue(gZoomIdx);
                         clampCamera(gCam, map);
                     } else if (ev.key.key == SDLK_MINUS || ev.key.key == SDLK_KP_MINUS) {
-                        gCam.zoom = zoomDown(gCam.zoom);
+                        gZoomIdx = zoomDown(gZoomIdx);
+                        gCam.zoom = zoomValue(gZoomIdx);
                         clampCamera(gCam, map);
                     } else if (ev.key.key == SDLK_F) {
                         // Вписать карту в окно.
-                        gCam.zoom = zoomToFit(map);
+                        gZoomIdx = zoomToFit(map);
+                        gCam.zoom = zoomValue(gZoomIdx);
                         gCam.x = 0.0f;
                         gCam.y = 0.0f;
                         clampCamera(gCam, map);
@@ -1051,7 +1004,8 @@ int main(int argc, char** argv) {
                     mouseToCell(ev.motion.x, ev.motion.y, map);
                     if (painting && !gOverPalette) {
                         if (gEdit.mode == 1) placeUnit(map, gCursorX, gCursorY);
-                        else if (gEdit.mode == 2)
+                        else if (gEdit.mode == 2 && gEdit.buildType >= 0 &&
+                                 gEdit.buildType < buildingCount())
                             placeBuilding(map, gCursorX, gCursorY,
                                           gBuildings[std::size_t(gEdit.buildType)]);
                         else paintCell(map, gCursorX, gCursorY);
@@ -1066,24 +1020,17 @@ int main(int argc, char** argv) {
                     if (ctrlDown) {
                         // Ctrl+колесо — масштаб; точка под курсором остаётся
                         // на месте, чтобы не терять место правки.
-                        const int before = zoomValue(gCam.zoom);
-                        const float scaleBefore =
-                            float(before) * float(br::Tileset::kTileSide);
-                        const float wx = (ev.wheel.mouse_x + gCam.x) / scaleBefore;
-                        const float wy = (ev.wheel.mouse_y + gCam.y) / scaleBefore;
-
-                        gCam.zoom = ev.wheel.y > 0 ? zoomUp(gCam.zoom)
-                                                   : zoomDown(gCam.zoom);
-                        const float scaleAfter =
-                            float(zoomValue(gCam.zoom)) * float(br::Tileset::kTileSide);
-                        gCam.x = wx * scaleAfter - ev.wheel.mouse_x;
-                        gCam.y = wy * scaleAfter - ev.wheel.mouse_y;
-                        clampCamera(gCam, map);
+                        gZoomIdx = ev.wheel.y > 0 ? zoomUp(gZoomIdx)
+                                                  : zoomDown(gZoomIdx);
+                        zoomCameraAt(gCam, map, ev.wheel.mouse_x,
+                                     ev.wheel.mouse_y, zoomValue(gZoomIdx),
+                                     1, 8);
                     } else {
                         const int delta = ev.wheel.y > 0 ? -kPalCols : kPalCols;
+                        const int maxTiles = std::max(385, atlas.count());
                         gEdit.paletteFirst =
                             SDL_clamp(gEdit.paletteFirst + delta, 0,
-                                      384 - kPalCols * kPalRows);
+                                      std::max(0, maxTiles - kPalCols * kPalRows));
                     }
                     break;
                 }
@@ -1170,20 +1117,23 @@ int main(int argc, char** argv) {
                             }
                         } else {
                             const int t = gEdit.paletteFirst + row * kPalCols + col;
-                            if (t >= 0 && t < 384) gEdit.brush = t;
+                            const int maxTiles = std::max(385, atlas.count());
+                            if (t >= 0 && t < maxTiles) gEdit.brush = t;
                         }
                     } else if (ev.button.button == SDL_BUTTON_LEFT) {
                         painting = true;
                         mouseToCell(ev.button.x, ev.button.y, map);
                         if (gEdit.mode == 1) placeUnit(map, gCursorX, gCursorY);
-                        else if (gEdit.mode == 2)
+                        else if (gEdit.mode == 2 && gEdit.buildType >= 0 &&
+                                 gEdit.buildType < buildingCount())
                             placeBuilding(map, gCursorX, gCursorY,
                                           gBuildings[std::size_t(gEdit.buildType)]);
                         else paintCell(map, gCursorX, gCursorY);
                     } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                         mouseToCell(ev.button.x, ev.button.y, map);
                         if (gEdit.mode == 1) eraseUnit(map, gCursorX, gCursorY);
-                        else if (gEdit.mode == 2)
+                        else if (gEdit.mode == 2 && gEdit.buildType >= 0 &&
+                                 gEdit.buildType < buildingCount())
                             eraseBuilding(map, gCursorX, gCursorY,
                                           gBuildings[std::size_t(gEdit.buildType)].size);
                         else pickCell(map, gCursorX, gCursorY);
@@ -1201,7 +1151,7 @@ int main(int argc, char** argv) {
         }
 
         const bool* keys = SDL_GetKeyboardState(nullptr);
-        const float step = 6.0f * float(zoomValue(gCam.zoom));
+        const float step = 6.0f * float(gCam.zoom);
         if (keys[SDL_SCANCODE_LEFT] || keys[SDL_SCANCODE_A]) gCam.x -= step;
         if (keys[SDL_SCANCODE_RIGHT] || keys[SDL_SCANCODE_D]) gCam.x += step;
         if (keys[SDL_SCANCODE_UP] || keys[SDL_SCANCODE_W]) gCam.y -= step;

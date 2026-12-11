@@ -14,30 +14,6 @@ namespace br {
 
 namespace {
 
-// Безопасный относительный путь: без абсолютных корней, диска и «..».
-bool safeRelative(const std::string& path) {
-    if (path.empty()) return false;
-    if (path.front() == '/' || path.front() == '\\') return false;
-    if (path.find(':') != std::string::npos) return false;
-    std::size_t start = 0;
-    while (start <= path.size()) {
-        std::size_t end = path.find_first_of("/\\", start);
-        const std::string part =
-            path.substr(start, end == std::string::npos ? std::string::npos
-                                                        : end - start);
-        if (part == "..") return false;
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return true;
-}
-
-// Идентификатор мода: одно имя каталога, без разделителей и «..».
-bool safeModId(const std::string& id) {
-    return !id.empty() && id != "." && id != ".." &&
-           id.find_first_of("/\\:") == std::string::npos;
-}
-
 // Читает строковое поле объекта.
 std::string fieldStr(const json::Value& obj, const char* key,
                      const std::string& fallback = std::string()) {
@@ -46,6 +22,12 @@ std::string fieldStr(const json::Value& obj, const char* key,
 }
 
 }  // namespace
+
+// Идентификатор мода: одно имя каталога, без разделителей и «..».
+bool safeModId(const std::string& id) {
+    return !id.empty() && id != "." && id != ".." &&
+           id.find_first_of("/\\:") == std::string::npos;
+}
 
 const std::string* AssetManifest::find(const std::string& name) const {
     for (const auto& p : paths)
@@ -64,11 +46,24 @@ std::string loadManifest(const std::string& path, AssetManifest& out) {
 
     out.root = fieldStr(root, "root", "assets");
     out.modsDir = fieldStr(root, "mods_dir", "mods");
-    if (!safeRelative(out.root) || !safeRelative(out.modsDir))
+    if (!isSafeRelativePath(out.root) || !isSafeRelativePath(out.modsDir))
         return path + ": root/mods_dir должны быть относительными путями";
+
+    // Убираем хвостовые разделители: иначе склейка путей даёт «assets//rel».
+    auto stripTrailing = [](std::string& s) {
+        while (!s.empty() && (s.back() == '/' || s.back() == '\\'))
+            s.pop_back();
+    };
+    stripTrailing(out.root);
+    stripTrailing(out.modsDir);
+    if (out.root.empty() || out.modsDir.empty())
+        return path + ": root/mods_dir не должны быть пустыми";
 
     out.mods.clear();
     if (const json::Value* mods = root.find("mods")) {
+        // null трактуем как «модов нет»: так проще в манифестах.
+        if (!mods->isArray() && !mods->isNull())
+            return path + ": mods должен быть массивом или null";
         if (mods->isArray()) {
             for (const json::Value& m : mods->items()) {
                 const std::string id = m.asString();
@@ -88,7 +83,7 @@ std::string loadManifest(const std::string& path, AssetManifest& out) {
         if (kv.first.empty()) return path + ": пустое имя пути";
         if (kv.second.type != json::Value::Type::String)
             return path + ": путь " + kv.first + " должен быть строкой";
-        if (!safeRelative(kv.second.asString()))
+        if (!isSafeRelativePath(kv.second.asString()))
             return path + ": путь " + kv.first + " небезопасен (.. или абсолютный)";
         for (const auto& other : out.paths)
             if (other.first == kv.first)
@@ -116,7 +111,7 @@ std::string resolveAsset(const AssetManifest& manifest, const std::string& name)
 
 std::string resolveRelativeAsset(const AssetManifest& manifest,
                                  const std::string& relPath) {
-    if (!safeRelative(relPath)) return relPath;
+    if (!isSafeRelativePath(relPath)) return std::string();
     for (auto it = manifest.mods.rbegin(); it != manifest.mods.rend(); ++it) {
         if (!safeModId(*it)) continue;
         const std::string candidate =
@@ -129,7 +124,7 @@ std::string resolveRelativeAsset(const AssetManifest& manifest,
 std::vector<std::string> resolveAssetDirs(const AssetManifest& manifest,
                                           const std::string& relDir) {
     std::vector<std::string> dirs;
-    if (!safeRelative(relDir)) return dirs;
+    if (!isSafeRelativePath(relDir)) return dirs;
 
     const std::string base = manifest.root + "/" + relDir;
     if (assetExists(base)) dirs.push_back(base);

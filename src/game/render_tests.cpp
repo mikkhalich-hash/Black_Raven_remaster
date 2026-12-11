@@ -72,6 +72,11 @@ int runWaterTests() {
             check(std::string(setName) + ": PNG не открыт", false);
             continue;
         }
+        if (SDL_MUSTLOCK(surface) && !SDL_LockSurface(surface)) {
+            check(std::string(setName) + ": не заблокировать поверхность", false);
+            SDL_DestroySurface(surface);
+            continue;
+        }
         int solid = 0;
         int checked = 0;
         for (int t = 113; t <= 127; ++t) {
@@ -104,6 +109,7 @@ int runWaterTests() {
         }
         check(std::string(setName) + ": 15 кадров воды", checked == 15);
         check(std::string(setName) + ": нет сплошных кадров", solid == 0);
+        if (SDL_MUSTLOCK(surface)) SDL_UnlockSurface(surface);
         SDL_DestroySurface(surface);
     }
 

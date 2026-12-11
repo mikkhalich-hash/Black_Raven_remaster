@@ -113,6 +113,10 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
         }
         app_.pendingOrder = anyMove ? 0 : 1;
         app_.pendingSpell = -1;
+        // Режимы дороги/частокола — тоже незавершённый ввод: иначе
+        // следующий ЛКМ строил бы дорогу вместо приказа «идти».
+        app_.pendingPath = false;
+        app_.pendingWall = false;
         buildPreview_ = BuildPreview{};
         std::printf(anyMove ? "идти: режим выключен\n"
                             : "идти: выберите точку\n");
@@ -120,6 +124,8 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
         if (!ordersAllowed()) return true;
         app_.pendingOrder = 3;
         app_.pendingSpell = -1;
+        app_.pendingPath = false;
+        app_.pendingWall = false;
         buildPreview_ = BuildPreview{};
         std::printf("ремонт: выберите своё повреждённое здание\n");
     } else if (cb.kind == CmdKind::Attack) {
@@ -133,6 +139,8 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
         }
         app_.pendingOrder = 2;
         app_.pendingSpell = -1;
+        app_.pendingPath = false;
+        app_.pendingWall = false;
         buildPreview_ = BuildPreview{};
         std::printf("атака: выберите цель\n");
     } else if (cb.kind == CmdKind::Stop) {
@@ -174,6 +182,9 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
         if (!ordersAllowed()) return true;
         app_.pendingSpell = cb.arg;
         app_.pendingOrder = 0;
+        app_.pendingPath = false;
+        app_.pendingWall = false;
+        buildPreview_ = BuildPreview{};
         std::printf("магия: выберите цель (%s)\n", cb.name.c_str());
     } else if (cb.kind == CmdKind::Harvest) {
         if (!ordersAllowed()) {
@@ -202,6 +213,11 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
         for (int id : app_.selection) br::dropCargo(sim_, id);
         app_.cmdPage = 0;
     } else if (cb.kind == CmdKind::Build) {
+        if (!ordersAllowed()) return true;
+        app_.pendingOrder = 0;
+        app_.pendingSpell = -1;
+        app_.pendingPath = false;
+        app_.pendingWall = false;
         buildPreview_.type = cb.arg;
         buildPreview_.size = 2;
         for (const br::BuildingInfo& bi : content_.rules.buildings)
@@ -310,6 +326,17 @@ void GameSession::applyLoadedState(const std::string& oldTileset,
     app_.pendingPath = false;
     app_.pendingWall = false;
     app_.pendingSpell = -1;
+    app_.boxActive = false;
+    app_.boxDragging = false;
+    app_.buildingClick = false;
+    app_.commandClick = false;
+    // Зажатая кнопка после загрузки уже не считается нажатой: иначе камера
+    // продолжала бы ехать за курсором без нажатой кнопки.
+    panning_ = false;
+    minimapDrag_ = false;
+    app_.debugPlace = 0;
+    app_.debugPlaceType = -1;
+    lastClickUnitId_ = -1;
     if (content_.levelFile.fromJson && content_.levelFile.number > 0) {
         opts_.mapPath = br::data::levelPath(
             content_.manifest, content_.levelFile.campaign,
@@ -318,7 +345,7 @@ void GameSession::applyLoadedState(const std::string& oldTileset,
     buildPreview_ = BuildPreview{};
     syncGameCameraViewport(cam_, kWidth, kHeight);
     centerCameraOnPlayer(cam_, map_, sim_, playerSide_);
-    if (settings_.musicMode == 0 && !trackFiles_.empty() &&
+    if (!opts_.noMusic && settings_.musicMode == 0 && !trackFiles_.empty() &&
         music_.init()) {
         const int idx =
             resolveAutoTrackIndex(content_.levelFile.music);

@@ -25,6 +25,11 @@ namespace br {
 // Вход: state — состояние; x, y — клетка; ignore — юнит, которого не считаем
 //       (обычно сам идущий, -1 — считать всех).
 // Выход: true, если в клетке можно встать.
+//
+// Внимание: функция полагается на актуальную occupancy-структуру
+// (firstUnitAtCell/nextUnitInCell). После изменения позиций юнитов
+// нужен state.rebuildOccupancy(); сама функция его не вызывает,
+// так как принимает const SimState&.
 bool cellFreeForStop(const SimState& state, int x, int y, int ignore = -1);
 
 // Строит список клеток строя вокруг точки.
@@ -38,7 +43,10 @@ bool cellFreeForStop(const SimState& state, int x, int y, int ignore = -1);
 //       count — сколько мест нужно; members — номера юнитов текущего
 //       отряда (nullptr — считать занятыми всех союзников).
 // Выход: до count клеток (может быть меньше, если места кончились).
-std::vector<int> formationCells(const SimState& state, int x, int y, int owner,
+//
+// Внимание: функция вызывает state.rebuildOccupancy() для актуальной
+// занятости клеток, поэтому принимает неконстантное состояние.
+std::vector<int> formationCells(SimState& state, int x, int y, int owner,
                                 int count,
                                 const std::vector<int>* members = nullptr);
 

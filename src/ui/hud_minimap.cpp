@@ -10,6 +10,7 @@
 
 #include "core/terrain.h"
 #include "core/tileset.h"
+#include "render/scene.h"
 #include "ui/hud.h"
 
 namespace {
@@ -59,7 +60,7 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
     if (!content.tilesetColorPath.empty())
         surf = SDL_LoadPNG(content.tilesetColorPath.c_str());
 
-    if (surf) {
+    if (surf && (!SDL_MUSTLOCK(surf) || SDL_LockSurface(surf))) {
         const SDL_PixelFormatDetails* fmt =
             SDL_GetPixelFormatDetails(surf->format);
         const int nRects =
@@ -99,8 +100,10 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
                     std::uint8_t(sumB / count), 255};
             }
         }
-        SDL_DestroySurface(surf);
-    } else if (content.tiles.count > 0) {
+        if (SDL_MUSTLOCK(surf)) SDL_UnlockSurface(surf);
+    }
+    if (surf) SDL_DestroySurface(surf);
+    else if (content.tiles.count > 0) {
         const int nTiles = std::min(385, content.tiles.count);
         for (int t = 0; t < nTiles; ++t) {
             const br::TerrainRange* range =
@@ -158,6 +161,9 @@ SDL_FRect alignedMinimapRect(const MinimapLayoutConfig& config, int windowWidth,
 struct MinimapTextureCache {
     SDL_Renderer* ren = nullptr;
     SDL_Texture* tex = nullptr;
+    // Поколение рендерера, при котором создана текстура: одного указателя
+    // мало, новый рендерер может получить освободившийся адрес.
+    unsigned generation = 0;
     int texW = 0;
     int texH = 0;
     int lastTick = -1;
@@ -221,10 +227,17 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     MinimapTextureCache& texCache = gMinimapTex;
     const int texW = int(map.width) * br::kFogSubDiv;
     const int texH = int(map.height) * br::kFogSubDiv;
-    if (texCache.ren != ren || texCache.texW != texW ||
-        texCache.texH != texH) {
-        if (texCache.tex) SDL_DestroyTexture(texCache.tex);
+    const unsigned gen = br::rendererGeneration();
+    if (texCache.generation != gen || texCache.ren != ren ||
+        texCache.texW != texW || texCache.texH != texH) {
+        // Старую текстуру освобождаем, только если она принадлежит этому же
+        // рендереру и его поколению. Текстуру уничтоженного рендерера
+        // освобождать нельзя (и не нужно — SDL удалил её вместе с ним).
+        if (texCache.tex && texCache.ren == ren && texCache.generation == gen)
+            SDL_DestroyTexture(texCache.tex);
+        texCache.tex = nullptr;
         texCache.ren = ren;
+        texCache.generation = gen;
         texCache.texW = texW;
         texCache.texH = texH;
         texCache.lastTick = -1;
@@ -249,7 +262,10 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
                 return (Uint32(c.a) << 24) | (Uint32(c.b) << 16) |
                        (Uint32(c.g) << 8) | Uint32(c.r);
             };
-            const Uint32 unexploredPx = packAbgr(unexplored);
+            // Неразведанное — чистый чёрный, как заливка на основном экране:
+            // раньше брался цвет, производный от тайлов местности, и под ним
+            // угадывался рельеф.
+            const Uint32 unexploredPx = packAbgr(SDL_Color{0, 0, 0, 255});
             for (int y = 0; y < map.height; ++y) {
                 for (int x = 0; x < map.width; ++x) {
                     const int tile = br::resolveTile(map, x, y);

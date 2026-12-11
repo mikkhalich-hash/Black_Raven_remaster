@@ -2,6 +2,7 @@
 #include "render/camera.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -89,8 +90,10 @@ void panCameraBy(Camera& cam, const br::MapData& map, float dx, float dy) {
 
 void screenToCell(float x, float y, const Camera& cam, const br::MapData& map,
                   int& outX, int& outY) {
-    outX = int(cam.screenToWorldX(x, map) / float(br::Tileset::kTileSide));
-    outY = int(cam.screenToWorldY(y, map) / float(br::Tileset::kTileSide));
+    outX = int(std::floor(cam.screenToWorldX(x, map) /
+                          float(br::Tileset::kTileSide)));
+    outY = int(std::floor(cam.screenToWorldY(y, map) /
+                          float(br::Tileset::kTileSide)));
 }
 
 bool centerCameraOnPlayer(Camera& cam, const br::MapData& map,

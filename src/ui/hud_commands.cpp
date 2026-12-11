@@ -156,12 +156,12 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         const bool reqOk =
             a.requiredBuilding.empty() ||
             br::hasReadyBuildingKey(sim, content, side, a.requiredBuilding);
-        // Для найма сохраняем фиксированный слот и показываем причину блокировки;
-        // остальные команды без требуемого здания просто скрываем.
+        // Для найма сохраняем фиксированный слот с иконкой и причиной блокировки
+        // (заполнится в ветке CmdKind::Hire ниже); остальные команды скрываем.
         if (!reqOk) {
-            if (b.kind == CmdKind::Hire || b.kind == CmdKind::Page)
+            if (b.kind == CmdKind::Page)
                 out.push_back(CmdButton{});
-            return;
+            if (b.kind != CmdKind::Hire) return;
         }
         const bool techOk =
             a.minLevel <= 0 || (branch >= 0 && branchLevel >= a.minLevel);
@@ -289,14 +289,20 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 b.enabled = false;
                 b.disabledReason = (current >= target) ? "изучено" : "не изучено";
             }
-            const std::size_t rIdx = std::size_t((side & 1) * 7 + branch);
-            if (rIdx < sim.researchTicks.size() && sim.researchTicks[rIdx] > 0 &&
-                target == current + 1 && step.time > 0) {
-                b.enabled = false;
-                b.disabledReason = "идёт исследование";
-                b.progress = std::clamp(
-                    1.0f - float(sim.researchTicks[rIdx]) / float(step.time),
-                    0.0f, 1.0f);
+            // Сторона вне 0..1 (наблюдатель, значение из миссии или сейва)
+            // не должна читать таймеры чужой стороны — раньше (side & 1)
+            // молча подменял сторону.
+            if (side == 0 || side == 1) {
+                const std::size_t rIdx = std::size_t(side * 7 + branch);
+                if (rIdx < sim.researchTicks.size() &&
+                    sim.researchTicks[rIdx] > 0 && target == current + 1 &&
+                    step.time > 0) {
+                    b.enabled = false;
+                    b.disabledReason = "идёт исследование";
+                    b.progress = std::clamp(
+                        1.0f - float(sim.researchTicks[rIdx]) / float(step.time),
+                        0.0f, 1.0f);
+                }
             }
             if (b.name.empty()) {
                 if (const br::Research* r = br::findResearch(content.tech, a.key))
@@ -545,10 +551,11 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
 
         // Активное исследование: «Отмена» в 6-м слоте, arg — номер ветки.
         int activeResearchBranch = -1;
+        const bool sideOk = (side == 0 || side == 1);
         for (const CmdButton& cb : out) {
             if (cb.kind != CmdKind::Research) continue;
-            const std::size_t rIdx =
-                std::size_t((side & 1) * 7 + cb.arg);
+            if (!sideOk || cb.arg < 0 || cb.arg > 6) continue;
+            const std::size_t rIdx = std::size_t(side * 7 + cb.arg);
             if (rIdx < sim.researchTicks.size() &&
                 sim.researchTicks[rIdx] > 0) {
                 activeResearchBranch = cb.arg;

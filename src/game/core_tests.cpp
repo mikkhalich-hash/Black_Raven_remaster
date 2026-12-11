@@ -2,14 +2,17 @@
 #include "game/core_tests.h"
 #include "game/core_tests_internal.h"
 
+#include <clocale>
 #include <cstdio>
 #include <filesystem>
 #include <string>
 
 #include "core/assets.h"
 #include "core/building_frames.h"
+#include "core/content_validate.h"
 #include "core/building_menu.h"
 #include "core/file_io.h"
+#include "core/fog.h"
 #include "core/group.h"
 #include "core/json.h"
 #include "core/level.h"
@@ -36,6 +39,169 @@ namespace br {
 
 void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                          CoreTestRunner& runner) {
+    // Безопасность путей, точность JSON и семантика данных.
+    {
+        runner.check(
+            "file_io: безопасный относительный путь",
+            isSafeRelativePath("a/b.dat") &&
+                isSafeRelativePath("a\\b.dat") &&
+                !isSafeRelativePath("") && !isSafeRelativePath("/abs") &&
+                !isSafeRelativePath("..") &&
+                !isSafeRelativePath("a/../b") && !isSafeRelativePath("C:/x"));
+        runner.check(
+            "file_io: traversal и абсолютные пути отклоняются",
+            resolveRelativePath("assets/data/x.json", "../../../etc/passwd")
+                    .empty() &&
+                resolveRelativePath("assets/data/x.json", "C:/x").empty() &&
+                resolveRelativePath("assets/data/x.json", "/etc/passwd")
+                    .empty());
+    }
+    {
+        FogState fog;
+        const bool badNeg = !initFog(fog, -3, -5) && fog.width == 0 &&
+                            fog.visible.empty();
+        const bool badBig = !initFog(fog, kMaxMapDim + 1, 2000) &&
+                            fog.width == 0 && fog.subWidth == 0 &&
+                            fog.visible.empty() && fog.seen.empty();
+        const bool okFixed =
+            initFog(fog, 256, 256) &&
+            fog.visible.size() == 256u * 256u * 4u && fog.seen.size() ==
+                                                        fog.visible.size();
+        runner.check(
+            "fog: initFog валидирует размеры и сбрасывает слой при отказе",
+            badNeg && badBig && okFixed);
+    }
+    {
+        json::Value parsed;
+        std::string jerr;
+        const bool ok =
+            json::parse("0.1", parsed, jerr) &&
+            json::parse(json::dump(parsed), parsed, jerr);
+        runner.check("json: dump/parse сохраняет нецелое без потерь",
+                     ok && parsed.asNumber(-1.0) == 0.1);
+    }
+    {
+        json::Value frac;
+        json::Value whole;
+        json::Value neg;
+        std::string jerr;
+        int out = -1;
+        const bool parsed = json::parse("1.5", frac, jerr) &&
+                            json::parse("1", whole, jerr) &&
+                            json::parse("-1", neg, jerr);
+        const bool bad =
+            parsed && !json::intInRange(frac, 0, 2, out);
+        const bool good =
+            parsed && json::intInRange(whole, 0, 2, out) && out == 1;
+        const bool low =
+            parsed && !json::intInRange(neg, 0, 2, out);
+        runner.check("json: intInRange отвергает нецелые и выход за границы",
+                     bad && good && low);
+    }
+    {
+        json::Value v;
+        std::string jerr;
+        const std::string bom = "\xEF\xBB\xBF{\"a\":1}";
+        runner.check("json: BOM в начале файла пропускается",
+                     json::parse(bom, v, jerr) && v.find("a") != nullptr);
+    }
+    {
+        json::Value v;
+        std::string jerr;
+        const std::string bad = "\xEF\xBB\xBF{";
+        const bool failed = !json::parse(bad, v, jerr);
+        runner.check("json: позиция ошибки учитывает BOM",
+                     failed && jerr.find("позиции 4") != std::string::npos);
+    }
+    {
+        json::Value v;
+        std::string jerr;
+        const bool cyr =
+            json::parse("\"\\u0410\"", v, jerr) && v.asString() == "\xD0\x90";
+        const bool emoji = json::parse("\"\\uD83D\\uDE00\"", v, jerr) &&
+                           v.asString() == "\xF0\x9F\x98\x80";
+        const bool badHex = !json::parse("\"\\uZZZZ\"", v, jerr) &&
+                            jerr.find("hex-цифра") != std::string::npos;
+        runner.check("json: \\uXXXX — кириллица, суррогаты и ошибка",
+                     cyr && emoji && badHex);
+    }
+    {
+        const char* prev = std::setlocale(LC_NUMERIC, nullptr);
+        const std::string prevCopy = prev ? prev : "C";
+        std::setlocale(LC_NUMERIC, "ru_RU.UTF-8");
+        json::Value v;
+        std::string jerr;
+        const bool ok = json::parse("1.5", v, jerr) && v.asNumber() == 1.5;
+        std::setlocale(LC_NUMERIC, prevCopy.c_str());
+        runner.check("json: разбор числа не зависит от LC_NUMERIC", ok);
+    }
+    {
+        Content bad = content;
+        UnitSprite s;
+        s.id = -1;
+        s.width = 16;
+        s.height = 16;
+        s.frames = 1;
+        bad.catalog.units.push_back(s);
+        std::string verr;
+        const bool strictOk = validateContent(bad, true, &verr);
+        const bool softOk = validateContent(bad, false, &verr);
+        runner.check("контент: отрицательный unit id фатален и без strict",
+                     !strictOk && !softOk && !verr.empty());
+    }
+    {
+        const bool exact =
+            parseEndCondition("wave_activation") ==
+            EndCondition::WaveActivation;
+        const bool param = parseEndCondition("wave_activation_16") ==
+                           EndCondition::WaveActivation;
+        const bool glued = parseEndCondition("wave_activationXYZ") ==
+                           EndCondition::Standard;
+        const bool inside = parseEndCondition("my_wave_activation") ==
+                            EndCondition::Standard;
+        const bool empty = parseEndCondition("") == EndCondition::Standard;
+        const bool cave =
+            parseEndCondition("cave_exit") == EndCondition::CaveExit;
+        runner.check("level: условие конца — точный префикс с «_»", exact &&
+                        param && glued && inside && empty && cave);
+    }
+    {
+        BuildingFrames frames;
+        const std::string ferr = loadBuildingFrames(
+            "assets/data/building_frames.json", content.tilesetId, frames);
+        bool hasSize2 = false;
+        bool tailEmpty = true;
+        if (ferr.empty()) {
+            for (const BuildingFrame& f : frames.byTile) {
+                if (f.size != 2) continue;
+                hasSize2 = true;
+                for (int i = 4; i < 9; ++i)
+                    if (f.tiles[std::size_t(i)] != -1) tailEmpty = false;
+            }
+        }
+        runner.check("рамки зданий: size=2 оставляет хвост tiles пустым",
+                     ferr.empty() && hasSize2 && tailEmpty);
+    }
+    {
+        MapData bad;
+        bad.width = 8;
+        bad.height = 8;
+        bad.tiles.assign(8 * 8, 1);
+        RawSection zones;
+        zones.id = 8;  // kSecZones
+        const std::string broken = "{not json";
+        zones.data.assign(broken.begin(), broken.end());
+        bad.sections.push_back(zones);
+
+        const std::string tmp = "build/ctest_bad_zones.brmap";
+        const std::string werr = saveMap(bad, tmp);
+        MapData loaded;
+        const std::string lerr = werr.empty() ? loadMap(tmp, loaded) : werr;
+        runner.check("карта: битый JSON в ZONES даёт ошибку загрузки",
+                     werr.empty() && !lerr.empty() &&
+                         lerr.find("ZONES") != std::string::npos);
+    }
+
     // 5. Занятое здание: активны только кнопка текущего заказа и «Отмена».
     {
         SimState sim = initSim(content, simSeed);
@@ -469,7 +635,7 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         sim.units.push_back(w);
 
         FogState fog;
-        initFog(fog, 20, 20);
+        runner.check("туман: слой 20x20 готов", initFog(fog, 20, 20));
         updateFog(fog, sim, fogRes.rules, 0);
 
         const std::vector<int> group{w.id};

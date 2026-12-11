@@ -110,6 +110,18 @@ bool TileAtlas::buildColor(SDL_Renderer* ren, const std::string& png,
         SDL_DestroySurface(surf);
         return false;
     }
+    // Высоту сверяем с тем, что реально нужно прямоугольникам тайлов:
+    // при замене набора тайлов PNG правильной ширины, но меньшей высоты
+    // давал бы источники вне текстуры.
+    int neededH = 0;
+    for (const TileRect& r : rects.byTile)
+        if (r.valid() && r.y + r.h > neededH) neededH = r.y + r.h;
+    if (surf->h < neededH) {
+        std::printf("тайлы: %s высотой %d, нужно не меньше %d\n", png.c_str(),
+                    surf->h, neededH);
+        SDL_DestroySurface(surf);
+        return false;
+    }
 
     if (const char* dump = SDL_getenv("BR_TILE_ATLAS_DUMP")) SDL_SaveBMP(surf, dump);
     tex_ = SDL_CreateTextureFromSurface(ren, surf);

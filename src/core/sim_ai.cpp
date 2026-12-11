@@ -593,8 +593,12 @@ void updateAI(SimState& state, const Content& content) {
                 if (wx < 0 || wy < 0 || wx >= int(content.map.width) ||
                     wy >= int(content.map.height))
                     continue;
-                if ((content.map.tile(std::uint16_t(wx),
-                                      std::uint16_t(wy))) == 66) {
+                const int tile =
+                    int(content.map.tile(std::uint16_t(wx),
+                                         std::uint16_t(wy)));
+                const std::vector<int>& walls = content.tileRoles.wall;
+                if (std::find(walls.begin(), walls.end(), tile) !=
+                    walls.end()) {
                     fortifications.emplace_back(wx, wy);
                 }
             }
@@ -602,6 +606,7 @@ void updateAI(SimState& state, const Content& content) {
 
         int defenders = 0;
         int attackers = 0;
+        bool removedWorkers = false;
         for (UnitState& u : state.units) {
             if (!u.alive) continue;
             if (roleOf(content, u.type) == "worker") {
@@ -609,6 +614,7 @@ void updateAI(SimState& state, const Content& content) {
                 u.hp = 0;
                 u.corpseView = -1;
                 u.corpseTicks = 0;
+                removedWorkers = true;
                 continue;
             }
             if (u.owner == 0) {
@@ -671,6 +677,8 @@ void updateAI(SimState& state, const Content& content) {
                 }
             }
         }
+        // Удалённые рабочие больше не должны занимать клетки в индексе.
+        if (removedWorkers) state.rebuildOccupancy();
 
         // Плавное патрулирование защитников вокруг позиции и перехват врага:
         if ((state.tick % 40) == 2) {

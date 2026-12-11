@@ -97,7 +97,10 @@ bool EffectAtlas::build(SDL_Renderer* ren, const EffectsData& data) {
 
 SDL_FRect EffectAtlas::srcRect(const EffectsData& data, int spriteIndex,
                                int frame) const {
-    if (spriteIndex < 0 || std::size_t(spriteIndex) >= xoff_.size())
+    // Индекс проверяем и по атласу (xoff_), и по данным, которые будем
+    // индексировать: атлас мог быть собран по другому EffectsData.
+    if (spriteIndex < 0 || std::size_t(spriteIndex) >= xoff_.size() ||
+        std::size_t(spriteIndex) >= data.sprites.size())
         return SDL_FRect{0, 0, 0, 0};
     const EffectSprite& sp = data.sprites[std::size_t(spriteIndex)];
     const int f = sp.frames > 0 ? (frame % sp.frames + sp.frames) % sp.frames : 0;

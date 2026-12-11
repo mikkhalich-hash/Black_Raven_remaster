@@ -106,6 +106,9 @@ private:
     mutable std::mutex lock_;
     std::vector<std::uint8_t> pcm_;   // буфер в формате потока
     std::size_t pos_ = 0;             // текущая позиция чтения
+    // Буфер обратного вызова: переиспользуется, чтобы не выделять память в
+    // потоке реального времени. Доступ — только под lock_.
+    std::vector<std::uint8_t> out_;
     bool playing_ = false;
     bool loop_ = true;
     bool finished_ = false;

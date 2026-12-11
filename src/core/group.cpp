@@ -35,7 +35,7 @@ bool cellFreeForStop(const SimState& state, int x, int y, int ignore) {
     return unitAt(state, x, y, ignore) == nullptr;
 }
 
-std::vector<int> formationCells(const SimState& state, int x, int y, int owner,
+std::vector<int> formationCells(SimState& state, int x, int y, int owner,
                                 int count,
                                 const std::vector<int>* members) {
     std::vector<int> cells;

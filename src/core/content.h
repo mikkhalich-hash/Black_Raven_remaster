@@ -43,6 +43,8 @@ namespace br {
 struct TileRoles {
     std::vector<int> forest;      // тайлы леса (непроходимые)
     std::vector<int> mineCenter;  // тайлы центра рудника
+    std::vector<int> wall{66};    // тайлы частокола (разрушаемые)
+    std::vector<int> caveExit{5}; // тайлы выхода из пещеры
 };
 
 // Всё, что нужно игре и редактору для работы.

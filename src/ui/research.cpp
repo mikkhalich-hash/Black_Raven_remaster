@@ -94,8 +94,10 @@ void drawResearch(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& si
         font.draw(ren, colLvl, row.y + 10.0f, 1, lvl, c);
 
         // Ход исследования: идёт — осталось тиков, иначе цена/время.
-        const int ticks = (side * 7 + int(i) < int(sim.researchTicks.size()))
-                              ? sim.researchTicks[std::size_t(side * 7 + int(i))]
+        const int rIdx = (side >= 0 && side <= 1) ? (side * 7 + int(i)) : -1;
+        const int ticks = (rIdx >= 0 &&
+                           std::size_t(rIdx) < sim.researchTicks.size())
+                              ? sim.researchTicks[std::size_t(rIdx)]
                               : 0;
         std::string costText;
         std::string timeText;

@@ -4,10 +4,10 @@
 // (50/100/200 %). Хранятся в settings.json рядом с исполняемым файлом.
 //
 // Экран: чёрный фон, жёлтый заголовок, строки «название — значение» с
-// кнопками «<» и «>»; внизу кнопка «Готово». Выбранная строка подсвечена
-// (жёлтая плашка, чёрный текст). Управление: стрелки/WASD, Enter — готово,
-// Esc — готово; мышь — наведение, клик по строке, по кнопкам «<»/«>» и
-// «Готово».
+// кнопками «<» и «>»; внизу кнопки «По умолчанию» и «Готово». Выбранная
+// строка подсвечена (жёлтая плашка, чёрный текст). Управление:
+// стрелки/WASD, Enter — готово, Esc — готово; мышь — наведение, клик по
+// строке, по кнопкам «<»/«>», «По умолчанию» и «Готово».
 //
 // Зависимости: SDL3, render/font.h, render/audio.h, render/sound.h.
 #pragma once
@@ -28,7 +28,7 @@ namespace br {
 struct GameSettings {
     int musicVolume = 100;   // 0..100
     int soundVolume = 100;   // 0..100
-    int gameSpeed = 100;     // 25, 50, 100, 200 (проценты)
+    int gameSpeed = 100;     // 25..300 %; 100 % — прежние 50 % темпа
     int difficult = 0;       // 0 — норма, 1 — сложно (DIFFIC)
     int musicMode = 0;       // 0 — авто, 1 — вручную, 2 — выкл
     int musicTrack = 0;      // индекс трека для ручного режима
@@ -40,6 +40,7 @@ struct GameSettings {
     bool fullscreen = false;     // полноэкранный режим
     int resolution = 2;          // 0:800x600, 1:1024x768, 2:1280x720, 3:1366x768, 4:1600x900, 5:1920x1080
     int uiScale = 100;           // масштаб интерфейса в % (75, 100, 125, 150)
+    int mapZoom = 3;             // зум карты (1..4)
 
     // Клавиши 6 слотов правой панели команд.
     std::array<std::string, 6> commandKeys{"R", "T", "Y", "U", "I", "O"};
@@ -50,6 +51,12 @@ struct GameSettings {
     std::string mouseSelect = "LEFT";
     std::string mouseOrder = "RIGHT";
 };
+
+// Множитель темпа симуляции по проценту из настроек. Калибровка: то, что
+// раньше было 50 %, теперь 100 % — поэтому делим на 200, а не на 100.
+inline double gameSpeedFactor(int gameSpeed) {
+    return double(gameSpeed) / 200.0;
+}
 
 // Прогресс кампании: максимальный открытый номер миссии для каждой расы.
 struct CampaignProgress {
@@ -72,6 +79,9 @@ std::vector<SettingsRowRect> settingsLayout();
 
 // Прямоугольник кнопки «Готово».
 SDL_FRect settingsDoneRect();
+
+// Прямоугольник кнопки «По умолчанию» (слева от «Готово»).
+SDL_FRect settingsDefaultsRect();
 
 // Читает settings.json. Нет файла/ошибка — значения по умолчанию.
 //
@@ -115,11 +125,14 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 // Экран настроек: цикл до «Готово»/Esc.
 //
 // Вход: ren; font; settings (меняется на месте); music/sound — для
-//   мгновенного применения громкости (nullptr допустим).
+//   мгновенного применения громкости (nullptr допустим);
+//   levelMusicId — поле music уровня (fsMUS): при переключении режима на
+//   «Авто» сразу включается трек уровня (-1 — не переключать).
 // Выход: true, если пользователь что-то изменил.
 bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                  MusicPlayer* music, SoundPlayer* sound,
-                 const std::vector<MusicTrackInfo>& tracks = {});
+                 const std::vector<MusicTrackInfo>& tracks = {},
+                 int levelMusicId = -1);
 
 // Список мелодий плеера: выбор трека из полного списка tracks.json.
 // Выход: true, если выбран новый трек или изменён режим.

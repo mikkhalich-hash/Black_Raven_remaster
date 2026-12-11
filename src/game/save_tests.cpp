@@ -46,6 +46,31 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
 
     SimState sim = initSim(content, simSeed);
     sim.pools[0].add(0, content.resources.indexOfRole("money"), 1234);
+    // Своя зона и свой триггер: проверяем, что в сейв уходят определения,
+    // а не только флаги срабатывания.
+    {
+        Zone zone;
+        zone.id = 99;
+        zone.name = "тест-зона";
+        zone.x = 2;
+        zone.y = 3;
+        zone.w = 4;
+        zone.h = 5;
+        zone.side = 1;
+        sim.zones.push_back(zone);
+        Trigger trig;
+        trig.id = 77;
+        trig.name = "тест-триггер";
+        trig.when = TriggerWhen::Time;
+        trig.zone = 99;
+        trig.side = 0;
+        trig.count = 2;
+        trig.ticks = 1234;   // заведомо позже прогона: не сработает
+        trig.then = TriggerThen::Message;
+        trig.text = "привет";
+        trig.fired = true;
+        sim.triggers.push_back(trig);
+    }
     // Добавим очередь найма, чтобы проверить сериализацию вектора.
     for (BuildingState& b : sim.buildings)
         if (b.owner == 0 && b.type >= 0) {
@@ -128,7 +153,7 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
 
     // Готовим туман войны и открываем дальнюю точку.
     FogState fog;
-    initFog(fog, int(content.map.width), int(content.map.height));
+    (void)initFog(fog, int(content.map.width), int(content.map.height));
     updateFog(fog, sim, content.rules, sim.playerSide);
     const int testFogX = std::min(45, int(content.map.width) - 2);
     const int testFogY = std::min(46, int(content.map.height) - 2);
@@ -151,6 +176,17 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
 
     const std::string path = "save_test.json";
     TempPathGuard pathGuard(path);
+    // Лимиты миссии пишутся в сейв целиком: ставим заведомо нестандартные,
+    // чтобы проверить именно восстановление из файла, а не совпадение
+    // с тем, что уже лежало в Content.
+    content.limits.valid = true;
+    content.limits.master = 1;
+    content.limits.sides[0].maxB1 = 1;
+    content.limits.sides[0].maxB2 = 2;
+    content.limits.sides[0].wall = 1;
+    content.limits.sides[1].maxB1 = 3;
+    content.limits.sides[1].maxB2 = 4;
+    content.limits.sides[1].tower = 2;
     std::string err = data::saveGame(sim, content, path, &fog, groups);
     check("сохранение", err.empty());
     if (!err.empty()) {
@@ -160,6 +196,9 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     check("файл создан", !readFile(path).empty());
 
     Content copy = content;
+    // Заведомо другие лимиты: если loadGame не восстановит их из сейва,
+    // проверка ниже это заметит.
+    copy.limits = LevelLimits{};
     SimState loaded;
     FogState loadedFog;
     std::vector<int> loadedGroups[10];
@@ -184,9 +223,16 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     check("юниты совпали", loaded.units.size() == sim.units.size());
     check("здания совпали", loaded.buildings.size() == sim.buildings.size());
     check("снапшот совпал", dumpSim(loaded) == dumpSim(sim));
-    check("ресурсы совпали",
-          loaded.pools[0].amount(0, content.resources.indexOfRole("money")) ==
-              sim.pools[0].amount(0, content.resources.indexOfRole("money")));
+    // Ресурсы: все виды и обе стороны. Лес в resources.json имеет start != 0,
+    // поэтому проверка только по деньгам не заметила бы повторную прибавку
+    // стартовых значений при загрузке.
+    bool poolsMatch = true;
+    for (int side = 0; side < 2; ++side)
+        for (int k = 0; k < int(content.resources.kinds.size()); ++k)
+            if (loaded.pools[std::size_t(side)].amount(side, k) !=
+                sim.pools[std::size_t(side)].amount(side, k))
+                poolsMatch = false;
+    check("ресурсы совпали", poolsMatch);
     if (!loaded.units.empty()) {
         check("AI-роль юнита сохранена",
               loaded.units.front().aiRole == AiRole::Miner);
@@ -226,6 +272,16 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               copy.levelFile.number == content.levelFile.number &&
               copy.levelFile.end == content.levelFile.end &&
               copy.levelFile.campaign == content.levelFile.campaign);
+    check("лимиты миссии восстановлены",
+          copy.limits.valid && copy.limits.master == 1 &&
+              copy.limits.sides[0].maxB1 == 1 &&
+              copy.limits.sides[0].maxB2 == 2 &&
+              copy.limits.sides[0].wall == 1 &&
+              copy.limits.sides[1].maxB1 == 3 &&
+              copy.limits.sides[1].maxB2 == 4 &&
+              copy.limits.sides[1].tower == 2 &&
+              copy.limits.lev1st == content.limits.lev1st &&
+              copy.limits.pntX == content.limits.pntX);
     check("планировщик ИИ сохранён",
           loaded.aiRallyX == 12 && loaded.aiRallyY == 13 &&
               loaded.aiWaveRemaining == 2 && loaded.aiWaveUnitType == 13 &&
@@ -241,6 +297,25 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               loaded.spellFields[0].drops == 6 &&
               loaded.spellFields[0].vx == -1 &&
               loaded.spellFields[0].vy == 1);
+    // Зоны и триггеры должны восстанавливаться из сейва вместе с
+    // определениями: иначе fired-флаги применялись бы позиционно к
+    // триггерам другой карты (см. saveGame/loadGame).
+    check("зоны сохранены с определениями",
+          !loaded.zones.empty() && loaded.zones.back().id == 99 &&
+              loaded.zones.back().name == "тест-зона" &&
+              loaded.zones.back().x == 2 && loaded.zones.back().y == 3 &&
+              loaded.zones.back().w == 4 && loaded.zones.back().h == 5 &&
+              loaded.zones.back().side == 1);
+    check("триггеры сохранены с определениями",
+          !loaded.triggers.empty() && loaded.triggers.back().id == 77 &&
+              loaded.triggers.back().name == "тест-триггер" &&
+              loaded.triggers.back().when == TriggerWhen::Time &&
+              loaded.triggers.back().zone == 99 &&
+              loaded.triggers.back().count == 2 &&
+              loaded.triggers.back().ticks == 1234 &&
+              loaded.triggers.back().then == TriggerThen::Message &&
+              loaded.triggers.back().text == "привет" &&
+              loaded.triggers.back().fired);
     if (!loaded.buildings.empty()) {
         const BuildingState& b = loaded.buildings.front();
         check("клетка здания заблокирована",

@@ -24,6 +24,7 @@
 #include "core/map.h"
 #include "core/sprites.h"
 #include "core/content.h"
+#include "core/content_validate.h"
 #include "data/game_content.h"
 #include "data/level_json.h"
 #include "data/savegame.h"
@@ -184,6 +185,10 @@ int main(int argc, char** argv) {
         }
         for (const std::string& w : content.warnings)
             std::printf("внимание: %s\n", w.c_str());
+        if (!br::validateContent(content, /*strict=*/true, nullptr)) {
+            std::fprintf(stderr, "контент повреждён, выход\n");
+            return 1;
+        }
     }
     br::MapData& map = content.map;
     br::TerrainData& terrain = content.terrain;
@@ -259,7 +264,11 @@ int main(int argc, char** argv) {
 
     // Слой видимости: для нового запуска считаем обзор заново.
     if (!fogLoadedFromSave) {
-        br::initFog(fog, map.width, map.height);
+        if (!br::initFog(fog, map.width, map.height)) {
+            std::printf("туман: размер карты %dx%d вне 0..%d\n",
+                        int(map.width), int(map.height), br::kMaxMapDim);
+            return 1;
+        }
         br::updateFog(fog, sim, content.rules, playerSide);
     }
 
@@ -793,15 +802,21 @@ int main(int argc, char** argv) {
                         content.levelFile.number);
                 }
 
-                buildTileAtlas(ren, atlas, content, o.colorTiles);
+                if (!buildTileAtlas(ren, atlas, content, o.colorTiles)) {
+                    std::printf("атлас: не удалось собрать для сохранения\n");
+                    continue;
+                }
                 br::applyNewBuildings(sim, content);
                 br::applyDestroyedBuildings(sim, content);
                 sim.rebuildOccupancy();
 
                 playerSide = sim.playerSide;
                 enemySide = (playerSide == 0) ? 1 : 0;
-                if (!o.cameraGiven)
+                if (!o.cameraGiven) {
+                    // Зум карты из настроек (1x..4x).
+                    cam.zoom = std::clamp(settings.mapZoom, 1, 4);
                     centerCameraOnPlayer(cam, map, sim, playerSide);
+                }
 
                 if (settings.musicMode == 0 && !trackFiles.empty() &&
                     music.init()) {
@@ -864,17 +879,17 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (choice == idx + 5) {
-                const bool sc = br::runSettings(ren, hudFont, settings, &music,
-                                                &menuSound, trackCatalog);
+                br::runSettings(ren, hudFont, settings, &music,
+                                &menuSound, trackCatalog,
+                                content.levelFile.music);
                 br::applyDisplaySettings(sdl.win, ren, settings, true);
                 br::applySettings(settings, &music, &menuSound);
                 br::saveSettings("settings.json", settings);
-                if (sc && settings.musicMode == 0 && !trackFiles.empty()) {
-                    trackIndex =
-                        br::resolveAutoTrackIndex(trackCatalog, content.levelFile.music);
-                    const bool loopSingle =
-                        !settings.musicAutoNext && settings.musicLoop;
-                    music.playWav(trackFiles[std::size_t(trackIndex)], loopSingle);
+                // Запуск трека при смене режима делает сам экран настроек
+                // (ui/settings.cpp); здесь синхронизируем индекс.
+                if (!trackFiles.empty()) {
+                    const int n = int(trackFiles.size());
+                    trackIndex = ((settings.musicTrack % n) + n) % n;
                 }
                 continue;
             }
@@ -899,8 +914,16 @@ int main(int argc, char** argv) {
         if (settings.difficult > 0) sim.aiDifficult = 1;
         app = AppState{};
         buildPreview = BuildPreview{};
-        if (!o.cameraGiven) centerCameraOnPlayer(cam, map, sim, playerSide);
-        br::initFog(fog, map.width, map.height);
+        if (!o.cameraGiven) {
+            // Зум карты из настроек (1x..4x).
+            cam.zoom = std::clamp(settings.mapZoom, 1, 4);
+            centerCameraOnPlayer(cam, map, sim, playerSide);
+        }
+        if (!br::initFog(fog, map.width, map.height)) {
+            std::printf("туман: размер карты %dx%d вне 0..%d\n",
+                        int(map.width), int(map.height), br::kMaxMapDim);
+            return 1;
+        }
         br::updateFog(fog, sim, content.rules, playerSide);
 
         if (content.levelFile.fromJson && content.levelFile.number > 0) {

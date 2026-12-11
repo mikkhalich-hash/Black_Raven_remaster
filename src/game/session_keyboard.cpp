@@ -13,7 +13,29 @@
 #include "ui/debug_menu.h"
 #include "ui/hud_minimap.h"
 #include "ui/intro.h"
+#include "ui/missions.h"
 #include "ui/research.h"
+
+// Меняет зум и, если он реально изменился, показывает его величину
+// уведомлением справа — тем же, что и при сохранении.
+void GameSession::applyZoomAt(int zoom, float screenX, float screenY) {
+    const int before = cam_.zoom;
+    zoomCameraAt(cam_, map_, screenX, screenY,
+                 SDL_clamp(zoom, gUi.camera.zoomMin, gUi.camera.zoomMax));
+    if (cam_.zoom == before) return;
+    // Держим настройку «Зум карты» в согласии с текущим масштабом: она же
+    // задаёт зум в следующей миссии.
+    settings_.mapZoom = cam_.zoom;
+    showStatusBanner("Зум: " + std::to_string(cam_.zoom) + "x",
+                     SDL_Color{140, 245, 140, 255}, 1500, true);
+}
+
+// Зум колесом/клавишами/настройками — относительно центра игровой области.
+void GameSession::applyZoom(int zoom) {
+    const float viewW = std::max(64.0f, panelFrame(kWidth, kHeight).x);
+    const float viewH = std::max(64.0f, float(kHeight - gUi.bottom.height));
+    applyZoomAt(zoom, viewW * 0.5f, viewH * 0.5f);
+}
 
 void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
     if (rawEv.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
@@ -135,6 +157,13 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                 accumulator_ = 0.0;
                 lastCounter_ = SDL_GetPerformanceCounter();
                 break;
+            case br::PauseResult::Restart:
+                pauseMenu_.close();
+                running = false;
+                restartRequested_ = true;
+                nextMissionRequested_ = false;
+                exitToMenu_ = false;
+                break;
             case br::PauseResult::SaveGame:
                 pauseMenu_.close();
                 saveToSlotMenu();
@@ -164,13 +193,17 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                 break;
             case br::PauseResult::Settings:
                 {
-                    const int prevMode = settings_.musicMode;
                     br::setCursor(br::CursorKind::Default);
                     br::runSettings(ren_, hudFont_, settings_, &music_, &sound_,
-                                    trackCatalog_);
+                                    trackCatalog_,
+                                    content_.levelFile.music);
                     br::applyDisplaySettings(SDL_GetRenderWindow(ren_), ren_,
                                              settings_, true);
+                    syncGameCameraViewport(cam_, kWidth, kHeight);
                     clampCamera(cam_, map_);
+                    // Пункт «Зум карты» в настройках меняет масштаб сразу,
+                    // а не только в следующей миссии.
+                    applyZoom(settings_.mapZoom);
                     accumulator_ = 0.0;
                     lastCounter_ = SDL_GetPerformanceCounter();
                     br::applyCustomCommandKeys(keyCfg_,
@@ -187,20 +220,14 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                             : 0;
                     if (settings_.musicMode == 2) {
                         music_.stop();
-                    } else if (settings_.musicMode == 0 &&
-                               prevMode != 0 && !trackFiles_.empty() &&
-                               music_.init()) {
-                        const int levelTrack =
-                            resolveAutoTrackIndex(content_.levelFile.music);
-                        trackIndex_ = levelTrack;
-                        const bool loopSingle =
-                            !settings_.musicAutoNext && settings_.musicLoop;
-                        music_.playWav(trackFiles_[std::size_t(levelTrack)],
-                                       loopSingle);
-                    } else if (settings_.musicMode == 1 &&
-                               !trackFiles_.empty()) {
+                    }
+                    // Сам переход режима и запуск трека делает экран
+                    // настроек (ui/settings.cpp): здесь только синхронизируем
+                    // индекс, чтобы «следующий трек» и HUD совпадали.
+                    if (!trackFiles_.empty()) {
                         const int n = int(trackFiles_.size());
-                        trackIndex_ = ((settings_.musicTrack % n) + n) % n;
+                        trackIndex_ =
+                            ((settings_.musicTrack % n) + n) % n;
                     }
                 }
                 break;
@@ -259,8 +286,7 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             return;
         }
         const int next = cam_.zoom + (ev.wheel.y > 0.0f ? 1 : -1);
-        zoomCameraAt(cam_, map_, ev.wheel.mouse_x, ev.wheel.mouse_y,
-                     SDL_clamp(next, gUi.camera.zoomMin, gUi.camera.zoomMax));
+        applyZoomAt(next, ev.wheel.mouse_x, ev.wheel.mouse_y);
     }
     else if (ev.type == SDL_EVENT_KEY_DOWN) handleKeyDown(ev, running);
 }
@@ -270,9 +296,9 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
     // Скорость игры: PageDown/PageUp или переназначенные клавиши.
     if (keyCfg_.speedDown.matches(ev.key.scancode) ||
         keyCfg_.speedUp.matches(ev.key.scancode)) {
-        static const int kSpeeds[4] = {25, 50, 100, 200};
+        static const int kSpeeds[5] = {25, 50, 100, 200, 300};
         int idx = 2;
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 5; ++i)
             if (settings_.gameSpeed <= kSpeeds[i]) {
                 idx = i;
                 break;
@@ -280,7 +306,7 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         if (keyCfg_.speedDown.matches(ev.key.scancode))
             idx = std::max(0, idx - 1);
         else
-            idx = std::min(3, idx + 1);
+            idx = std::min(4, idx + 1);
         settings_.gameSpeed = kSpeeds[idx];
         showStatusBanner("Скорость игры: " +
                              std::to_string(settings_.gameSpeed) + "%",
@@ -336,6 +362,14 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
             app_.selection = selectGroup(app_, groupIndex, sim_);
             app_.selectedBuilding = -1;
             app_.cmdPage = 0;
+            // Смена выделения снимает незавершённый ввод: иначе, например,
+            // включённый режим дороги остался бы и следующий ЛКМ строил бы
+            // дорогу вместо приказа отряду.
+            app_.pendingOrder = 0;
+            app_.pendingPath = false;
+            app_.pendingWall = false;
+            app_.pendingSpell = -1;
+            buildPreview_ = BuildPreview{};
             std::printf("группа %d: выбрано %zu\n", displayNum,
                         app_.selection.size());
 
@@ -519,7 +553,20 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         accumulator_ = 0.0;
         lastCounter_ = SDL_GetPerformanceCounter();
         // Просьба поставить юнита или здание — переходим в режим установки.
-        if (req.finaleCamp == 1 || req.finaleCamp == 2) {
+        if (req.winMission) {
+            sim_.outcome = br::MissionOutcome::Win;
+        } else if (req.selectMission) {
+            const std::vector<br::MissionEntry> list =
+                br::listMissions(&content_.manifest);
+            const int midx = br::runMissionSelect(ren_, hudFont_, list, -1);
+            if (midx >= 0) {
+                opts_.mapPath = list[std::size_t(midx)].mapPath;
+                running = false;
+                restartRequested_ = true;
+                nextMissionRequested_ = false;
+                exitToMenu_ = false;
+            }
+        } else if (req.finaleCamp == 1 || req.finaleCamp == 2) {
             br::runFinale(ren_, hudFont_, music_,
                           settings_.musicVolume > 0, req.finaleCamp == 2,
                           &content_.manifest);
@@ -539,19 +586,9 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         accumulator_ = 0.0;
         lastCounter_ = SDL_GetPerformanceCounter();
     } else if (keyCfg_.zoomIn.matches(sc)) {
-        const float viewW = std::max(64.0f, panelFrame(kWidth, kHeight).x);
-        const float viewH =
-            std::max(64.0f, float(kHeight - gUi.bottom.height));
-        zoomCameraAt(cam_, map_, viewW * 0.5f, viewH * 0.5f,
-                     SDL_clamp(cam_.zoom + 1, gUi.camera.zoomMin,
-                               gUi.camera.zoomMax));
+        applyZoom(cam_.zoom + 1);
     } else if (keyCfg_.zoomOut.matches(sc)) {
-        const float viewW = std::max(64.0f, panelFrame(kWidth, kHeight).x);
-        const float viewH =
-            std::max(64.0f, float(kHeight - gUi.bottom.height));
-        zoomCameraAt(cam_, map_, viewW * 0.5f, viewH * 0.5f,
-                     SDL_clamp(cam_.zoom - 1, gUi.camera.zoomMin,
-                               gUi.camera.zoomMax));
+        applyZoom(cam_.zoom - 1);
     }
 }
 

@@ -78,10 +78,18 @@ std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
             // Оттенок для цветных PNG: [r,g,b].
             if (const json::Value* tint = side->find("tint")) {
                 if (tint->isArray() && tint->items().size() >= 3) {
-                    out.palettes[i].tint =
-                        (std::uint32_t(tint->items()[0].asInt(255)) << 16) |
-                        (std::uint32_t(tint->items()[1].asInt(255)) << 8) |
-                        std::uint32_t(tint->items()[2].asInt(255));
+                    // Компоненты проверяем до сдвига: значение вне 0..255
+                    // иначе залезло бы в соседний канал (300 << 16).
+                    int r = 255;
+                    int g = 255;
+                    int b = 255;
+                    if (json::intInRange(tint->items()[0], 0, 255, r) &&
+                        json::intInRange(tint->items()[1], 0, 255, g) &&
+                        json::intInRange(tint->items()[2], 0, 255, b)) {
+                        out.palettes[i].tint =
+                            (std::uint32_t(r) << 16) |
+                            (std::uint32_t(g) << 8) | std::uint32_t(b);
+                    }
                 }
             }
         }

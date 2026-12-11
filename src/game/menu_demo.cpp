@@ -327,7 +327,11 @@ void MenuDemoBattle::init(SDL_Renderer* ren, const std::string& manifestPath,
     cam_.x = SDL_clamp(cam_.x, 0.0f, maxCamX);
     cam_.y = SDL_clamp(cam_.y, 0.0f, maxCamY);
 
-    br::initFog(fog_, content_.map.width, content_.map.height);
+    if (!br::initFog(fog_, content_.map.width, content_.map.height)) {
+        std::printf("демо: размер карты вне 0..%d\n", br::kMaxMapDim);
+        valid_ = false;
+        return;
+    }
     lastStepMs_ = SDL_GetTicks();
     accumMs_ = 0.0;
     valid_ = sim_.valid;
@@ -342,7 +346,8 @@ void MenuDemoBattle::updateAndDraw(SDL_Renderer* ren,
     const double dtMs = double(nowMs - lastStepMs_);
     lastStepMs_ = nowMs;
 
-    const double speed = double(std::max(1, settings.gameSpeed)) / 100.0;
+    const double speed =
+        br::gameSpeedFactor(std::max(1, settings.gameSpeed));
     accumMs_ += std::min(dtMs, 500.0) * speed;
 
     constexpr double kBaseStepMs = 20.0;

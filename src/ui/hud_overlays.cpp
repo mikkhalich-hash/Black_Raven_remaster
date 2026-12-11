@@ -7,11 +7,15 @@
 #include <string>
 #include <vector>
 
+#include "render/scene.h"
 #include "ui/ui_config.h"
 
 // Иллюстрация брифинга кэшируется между кадрами.
 SDL_Texture* gBriefingScreenTex = nullptr;
 std::string gBriefingScreenPath;
+// Поколение рендерера, при котором создана текстура (render/scene.h):
+// одного пути к файлу как ключа кэша недостаточно.
+unsigned gBriefingScreenGen = 0;
 
 namespace br {
 namespace ui {
@@ -20,6 +24,7 @@ void destroyBriefingTexture() {
     if (gBriefingScreenTex) SDL_DestroyTexture(gBriefingScreenTex);
     gBriefingScreenTex = nullptr;
     gBriefingScreenPath.clear();
+    gBriefingScreenGen = 0;
 }
 
 }  // namespace ui
@@ -83,12 +88,16 @@ void drawBriefing(SDL_Renderer* ren, br::FontAtlas& font,
         return std::string(buf);
     };
 
-    if (gBriefingScreenPath != screenPath) {
-        if (gBriefingScreenTex) {
+    const unsigned gen = br::rendererGeneration();
+    if (gBriefingScreenPath != screenPath || gBriefingScreenGen != gen) {
+        // Текстуру прошлого поколения не освобождаем: её уже удалил SDL
+        // вместе со старым рендерером.
+        if (gBriefingScreenTex && gBriefingScreenGen == gen) {
             SDL_DestroyTexture(gBriefingScreenTex);
-            gBriefingScreenTex = nullptr;
         }
+        gBriefingScreenTex = nullptr;
         gBriefingScreenPath = screenPath;
+        gBriefingScreenGen = gen;
         if (!screenPath.empty()) {
             if (SDL_Surface* surf = SDL_LoadPNG(screenPath.c_str())) {
                 gBriefingScreenTex = SDL_CreateTextureFromSurface(ren, surf);

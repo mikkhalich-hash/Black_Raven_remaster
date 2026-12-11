@@ -15,6 +15,12 @@
 
 namespace br {
 
+// Число тайлов в наборе w1land..w4land. Верхняя граница всех индексов
+// тайлов в данных (tiles_semantics, building_frames, карты) и в памяти.
+// Живёт здесь, а не в content.h: building_frames.cpp не должен зависеть
+// от всего Content ради одной константы.
+inline constexpr int kTileCount = 385;
+
 // Рамка одного здания: size 2 или 3, tiles — построчно.
 struct BuildingFrame {
     int size = 0;                 // 0 — рамки нет
@@ -23,7 +29,7 @@ struct BuildingFrame {
 
 // Все рамки текущего набора тайлов, по индексу центрального тайла.
 struct BuildingFrames {
-    std::vector<BuildingFrame> byTile;   // 385 записей
+    std::vector<BuildingFrame> byTile;   // kTileCount записей
 };
 
 // Читает рамки для указанного набора (w1land..w4land).

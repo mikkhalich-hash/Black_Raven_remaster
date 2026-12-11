@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdint>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -43,9 +44,21 @@ std::uint32_t crc32(const std::string& data) { return crc32Of(data); }
 
 std::string saveGame(const SimState& state, const Content& content,
                      const std::string& path, const FogState* fog,
-                     const std::vector<int>* groups) {
+                     const std::vector<int>* groups,
+                     const std::string& screenshot) {
     json::Value payload = jobj();
     put(payload, "format", jstr("blackraven.save/1"));
+    // Метаданные для списка сохранений: уровень, сторона, дата и миниатюра.
+    {
+        json::Value meta = jobj();
+        put(meta, "levelName", jstr(content.levelFile.name));
+        put(meta, "campaign", jstr(content.levelFile.campaign));
+        put(meta, "levelNumber", jnum(content.levelFile.number));
+        put(meta, "playerSide", jnum(state.playerSide));
+        put(meta, "savedAt", jnum(double(std::time(nullptr))));
+        put(meta, "screenshot", jstr(screenshot));
+        put(payload, "meta", std::move(meta));
+    }
     put(payload, "tick", jnum(state.tick));
     put(payload, "rng", jnum(state.rng));
     put(payload, "nextUnit", jnum(state.nextUnitId));
@@ -90,6 +103,43 @@ std::string saveGame(const SimState& state, const Content& content,
         put(lvl, "music", jnum(content.levelFile.music));
         put(lvl, "endCondition", jstr(content.levelFile.endCondition));
         put(payload, "level", std::move(lvl));
+    }
+
+    // Лимиты миссии пишем целиком: восстановление не должно зависеть от
+    // того, доступен ли файл уровня, и не должно оставлять лимиты
+    // предыдущей миссии (важно для .brmap, где номера уровня нет).
+    {
+        json::Value limits = jobj();
+        put(limits, "valid", jbool(content.limits.valid));
+        put(limits, "level", jnum(content.limits.level));
+        put(limits, "master", jnum(content.limits.master));
+        put(limits, "levMax", jnum(content.limits.levMax));
+        put(limits, "lev1st", jnum(content.limits.lev1st));
+        put(limits, "levDel", jnum(content.limits.levDel));
+        put(limits, "levTyp", jnum(content.limits.levTyp));
+        put(limits, "pntX", jnum(content.limits.pntX));
+        put(limits, "pntY", jnum(content.limits.pntY));
+        put(limits, "pntDel", jnum(content.limits.pntDel));
+        put(limits, "pntTar", jnum(content.limits.pntTar));
+        put(limits, "peonW", jnum(content.limits.peonW));
+        json::Value sides = jarr();
+        for (int i = 0; i < 2; ++i) {
+            const SideLimits& s = content.limits.sides[i];
+            json::Value o = jobj();
+            put(o, "tower", jnum(s.tower));
+            put(o, "archer", jnum(s.archer));
+            put(o, "horse", jnum(s.horse));
+            put(o, "shield", jnum(s.shield));
+            put(o, "blade", jnum(s.blade));
+            put(o, "maxCleric", jnum(s.maxCleric));
+            put(o, "maxWizard", jnum(s.maxWizard));
+            put(o, "maxB1", jnum(s.maxB1));
+            put(o, "maxB2", jnum(s.maxB2));
+            put(o, "wall", jnum(s.wall));
+            sides.arr.push_back(std::move(o));
+        }
+        put(limits, "sides", std::move(sides));
+        put(payload, "limits", std::move(limits));
     }
 
     json::Value map = jobj();
@@ -148,9 +198,39 @@ std::string saveGame(const SimState& state, const Content& content,
     for (int v : state.researchTicks) ticks.arr.push_back(jnum(v));
     put(payload, "researchTicks", std::move(ticks));
 
+    // Триггеры: пишем и определение, и флаг срабатывания. Без определения
+    // после загрузки fired-флаги применялись бы позиционно к триггерам
+    // совсем другой карты (загруженной через --load без --map).
     json::Value triggers = jarr();
-    for (const Trigger& t : state.triggers) triggers.arr.push_back(jbool(t.fired));
+    for (const Trigger& t : state.triggers) {
+        json::Value o = jobj();
+        put(o, "id", jnum(t.id));
+        put(o, "name", jstr(t.name));
+        put(o, "when", jnum(double(int(t.when))));
+        put(o, "zone", jnum(t.zone));
+        put(o, "side", jnum(t.side));
+        put(o, "count", jnum(t.count));
+        put(o, "ticks", jnum(t.ticks));
+        put(o, "then", jnum(double(int(t.then))));
+        put(o, "text", jstr(t.text));
+        put(o, "fired", jbool(t.fired));
+        triggers.arr.push_back(std::move(o));
+    }
     put(payload, "triggers", std::move(triggers));
+
+    json::Value zones = jarr();
+    for (const Zone& z : state.zones) {
+        json::Value o = jobj();
+        put(o, "id", jnum(z.id));
+        put(o, "name", jstr(z.name));
+        put(o, "x", jnum(z.x));
+        put(o, "y", jnum(z.y));
+        put(o, "w", jnum(z.w));
+        put(o, "h", jnum(z.h));
+        put(o, "side", jnum(z.side));
+        zones.arr.push_back(std::move(o));
+    }
+    put(payload, "zones", std::move(zones));
 
     json::Value fields = jarr();
     for (const SpellField& f : state.spellFields) {
@@ -256,8 +336,12 @@ std::string saveGame(const SimState& state, const Content& content,
     std::FILE* f = br::openFileUtf8(path, "wb");
     if (!f) return "не записать " + path;
     const std::string text = json::dump(root);
-    std::fwrite(text.data(), 1, text.size(), f);
-    std::fclose(f);
+    // Ошибку записи stdio сообщает на fwrite/fclose, а не на открытии:
+    // без проверки «полный диск» давал бы обрезанный файл и ложный успех.
+    const bool written =
+        std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    const bool closed = std::fclose(f) == 0;
+    if (!written || !closed) return "не записать " + path;
     return {};
 }
 
@@ -276,6 +360,29 @@ std::string loadGame(SimState& state, Content& content,
         std::uint32_t(getNum(root, "crc", 0.0));
     if (crc != crc32Of(json::dump(*payload)))
         return path + ": контрольная сумма не совпала (файл повреждён)";
+
+    // Форму карты проверяем ДО того, как менять content: ниже перезаписываются
+    // метаданные уровня, лимиты и тайлсет, а разбор карты идёт уже после них.
+    // CRC — проверка целостности, а не формата, поэтому структурно неверный,
+    // но целый файл иначе оставлял бы content от чужой миссии при старом
+    // SimState.
+    {
+        const json::Value* mapJson = field(*payload, "map");
+        if (!mapJson) return path + ": нет карты";
+        const int w = getInt(*mapJson, "width", 0);
+        const int h = getInt(*mapJson, "height", 0);
+        if (w < 8 || h < 8 || w > 256 || h > 256)
+            return path + ": плохой размер карты";
+        const json::Value* tiles = field(*mapJson, "tiles");
+        if (!tiles || int(tiles->items().size()) != w * h)
+            return path + ": тайлы не совпадают с размером";
+        // Тайлы пишутся в map.tiles как uint16_t: диапазон проверяем здесь же,
+        // иначе -1 стал бы 65535, а 70000 — 4464.
+        for (const json::Value& t : tiles->items()) {
+            const int v = t.asInt(-1);
+            if (v < 0 || v > 65535) return path + ": тайл вне 0..65535";
+        }
+    }
 
     // Метаданные уровня до пересборки карты и зданий.
     if (const json::Value* lvl = field(*payload, "level");
@@ -305,9 +412,43 @@ std::string loadGame(SimState& state, Content& content,
                 parseEndCondition(content.levelFile.endCondition);
         }
 
-        // Восстанавливаем лимиты уровня из JSON миссии, чтобы при загрузке
-        // другой миссии не оставались старые ограничения.
-        if (content.levelFile.fromJson && content.levelFile.number > 0) {
+        // Лимиты миссии: в новых сейвах они сохранены целиком, поэтому
+        // восстанавливаются напрямую — без повторного разбора файла уровня
+        // и без риска оставить ограничения предыдущей миссии.
+        if (const json::Value* limits = field(*payload, "limits")) {
+            LevelLimits fresh;
+            fresh.valid = getBool(*limits, "valid", false);
+            fresh.level = getInt(*limits, "level", fresh.level);
+            fresh.master = getInt(*limits, "master", fresh.master);
+            fresh.levMax = getInt(*limits, "levMax", fresh.levMax);
+            fresh.lev1st = getInt(*limits, "lev1st", fresh.lev1st);
+            fresh.levDel = getInt(*limits, "levDel", fresh.levDel);
+            fresh.levTyp = getInt(*limits, "levTyp", fresh.levTyp);
+            fresh.pntX = getInt(*limits, "pntX", fresh.pntX);
+            fresh.pntY = getInt(*limits, "pntY", fresh.pntY);
+            fresh.pntDel = getInt(*limits, "pntDel", fresh.pntDel);
+            fresh.pntTar = getInt(*limits, "pntTar", fresh.pntTar);
+            fresh.peonW = getInt(*limits, "peonW", fresh.peonW);
+            if (const json::Value* sides = field(*limits, "sides")) {
+                for (int i = 0; i < 2 && i < int(sides->items().size()); ++i) {
+                    const json::Value& o = sides->items()[std::size_t(i)];
+                    SideLimits& s = fresh.sides[i];
+                    s.tower = getInt(o, "tower", s.tower);
+                    s.archer = getInt(o, "archer", s.archer);
+                    s.horse = getInt(o, "horse", s.horse);
+                    s.shield = getInt(o, "shield", s.shield);
+                    s.blade = getInt(o, "blade", s.blade);
+                    s.maxCleric = getInt(o, "maxCleric", s.maxCleric);
+                    s.maxWizard = getInt(o, "maxWizard", s.maxWizard);
+                    s.maxB1 = getInt(o, "maxB1", s.maxB1);
+                    s.maxB2 = getInt(o, "maxB2", s.maxB2);
+                    s.wall = getInt(o, "wall", s.wall);
+                }
+            }
+            content.limits = fresh;
+        } else if (content.levelFile.fromJson &&
+                   content.levelFile.number > 0) {
+            // Старый сейв: лимитов нет, перечитываем файл уровня.
             const std::string lvlPath = levelPath(
                 content.manifest, content.levelFile.campaign,
                 content.levelFile.number);
@@ -317,9 +458,26 @@ std::string loadGame(SimState& state, Content& content,
                 json::parseFile(lvlPath, levelRoot, levelErr)) {
                 if (const json::Value* params =
                         levelRoot.find("params")) {
+                    // В файле уровня может быть только общий набор
+                    // hmaxB1/hmaxB2/hWALL. Загрузчик уровня подставляет из
+                    // него k-поля (см. level_json.cpp), поэтому здесь
+                    // повторяем то же правило: иначе после загрузки кунги
+                    // теряют постройки, разрешённые миссией.
+                    json::Value sides = *params;
+                    auto addKFallback = [&sides](const char* kKey,
+                                                 const char* hKey) {
+                        if (sides.find(kKey)) return;
+                        const json::Value* hv = sides.find(hKey);
+                        const int value = hv ? hv->asInt(0) : 0;
+                        sides.obj.push_back({kKey, jnum(double(value))});
+                    };
+                    addKFallback("kmaxB1", "hmaxB1");
+                    addKFallback("kmaxB2", "hmaxB2");
+                    addKFallback("kWALL", "hWALL");
+
                     LevelLimits freshLimits;
                     const std::string limitsJson =
-                        "{\"sides\":" + json::dump(*params) + "}";
+                        "{\"sides\":" + json::dump(sides) + "}";
                     if (loadLevelLimits(limitsJson, freshLimits).empty())
                         content.limits = freshLimits;
                 }
@@ -432,6 +590,46 @@ std::string loadGame(SimState& state, Content& content,
     state.corpses = content.corpses;
     state.zones = content.map.zones;
     state.triggers = content.map.triggers;
+    // Если сейв несёт определения зон и триггеров — восстанавливаем их
+    // (см. saveGame). Старые сейвы хранят только fired-флаги; для них ниже
+    // остаётся прежний путь: флаги применяются к триггерам текущей карты.
+    auto strField = [](const json::Value& o, const char* key) {
+        const json::Value* v = field(o, key);
+        return v ? v->asString() : std::string();
+    };
+    if (const json::Value* zones = field(*payload, "zones");
+        zones && !zones->items().empty()) {
+        state.zones.clear();
+        for (const json::Value& o : zones->items()) {
+            Zone z;
+            z.id = getInt(o, "id");
+            z.name = strField(o, "name");
+            z.x = getInt(o, "x");
+            z.y = getInt(o, "y");
+            z.w = getInt(o, "w", 1);
+            z.h = getInt(o, "h", 1);
+            z.side = getInt(o, "side", -1);
+            state.zones.push_back(z);
+        }
+    }
+    if (const json::Value* trig = field(*payload, "triggers");
+        trig && !trig->items().empty() && trig->items()[0].isObject()) {
+        state.triggers.clear();
+        for (const json::Value& o : trig->items()) {
+            Trigger t;
+            t.id = getInt(o, "id");
+            t.name = strField(o, "name");
+            t.when = TriggerWhen(std::uint8_t(getInt(o, "when", 0)));
+            t.zone = getInt(o, "zone", -1);
+            t.side = getInt(o, "side", -1);
+            t.count = getInt(o, "count", 1);
+            t.ticks = getInt(o, "ticks");
+            t.then = TriggerThen(std::uint8_t(getInt(o, "then", 0)));
+            t.text = strField(o, "text");
+            t.fired = getBool(o, "fired", false);
+            state.triggers.push_back(t);
+        }
+    }
     state.researchTicks.assign(14, 0);
 
     if (const json::Value* units = field(*payload, "units")) {
@@ -586,8 +784,19 @@ std::string loadGame(SimState& state, Content& content,
             }
     }
 
+    // В сейве лежат абсолютные остатки, а ResourcePool начинает каждую
+    // сторону со значений start из resources.json. Стартовые значения
+    // снимаем: иначе каждая загрузка прибавляла бы их заново
+    // (лес 150 -> 300 -> 450 ...), а не восстанавливала сохранённое.
     state.pools.clear();
-    for (int i = 0; i < 2; ++i) state.pools.emplace_back(content.resources, 2);
+    for (int i = 0; i < 2; ++i) {
+        state.pools.emplace_back(content.resources, 2);
+        ResourcePool& pool = state.pools.back();
+        for (int k = 0; k < pool.kindCount(); ++k) {
+            const int start = content.resources.kinds[std::size_t(k)].start;
+            if (start != 0) pool.add(i, k, -start);
+        }
+    }
     if (const json::Value* pools = field(*payload, "pools")) {
         for (std::size_t side = 0;
              side < pools->items().size() && side < state.pools.size(); ++side) {
@@ -629,9 +838,16 @@ std::string loadGame(SimState& state, Content& content,
         state.researchTicks.resize(14, 0);
     }
     if (const json::Value* tr = field(*payload, "triggers")) {
-        for (std::size_t i = 0;
-             i < tr->items().size() && i < state.triggers.size(); ++i)
-            state.triggers[i].fired = tr->items()[i].asBool(false);
+        // Старый формат — массив bool с одними флагами срабатывания.
+        // Если в сейве лежат объекты, определения уже восстановлены выше,
+        // и перезаписывать их здесь нельзя: asBool() вернул бы false.
+        const bool defined =
+            !tr->items().empty() && tr->items()[0].isObject();
+        if (!defined) {
+            for (std::size_t i = 0;
+                 i < tr->items().size() && i < state.triggers.size(); ++i)
+                state.triggers[i].fired = tr->items()[i].asBool(false);
+        }
     }
     if (const json::Value* sf = field(*payload, "spellFields")) {
         for (const json::Value& o : sf->items()) {
@@ -696,7 +912,9 @@ std::string loadGame(SimState& state, Content& content,
 
     // Туман войны: текущий обзор + ранее разведанные подклетки.
     if (fog) {
-        initFog(*fog, int(content.map.width), int(content.map.height));
+        if (!initFog(*fog, int(content.map.width), int(content.map.height)))
+            return path + ": туман: размер карты вне 0.." +
+                   std::to_string(kMaxMapDim);
         updateFog(*fog, state, content.rules, state.playerSide);
         if (const json::Value* fogObj = field(*payload, "fog");
             fogObj && fogObj->isObject()) {
@@ -784,21 +1002,57 @@ void fillSlotSummary(SaveSlotInfo& info, const std::string& prefix) {
     }
     json::Value root;
     std::string err;
-    if (json::parseFile(info.path, root, err)) {
-        if (const json::Value* pl = field(root, "payload")) {
-            info.tick = getInt(*pl, "tick", 0);
-            std::string lvlName;
-            if (const json::Value* lv = field(*pl, "level")) {
-                if (const json::Value* nm = field(*lv, "name"))
-                    lvlName = nm->asString();
-            }
-            info.title = prefix + ": " +
-                         (lvlName.empty() ? info.path : lvlName) +
-                         " (тик " + std::to_string(info.tick) + ")";
-            return;
-        }
+    if (!json::parseFile(info.path, root, err)) {
+        info.title = prefix + ": " + info.path;
+        return;
     }
-    info.title = prefix + ": " + info.path;
+    const json::Value* pl = field(root, "payload");
+    if (!pl) {
+        info.title = prefix + ": " + info.path;
+        return;
+    }
+    info.tick = getInt(*pl, "tick", 0);
+    if (const json::Value* lv = field(*pl, "level")) {
+        if (const json::Value* nm = field(*lv, "name"))
+            info.levelName = nm->asString();
+        if (const json::Value* cp = field(*lv, "campaign"))
+            info.campaign = cp->asString();
+        info.levelNumber = getInt(*lv, "number", 0);
+    }
+    if (const json::Value* meta = field(*pl, "meta")) {
+        info.playerSide = getInt(*meta, "playerSide", -1);
+        info.savedAt = static_cast<std::int64_t>(getNum(*meta, "savedAt", 0.0));
+        if (const json::Value* sc = field(*meta, "screenshot"))
+            info.screenshot = sc->asString();
+        if (const json::Value* nm = field(*meta, "levelName");
+            nm && !nm->asString().empty())
+            info.levelName = nm->asString();
+    }
+    if (info.playerSide < 0) info.playerSide = getInt(*pl, "playerSide", -1);
+
+    // Подпись: «Слот 3: Люди, миссия 3 — 11.12 05:20 (тик 1234)».
+    std::string title = prefix + ": ";
+    if (!info.campaign.empty()) title += (info.campaign == "kung") ? "Кунги"
+                                                                  : "Люди";
+    if (info.levelNumber > 0)
+        title += ", миссия " + std::to_string(info.levelNumber);
+    else if (!info.levelName.empty())
+        title += info.levelName;
+    if (info.savedAt > 0) {
+        std::time_t t = static_cast<std::time_t>(info.savedAt);
+        std::tm tm{};
+#if defined(_WIN32)
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        char buf[32];
+        std::strftime(buf, sizeof buf, "%d.%m %H:%M", &tm);
+        title += " — ";
+        title += buf;
+    }
+    title += " (тик " + std::to_string(info.tick) + ")";
+    info.title = title;
 }
 
 }  // namespace

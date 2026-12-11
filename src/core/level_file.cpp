@@ -5,15 +5,38 @@
 
 namespace br {
 
+namespace {
+
+struct EndPrefix {
+    const char* prefix;
+    EndCondition cond;
+};
+
+// Условия с параметром через «_»: wave_activation_16, timed_assault_8,
+// boss_patch_200. Точные условия (cave_exit, build_7_houses) — отдельно.
+constexpr EndPrefix kEndPrefixes[] = {
+    {"wave_activation", EndCondition::WaveActivation},
+    {"timed_assault", EndCondition::TimedAssault},
+    {"boss_patch", EndCondition::BossPatch},
+};
+
+// Точное совпадение или префикс + «_» (защита от "my_wave_activation").
+bool matchesPrefix(const std::string& text, const char* prefix) {
+    const std::string p(prefix);
+    if (text == p) return true;   // без параметра
+    return text.size() > p.size() &&
+           text.compare(0, p.size(), p) == 0 &&
+           text[p.size()] == '_';
+}
+
+}  // namespace
+
 EndCondition parseEndCondition(const std::string& text) {
+    // Точные условия.
     if (text == "cave_exit") return EndCondition::CaveExit;
     if (text == "build_7_houses") return EndCondition::BuildSevenHouses;
-    if (text.find("wave_activation") != std::string::npos)
-        return EndCondition::WaveActivation;
-    if (text.find("timed_assault") != std::string::npos)
-        return EndCondition::TimedAssault;
-    if (text.find("boss_patch") != std::string::npos)
-        return EndCondition::BossPatch;
+    for (const auto& e : kEndPrefixes)
+        if (matchesPrefix(text, e.prefix)) return e.cond;
     return EndCondition::Standard;
 }
 

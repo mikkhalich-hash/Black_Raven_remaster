@@ -19,11 +19,26 @@ std::FILE* openFileUtf8(const std::string& path, const char* mode);
 // Проверяет существование файла по UTF-8 пути.
 bool fileExistsUtf8(const std::string& path);
 
+// Проверяет, что путь относительный и не содержит выхода за пределы
+// каталога: без абсолютных корней, без дисков («C:»), без компонента «..».
+//
+// Вход: path — проверяемый путь.
+// Выход: true, если путь безопасен для использования в данных (в том числе
+//        в данных мода).
+bool isSafeRelativePath(const std::string& path);
+
 // Разрешает относительный путь рядом с базовым файлом.
 //
 // Пример: baseFile = "assets/data/effects.json", relPath = "wmisc.dat" →
-// "assets/data/wmisc.dat", если он существует; иначе relPath без изменений.
-// Абсолютные пути и пути с ведущим разделителем возвращаются как есть.
+// "assets/data/wmisc.dat", если он существует.
+//
+// Логика:
+//   1. Проверяется isSafeRelativePath(relPath). Небезопасный путь
+//      (абсолютный, с «..» или «:») не резолвится — возвращается пустая
+//      строка. Это защита от path traversal из данных мода.
+//   2. Если рядом с baseFile файла нет — возвращается пустая строка.
+//
+// Выход: путь к существующему файлу или пустая строка.
 std::string resolveRelativePath(const std::string& baseFile,
                                 const std::string& relPath);
 

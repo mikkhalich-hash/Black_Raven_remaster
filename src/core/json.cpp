@@ -8,11 +8,14 @@
 #include "core/json.h"
 #include "core/file_io.h"
 
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <string_view>
+#include <system_error>
 
 namespace br {
 namespace json {
@@ -41,12 +44,18 @@ void appendUtf8(std::string& out, unsigned code) {
 }
 
 // Разборщик: хранит текст и текущую позицию.
+// string_view, а не std::string&: позволяет отбросить BOM без копии.
 struct Parser {
-    const std::string& text;
+    std::string_view text;
     std::size_t pos = 0;
+    // Смещение view от начала исходного файла (3 при пропущенном BOM):
+    // нужно, чтобы «на позиции N» в ошибке соответствовало позиции
+    // в файле, который пользователь откроет в редакторе.
+    std::size_t baseOffset = 0;
     std::string err;
 
-    explicit Parser(const std::string& t) : text(t) {}
+    Parser(std::string_view t, std::size_t offset = 0)
+        : text(t), baseOffset(offset) {}
 
     // Пропускает пробелы и переводы строк.
     void skipSpace() {
@@ -59,7 +68,8 @@ struct Parser {
 
     // Ставит ошибку с позицией; повторно не перезаписывает.
     void fail(const std::string& what) {
-        if (err.empty()) err = what + " на позиции " + std::to_string(pos);
+        if (err.empty())
+            err = what + " на позиции " + std::to_string(baseOffset + pos);
     }
 
     // Разбирает значение по текущей позиции.
@@ -182,19 +192,30 @@ struct Parser {
                         fail("обрезанная последовательность \\u");
                         return false;
                     }
-                    for (int i = 0; i < 4; ++i) {
-                        const char h = text[pos + std::size_t(i)];
-                        const bool hex = (h >= '0' && h <= '9') ||
-                                         (h >= 'a' && h <= 'f') ||
-                                         (h >= 'A' && h <= 'F');
-                        if (!hex) {
-                            fail("некорректная hex-цифра в \\u");
-                            return false;
+                    // Читаем 4 hex-цифры без std::string: на файлах
+                    // с кириллицей (ensure_ascii=True у Python) это
+                    // аллокация на каждый не-ASCII символ.
+                    auto hexVal = [](char c) -> int {
+                        if (c >= '0' && c <= '9') return c - '0';
+                        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                        return -1;
+                    };
+                    auto readHex4 = [&](std::size_t at) -> long {
+                        long v = 0;
+                        for (int i = 0; i < 4; ++i) {
+                            const int d = hexVal(text[at + std::size_t(i)]);
+                            if (d < 0) return -1;
+                            v = (v << 4) | d;
                         }
+                        return v;
+                    };
+                    long code = readHex4(pos);
+                    if (code < 0) {
+                        fail("некорректная hex-цифра в \\u");
+                        return false;
                     }
-                    const std::string hex = text.substr(pos, 4);
                     pos += 4;
-                    long code = std::strtol(hex.c_str(), nullptr, 16);
                     if (code >= 0xDC00 && code <= 0xDFFF) {
                         fail("некорректная суррогатная пара \\u");
                         return false;
@@ -202,17 +223,9 @@ struct Parser {
                     // Суррогатная пара: \uD83D\uDE00.
                     if (code >= 0xD800 && code <= 0xDBFF && pos + 6 <= text.size() &&
                         text[pos] == '\\' && text[pos + 1] == 'u') {
-                        const std::string lowHex = text.substr(pos + 2, 4);
-                        bool lowHexOk = true;
-                        for (char h : lowHex) {
-                            const bool hex = (h >= '0' && h <= '9') ||
-                                             (h >= 'a' && h <= 'f') ||
-                                             (h >= 'A' && h <= 'F');
-                            if (!hex) lowHexOk = false;
-                        }
-                        const long low = lowHexOk
-                                             ? std::strtol(lowHex.c_str(), nullptr, 16)
-                                             : -1;
+                        // readHex4 вернёт -1, если low-цифры битые:
+                        // тогда high-суррогат уходит в '?', как и раньше.
+                        const long low = readHex4(pos + 2);
                         if (low >= 0xDC00 && low <= 0xDFFF) {
                             code = 0x10000 + ((code - 0xD800) << 10) +
                                    (low - 0xDC00);
@@ -265,9 +278,14 @@ struct Parser {
                 return false;
             }
         }
-        const double value =
-            std::strtod(text.substr(start, pos - start).c_str(), nullptr);
-        if (!std::isfinite(value)) {
+        // std::from_chars не зависит от LC_NUMERIC: strtod на русской
+        // Windows (после setlocale) парсит "1.5" как 1, а хвост молча
+        // теряется. from_chars всегда ожидает '.'.
+        double value = 0.0;
+        const char* first = text.data() + start;
+        const char* last = text.data() + pos;
+        const auto r = std::from_chars(first, last, value);
+        if (r.ec != std::errc{} || r.ptr != last) {
             fail("число вне диапазона double");
             return false;
         }
@@ -388,7 +406,7 @@ std::string dump(const Value& v, int indent) {
             if (v.num == std::floor(v.num) && std::abs(v.num) < 1e15)
                 std::snprintf(buf, sizeof buf, "%.0f", v.num);
             else
-                std::snprintf(buf, sizeof buf, "%g", v.num);
+                std::snprintf(buf, sizeof buf, "%.17g", v.num);   // round-trip
             return buf;
         }
         case Value::Type::String:
@@ -421,17 +439,49 @@ std::string dump(const Value& v, int indent) {
 }
 
 bool parse(const std::string& text, Value& out, std::string& err) {
-    Parser p(text);    if (!p.parseValue(out, 0)) {
+    // UTF-8 BOM (EF BB BF) в начале файла — частая беда файлов,
+    // сохранённых на Windows. Без пропуска парсер падает на первом символе.
+    std::string_view view(text);
+    std::size_t offset = 0;
+    if (view.size() >= 3 &&
+        static_cast<unsigned char>(view[0]) == 0xEF &&
+        static_cast<unsigned char>(view[1]) == 0xBB &&
+        static_cast<unsigned char>(view[2]) == 0xBF) {
+        view.remove_prefix(3);
+        offset = 3;
+    }
+    Parser p(view, offset);
+    if (!p.parseValue(out, 0)) {
         err = p.err.empty() ? "ошибка разбора" : p.err;
         return false;
     }
     p.skipSpace();
-    if (p.pos != text.size()) {
-        err = "лишние данные после значения на позиции " + std::to_string(p.pos);
+    if (p.pos != view.size()) {
+        err = "лишние данные после значения на позиции " +
+              std::to_string(offset + p.pos);
         return false;
     }
     err.clear();
     return true;
+}
+
+bool intInRange(const Value& v, int lo, int hi, int& out) {
+    if (v.type != Value::Type::Number) return false;
+    if (!std::isfinite(v.num)) return false;
+    // «Целое» в контракте: 1.5 не должно молча превращаться в 1.
+    if (v.num != std::trunc(v.num)) return false;
+    if (v.num < double(lo) || v.num > double(hi)) return false;
+    out = int(v.num);
+    return true;
+}
+
+bool intInRange(const Value& obj, const char* key, int lo, int hi, int& out) {
+    const Value* v = obj.find(key);
+    return v ? intInRange(*v, lo, hi, out) : false;
+}
+
+bool intInRange(const Value& obj, const char* key, int lo, int& out) {
+    return intInRange(obj, key, lo, std::numeric_limits<int>::max(), out);
 }
 
 bool parseFile(const std::string& path, Value& out, std::string& err) {
@@ -443,7 +493,15 @@ bool parseFile(const std::string& path, Value& out, std::string& err) {
     std::string text;
     char chunk[4096];
     std::size_t n;
-    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0) text.append(chunk, n);
+    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0) {
+        if (text.size() + n > kMaxJsonBytes) {
+            std::fclose(f);
+            err = path + ": файл больше " +
+                  std::to_string(kMaxJsonBytes) + " байт";
+            return false;
+        }
+        text.append(chunk, n);
+    }
     std::fclose(f);
     if (!parse(text, out, err)) {
         err = path + ": " + err;

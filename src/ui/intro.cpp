@@ -165,18 +165,26 @@ std::array<SDL_Texture*, 16> loadSceneTextures(SDL_Renderer* ren,
         SDL_Surface* rgba = SDL_ConvertSurface(surf, SDL_PIXELFORMAT_RGBA32);
         SDL_DestroySurface(surf);
         if (!rgba) continue;
+        const bool locked = SDL_MUSTLOCK(rgba) ? SDL_LockSurface(rgba) : true;
+        if (!locked) {
+            SDL_DestroySurface(rgba);
+            continue;
+        }
         const SDL_PixelFormatDetails* fmt =
             SDL_GetPixelFormatDetails(rgba->format);
-        Uint32* pixels = static_cast<Uint32*>(rgba->pixels);
-        const int totalPx = rgba->w * rgba->h;
-        for (int i = 0; i < totalPx; ++i) {
-            Uint8 r = 0, g = 0, b = 0, a = 0;
-            SDL_GetRGBA(pixels[i], fmt, nullptr, &r, &g, &b, &a);
-            const bool isInk = (int(r) + int(g) + int(b)) < 384;
-            pixels[i] = isInk
-                            ? SDL_MapRGBA(fmt, nullptr, 255, 255, 255, 255)
-                            : SDL_MapRGBA(fmt, nullptr, 255, 255, 255, 0);
+        for (int y = 0; y < rgba->h; ++y) {
+            Uint32* row = reinterpret_cast<Uint32*>(
+                static_cast<Uint8*>(rgba->pixels) + y * rgba->pitch);
+            for (int x = 0; x < rgba->w; ++x) {
+                Uint8 r = 0, g = 0, b = 0, a = 0;
+                SDL_GetRGBA(row[x], fmt, nullptr, &r, &g, &b, &a);
+                const bool isInk = (int(r) + int(g) + int(b)) < 384;
+                row[x] = isInk
+                             ? SDL_MapRGBA(fmt, nullptr, 255, 255, 255, 255)
+                             : SDL_MapRGBA(fmt, nullptr, 255, 255, 255, 0);
+            }
         }
+        if (SDL_MUSTLOCK(rgba)) SDL_UnlockSurface(rgba);
 
         SDL_Texture* tex = SDL_CreateTextureFromSurface(ren, rgba);
         SDL_DestroySurface(rgba);
@@ -197,7 +205,7 @@ void drawZxAnimFrame(SDL_Renderer* ren, SDL_Texture* tex,
     float texW = 0.0f;
     float texH = 0.0f;
     if (tex) SDL_GetTextureSize(tex, &texW, &texH);
-    const float srcStripeH = texH / float(stripeCount);
+    const float srcStripeH = (texH > 0.0f) ? (texH / float(stripeCount)) : 0.0f;
 
     for (int i = 0; i < stripeCount; ++i) {
         SDL_Color paper{};
@@ -207,7 +215,7 @@ void drawZxAnimFrame(SDL_Renderer* ren, SDL_Texture* tex,
                                 dst.w, stripeH};
         SDL_SetRenderDrawColor(ren, paper.r, paper.g, paper.b, 255);
         SDL_RenderFillRect(ren, &bandDst);
-        if (tex && texW > 0.0f && texH > 0.0f) {
+        if (tex && texW > 0.0f && srcStripeH > 0.0f) {
             const SDL_FRect bandSrc{0.0f, float(i) * srcStripeH,
                                     texW, srcStripeH};
             SDL_SetTextureColorMod(tex, ink.r, ink.g, ink.b);

@@ -16,4 +16,7 @@ namespace br {
 // Выход: true при успехе; false при ошибке (сообщение печатается в stdout).
 bool saveScreenshot(SDL_Renderer* ren, const std::string& path);
 
+// То же, но в PNG — для миниатюр в списке сохранений.
+bool saveScreenshotPng(SDL_Renderer* ren, const std::string& path);
+
 }  // namespace br

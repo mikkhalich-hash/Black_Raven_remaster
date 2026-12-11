@@ -39,6 +39,21 @@ SDL_FRect gameViewportRect(int viewW, int viewH) {
 //
 // Вход: ren. Выход: true, если панель загружена.
 bool loadHudTextures(SDL_Renderer* ren, HudState& hud) {
+    // Повторный вызов не должен терять уже загруженные текстуры: иначе
+    // каждый вызов (пересоздание рендерера, повторная инициализация UI)
+    // оставлял бы три текстуры висеть.
+    if (hud.panelTex) {
+        SDL_DestroyTexture(hud.panelTex);
+        hud.panelTex = nullptr;
+    }
+    if (hud.btnSheet) {
+        SDL_DestroyTexture(hud.btnSheet);
+        hud.btnSheet = nullptr;
+    }
+    if (hud.resTilesTex) {
+        SDL_DestroyTexture(hud.resTilesTex);
+        hud.resTilesTex = nullptr;
+    }
     bool panelOk = false;
     if (SDL_Surface* panelSurf = SDL_LoadPNG(gUi.panel.sprite.c_str())) {
         hud.panelTex = SDL_CreateTextureFromSurface(ren, panelSurf);
@@ -200,7 +215,10 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
     for (int id : selection) {
         if (shown >= 8) break;
         const br::UnitState* u = sim.findUnit(id);
-        if (!u) continue;
+        // Мёртвых не рисуем и слот не занимаем: обработчик клика по портрету
+        // (session_mouse.cpp) считает слоты по тому же правилу, иначе клик
+        // приходится на соседнего юнита.
+        if (!u || !u->alive) continue;
         const float step = float(bottom.squadSize + bottom.squadGap);
         const float x0 = float(bottom.squadX) + float(shown) * step;
         const SDL_FRect cell{x0, panelY + float(bottom.squadY),
@@ -307,19 +325,21 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
 
     // Ресурсы игрока: новый блок слева от панели или старый WBAR-вариант.
     const int side = playerSide;
-    const int gold = sim.pools.empty()
+    const bool validPool =
+        (side >= 0 && std::size_t(side) < sim.pools.size());
+    const int gold = !validPool
                          ? 0
                          : sim.pools[std::size_t(side)].amount(
                                side, sim.pools[std::size_t(side)]
                                          .kindOfRole("money"));
-    const int wood = sim.pools.empty()
+    const int wood = !validPool
                          ? 0
                          : sim.pools[std::size_t(side)].amount(
                                side, sim.pools[std::size_t(side)]
                                          .kindOfRole("wood"));
     const UiResourcesBar& rb = panel.resourcesBar;
     if (rb.enabled) {
-        const int digits = sim.pools.empty()
+        const int digits = !validPool
                                ? 6
                                : sim.pools[std::size_t(side)].digits();
         const std::string goldStr =

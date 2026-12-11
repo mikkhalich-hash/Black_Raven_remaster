@@ -19,9 +19,15 @@ SoundPlayer::~SoundPlayer() { shutdown(); }
 
 bool SoundPlayer::init(int channels) {
     shutdown();
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        std::printf("звук эффектов: SDL_InitSubSystem: %s\n", SDL_GetError());
-        return false;
+    // Счётчик подсистемы в SDL инкрементальный: init зовётся и для меню, и
+    // для каждой сессии, поэтому инициализируем звук только если он ещё не
+    // поднят (см. render/audio.cpp).
+    if ((SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) == 0) {
+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            std::printf("звук эффектов: SDL_InitSubSystem: %s\n",
+                        SDL_GetError());
+            return false;
+        }
     }
     SDL_AudioSpec spec{};
     spec.format = SDL_AUDIO_S16;
@@ -82,13 +88,18 @@ bool SoundPlayer::load(const SoundData& data) {
         }
         SDL_PutAudioStreamData(conv, wav, int(wavLen));
         SDL_FlushAudioStream(conv);
-        const int avail = SDL_GetAudioStreamAvailable(conv);
+        // Читаем до конца потока и берём именно прочитанное: длина из
+        // SDL_GetAudioStreamAvailable — это оценка, короткое чтение оставило
+        // бы нулевой хвост, а неудачное чтение дало бы «успешно
+        // загруженную» тишину.
         Clip clip;
-        if (avail > 0) {
-            clip.data.resize(std::size_t(avail));
-            SDL_GetAudioStreamData(conv, clip.data.data(), avail);
-            ++loaded;
-        }
+        std::uint8_t buf[8192];
+        int got = 0;
+        while ((got = SDL_GetAudioStreamData(conv, buf, int(sizeof buf))) > 0)
+            clip.data.insert(clip.data.end(), buf, buf + got);
+        // Кадр S16 stereo — 4 байта: неполный кадр в конце не проигрываем.
+        clip.data.resize(clip.data.size() & ~std::size_t(3));
+        if (!clip.data.empty()) ++loaded;
         SDL_DestroyAudioStream(conv);
         SDL_free(wav);
         clips_[std::size_t(e.id)] = std::move(clip);

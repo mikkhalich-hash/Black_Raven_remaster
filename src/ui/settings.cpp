@@ -15,18 +15,20 @@ namespace br {
 
 namespace {
 
-constexpr const char* kRows[13] = {
+constexpr const char* kRows[14] = {
     "Громкость музыки", "Громкость эффектов", "Скорость игры",
     "Сложность", "Режим музыки", "Трек плеера", "Клавиши команд",
     "Камера и мышь", "Показывать значки режимов",
     "Показывать значки режимов у невыделенных юнитов",
-    "Экран", "Разрешение окна", "Масштаб интерфейса"};
-constexpr int kRowCount = 13;
+    "Экран", "Разрешение окна", "Масштаб интерфейса",
+    "Зум карты"};
+constexpr int kRowCount = 14;
 constexpr float kRowW = 500.0f;
 constexpr float kRowH = 20.0f;
 constexpr float kRowGap = 2.0f;
 constexpr float kBtn = 18.0f;
 constexpr float kHeaderH = 15.0f;
+constexpr float kDefaultsW = 170.0f;  // кнопка «По умолчанию»
 
 constexpr int kResCount = 6;
 constexpr int kResW[kResCount] = {800, 1024, 1280, 1366, 1600, 1920};
@@ -82,6 +84,7 @@ std::string rowValue(const GameSettings& s, int row,
         return kResNames[std::clamp(s.resolution, 0, kResCount - 1)];
     }
     if (row == 12) return std::to_string(s.uiScale) + " %";
+    if (row == 13) return std::to_string(s.mapZoom) + "x";
     if (tracks.empty()) return "нет треков";
     const int n = int(tracks.size());
     const int idx = ((s.musicTrack % n) + n) % n;
@@ -96,16 +99,9 @@ void changeValue(GameSettings& s, int row, int delta, int step,
     } else if (row == 1) {
         s.soundVolume = SDL_clamp(s.soundVolume + delta * step, 0, 100);
     } else if (row == 2) {
-        // 25 → 50 → 100 → 200
-        if (delta > 0) {
-            if (s.gameSpeed <= 25) s.gameSpeed = 50;
-            else if (s.gameSpeed <= 50) s.gameSpeed = 100;
-            else s.gameSpeed = 200;
-        } else {
-            if (s.gameSpeed >= 200) s.gameSpeed = 100;
-            else if (s.gameSpeed >= 100) s.gameSpeed = 50;
-            else s.gameSpeed = 25;
-        }
+        // Плавная шкала: 25..300 %, шаг 5 (Shift — 1), 100 % — обычная
+        // скорость. Раньше значение прыгало по четырём фиксированным.
+        s.gameSpeed = SDL_clamp(s.gameSpeed + delta * step, 25, 300);
     } else if (row == 3) {
         s.difficult = s.difficult ? 0 : 1;
     } else if (row == 4) {
@@ -128,6 +124,8 @@ void changeValue(GameSettings& s, int row, int delta, int step,
             if (kScaleVals[i] == s.uiScale) idx = i;
         idx = (idx + delta + kScaleCount) % kScaleCount;
         s.uiScale = kScaleVals[idx];
+    } else if (row == 13) {
+        s.mapZoom = SDL_clamp(s.mapZoom + delta, 1, 4);
     }
 }
 
@@ -176,9 +174,18 @@ std::vector<SettingsRowRect> settingsLayout() {
 }
 
 SDL_FRect settingsDoneRect() {
+    // Пара кнопок внизу центрируется: «По умолчанию» слева, «Готово» справа.
     const float w = 160.0f;
     const float h = 30.0f;
-    return SDL_FRect{(float(kWidth) - w) / 2.0f, float(kHeight) * 0.85f, w, h};
+    const float gap = 12.0f;
+    const float x0 = (float(kWidth) - (kDefaultsW + gap + w)) / 2.0f;
+    return SDL_FRect{x0 + kDefaultsW + gap, float(kHeight) * 0.85f, w, h};
+}
+
+SDL_FRect settingsDefaultsRect() {
+    const SDL_FRect done = settingsDoneRect();
+    return SDL_FRect{done.x - kDefaultsW - 12.0f, done.y, kDefaultsW,
+                     done.h};
 }
 
 std::string loadSettings(const std::string& path, GameSettings& out) {
@@ -192,8 +199,15 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
     if (const json::Value* v = root.find("sound_volume"))
         out.soundVolume = SDL_clamp(v->asInt(100), 0, 100);
     if (const json::Value* v = root.find("game_speed")) {
-        const int g = v->asInt(100);
-        out.gameSpeed = (g == 25 || g == 50 || g == 200) ? g : 100;
+        int g = v->asInt(100);
+        // Шкала скорости стала непрерывной: 100 % — обычная скорость,
+        // диапазон 25..300. В старых файлах (version < 2) 25 было самым
+        // медленным значением и по факту ощущалось обычным — переводим его
+        // в 100 %, как и просили; остальные старые значения уже проценты.
+        const json::Value* ver = root.find("version");
+        const int fileVersion = ver ? ver->asInt(1) : 1;
+        if (fileVersion < 2 && g == 25) g = 100;
+        out.gameSpeed = SDL_clamp(g, 25, 300);
     }
     if (const json::Value* v = root.find("difficult"))
         out.difficult = v->asInt(0) != 0 ? 1 : 0;
@@ -219,6 +233,8 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         const int sc = v->asInt(100);
         out.uiScale = (sc == 75 || sc == 125 || sc == 150) ? sc : 100;
     }
+    if (const json::Value* v = root.find("map_zoom"))
+        out.mapZoom = SDL_clamp(v->asInt(out.mapZoom), 1, 4);
     if (const json::Value* v = root.find("command_keys");
         v && v->isArray() && v->items().size() >= 6) {
         for (int i = 0; i < 6; ++i) {
@@ -274,7 +290,7 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
     }
     camArr += "]";
     const std::string text =
-        "{\n \"version\": 1,\n \"music_volume\": " +
+        "{\n \"version\": 2,\n \"music_volume\": " +
         std::to_string(settings.musicVolume) + ",\n \"sound_volume\": " +
         std::to_string(settings.soundVolume) + ",\n \"game_speed\": " +
         std::to_string(settings.gameSpeed) + ",\n \"difficult\": " +
@@ -294,6 +310,7 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         (settings.fullscreen ? "true" : "false") +
         ",\n \"resolution\": " + std::to_string(settings.resolution) +
         ",\n \"ui_scale\": " + std::to_string(settings.uiScale) +
+        ",\n \"map_zoom\": " + std::to_string(settings.mapZoom) +
         ",\n \"command_keys\": " + keysArr +
         ",\n \"camera_keys\": " + camArr +
         ",\n \"mouse_select\": \"" + esc(settings.mouseSelect) + "\"" +
@@ -416,16 +433,22 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
                                : SDL_Color{230, 230, 230, 255});
         font.draw(ren, r.row.x + 10.0f, r.row.y + 6.0f, 1, kRows[i], c);
 
-        if (i == 0 || i == 1) {
+        if (i == 0 || i == 1 || i == 2) {
+            // Ползунок: 0..100 % для громкости, 25..300 % для скорости.
+            const bool isSpeed = (i == 2);
             const int vol = (i == 0) ? settings.musicVolume
-                                     : settings.soundVolume;
+                            : (i == 1) ? settings.soundVolume
+                                       : settings.gameSpeed;
+            const int lo = isSpeed ? 25 : 0;
+            const int hi = isSpeed ? 300 : 100;
             const SDL_FRect& sl = r.slider;
             SDL_SetRenderDrawColor(ren, cur ? 30 : 25, cur ? 30 : 28,
                                    cur ? 30 : 38, 255);
             SDL_RenderFillRect(ren, &sl);
 
-            const float fillW =
-                sl.w * (float(SDL_clamp(vol, 0, 100)) / 100.0f);
+            const float frac =
+                float(SDL_clamp(vol, lo, hi) - lo) / float(hi - lo);
+            const float fillW = sl.w * frac;
             if (fillW > 0.0f) {
                 const SDL_FRect fill{sl.x, sl.y, fillW, sl.h};
                 SDL_SetRenderDrawColor(ren, cur ? 10 : 220,
@@ -452,7 +475,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
                                             : (r.row.x + r.row.w - 12.0f);
         const float maxValW =
             rightEdge -
-            ((i <= 1) ? (r.slider.x + r.slider.w + 6.0f)
+            ((i <= 2) ? (r.slider.x + r.slider.w + 6.0f)
                       : (r.row.x + 10.0f +
                          float(font.textWidth(kRows[i], 1)) + 16.0f));
         const std::string val =
@@ -492,6 +515,16 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         }
     }
 
+    // Кнопка «По умолчанию»: сбрасывает все пункты к базовым значениям.
+    const SDL_FRect defaults = settingsDefaultsRect();
+    SDL_SetRenderDrawColor(ren, 200, 200, 200, 255);
+    SDL_RenderRect(ren, &defaults);
+    const std::string defLabel = "По умолчанию";
+    const int dlw = font.textWidth(defLabel, 1);
+    font.draw(ren, defaults.x + (defaults.w - float(dlw)) / 2.0f,
+              defaults.y + 11.0f, 1, defLabel,
+              SDL_Color{200, 200, 200, 255});
+
     // Кнопка «Готово».
     const SDL_FRect done = settingsDoneRect();
     SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
@@ -510,7 +543,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 
 bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                  MusicPlayer* music, SoundPlayer* sound,
-                 const std::vector<MusicTrackInfo>& tracks) {
+                 const std::vector<MusicTrackInfo>& tracks, int levelMusicId) {
     int sel = 0;
     int draggingRow = -1;
     bool changed = false;
@@ -527,12 +560,28 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
         if (!music) return;
         if (settings.musicMode == 2) {
             music->stop();
-        } else if ((changedRow == 4 || changedRow == 5) && !tracks.empty()) {
+            return;
+        }
+        if (tracks.empty()) return;
+        // Переключение на «Авто»: играем трек уровня. Раньше здесь
+        // запускался трек, выбранный вручную, поэтому смена режима была не
+        // слышна — оставалась прежняя мелодия.
+        if (changedRow == 4 && settings.musicMode == 0) {
+            const int idx = resolveAutoTrackIndex(tracks, levelMusicId);
+            if (idx < 0) return;
+            settings.musicTrack = idx;
+            music->setVolume(settings.musicVolume);
+            music->playWav(tracks[std::size_t(idx)].path,
+                           !settings.musicAutoNext && settings.musicLoop);
+            return;
+        }
+        // «Вручную»: играем выбранный трек (режим, трек).
+        if ((changedRow == 4 || changedRow == 5) && settings.musicMode == 1) {
             const int n = int(tracks.size());
             const int idx = ((settings.musicTrack % n) + n) % n;
-            const bool loopSingle =
-                !settings.musicAutoNext && settings.musicLoop;
-            music->playWav(tracks[std::size_t(idx)].path, loopSingle);
+            music->setVolume(settings.musicVolume);
+            music->playWav(tracks[std::size_t(idx)].path,
+                           !settings.musicAutoNext && settings.musicLoop);
         }
     };
 
@@ -549,13 +598,19 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
             const int volStep = fine ? 1 : 5;
 
             if (ev.type == SDL_EVENT_MOUSE_MOTION) {
-                if (draggingRow == 0 || draggingRow == 1) {
-                    const int nextVal = sliderPercentAt(
+                if (draggingRow == 0 || draggingRow == 1 || draggingRow == 2) {
+                    const int pct = sliderPercentAt(
                         rows[std::size_t(draggingRow)].slider,
                         ev.motion.x, fine);
                     int& target = (draggingRow == 0)
                                       ? settings.musicVolume
-                                      : settings.soundVolume;
+                                      : (draggingRow == 1)
+                                            ? settings.soundVolume
+                                            : settings.gameSpeed;
+                    // У скорости своя шкала: 0..100 % ползунка → 25..300 %.
+                    const int nextVal = (draggingRow == 2)
+                                            ? 25 + pct * 275 / 100
+                                            : pct;
                     if (target != nextVal) {
                         target = nextVal;
                         syncPlayback(draggingRow, false);
@@ -579,16 +634,28 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                     running = false;
                     continue;
                 }
+                if (inside(settingsDefaultsRect(), ev.button.x, ev.button.y)) {
+                    // Сброс всех настроек к базовым: сразу применяем звук,
+                    // окно/масштаб и музыку, чтобы экран совпал с файлом.
+                    settings = GameSettings{};
+                    applySettings(settings, music, sound);
+                    applyDisplaySettings(SDL_GetRenderWindow(ren), ren,
+                                         settings, true);
+                    syncPlayback(4, false);
+                    changed = true;
+                    continue;
+                }
                 for (std::size_t i = 0; i < rows.size(); ++i) {
-                    if ((i == 0 || i == 1) &&
+                    if ((i == 0 || i == 1 || i == 2) &&
                         inside(rows[i].slider, ev.button.x, ev.button.y)) {
                         sel = int(i);
                         draggingRow = int(i);
-                        const int nextVal = sliderPercentAt(
+                        const int pct = sliderPercentAt(
                             rows[i].slider, ev.button.x, fine);
                         int& target = (i == 0) ? settings.musicVolume
-                                               : settings.soundVolume;
-                        target = nextVal;
+                                      : (i == 1) ? settings.soundVolume
+                                                 : settings.gameSpeed;
+                        target = (i == 2) ? 25 + pct * 275 / 100 : pct;
                         syncPlayback(int(i), false);
                         changed = true;
                     } else if ((i <= 5 || i >= 8) &&
