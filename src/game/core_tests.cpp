@@ -1963,6 +1963,35 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // mission
+    struct MissionCase {
+        const char* path;
+        bool expectOk;
+    };
+    const MissionCase missionCases[] = {
+        {"assets/data/missions/w101_s4.json", true},
+        {"tests/data/mission/missing.json", false},
+        {"tests/data/mission/broken.json", false},
+        {"tests/data/mission/not_object.json", false},
+        {"tests/data/mission/bad_zone.json", false},
+        {"tests/data/mission/dup_zone.json", false},
+        {"tests/data/mission/trigger_bad_zone.json", false},
+    };
+    for (const MissionCase& c : missionCases) {
+        Mission oldOut;
+        const std::string oldErr = loadMission(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadMission(c.path);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            ok = oldOut.id == nr->id && oldOut.name == nr->name &&
+                 oldOut.zones.size() == nr->zones.size() &&
+                 oldOut.triggers.size() == nr->triggers.size();
+        }
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;

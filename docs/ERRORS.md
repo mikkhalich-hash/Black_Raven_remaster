@@ -372,3 +372,11 @@ field: `spells` (нет массива/элемент не объект) или 
 отдельного флага паритета не появилось — ошибки проверяет существующий
 тест T8 (`roles.forest`: «ожидалось число»), успех — `--content-parity`.
 Отсутствие `roles` по-прежнему не ошибка (пустые роли).
+
+## Модуль 14: mission (primitive)
+
+`loadMission` переведён на `tl::expected<Mission, LoadError>`; обёртка
+сохранена. `loadJsonFile` → `NotFound`/`ParseError`; доменные ошибки —
+`InvalidData` (field пуст, текст прежний: зоны/триггеры). Вызывающие
+обновлены: `ui/missions.cpp` (пропуск битой миссии) и `core_tests_data.cpp`.
+Паритет — секция mission в `--primitives-parity`.
