@@ -429,3 +429,16 @@ primitive-модулей, 6 migrated-модулей и `loadContent`. Остал
 `loadUnitSheets` (отдельная задача). Паритет-тесты переведены на
 typed-only: сравнивают результат с ожидаемым статусом, а не две
 сигнатуры. Тег `wrappers-removed`.
+
+## Фаза 3: `-Werror` на всех целях
+
+Все предупреждения (30 в `src/data/level_json.cpp`) устранены добавлением
+конструктора `json::Value(Type)`: раньше `json::Value v(Type::Object)`
+было parenthesized aggregate initialization с неинициализированными
+полями. После этого `brdata`, `brrender`, `blackraven`, `braeditor`
+собираются с `-Wall -Wextra -Werror` (MSVC: `/W4 /WX`), `brcore` — с
+прошлого этапа. Тег `werror-all`.
+
+Итог раскатки: 13 primitive-загрузчиков и 6 ранее мигрированных
+возвращают `tl::expected`, старые обёртки удалены, паритеты переведены
+на typed-only, `scripts/ci_check.py` зелёный.
