@@ -1306,6 +1306,94 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
     }
 }
 
+int runManifestParity() {
+    namespace fs = std::filesystem;
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    // Готовим синтетические манифесты рядом с реальным.
+    {
+        std::ifstream in("assets/manifest.json", std::ios::binary);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        std::string text = ss.str();
+        const std::string from = "\"mods\": []";
+        const std::string to = "\"mods\": null";
+        const std::size_t pos = text.find(from);
+        if (pos != std::string::npos) text.replace(pos, from.size(), to);
+        std::ofstream out("build/parity_manifest_ok.json", std::ios::binary);
+        out << text;
+    }
+    {
+        std::ofstream out("build/parity_manifest_bad_json.json",
+                          std::ios::binary);
+        out << "{";
+    }
+    {
+        std::ofstream out("build/parity_manifest_bad_mods.json",
+                          std::ios::binary);
+        out << R"({"root":"assets","paths":{"a":"a.txt"},"mods":"x"})";
+    }
+    {
+        std::ofstream out("build/parity_manifest_dup_paths.json",
+                          std::ios::binary);
+        out << R"({"root":"assets","paths":{"a":"a.txt","a":"b.txt"}})";
+    }
+    {
+        std::ofstream out("build/parity_manifest_unsafe.json",
+                          std::ios::binary);
+        out << R"({"root":"assets","paths":{"a":"../x.txt"}})";
+    }
+    std::error_code ec;
+    fs::remove("build/parity_manifest_missing.json", ec);
+
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/manifest.json", true},
+        {"build/parity_manifest_ok.json", true},
+        {"build/parity_manifest_missing.json", false},
+        {"build/parity_manifest_bad_json.json", false},
+        {"build/parity_manifest_bad_mods.json", false},
+        {"build/parity_manifest_dup_paths.json", false},
+        {"build/parity_manifest_unsafe.json", false},
+    };
+
+    for (const Case& c : cases) {
+        AssetManifest oldOut;
+        const std::string oldErr = loadManifest(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadManifest(c.path);
+        const bool newOk = newResult.has_value();
+
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const AssetManifest& n = *newResult;
+            ok = oldOut.root == n.root && oldOut.modsDir == n.modsDir &&
+                 oldOut.missionsDir == n.missionsDir &&
+                 oldOut.mods == n.mods && oldOut.paths == n.paths;
+            if (!ok)
+                std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok) {
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        }
+        check(c.path, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет loadManifest пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runCoreTests(Content& content, std::uint32_t simSeed) {
     CoreTestRunner r;
     runCoreDataTests(content, simSeed, r);

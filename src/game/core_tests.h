@@ -16,4 +16,9 @@ namespace br {
 
 int runCoreTests(Content& content, std::uint32_t simSeed);
 
+// Паритет loadManifest: старая (out& + string) и новая
+// (tl::expected<AssetManifest, LoadError>) сигнатуры дают одинаковый
+// статус и одинаковые поля на реальных и синтетических манифестах.
+int runManifestParity();
+
 }  // namespace br

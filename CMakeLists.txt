@@ -208,7 +208,8 @@ set(BR_HEADLESS_FLAGS
   --end-test
   --settings-test
   --research-screen-test
-  --music-test)
+  --music-test
+  --manifest-parity)
 
 foreach(flag IN LISTS BR_HEADLESS_FLAGS)
   string(REGEX REPLACE "^--" "" test_name "${flag}")
