@@ -210,6 +210,7 @@ set(BR_HEADLESS_FLAGS
   --settings-test
   --research-screen-test
   --music-test
+  --corpses-parity
   --effects-parity
   --unit-menu-parity
   --building-menu-parity

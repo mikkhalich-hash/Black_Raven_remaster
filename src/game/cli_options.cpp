@@ -74,6 +74,7 @@ LaunchOptions parseArgs(int argc, char** argv) {
     else if (a == "--building-menu-parity") o.cliTest = "building-menu-parity";
     else if (a == "--unit-menu-parity") o.cliTest = "unit-menu-parity";
     else if (a == "--effects-parity") o.cliTest = "effects-parity";
+    else if (a == "--corpses-parity") o.cliTest = "corpses-parity";
         else if (a == "--headless" && i + 1 < argc) o.headlessTicks = std::atoi(argv[++i]);
         else if (a == "--dump" && i + 1 < argc) o.dumpPath = argv[++i];
         else if (a == "--export-mission" && i + 1 < argc) o.exportMission = argv[++i];

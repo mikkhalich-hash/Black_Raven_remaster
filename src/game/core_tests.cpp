@@ -1513,6 +1513,87 @@ int runEffectsParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runCorpsesParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/data/corpses.json", true},
+        {"tests/data/corpses/missing.json", false},
+        {"tests/data/corpses/broken.json", false},
+        {"tests/data/corpses/no_source.json", false},
+        {"tests/data/corpses/bad_sprite_geometry.json", false},
+        {"tests/data/corpses/bad_offset.json", false},
+        {"tests/data/corpses/missing_file.json", false},
+        {"tests/data/corpses/no_views.json", false},
+        {"tests/data/corpses/zero_ticks.json", false},
+        {"tests/data/corpses/bad_view_ref.json", false},
+        {"tests/data/corpses/bad_big_view.json", false},
+        {"tests/data/corpses/bad_big_no_file.json", false},
+        {"tests/data/corpses/empty_type_to_view.json", false},
+        {"tests/data/corpses/few_types.json", false},
+    };
+
+    for (const Case& c : cases) {
+        CorpseTable oldOut;
+        const std::string oldErr = loadCorpses(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadCorpses(c.path);
+        const bool newOk = newResult.has_value();
+
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const CorpseTable& n = *newResult;
+            ok = oldOut.file == n.file && oldOut.png == n.png &&
+                 oldOut.offset == n.offset && oldOut.width == n.width &&
+                 oldOut.height == n.height &&
+                 oldOut.frameBytes == n.frameBytes &&
+                 oldOut.bigPng == n.bigPng && oldOut.bigFile == n.bigFile &&
+                 oldOut.bigOffset == n.bigOffset &&
+                 oldOut.bigWidth == n.bigWidth &&
+                 oldOut.bigHeight == n.bigHeight &&
+                 oldOut.bigFrameBytes == n.bigFrameBytes &&
+                 oldOut.bigView == n.bigView &&
+                 oldOut.typeToView == n.typeToView &&
+                 oldOut.views.size() == n.views.size();
+            if (ok) {
+                for (std::size_t i = 0; i < oldOut.views.size(); ++i) {
+                    if (oldOut.views[i].ticks != n.views[i].ticks ||
+                        oldOut.views[i].next != n.views[i].next) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok) {
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        } else if (!oldOk) {
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.path.empty()) {
+                std::printf("    пустой message/path на %s\n", c.path);
+                ok = false;
+            }
+        }
+        check(c.path, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет loadCorpses пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;
