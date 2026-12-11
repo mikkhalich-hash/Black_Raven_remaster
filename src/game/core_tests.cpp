@@ -5,6 +5,8 @@
 #include <clocale>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "core/assets.h"
@@ -148,6 +150,69 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         const bool softOk = validateContent(bad, false, &verr);
         runner.check("контент: отрицательный unit id фатален и без strict",
                      !strictOk && !softOk && !verr.empty());
+    }
+    {
+        LevelFile lf;
+        const std::string e =
+            loadLevelFile("assets/levels/level_human_01.json", lf);
+        runner.check("level_file: loadLevelFile читает метаданные",
+                     e.empty() && lf.valid && lf.number == 1 &&
+                         lf.campaign == "human" &&
+                         lf.master == Side::Human &&
+                         lf.biome == Biome::Winter);
+    }
+    {
+        LevelFile direct;
+        MapData scratch;
+        LevelFile viaJson;
+        const std::string e1 =
+            loadLevelFile("assets/levels/level_human_01.json", direct);
+        const std::string e2 =
+            data::loadLevelJson("assets/levels/level_human_01.json", scratch,
+                          viaJson);
+        runner.check(
+            "level_file: метаданные совпадают с loadLevelJson",
+            e1.empty() && e2.empty() && direct.number == viaJson.number &&
+                direct.campaign == viaJson.campaign &&
+                direct.master == viaJson.master &&
+                direct.biome == viaJson.biome &&
+                direct.mapType == viaJson.mapType &&
+                direct.music == viaJson.music &&
+                direct.startMoney == viaJson.startMoney &&
+                direct.startWood == viaJson.startWood &&
+                direct.end == viaJson.end &&
+                direct.sourceMap == viaJson.sourceMap &&
+                direct.taskLines == viaJson.taskLines);
+    }
+    {
+        json::Value root;
+        std::string jerr;
+        LevelFile lf;
+        std::string lerr;
+        const bool parsed = json::parse(
+            R"({"schema":"black-raven.level/1","campaign":"human","level":1,
+                "files":{"map":"x.MAP"},
+                "params":{"MASTER":2},"start":{},"logic":{}})",
+            root, jerr);
+        if (parsed) lerr = loadLevelFileFromJson(root, "test", lf);
+        runner.check("level_file: MASTER вне 0..1 — ошибка",
+                     parsed && !lerr.empty() && !lf.valid &&
+                         lerr.find("MASTER") != std::string::npos);
+    }
+    {
+        json::Value root;
+        std::string jerr;
+        LevelFile lf;
+        std::string lerr;
+        const bool parsed = json::parse(
+            R"({"schema":"black-raven.level/1","campaign":"human","level":1,
+                "files":{"map":"x.MAP"},
+                "params":"x","start":{},"logic":{}})",
+            root, jerr);
+        if (parsed) lerr = loadLevelFileFromJson(root, "test", lf);
+        runner.check("level_file: params не объект — ошибка",
+                     parsed && !lerr.empty() &&
+                         lerr.find("params") != std::string::npos);
     }
     {
         const bool exact =

@@ -126,69 +126,12 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     if (!json::parseFile(path, root, err)) return path + ": " + err;
     if (!root.isObject()) return path + ": ожидался объект уровня";
 
-    // 1. Схема и идентификация.
-    const std::string schema = strField(root, "schema");
-    if (schema != "black-raven.level/1")
-        return path + ": неизвестная схема «" + schema + "»";
-    meta = LevelFile{};
-    meta.valid = false;
-    meta.fromJson = true;
-    meta.path = path;
-    meta.campaign = lower(strField(root, "campaign"));
-    meta.number = intField(root, "level", 0);
-    if (meta.campaign != "human" && meta.campaign != "kung")
-        return path + ": кампания должна быть human или kung";
-    if (meta.number < 1 || meta.number > 99)
-        return path + ": номер миссии вне 1..99";
-
-    const json::Value* files = field(root, "files");
-    if (!files || !files->isObject()) return path + ": нет объекта files";
-    meta.sourceMap = strField(*files, "map");
-    meta.name = fileStemUtf8(meta.sourceMap);
-    if (meta.name.empty()) meta.name = "level";
-
-    // 2. Параметры миссии.
+    // 1. Схема и метаданные: общий разбор (см. core/level_file.h).
+    //    Карта/юниты/объекты разбираются ниже.
+    if (const std::string metaErr = loadLevelFileFromJson(root, path, meta);
+        !metaErr.empty())
+        return metaErr;
     const json::Value* params = field(root, "params");
-    if (!params || !params->isObject()) return path + ": нет объекта params";
-    const int masterRaw = intField(*params, "MASTER", 0);
-    if (masterRaw != 0 && masterRaw != 1)
-        return path + ": MASTER должен быть 0 или 1";
-    meta.master = static_cast<Side>(masterRaw);
-    const int biomeRaw = intField(*params, "fsLAND", 1);
-    if (biomeRaw < 1 || biomeRaw > 4)
-        return path + ": fsLAND вне 1..4";
-    meta.biome = static_cast<Biome>(biomeRaw);
-    meta.music = intField(*params, "fsMUS", 0);
-    if (meta.music < 0 || meta.music > 7)
-        return path + ": fsMUS вне 0..7";
-    meta.color = intField(*params, "COLOR", 0);
-    meta.difficult = intField(*params, "DIFFICULT", 0);
-    meta.owner = intField(*params, "OWNER", static_cast<int>(meta.master));
-    meta.levMax = intField(*params, "levMAX", 1);
-    meta.lev1st = intField(*params, "lev1ST", 150);
-    meta.levDel = intField(*params, "levDEL", 100);
-    meta.levTyp = intField(*params, "levTYP", 0);
-    meta.pntX = intField(*params, "pntX", 32);
-    meta.pntY = intField(*params, "pntY", 31);
-    meta.pntDel = intField(*params, "pntDEL", 22);
-    meta.pntTar = intField(*params, "pntTAR", 0);
-    meta.peonW = intField(*params, "peon_W", 0);
-    if (meta.levMax < 0 || meta.lev1st < 0 || meta.levDel < 0)
-        return path + ": отрицательные параметры волн ИИ";
-
-    // 3. Старт: ресурсы и тип карты.
-    const json::Value* start = field(root, "start");
-    if (!start || !start->isObject()) return path + ": нет объекта start";
-    meta.startMoney = intField(*start, "money", 0);
-    meta.startWood = intField(*start, "wood", 0);
-    if (meta.startMoney < 0 || meta.startMoney > 999999 ||
-        meta.startWood < 0 || meta.startWood > 999999)
-        return path + ": стартовые ресурсы вне 0..999999";
-    const int mapTypeRaw =
-        intField(*start, "lev_t", intField(*start, "map_type", 0));
-    if (mapTypeRaw != 0 && mapTypeRaw != 1)
-        return path + ": lev_t должен быть 0 или 1";
-    meta.mapType = static_cast<MapType>(mapTypeRaw);
 
     // 4. Карта.
     const json::Value* m = field(root, "map");
@@ -284,21 +227,6 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
             map.mineStocks.push_back(stock);
         }
     }
-
-    // 7. Задание и условие конца.
-    if (const json::Value* task = field(root, "task")) {
-        if (const json::Value* lines = field(*task, "lines"); lines && lines->isArray())
-            for (const json::Value& line : lines->items())
-                meta.taskLines.push_back(line.asString());
-    }
-    if (const json::Value* logic = field(root, "logic")) {
-        meta.endCondition = strField(*logic, "end_condition", "standard");
-        if (const json::Value* patterns = field(*logic, "patterns");
-            patterns && patterns->isArray())
-            for (const json::Value& p : patterns->items())
-                meta.patterns.push_back(p.asString());
-    }
-    meta.end = parseEndCondition(meta.endCondition);
 
     // 8. Синтез секций карты: миссия, музыка, набор тайлов, лимиты.
     {

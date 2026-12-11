@@ -3,9 +3,37 @@
 // Зависимости: core/level_file.h.
 #include "core/level_file.h"
 
+#include <string>
+#include <utility>
+
+#include "core/file_io.h"
+#include "core/json.h"
+
 namespace br {
 
 namespace {
+
+// Строчные ASCII-буквы: campaign в JSON может быть "Human".
+std::string lowerAscii(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    return s;
+}
+
+const json::Value* field(const json::Value& obj, const char* key) {
+    return obj.find(key);
+}
+
+std::string strField(const json::Value& obj, const char* key,
+                     const std::string& fallback = std::string()) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asString() : fallback;
+}
+
+int intField(const json::Value& obj, const char* key, int fallback) {
+    const json::Value* v = obj.find(key);
+    return v ? v->asInt(fallback) : fallback;
+}
 
 struct EndPrefix {
     const char* prefix;
@@ -30,6 +58,103 @@ bool matchesPrefix(const std::string& text, const char* prefix) {
 }
 
 }  // namespace
+
+std::string loadLevelFileFromJson(const json::Value& root,
+                                  const std::string& path, LevelFile& out) {
+    out.valid = false;
+    if (!root.isObject()) return path + ": ожидался объект уровня";
+    if (strField(root, "schema") != "black-raven.level/1")
+        return path + ": неизвестная схема «" + strField(root, "schema") +
+               "»";
+
+    LevelFile v;
+    v.path = path;
+    v.fromJson = true;
+
+    // 1. Идентификация.
+    v.campaign = lowerAscii(strField(root, "campaign"));
+    if (v.campaign != "human" && v.campaign != "kung")
+        return path + ": кампания должна быть human или kung";
+    v.number = intField(root, "level", 0);
+    if (v.number < 1 || v.number > 99)
+        return path + ": номер миссии вне 1..99";
+
+    const json::Value* files = field(root, "files");
+    if (!files || !files->isObject()) return path + ": нет объекта files";
+    v.sourceMap = strField(*files, "map");
+    v.name = fileStemUtf8(v.sourceMap);
+    if (v.name.empty()) v.name = "level";
+
+    // 2. Параметры миссии.
+    const json::Value* params = field(root, "params");
+    if (!params || !params->isObject()) return path + ": нет объекта params";
+    const int masterRaw = intField(*params, "MASTER", 0);
+    if (masterRaw != 0 && masterRaw != 1)
+        return path + ": MASTER должен быть 0 или 1";
+    v.master = static_cast<Side>(masterRaw);
+    const int biomeRaw = intField(*params, "fsLAND", 1);
+    if (biomeRaw < 1 || biomeRaw > 4)
+        return path + ": fsLAND вне 1..4";
+    v.biome = static_cast<Biome>(biomeRaw);
+    v.music = intField(*params, "fsMUS", 0);
+    if (v.music < 0 || v.music > 7)
+        return path + ": fsMUS вне 0..7";
+    v.color = intField(*params, "COLOR", 0);
+    v.difficult = intField(*params, "DIFFICULT", 0);
+    v.owner = intField(*params, "OWNER", static_cast<int>(v.master));
+    v.levMax = intField(*params, "levMAX", 1);
+    v.lev1st = intField(*params, "lev1ST", 150);
+    v.levDel = intField(*params, "levDEL", 100);
+    v.levTyp = intField(*params, "levTYP", 0);
+    v.pntX = intField(*params, "pntX", 32);
+    v.pntY = intField(*params, "pntY", 31);
+    v.pntDel = intField(*params, "pntDEL", 22);
+    v.pntTar = intField(*params, "pntTAR", 0);
+    v.peonW = intField(*params, "peon_W", 0);
+    if (v.levMax < 0 || v.lev1st < 0 || v.levDel < 0)
+        return path + ": отрицательные параметры волн ИИ";
+
+    // 3. Старт: ресурсы и тип карты.
+    const json::Value* start = field(root, "start");
+    if (!start || !start->isObject()) return path + ": нет объекта start";
+    v.startMoney = intField(*start, "money", 0);
+    v.startWood = intField(*start, "wood", 0);
+    if (v.startMoney < 0 || v.startMoney > 999999 ||
+        v.startWood < 0 || v.startWood > 999999)
+        return path + ": стартовые ресурсы вне 0..999999";
+    const int mapTypeRaw =
+        intField(*start, "lev_t", intField(*start, "map_type", 0));
+    if (mapTypeRaw != 0 && mapTypeRaw != 1)
+        return path + ": lev_t должен быть 0 или 1";
+    v.mapType = static_cast<MapType>(mapTypeRaw);
+
+    // 4. Задание и условие конца.
+    if (const json::Value* task = field(root, "task")) {
+        const json::Value* lines = field(*task, "lines");
+        if (lines && lines->isArray())
+            for (const json::Value& line : lines->items())
+                v.taskLines.push_back(line.asString());
+    }
+    if (const json::Value* logic = field(root, "logic")) {
+        v.endCondition = strField(*logic, "end_condition", "standard");
+        const json::Value* patterns = field(*logic, "patterns");
+        if (patterns && patterns->isArray())
+            for (const json::Value& p : patterns->items())
+                v.patterns.push_back(p.asString());
+    }
+    v.end = parseEndCondition(v.endCondition);
+
+    v.valid = true;
+    out = std::move(v);
+    return {};
+}
+
+std::string loadLevelFile(const std::string& path, LevelFile& out) {
+    json::Value root;
+    std::string err;
+    if (!json::parseFile(path, root, err)) return err;
+    return loadLevelFileFromJson(root, path, out);
+}
 
 EndCondition parseEndCondition(const std::string& text) {
     // Точные условия.

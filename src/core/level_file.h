@@ -15,6 +15,14 @@
 
 namespace br {
 
+// Предварительное объявление: loadLevelFileFromJson принимает уже
+// разобранный объект (его разбирает loadLevelJson для карты), чтобы
+// не читать файл дважды. Полное определение — в core/json.h, который
+// подключается только в .cpp.
+namespace json {
+struct Value;
+}
+
 // Сторона игрока (params.MASTER). 0 — люди, 1 — кунги.
 enum class Side : int { Human = 0, Kung = 1 };
 
@@ -35,6 +43,13 @@ enum class EndCondition {
 };
 
 // Метаданные одного уровня.
+//
+// Заполняется двумя путями:
+//   * loadLevelFile(path, out) — меню миссий, только метаданные;
+//   * loadLevelFileFromJson(root, path, out) — вызывается из
+//     loadLevelJson после разбора карты (файл уже прочитан один раз).
+// Поля map/units/objects в LevelFile отсутствуют намеренно: их место —
+// в MapData, которую заполняет loadLevelJson.
 struct LevelFile {
     bool valid = false;
     bool fromJson = false;     // true — уровень пришёл из level_*.json (кампания)
@@ -70,6 +85,33 @@ struct LevelFile {
     bool underground() const { return mapType == MapType::Underground; }
     bool playerIsKung() const { return master == Side::Kung; }
 };
+
+// Читает метаданные уровня из уже разобранного JSON-объекта.
+//
+// Логика:
+//   1. root должен быть объектом схемы black-raven.level/1.
+//   2. Метаданные извлекаются из files (map), params (MASTER, fsLAND, …),
+//      start (lev_t, money, wood), task.lines, logic (end_condition,
+//      patterns).
+//   3. Числовые/enum-поля валидируются по диапазонам.
+//   4. Карта, юниты и объекты НЕ разбираются — это делает loadLevelJson.
+//
+// Вход: root — разобранный JSON; path — путь для сообщений об ошибках;
+//       out — куда записать.
+// Выход: пустая строка при успехе; иначе текст ошибки с именем поля.
+//
+// Контракт: при ошибке out.valid = false, остальные поля не трогаются.
+std::string loadLevelFileFromJson(const json::Value& root,
+                                  const std::string& path, LevelFile& out);
+
+// Читает level_*.json в LevelFile (метаданные без карты).
+//
+// Удобный враппер: json::parseFile + loadLevelFileFromJson.
+// Для меню миссий, где карта не нужна.
+//
+// Вход: path — путь к level_*.json; out — куда записать.
+// Выход: пустая строка при успехе; иначе текст ошибки.
+std::string loadLevelFile(const std::string& path, LevelFile& out);
 
 // Переводит строку end_condition в перечисление.
 EndCondition parseEndCondition(const std::string& text);
