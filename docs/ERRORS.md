@@ -137,3 +137,43 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 * `-Werror` для `brdata`/`brrender`/UI — отдельно, после конвенции.
 * Переписывание `savegame` на `LoadError` — отдельная задача (там свой
   формат и версии).
+
+## Пилот: loadManifest — результаты
+
+Переведён на `tl::expected<AssetManifest, LoadError>` (старая обёртка
+`std::string loadManifest(path, out&)` сохранена). Наблюдения:
+
+* **`json::parseFile` не различает NotFound и IoError.** В пилоте
+  сначала зовётся `fileExistsUtf8`, потом `parseFile`. Файл, который
+  существует, но не открывается (права), попадёт в `ParseError` —
+  неточно, но статус правильный. Уточним, когда `json` перейдёт на
+  `LoadError`.
+* **`fieldStr` в `assets.cpp` молча падает на неверный тип.**
+  `"root": 5` трактуется как «поля нет» → default `"assets"`. Это
+  старое поведение, сохранено ради паритета. В следующем модуле
+  надо решить: `InvalidData` или default. Пока — default.
+* **`IoError` пока не возвращается.** Добавим, когда появится первый
+  реальный случай (или когда `json`/`file_io` начнут возвращать
+  typed errors).
+* **`Unsupported` пока не возвращается.** Схема `manifest.json`
+  версий не имеет; поле появится, когда понадобится.
+* **Паритет проверяется отдельным тестом** `--manifest-parity`
+  (ctest: `manifest-parity`): реальный манифест, `mods: null`,
+  отсутствующий файл, битый JSON, `mods: "x"`, повтор имени пути,
+  небезопасный путь. Сравниваются статус и все поля; текст ошибки
+  намеренно не сравнивается.
+
+### Порядок для следующих модулей (подтверждён)
+
+1. `building_menu` / `unit_menu` — маленькие, без зависимостей.
+2. `effects` / `corpses` / `sounds` — средние, с `resolveRelativePath`.
+3. `level_json` — большой, но изолированный.
+4. `loadContent` — последним, оборачивает все остальные.
+
+### Шаблон коммита для модуля
+
+1. `core: add error.h (LoadError) and expected.h` — один раз (сделано).
+2. `<module>: declare typed <loadX> (expected<T, LoadError>)`.
+3. `<module>: implement <loadX> on expected (wrapper for old callers)`.
+4. `tests: parity for <loadX> old vs new`.
+5. `docs: update ERRORS.md after <module> pilot`.
