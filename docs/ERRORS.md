@@ -364,3 +364,11 @@ field: `spells` (нет массива/элемент не объект) или 
 обёртка сохранена, `loadContent` переключён. `loadJsonFile` даёт
 `NotFound`/`ParseError`; остальные ошибки — `InvalidData` (field пуст,
 текст сохранён прежним). Паритет — секция units в `--primitives-parity`.
+
+## Модуль 13: tileRoles (primitive)
+
+Внутренняя `loadTileRoles` в `content.cpp` переведена на
+`tl::expected<TileRoles, LoadError>`; публичного API нет, поэтому
+отдельного флага паритета не появилось — ошибки проверяет существующий
+тест T8 (`roles.forest`: «ожидалось число»), успех — `--content-parity`.
+Отсутствие `roles` по-прежнему не ошибка (пустые роли).

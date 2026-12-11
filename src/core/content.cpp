@@ -7,6 +7,7 @@
 
 #include "core/file_io.h"
 #include "core/json.h"
+#include "core/load_util.h"
 
 namespace br {
 
@@ -52,42 +53,57 @@ const char* tilesetColorAsset(const std::string& id) {
 }
 
 // Читает roles из tiles_semantics.json (лес, центр шахты, частокол, выход).
-std::string loadTileRoles(const std::string& path, TileRoles& out) {
-    json::Value root;
-    std::string err;
-    if (!json::parseFile(path, root, err)) return err;
+tl::expected<TileRoles, LoadError> loadTileRoles(const std::string& path) {
+    auto loaded = loadJsonFile(path);
+    if (!loaded) return tl::unexpected(loaded.error());
+    const json::Value& root = *loaded;
     const json::Value* roles = root.find("roles");
-    if (!roles) return {};
-    if (!roles->isObject()) return path + ": roles должен быть объектом";
+    if (!roles) return TileRoles{};
+    if (!roles->isObject()) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, path,
+                                        "roles",
+                                        "roles должен быть объектом"});
+    }
 
-    // Индексы тайлов потом используются как индексы в массивах
-    // (симуляция, рендер) — значения вне 0..kTileCount-1 недопустимы.
-    auto readList = [&path](const json::Value& obj, const char* key,
-                            std::vector<int>& out) -> std::string {
+    TileRoles out;
+    auto readList = [&](const json::Value& obj, const char* key,
+                        std::vector<int>& dst)
+        -> tl::expected<void, LoadError> {
         const json::Value* list = obj.find(key);
         if (!list) return {};
-        if (!list->isArray())
-            return path + ": roles." + key + " должен быть массивом";
-        out.clear();
+        if (!list->isArray()) {
+            return tl::unexpected(LoadError{
+                LoadError::Code::InvalidData, path, key,
+                std::string("roles.") + key + " должен быть массивом"});
+        }
+        dst.clear();
         for (const json::Value& v : list->items()) {
             int tile = -1;
-            if (v.type != json::Value::Type::Number)
-                return path + ": roles." + key + ": ожидалось число";
-            if (!json::intInRange(v, 0, kTileCount - 1, tile))
-                return path + ": roles." + key + ": тайл вне 0.." +
-                       std::to_string(kTileCount - 1);
-            out.push_back(tile);
+            if (v.type != json::Value::Type::Number) {
+                return tl::unexpected(LoadError{
+                    LoadError::Code::InvalidData, path, key,
+                    std::string("roles.") + key + ": ожидалось число"});
+            }
+            if (!json::intInRange(v, 0, kTileCount - 1, tile)) {
+                return tl::unexpected(LoadError{
+                    LoadError::Code::InvalidData, path, key,
+                    std::string("roles.") + key + ": тайл вне 0.." +
+                        std::to_string(kTileCount - 1)});
+            }
+            dst.push_back(tile);
         }
         return {};
     };
 
-    if (auto e = readList(*roles, "forest", out.forest); !e.empty()) return e;
-    if (auto e = readList(*roles, "mine_center", out.mineCenter); !e.empty())
-        return e;
-    if (auto e = readList(*roles, "wall", out.wall); !e.empty()) return e;
-    if (auto e = readList(*roles, "cave_exit", out.caveExit); !e.empty())
-        return e;
-    return {};
+    if (auto e = readList(*roles, "forest", out.forest); !e)
+        return tl::unexpected(e.error());
+    if (auto e = readList(*roles, "mine_center", out.mineCenter); !e)
+        return tl::unexpected(e.error());
+    if (auto e = readList(*roles, "wall", out.wall); !e)
+        return tl::unexpected(e.error());
+    if (auto e = readList(*roles, "cave_exit", out.caveExit); !e)
+        return tl::unexpected(e.error());
+    return out;
 }
 
 }  // namespace
@@ -182,8 +198,9 @@ tl::expected<Content, LoadError> loadContent(
     // 4в. Роли тайлов (лес/шахта) — из tiles_semantics.json.
     {
         const std::string p = resolveAsset(out.manifest, "tiles_semantics");
-        std::string e = loadTileRoles(p, out.tileRoles);
-        if (!e.empty()) return fromStr(std::move(e), p, "роли тайлов");
+        auto r = loadTileRoles(p);
+        if (!r) return fromErr(r.error(), "роли тайлов");
+        out.tileRoles = std::move(*r);
     }
 
     // 5. Ресурсы.
