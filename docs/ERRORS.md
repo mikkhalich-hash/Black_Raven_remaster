@@ -330,3 +330,10 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 доменная ошибка — корень не массив (`InvalidData`, field `tasks`).
 Записи без `id` по-прежнему молча пропускаются. Паритет:
 `--tasks-parity` (ctest `tasks-parity`).
+
+## Модуль 8: terrain (primitive)
+
+Переведён на `tl::expected<TerrainData, LoadError>`; обёртка сохранена.
+`loadJsonFile` → `NotFound`/`ParseError`; доменные ошибки — `InvalidData`,
+field `ranges` (нет массива, элемент не объект, границы, пересечение,
+пустой список). Паритет: `--terrain-parity`.

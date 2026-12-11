@@ -41,5 +41,6 @@ int runContentParity();
 
 // Паритеты primitive-загрузчиков.
 int runTasksParity();
+int runTerrainParity();
 
 }  // namespace br

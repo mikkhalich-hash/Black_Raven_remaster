@@ -1764,6 +1764,62 @@ int runTasksParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runTerrainParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/data/terrain.json", true},
+        {"tests/data/terrain/missing.json", false},
+        {"tests/data/terrain/broken.json", false},
+        {"tests/data/terrain/no_ranges.json", false},
+        {"tests/data/terrain/ranges_not_array.json", false},
+        {"tests/data/terrain/item_not_object.json", false},
+        {"tests/data/terrain/bad_bounds.json", false},
+        {"tests/data/terrain/overlap.json", false},
+        {"tests/data/terrain/empty.json", false},
+    };
+    for (const Case& c : cases) {
+        TerrainData oldOut;
+        const std::string oldErr = loadTerrain(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadTerrain(c.path);
+        const bool newOk = newResult.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const TerrainData& n = *newResult;
+            ok = oldOut.ranges.size() == n.ranges.size() &&
+                 oldOut.goMax == n.goMax &&
+                 oldOut.defaultPassable == n.defaultPassable;
+            if (ok)
+                for (std::size_t i = 0; i < oldOut.ranges.size(); ++i)
+                    if (oldOut.ranges[i].from != n.ranges[i].from ||
+                        oldOut.ranges[i].to != n.ranges[i].to ||
+                        oldOut.ranges[i].kind != n.ranges[i].kind)
+                        ok = false;
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok)
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        else if (!oldOk) {
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.path.empty()) ok = false;
+        }
+        check(c.path, ok);
+    }
+    std::printf("итог: %s\n", fails ? "есть ошибки" : "паритет loadTerrain пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;
