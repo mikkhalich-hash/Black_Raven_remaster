@@ -333,13 +333,18 @@ int run_answer(br::Content& content, std::uint32_t simSeed) {
         std::printf("ответ: юнит %d (HP 70) бьёт юнит %d (HP 70)\n", mineId, foeId);
         br::orderAttack(sim, mineId, foeId);
 
+        // Ответный удар должен успеть пройти хотя бы раз. 150 тиков —
+        // с запасом на замах (strike_ticks 27) и восстановление
+        // (after_strike_ticks 31) у обоих участников дуэли.
+        // Ранний выход по одному лишь foeAnswered нельзя: флаг означает
+        // захват цели, а не нанесённый урон.
+        constexpr int kAnswerWindow = 150;
         bool foeAnswered = false;
-        for (int t = 0; t < 400; ++t) {
+        for (int t = 0; t < kAnswerWindow; ++t) {
             br::stepSim(sim, content);
             for (const br::UnitState& u : sim.units)
                 if (u.id == foeId && u.alive && u.targetId == mineId)
                     foeAnswered = true;
-            if (foeAnswered && t > 60) break;
         }
 
         int mineHp = 0;
