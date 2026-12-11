@@ -95,6 +95,7 @@ LaunchOptions parseArgs(int argc, char** argv) {
         else if (a == "--limits-test") o.cliTest = "limits";
         else if (a == "--stump-test") o.cliTest = "stump";
         else if (a == "--narrow-harvest-test") o.cliTest = "narrow-harvest";
+        else if (a == "--campaign-smoke") o.cliTest = "campaign-smoke";
         else if (a == "--end-test") o.cliTest = "end";
         else if (a == "--settings-test") o.cliTest = "settings";
         else if (a == "--research-screen-test") o.cliTest = "research-screen";

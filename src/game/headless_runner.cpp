@@ -6,6 +6,7 @@
 #include "game/headless_runner.h"
 
 #include "game/ai_tests.h"
+#include "game/campaign_smoke.h"
 #include "game/core_tests.h"
 #include "game/input_tests.h"
 #include "game/level_tests.h"
@@ -116,8 +117,14 @@ int validateData(br::Content& content) {
 
 }  // namespace
 
-int runHeadlessMode(const LaunchOptions& opts, br::Content& content) {
+int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
+                    const std::string& manifestPath) {
     if (opts.validateData) return validateData(content);
+    // Кампания целиком: грузит уровни сама, поэтому идёт до остальных
+    // режимов, которым нужно уже загруженное содержание.
+    if (opts.cliTest == "campaign-smoke")
+        return br::runCampaignSmoke(manifestPath, opts.modsList,
+                                    /*ticks=*/0, opts.simSeed);
     if (opts.cliTest == "levels") return br::runLevelTests();
     if (opts.cliTest == "queue")
         return br::runQueueTests(content, opts.simSeed);

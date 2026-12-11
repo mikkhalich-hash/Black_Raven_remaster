@@ -114,6 +114,7 @@ add_executable(blackraven src/game/main.cpp
     src/game/level_tests.cpp
     src/game/queue_tests.cpp
     src/game/ai_tests.cpp
+    src/game/campaign_smoke.cpp
     src/game/spell_tests.cpp
     src/game/all_tests.cpp
     src/game/save_tests.cpp
@@ -272,6 +273,15 @@ add_test(NAME ai_building COMMAND blackraven --level 3 --campaign human --ai-bui
 add_test(NAME ai_target COMMAND blackraven --level 3 --campaign human --ai-target-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(ai ai_hold ai_building ai_target PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+
+# Кампания целиком: каждая миссия грузится заново и крутится без окна.
+# Ловит битые уровни, юнитов за границей карты и отрицательные ресурсы
+# на всех миссиях, а не только на той, что выбрана в --level.
+add_test(NAME campaign_smoke
+         COMMAND blackraven --campaign-smoke
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(campaign_smoke PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # Редактор карт: переключение биома (перезагрузка .dat, рамок и цветного атласа).

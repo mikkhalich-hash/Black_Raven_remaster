@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
     }
 
     // Автономные проверки без окна (sim/headless/move).
-    const int headlessCode = runHeadlessMode(o, content);
+    const int headlessCode = runHeadlessMode(o, content, kManifestPath);
     if (headlessCode >= 0) return headlessCode;
 
     // Живое состояние игры: юниты, здания, маршруты.

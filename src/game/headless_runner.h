@@ -22,9 +22,11 @@
 
 // Запускает автономные проверки симуляции (sim/headless/move).
 //
-// Вход: opts; content — данные.
+// Вход: opts; content — данные; manifestPath — assets/manifest.json: нужен
+//   режимам, которые грузят уровни заново (--campaign-smoke).
 // Выход: код выхода 0/1, либо -1, если ни один из режимов не запрошен.
-int runHeadlessMode(const LaunchOptions& opts, br::Content& content);
+int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
+                    const std::string& manifestPath);
 
 // Запускает аудио-проверки (fx/fx-unit/music-test) и выходит.
 //
