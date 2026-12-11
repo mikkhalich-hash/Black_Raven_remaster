@@ -1369,6 +1369,82 @@ int runBuildingMenuParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runUnitMenuParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/data/unit_menu.json", true},
+        {"tests/data/unit_menu/missing.json", false},
+        {"tests/data/unit_menu/broken.json", false},
+        {"tests/data/unit_menu/no_types.json", false},
+        {"tests/data/unit_menu/empty_types.json", false},
+        {"tests/data/unit_menu/bad_type.json", false},
+        {"tests/data/unit_menu/bad_action.json", false},
+        {"tests/data/unit_menu/bad_page.json", false},
+        {"tests/data/unit_menu/page_range.json", false},
+    };
+
+    for (const Case& c : cases) {
+        UnitMenu oldOut;
+        const std::string oldErr = loadUnitMenu(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadUnitMenu(c.path);
+        const bool newOk = newResult.has_value();
+
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const UnitMenu& n = *newResult;
+            ok = oldOut.byType.size() == n.byType.size();
+            if (ok) {
+                for (const auto& [type, def] : oldOut.byType) {
+                    const auto it = n.byType.find(type);
+                    if (it == n.byType.end() ||
+                        it->second.main.size() != def.main.size() ||
+                        it->second.pages.size() != def.pages.size()) {
+                        ok = false;
+                        break;
+                    }
+                    for (const auto& [page, actions] : def.pages) {
+                        const auto pit = it->second.pages.find(page);
+                        if (pit == it->second.pages.end() ||
+                            pit->second.size() != actions.size()) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (!ok) break;
+                }
+            }
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok) {
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        } else if (!oldOk) {
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.path.empty()) {
+                std::printf("    пустой message/path на %s\n", c.path);
+                ok = false;
+            }
+        }
+        check(c.path, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет loadUnitMenu пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;
