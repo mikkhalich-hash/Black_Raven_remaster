@@ -1930,6 +1930,39 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // units
+    struct UnitCase {
+        const char* path;
+        bool expectOk;
+    };
+    const UnitCase unitCases[] = {
+        {"assets/data/units_sprites.json", true},
+        {"tests/data/units/missing.json", false},
+        {"tests/data/units/broken.json", false},
+        {"tests/data/units/not_object.json", false},
+        {"tests/data/units/no_units.json", false},
+        {"tests/data/units/empty_units.json", false},
+        {"tests/data/units/item_not_object.json", false},
+        {"tests/data/units/bad_id.json", false},
+        {"tests/data/units/bad_name.json", false},
+    };
+    for (const UnitCase& c : unitCases) {
+        UnitCatalog oldOut;
+        const std::string oldErr = loadUnitCatalog(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadUnitCatalog(c.path);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            ok = oldOut.units.size() == nr->units.size() &&
+                 oldOut.tickHz == nr->tickHz;
+            if (ok)
+                for (std::size_t i = 0; i < oldOut.units.size(); ++i)
+                    if (oldOut.units[i].id != nr->units[i].id) ok = false;
+        }
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;

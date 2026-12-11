@@ -357,3 +357,10 @@ field `ranges` (нет массива, элемент не объект, гра�
 field: `spells` (нет массива/элемент не объект) или id заклинания
 (неизвестный effect, плохие id/mana). Паритет — секция spells в
 `--primitives-parity`.
+
+## Модуль 12: units (primitive)
+
+`loadUnitCatalog` переведён на `tl::expected<UnitCatalog, LoadError>`;
+обёртка сохранена, `loadContent` переключён. `loadJsonFile` даёт
+`NotFound`/`ParseError`; остальные ошибки — `InvalidData` (field пуст,
+текст сохранён прежним). Паритет — секция units в `--primitives-parity`.
