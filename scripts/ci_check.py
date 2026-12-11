@@ -1,36 +1,21 @@
 #!/usr/bin/env python3
-"""ci-check: UTF-8 исходников, чистая пересборка, T8 реально выполнился.
-
-Кроссплатформенная замена scripts/ci-check.sh для Windows без bash.
-Требования: Python 3.8+, git, cmake, ctest.
-
-Использование:
-    python scripts/ci_check.py [build-dir]   # по умолчанию build
-
-Примечание: в голом cmd.exe с кодовой страницей cp866 русский текст
-всё равно будет нечитаем — терминал не понимает UTF-8. Запускайте из
-Windows Terminal / VS Code / PowerShell 7 или предварительно `chcp 65001`.
-"""
+"""ci-check: UTF-8 исходников, чистая пересборка, T8 реально выполнился."""
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
 
-# Windows-консоль (cp866 / cp1251) не понимает UTF-8: русские сообщения
-# превращаются в кракозябры. reconfigure доступен в Python 3.7+.
-# errors="replace" — чтобы на экзотических кодовых страницах скрипт
-# не падал с UnicodeEncodeError, а печатал «?».
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 SOURCE_EXTS = (".cpp", ".h", ".hpp", ".cxx", ".cc")
 T8_MARKER = "roles.forest"
-# Маркеры ключевых проверок: если тест не выполнился (устаревшая сборка,
-# удалённая регистрация), ctest -V не содержит его вывода.
 KEY_MARKERS = (
     "паритет primitives пройден",
     "golden-проверки пройдены",
@@ -42,20 +27,30 @@ def script_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _validate_file_utf8(path: Path) -> tuple[Path, UnicodeDecodeError | None]:
+    try:
+        path.read_bytes().decode("utf-8")
+        return path, None
+    except UnicodeDecodeError as e:
+        return path, e
+
+
 def check_utf8(root: Path) -> bool:
     print("== UTF-8 в исходниках ==")
     proc = subprocess.run(
-        ["git", "ls-files", *[f"*{ext}" for ext in SOURCE_EXTS]],
-        capture_output=True, check=True,
+        ["git", "-C", str(root), "ls-files", *[f"*{ext}" for ext in SOURCE_EXTS]],
+        capture_output=True,
+        check=True,
     )
-    files = proc.stdout.decode("utf-8", errors="replace").splitlines()
+    files = [root / rel for rel in proc.stdout.decode("utf-8", errors="replace").splitlines()]
+
     bad = 0
-    for rel in files:
-        try:
-            (root / rel).read_bytes().decode("utf-8")
-        except UnicodeDecodeError as e:
-            print(f"  НЕ UTF-8: {rel} ({e})")
-            bad += 1
+    with ThreadPoolExecutor() as pool:
+        for path, err in pool.map(_validate_file_utf8, files):
+            if err is not None:
+                print(f"  НЕ UTF-8: {path.relative_to(root)} ({err})")
+                bad += 1
+
     if bad:
         print(f"FAIL: {bad} файл(ов) не в UTF-8")
         return False
@@ -63,70 +58,81 @@ def check_utf8(root: Path) -> bool:
     return True
 
 
-def check_build(build_dir: Path) -> bool:
-    print("== чистая пересборка ==")
-    subprocess.run(
-        ["cmake", "--build", str(build_dir), "--clean-first"],
-        check=True,
-    )
+def check_build(build_dir: Path, clean: bool, jobs: int) -> bool:
+    mode = "чистая пересборка" if clean else "инкрементальная сборка"
+    print(f"== {mode} (-j {jobs}) ==")
+    cmd = ["cmake", "--build", str(build_dir), "-j", str(jobs)]
+    if clean:
+        cmd.append("--clean-first")
+    subprocess.run(cmd, check=True)
     return True
 
 
-def check_t8(build_dir: Path) -> bool:
-    print(f"== T8 ({T8_MARKER}) в ctest -V ==")
-    # ctest -V может упасть на другом тесте — нам важен только факт
-    # присутствия маркера в выводе. check=False.
+def check_tests_and_t8(build_dir: Path, jobs: int) -> bool:
+    # Сохраняем формат заголовка для совместимости с Select-String -Pattern 'T8'
+    print(f"== T8 ({T8_MARKER}) и ctest -V (-j {jobs}) ==")
     proc = subprocess.run(
-        ["ctest", "--test-dir", str(build_dir), "-V"],
-        capture_output=True, check=False,
+        ["ctest", "--test-dir", str(build_dir), "-V", "-j", str(jobs)],
+        capture_output=True,
+        check=False,
     )
     output = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
+
     if T8_MARKER not in output:
-        print(f"FAIL: тест с маркером «{T8_MARKER}» не выполнился "
-              f"(сборка устарела?)")
-        tail = output.splitlines()[-40:]
-        if tail:
-            print("--- последние 40 строк ctest -V ---")
-            for line in tail:
-                print(f"  {line}")
+        print(f"FAIL: тест с маркером «{T8_MARKER}» не выполнился (сборка устарела?)")
+        _print_tail(output)
         return False
+
     for marker in KEY_MARKERS:
         if marker not in output:
             print(f"FAIL: вывод «{marker}» не найден в ctest -V")
+            _print_tail(output)
             return False
+
+    # Печатаем итоговую строку ctest (содержит 'tests passed' или 'tests failed')
+    for line in output.splitlines():
+        if "tests passed" in line or "tests failed" in line:
+            print(f"  {line.strip()}")
+
+    if proc.returncode != 0:
+        print(f"FAIL: ctest завершился с кодом {proc.returncode}")
+        _print_tail(output, lines=60)
+        return False
+
     print("  ок")
     return True
 
 
-def check_ctest(build_dir: Path) -> bool:
-    print("== ctest ==")
-    # Финальный прогон: не capture — пусть ctest пишет в консоль.
-    proc = subprocess.run(
-        ["ctest", "--test-dir", str(build_dir), "--output-on-failure"],
-        check=False,
-    )
-    return proc.returncode == 0
+def _print_tail(output: str, lines: int = 40) -> None:
+    tail = output.splitlines()[-lines:]
+    if tail:
+        print(f"--- последние {len(tail)} строк ctest -V ---")
+        for line in tail:
+            print(f"  {line}")
 
 
 def main() -> int:
+    cpu_count = os.cpu_count() or 4
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("build_dir", nargs="?", default="build",
                         help="каталог сборки (по умолчанию build)")
+    parser.add_argument("--no-clean", action="store_true",
+                        help="не очищать сборку перед компиляцией")
+    parser.add_argument("-j", "--jobs", type=int, default=cpu_count,
+                        help=f"количество потоков (по умолчанию {cpu_count})")
     args = parser.parse_args()
 
     root = script_root()
     build_dir = (root / args.build_dir).resolve()
 
     if not (root / ".git").exists():
-        print(f"FAIL: {root} не похож на корень git-репозитория",
-              file=sys.stderr)
+        print(f"FAIL: {root} не похож на корень git-репозитория", file=sys.stderr)
         return 2
 
     checks = [
         ("UTF-8", lambda: check_utf8(root)),
-        ("сборка", lambda: check_build(build_dir)),
-        ("T8", lambda: check_t8(build_dir)),
-        ("ctest", lambda: check_ctest(build_dir)),
+        ("сборка", lambda: check_build(build_dir, clean=not args.no_clean, jobs=args.jobs)),
+        ("T8 и ctest", lambda: check_tests_and_t8(build_dir, jobs=args.jobs)),
     ]
     for name, fn in checks:
         try:
