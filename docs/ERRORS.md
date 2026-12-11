@@ -387,3 +387,10 @@ field: `spells` (нет массива/элемент не объект) или 
 обёртка сохранена, `loadContent` переключён. Отсутствие набора —
 успех с пустой таблицей (как раньше). field пуст, тексты прежние.
 Паритет — секция tile_rects в `--primitives-parity`.
+
+## Модуль 16: buildingFrames (primitive)
+
+`loadBuildingFrames(path, tilesetId)` → `tl::expected<BuildingFrames, LoadError>`;
+обёртка сохранена, `loadContent` переключён. Отсутствие набора — успех
+с пустыми рамками. field пуст, тексты прежние. Паритет — секция
+building_frames в `--primitives-parity`.

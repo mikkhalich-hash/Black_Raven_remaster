@@ -2022,6 +2022,45 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // building_frames
+    struct FrameCase {
+        const char* path;
+        bool expectOk;
+    };
+    const FrameCase frameCases[] = {
+        {"assets/data/building_frames.json", true},
+        {"tests/data/building_frames/missing.json", false},
+        {"tests/data/building_frames/broken.json", false},
+        {"tests/data/building_frames/no_sets.json", false},
+        {"tests/data/building_frames/set_missing.json", true},
+        {"tests/data/building_frames/no_frames.json", false},
+        {"tests/data/building_frames/bad_center.json", false},
+        {"tests/data/building_frames/bad_size.json", false},
+        {"tests/data/building_frames/bad_rows.json", false},
+        {"tests/data/building_frames/bad_tile.json", false},
+    };
+    for (const FrameCase& c : frameCases) {
+        BuildingFrames oldOut;
+        const std::string oldErr = loadBuildingFrames(c.path, "w1land", oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadBuildingFrames(c.path, "w1land");
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            ok = oldOut.byTile.size() == nr->byTile.size();
+            if (ok) {
+                std::size_t oldCount = 0;
+                std::size_t newCount = 0;
+                for (const auto& f : oldOut.byTile)
+                    if (f.size) ++oldCount;
+                for (const auto& f : nr->byTile)
+                    if (f.size) ++newCount;
+                ok = oldCount == newCount;
+            }
+        }
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;
