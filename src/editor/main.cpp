@@ -265,34 +265,37 @@ bool applyTilesetSwitch(SDL_Renderer* ren, br::TileAtlas& atlas,
     const std::string path = "assets/data/w" + digit + "spr.dat";
     const std::string colorPng = "assets/sprites/tiles/w" + digit + "land.png";
 
-    br::Tileset newTiles;
-    const std::string terr = br::loadTileset(path, newTiles);
-    if (!terr.empty()) {
-        std::printf("набор: %s\n", terr.c_str());
+    auto tilesR = br::loadTileset(path);
+    if (!tilesR) {
+        std::printf("набор: %s\n", tilesR.error().message.c_str());
         return false;
     }
+    br::Tileset newTiles = std::move(*tilesR);
 
+    auto rectsR =
+        br::loadTileRects("assets/data/tile_rects.json", tilesetId);
+    auto framesR =
+        br::loadBuildingFrames("assets/data/building_frames.json", tilesetId);
     br::TileRects newRects;
-    const std::string rErr = br::loadTileRects(
-        "assets/data/tile_rects.json", tilesetId, newRects);
+    if (rectsR) newRects = std::move(*rectsR);
     br::BuildingFrames newFrames;
-    const std::string fErr = br::loadBuildingFrames(
-        "assets/data/building_frames.json", tilesetId, newFrames);
+    if (framesR) newFrames = std::move(*framesR);
     // В подземном наборе рамки могут отсутствовать; для редактора берём
     // базовую геометрию w1land, чтобы предпросмотр зданий не пропадал.
-    if (fErr.empty() && newFrames.byTile.empty()) {
-        br::loadBuildingFrames("assets/data/building_frames.json", "w1land",
-                               newFrames);
+    if (framesR && newFrames.byTile.empty()) {
+        if (auto base = br::loadBuildingFrames(
+                "assets/data/building_frames.json", "w1land"))
+            newFrames = std::move(*base);
     }
 
     atlas.destroy();
-    const bool ok = (rErr.empty() && atlas.buildColor(ren, colorPng, newRects)) ||
+    const bool ok = (rectsR && atlas.buildColor(ren, colorPng, newRects)) ||
                     atlas.build(ren, newTiles, content.terrain, true);
     if (!ok) return false;
 
     content.tiles = std::move(newTiles);
-    if (rErr.empty()) content.tileRects = std::move(newRects);
-    if (fErr.empty()) content.buildingFrames = std::move(newFrames);
+    if (rectsR) content.tileRects = std::move(newRects);
+    if (framesR) content.buildingFrames = std::move(newFrames);
     content.tilesetId = tilesetId;
     content.tilesetPath = path;
     std::printf("набор тайлов: %s (%s)\n", tilesetId.c_str(), path.c_str());

@@ -67,6 +67,5 @@ struct EffectsData {
     const std::string& path);
 
 // Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
-std::string loadEffects(const std::string& path, EffectsData& out);
 
 }  // namespace br

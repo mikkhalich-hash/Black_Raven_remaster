@@ -138,12 +138,10 @@ struct Rules {
 // Побочные эффекты: заполняет out.
 [[nodiscard]] tl::expected<Rules, LoadError> loadRules(
     const std::string& dir);
-std::string loadRules(const std::string& dir, Rules& out);
 
 // Загружает rules по манифесту, разрешая каждый файл отдельно (моды могут
 // переопределить только units.json или только buildings.json).
 [[nodiscard]] tl::expected<Rules, LoadError> loadRules(
     const AssetManifest& manifest);
-std::string loadRules(const AssetManifest& manifest, Rules& out);
 
 }  // namespace br

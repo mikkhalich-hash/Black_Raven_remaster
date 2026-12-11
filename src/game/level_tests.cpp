@@ -42,12 +42,12 @@ void compareWithStage(const MapData& map, const LevelFile& meta, Checker& c) {
         std::printf("  эталон .brmap не найден: %s\n", meta.sourceMap.c_str());
         return;
     }
-    MapData stage;
-    const std::string err = loadMap(stagePath, stage);
-    if (!err.empty()) {
-        c.check(false, "эталон " + stagePath + ": " + err);
+    auto stageR = loadMap(stagePath);
+    if (!stageR) {
+        c.check(false, "эталон " + stagePath + ": " + stageR.error().message);
         return;
     }
+    const MapData& stage = *stageR;
     c.check(stage.tiles == map.tiles,
             meta.name + ": тайлы расходятся с " + stagePath);
     c.check(stage.units.size() == map.units.size(),

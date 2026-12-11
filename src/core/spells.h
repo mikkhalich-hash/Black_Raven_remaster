@@ -76,6 +76,5 @@ struct SpellBook {
 // Выход: пустая строка при успехе; иначе текст ошибки.
 [[nodiscard]] tl::expected<SpellBook, LoadError> loadSpells(
     const std::string& path);
-std::string loadSpells(const std::string& path, SpellBook& out);
 
 }  // namespace br

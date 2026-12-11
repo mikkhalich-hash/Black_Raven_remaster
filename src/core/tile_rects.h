@@ -39,7 +39,5 @@ constexpr int kTileAtlasHeight = 576;
 // Выход: пустая строка при успехе; если набора нет — пустая таблица.
 [[nodiscard]] tl::expected<TileRects, LoadError> loadTileRects(
     const std::string& path, const std::string& tilesetId);
-std::string loadTileRects(const std::string& path, const std::string& tilesetId,
-                          TileRects& out);
 
 }  // namespace br

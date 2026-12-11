@@ -204,18 +204,6 @@ tl::expected<UnitCatalog, LoadError> loadUnitCatalog(
     return out;
 }
 
-std::string loadUnitCatalog(const std::string& path, UnitCatalog& out) {
-    auto result = loadUnitCatalog(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 int unitFrameIndex(const UnitSprite& u, int direction, int step, bool attacking) {
     const int dirs = u.directions > 0 ? u.directions : 8;

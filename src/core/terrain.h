@@ -50,7 +50,6 @@ struct TerrainData {
 [[nodiscard]] tl::expected<TerrainData, LoadError> loadTerrain(
     const std::string& path);
 
-std::string loadTerrain(const std::string& path, TerrainData& out);
 
 // Диапазон, к которому относится номер тайла.
 //

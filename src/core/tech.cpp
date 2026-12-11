@@ -104,18 +104,6 @@ tl::expected<TechTree, LoadError> loadTech(const std::string& path) {
     return out;
 }
 
-std::string loadTech(const std::string& path, TechTree& out) {
-    auto result = loadTech(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 const Research* findResearch(const TechTree& tree, const std::string& id) {
     for (const Research& r : tree.research)

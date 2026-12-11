@@ -94,20 +94,6 @@ tl::expected<BuildingFrames, LoadError> loadBuildingFrames(
     return out;
 }
 
-std::string loadBuildingFrames(const std::string& path,
-                               const std::string& tilesetId,
-                               BuildingFrames& out) {
-    auto result = loadBuildingFrames(path, tilesetId);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 const BuildingFrame* buildingFrame(const BuildingFrames& frames, int tile) {
     if (tile < 0 || std::size_t(tile) >= frames.byTile.size()) return nullptr;

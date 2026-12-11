@@ -63,7 +63,6 @@ struct TechTree {
 // Выход: пустая строка при успехе, иначе текст ошибки.
 [[nodiscard]] tl::expected<TechTree, LoadError> loadTech(
     const std::string& path);
-std::string loadTech(const std::string& path, TechTree& out);
 
 // Ищет ветку по идентификатору.
 //

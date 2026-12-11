@@ -137,18 +137,6 @@ tl::expected<AssetManifest, LoadError> loadManifest(const std::string& path) {
     return out;
 }
 
-std::string loadManifest(const std::string& path, AssetManifest& out) {
-    auto result = loadManifest(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 std::string resolveAsset(const AssetManifest& manifest, const std::string& name) {
     const std::string* rel = manifest.find(name);

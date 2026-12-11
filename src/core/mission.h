@@ -36,7 +36,6 @@ struct Mission {
 // Выход: пустая строка при успехе; иначе текст ошибки.
 [[nodiscard]] tl::expected<Mission, LoadError> loadMission(
     const std::string& path);
-std::string loadMission(const std::string& path, Mission& out);
 
 // Собирает миссию в JSON (для экспорта из карты).
 //

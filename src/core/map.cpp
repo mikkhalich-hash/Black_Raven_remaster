@@ -294,18 +294,6 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
     return out;
 }
 
-std::string loadMap(const std::string& path, MapData& out) {
-    auto result = loadMap(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 // Достаёт строковое поле из JSON. Подробное описание — в map.h.
 std::string jsonString(const std::string& json, const std::string& key) {

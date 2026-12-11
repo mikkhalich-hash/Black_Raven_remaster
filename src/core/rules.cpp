@@ -274,28 +274,6 @@ tl::expected<Rules, LoadError> loadRules(const AssetManifest& manifest) {
                           resolveAsset(manifest, "buildings"));
 }
 
-std::string loadRules(const std::string& dir, Rules& out) {
-    auto result = loadRules(dir);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
-std::string loadRules(const AssetManifest& manifest, Rules& out) {
-    auto result = loadRules(manifest);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 }  // namespace br

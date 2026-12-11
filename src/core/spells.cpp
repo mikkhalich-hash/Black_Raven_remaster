@@ -100,17 +100,5 @@ tl::expected<SpellBook, LoadError> loadSpells(const std::string& path) {
     return out;
 }
 
-std::string loadSpells(const std::string& path, SpellBook& out) {
-    auto result = loadSpells(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 }  // namespace br

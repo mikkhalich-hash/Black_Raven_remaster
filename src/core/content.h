@@ -117,10 +117,6 @@ struct Content {
 // Выход:
 //   пустая строка при успехе; иначе текст ошибки, готовый к печати.
 // Побочные эффекты: заполняет out, читает файлы.
-std::string loadContent(const std::string& manifestPath,
-                        const std::string& mapPath, Content& out,
-                        const std::vector<std::string>& modsOverride = {},
-                        const MapData* preparedMap = nullptr);
 
 // Новая сигнатура: типизированный результат (hybrid-миграция).
 //

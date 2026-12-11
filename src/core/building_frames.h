@@ -41,9 +41,6 @@ struct BuildingFrames {
 // Выход: пустая строка при успехе; если набора нет, рамки пустые.
 [[nodiscard]] tl::expected<BuildingFrames, LoadError> loadBuildingFrames(
     const std::string& path, const std::string& tilesetId);
-std::string loadBuildingFrames(const std::string& path,
-                               const std::string& tilesetId,
-                               BuildingFrames& out);
 
 // Рамка по центральному тайлу; nullptr, если её нет.
 const BuildingFrame* buildingFrame(const BuildingFrames& frames, int tile);

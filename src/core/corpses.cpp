@@ -181,18 +181,6 @@ tl::expected<CorpseTable, LoadError> loadCorpses(const std::string& path) {
     return out;
 }
 
-std::string loadCorpses(const std::string& path, CorpseTable& out) {
-    auto result = loadCorpses(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 int corpseViewForType(const CorpseTable& table, int type) {
     if (type < 0 || std::size_t(type) >= table.typeToView.size()) return -1;

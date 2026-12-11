@@ -70,7 +70,6 @@ struct AssetManifest {
 //
 // Вход: path — путь к manifest.json; out — куда записать манифест.
 // Выход: пустая строка при успехе; иначе текст ошибки.
-std::string loadManifest(const std::string& path, AssetManifest& out);
 
 // Проверяет, что файл существует.
 bool assetExists(const std::string& path);

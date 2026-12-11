@@ -195,7 +195,6 @@ const std::string& mapSection(const MapData& map, std::uint8_t id);
 // Побочные эффекты: только заполнение out.
 [[nodiscard]] tl::expected<MapData, LoadError> loadMap(
     const std::string& path);
-std::string loadMap(const std::string& path, MapData& out);
 
 // Записывает карту обратно в файл .brmap.
 //

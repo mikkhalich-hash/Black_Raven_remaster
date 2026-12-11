@@ -70,18 +70,6 @@ tl::expected<TerrainData, LoadError> loadTerrain(const std::string& path) {
     return out;
 }
 
-std::string loadTerrain(const std::string& path, TerrainData& out) {
-    auto result = loadTerrain(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 const TerrainRange* terrainFor(const TerrainData& data, int tile) {
     for (const TerrainRange& r : data.ranges)

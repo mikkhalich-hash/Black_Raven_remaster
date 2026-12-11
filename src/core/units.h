@@ -114,7 +114,6 @@ struct UnitCatalog {
 // Побочные эффекты: заполняет out.
 [[nodiscard]] tl::expected<UnitCatalog, LoadError> loadUnitCatalog(
     const std::string& path);
-std::string loadUnitCatalog(const std::string& path, UnitCatalog& out);
 
 // Номер кадра для отрисовки.
 //

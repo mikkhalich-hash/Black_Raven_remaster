@@ -64,8 +64,16 @@ std::string loadGameContent(const std::string& manifestPath,
                             const std::string& path, Content& out,
                             const std::vector<std::string>& mods) {
     if (!isLevelJson(path)) {
-        const std::string err = loadContent(manifestPath, path, out, mods);
-        if (!err.empty()) return err;
+        auto r = loadContent(manifestPath, path, mods);
+        if (!r) {
+            const LoadError& e = r.error();
+            std::string text;
+            if (!e.category.empty()) text += e.category + ": ";
+            if (!e.path.empty()) text += e.path + ": ";
+            text += e.message;
+            return text;
+        }
+        out = std::move(*r);
         fillLegacyLevel(out);
         // Для .brmap брифинг берётся из tasks.json внутри loadContent.
         return {};
@@ -78,8 +86,16 @@ std::string loadGameContent(const std::string& manifestPath,
     std::string err = loadLevelJson(path, map, meta);
     if (!err.empty()) return "уровень: " + err;
 
-    err = loadContent(manifestPath, path, out, mods, &map);
-    if (!err.empty()) return err;
+    auto common = loadContent(manifestPath, path, mods, &map);
+    if (!common) {
+        const LoadError& e = common.error();
+        std::string text;
+        if (!e.category.empty()) text += e.category + ": ";
+        if (!e.path.empty()) text += e.path + ": ";
+        text += e.message;
+        return text;
+    }
+    out = std::move(*common);
 
     out.levelFile = meta;
     // Имя миссии и брифинг: в JSON-уровне нет ссылки на tasks.json,

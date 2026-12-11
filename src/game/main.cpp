@@ -119,7 +119,11 @@ int main(int argc, char** argv) {
 
     const std::string kManifestPath = "assets/manifest.json";
     br::AssetManifest bootManifest;
-    br::loadManifest(kManifestPath, bootManifest);
+    if (auto m = br::loadManifest(kManifestPath)) {
+        bootManifest = std::move(*m);
+    } else {
+        std::printf("манифест: %s\n", m.error().message.c_str());
+    }
     if (!o.modsList.empty()) bootManifest.mods = o.modsList;
 
     // --list-levels: каталог кампании без запуска окна и звука.

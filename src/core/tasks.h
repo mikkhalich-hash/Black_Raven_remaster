@@ -40,6 +40,5 @@ struct TaskTexts {
     const std::string& path);
 
 // Устаревшая обёртка. Удалить после перевода всех вызывающих.
-std::string loadTasks(const std::string& path, TaskTexts& out);
 
 }  // namespace br

@@ -67,7 +67,6 @@ struct CorpseTable {
     const std::string& path);
 
 // Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
-std::string loadCorpses(const std::string& path, CorpseTable& out);
 
 // Вид трупа для типа юнита.
 //

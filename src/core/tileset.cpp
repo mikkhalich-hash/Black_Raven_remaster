@@ -45,17 +45,5 @@ tl::expected<Tileset, LoadError> loadTileset(const std::string& path) {
     return out;
 }
 
-std::string loadTileset(const std::string& path, Tileset& out) {
-    auto result = loadTileset(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 }  // namespace br

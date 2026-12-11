@@ -113,34 +113,32 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
             std::fclose(f);
             return true;
         };
-        UnitMenu menu;
         const std::string p1 = "core_test_unit_empty.json";
         TempPathGuard tempGuard2("core_test_unit_empty.json", false);
         writeFile(p1, "{\"types\":{}}");
         runner.check("unit_menu: пустой types отклонён",
-              !loadUnitMenu(p1, menu).empty());
+              !loadUnitMenu(p1).has_value());
         std::filesystem::remove(utf8Path(p1));
 
         const std::string p2 = "core_test_unit_pages.json";
         TempPathGuard tempGuard3("core_test_unit_pages.json", false);
         writeFile(p2, "{\"types\":{\"0\":{\"pages\":[]}}}");
         runner.check("unit_menu: pages-массив отклонён",
-              !loadUnitMenu(p2, menu).empty());
+              !loadUnitMenu(p2).has_value());
         std::filesystem::remove(utf8Path(p2));
 
         const std::string p3 = "core_test_unit_mod.json";
         TempPathGuard tempGuard4("core_test_unit_mod.json", false);
         writeFile(p3, "{\"types\":{\"63\":{\"main\":[]}}}");
+        auto modMenu = loadUnitMenu(p3);
         runner.check("unit_menu: тип 63 доступен модам",
-              loadUnitMenu(p3, menu).empty() && menu.byType.count(63) == 1);
+              modMenu && modMenu->byType.count(63) == 1);
         std::filesystem::remove(utf8Path(p3));
 
-        BuildingMenus bm;
-        const std::string p4 = "core_test_building_empty.json";
-        TempPathGuard tempGuard5("core_test_building_empty.json", false);
+        const std::string p4 = "core_test_building_empty.json";        TempPathGuard tempGuard5("core_test_building_empty.json", false);
         writeFile(p4, "{\"buildings\":{}}");
         runner.check("building_menu: пустой buildings отклонён",
-              !loadBuildingMenus(p4, bm).empty());
+              !loadBuildingMenus(p4).has_value());
         std::filesystem::remove(utf8Path(p4));
 
         const std::string p5 = "core_test_building_limit.json";
@@ -149,7 +147,7 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
                   "{\"buildings\":{\"hut\":[null,null,null,null,null,null,"
                   "null]}}");
         runner.check("building_menu: 7 кнопок отклонены",
-              !loadBuildingMenus(p5, bm).empty());
+              !loadBuildingMenus(p5).has_value());
         std::filesystem::remove(utf8Path(p5));
     }
 
@@ -200,11 +198,16 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
         }
 
         Content modContent;
-        const std::string loadErr =
-            parsed ? loadContent(manifestPath,
-                                 "assets/data/maps/w101_s4.brmap", modContent)
-                   : "манифест не разобран";
-        runner.check("content: миссия из мода найдена", loadErr.empty());
+        bool contentOk = false;
+        if (parsed) {
+            auto cr = loadContent(manifestPath,
+                                  "assets/data/maps/w101_s4.brmap");
+            if (cr) {
+                modContent = std::move(*cr);
+                contentOk = true;
+            }
+        }
+        runner.check("content: миссия из мода найдена", contentOk);
         runner.check("content: имя миссии из мода",
               modContent.mission.name == "MOD MISSION");
 
@@ -224,8 +227,7 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
             std::fclose(f);
         }
         AssetManifest m;
-        std::string err;
-        runner.check("манифест: ../ отклонён", !loadManifest(path, m).empty());
+        runner.check("манифест: ../ отклонён", !loadManifest(path).has_value());
         std::filesystem::remove(utf8Path(path));
     }
 
@@ -351,11 +353,11 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 3б. Якорь рамок зданий: центр рамки лежит в её углу/середине.
     {
+        auto framesR = loadBuildingFrames(
+            "assets/data/building_frames.json", "w1land");
         BuildingFrames frames;
-        const std::string err =
-            loadBuildingFrames("assets/data/building_frames.json", "w1land",
-                               frames);
-        bool anchorOk = err.empty();
+        if (framesR) frames = std::move(*framesR);
+        bool anchorOk = framesR.has_value();
         int checked = 0;
         for (std::size_t tile = 0; tile < frames.byTile.size(); ++tile) {
             const BuildingFrame& f = frames.byTile[tile];
@@ -368,7 +370,7 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
                             centerIndex);
             }
         }
-        runner.check("рамки зданий: загружены", err.empty());
+        runner.check("рамки зданий: загружены", framesR.has_value());
         runner.check("рамки зданий: якорь 2x2/3x3", anchorOk && checked > 0);
     }
 
@@ -566,9 +568,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
             std::fwrite(text.data(), 1, text.size(), f);
             std::fclose(f);
         }
-        TileRects rects;
         runner.check("tile_rects: отрицательный rect отклонён",
-              !loadTileRects(path, "w1land", rects).empty());
+              !loadTileRects(path, "w1land").has_value());
         std::filesystem::remove(utf8Path(path));
     }
 

@@ -495,7 +495,9 @@ std::string loadGame(SimState& state, Content& content,
             const std::string tsPath = resolveAsset(
                 content.manifest, "tileset_w" + std::to_string(biome));
             if (!tsPath.empty() && assetExists(tsPath)) {
-                loadTileset(tsPath, content.tiles);
+                auto ts = loadTileset(tsPath);
+                if (!ts) return tsPath + ": " + ts.error().message;
+                content.tiles = std::move(*ts);
                 content.tilesetPath = tsPath;
             }
             const char* colorAsset =
@@ -513,14 +515,17 @@ std::string loadGame(SimState& state, Content& content,
                 rectsPath = resolveAsset(content.manifest, "tile_rects");
             if (!rectsPath.empty() && assetExists(rectsPath)) {
                 content.tileRectsPath = rectsPath;
-                loadTileRects(rectsPath, content.tilesetId,
-                              content.tileRects);
+                auto rects = loadTileRects(rectsPath, content.tilesetId);
+                if (!rects) return rectsPath + ": " + rects.error().message;
+                content.tileRects = std::move(*rects);
             }
             const std::string fp =
                 resolveAsset(content.manifest, "building_frames");
-            if (!fp.empty() && assetExists(fp))
-                loadBuildingFrames(fp, content.tilesetId,
-                                   content.buildingFrames);
+            if (!fp.empty() && assetExists(fp)) {
+                auto frames = loadBuildingFrames(fp, content.tilesetId);
+                if (!frames) return fp + ": " + frames.error().message;
+                content.buildingFrames = std::move(*frames);
+            }
         }
     }
 

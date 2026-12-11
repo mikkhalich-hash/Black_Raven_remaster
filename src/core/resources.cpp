@@ -186,18 +186,6 @@ tl::expected<ResourceData, LoadError> loadResources(const std::string& path) {
     return out;
 }
 
-std::string loadResources(const std::string& path, ResourceData& out) {
-    auto result = loadResources(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 }  // namespace br
 

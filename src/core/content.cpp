@@ -362,22 +362,5 @@ tl::expected<Content, LoadError> loadContent(
     return out;
 }
 
-std::string loadContent(const std::string& manifestPath,
-                        const std::string& mapPath, Content& out,
-                        const std::vector<std::string>& modsOverride,
-                        const MapData* preparedMap) {
-    auto r = loadContent(manifestPath, mapPath, modsOverride, preparedMap);
-    if (!r) {
-        const LoadError& e = r.error();
-        std::string text;
-        if (!e.category.empty()) text += e.category + ": ";
-        if (!e.path.empty()) text += e.path + ": ";
-        text += e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*r);
-    return {};
-}
 
 }  // namespace br

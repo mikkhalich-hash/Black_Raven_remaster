@@ -419,3 +419,13 @@ building_frames в `--primitives-parity`.
 (размеры, TILES). Фикстуры генерируются в `build/`, реальный ассет —
 `assets/data/maps/w101_s4.brmap`. На этом все 13 primitive-загрузчиков
 переведены; тег `primitives-migrated`.
+
+## Обёртки удалены (фаза 2)
+
+Все старые строковые обёртки файловых загрузчиков удалены: 13
+primitive-модулей, 6 migrated-модулей и `loadContent`. Остались только
+функции, не являющиеся файловыми загрузчиками: `loadLevelLimits`
+(разбор строки), `loadLevelFileFromJson`/`loadLevelFile` (level_file),
+`loadUnitSheets` (отдельная задача). Паритет-тесты переведены на
+typed-only: сравнивают результат с ожидаемым статусом, а не две
+сигнатуры. Тег `wrappers-removed`.

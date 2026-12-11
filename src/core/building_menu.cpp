@@ -48,17 +48,5 @@ tl::expected<BuildingMenus, LoadError> loadBuildingMenus(
     return out;
 }
 
-std::string loadBuildingMenus(const std::string& path, BuildingMenus& out) {
-    auto result = loadBuildingMenus(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 }  // namespace br

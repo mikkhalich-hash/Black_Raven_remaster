@@ -43,6 +43,5 @@ struct SoundData {
     const std::string& path);
 
 // Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
-std::string loadSounds(const std::string& path, SoundData& out);
 
 }  // namespace br

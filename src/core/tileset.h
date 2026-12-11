@@ -64,6 +64,5 @@ struct Tileset {
 // Побочные эффекты: заполняет out.
 [[nodiscard]] tl::expected<Tileset, LoadError> loadTileset(
     const std::string& path);
-std::string loadTileset(const std::string& path, Tileset& out);
 
 }  // namespace br

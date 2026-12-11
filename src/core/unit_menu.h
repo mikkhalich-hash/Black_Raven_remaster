@@ -60,6 +60,5 @@ bool parseMenuActions(const json::Value& arr, std::vector<MenuAction>& out,
     const std::string& path);
 
 // Устаревшая обёртка. Удалить, когда grep покажет ноль вызовов старой формы.
-std::string loadUnitMenu(const std::string& path, UnitMenu& out);
 
 }  // namespace br

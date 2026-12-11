@@ -154,6 +154,5 @@ private:
 // Побочные эффекты: заполняет out.
 [[nodiscard]] tl::expected<ResourceData, LoadError> loadResources(
     const std::string& path);
-std::string loadResources(const std::string& path, ResourceData& out);
 
 }  // namespace br

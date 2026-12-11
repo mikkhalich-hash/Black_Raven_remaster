@@ -41,6 +41,5 @@ struct BuildingMenus {
 // Устаревшая обёртка над новой сигнатурой. Удалить, когда
 // `grep -rn "loadBuildingMenus(.*, .*&"` покажет ноль вызовов старой формы
 // (кроме теста паритета).
-std::string loadBuildingMenus(const std::string& path, BuildingMenus& out);
 
 }  // namespace br

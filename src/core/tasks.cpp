@@ -42,17 +42,5 @@ tl::expected<TaskTexts, LoadError> loadTasks(const std::string& path) {
     return out;
 }
 
-std::string loadTasks(const std::string& path, TaskTexts& out) {
-    auto result = loadTasks(path);
-    if (!result) {
-        const LoadError& e = result.error();
-        std::string text =
-            e.path.empty() ? e.message : e.path + ": " + e.message;
-        if (!e.field.empty()) text += " (" + e.field + ")";
-        return text;
-    }
-    out = std::move(*result);
-    return {};
-}
 
 }  // namespace br

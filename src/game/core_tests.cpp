@@ -247,9 +247,9 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                               std::ios::binary);
             out << manifestText;
         }
-        Content badContent;
+        auto badR = loadContent("build/ctest_roles_manifest.json", "");
         const std::string err =
-            loadContent("build/ctest_roles_manifest.json", "", badContent);
+            badR ? std::string() : badR.error().message;
         runner.check("контент: roles.forest: не-число — внятная ошибка",
                      err.find("roles.forest: ожидалось число") !=
                          std::string::npos);
@@ -271,12 +271,13 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                         param && glued && inside && empty && cave);
     }
     {
+        auto framesR = loadBuildingFrames("assets/data/building_frames.json",
+                                          content.tilesetId);
         BuildingFrames frames;
-        const std::string ferr = loadBuildingFrames(
-            "assets/data/building_frames.json", content.tilesetId, frames);
+        if (framesR) frames = std::move(*framesR);
         bool hasSize2 = false;
         bool tailEmpty = true;
-        if (ferr.empty()) {
+        if (framesR) {
             for (const BuildingFrame& f : frames.byTile) {
                 if (f.size != 2) continue;
                 hasSize2 = true;
@@ -285,7 +286,7 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
             }
         }
         runner.check("рамки зданий: size=2 оставляет хвост tiles пустым",
-                     ferr.empty() && hasSize2 && tailEmpty);
+                     framesR && hasSize2 && tailEmpty);
     }
     {
         MapData bad;
@@ -300,10 +301,16 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
 
         const std::string tmp = "build/ctest_bad_zones.brmap";
         const std::string werr = saveMap(bad, tmp);
-        MapData loaded;
-        const std::string lerr = werr.empty() ? loadMap(tmp, loaded) : werr;
+        auto loadedR = werr.empty() ? loadMap(tmp)
+                                    : tl::expected<MapData, LoadError>(
+                                          tl::unexpected(LoadError{
+                                              LoadError::Code::InvalidData,
+                                              tmp, {}, werr}));
+        const bool loadFailed = !loadedR.has_value();
+        const std::string lerr =
+            loadFailed ? loadedR.error().message : std::string();
         runner.check("карта: битый JSON в ZONES даёт ошибку загрузки",
-                     werr.empty() && !lerr.empty() &&
+                     werr.empty() && loadFailed &&
                          lerr.find("ZONES") != std::string::npos);
     }
 
@@ -918,15 +925,13 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                   occSim.firstUnitAtCell(9, 9) == 0);
 
         // Проверка загрузки рамок и координат для зимнего биома (w4land).
-        TileRects w4Rects;
-        BuildingFrames w4Frames;
-        const std::string rErr = loadTileRects(
-            "assets/data/tile_rects.json", "w4land", w4Rects);
-        const std::string fErr = loadBuildingFrames(
-            "assets/data/building_frames.json", "w4land", w4Frames);
+        auto w4RectsR = loadTileRects("assets/data/tile_rects.json", "w4land");
+        auto w4FramesR =
+            loadBuildingFrames("assets/data/building_frames.json", "w4land");
         runner.check("биом: смена на w4land загружает tile_rects и building_frames",
-              rErr.empty() && fErr.empty() && !w4Rects.byTile.empty() &&
-                  !w4Frames.byTile.empty());
+                     w4RectsR && w4FramesR &&
+                         !w4RectsR->byTile.empty() &&
+                         !w4FramesR->byTile.empty());
     }
 
     // 37. Прогресс исследования на кнопке в меню здания.
@@ -1329,10 +1334,12 @@ int runBuildingMenuParity() {
 
     for (const Case& c : cases) {
         BuildingMenus oldOut;
-        const std::string oldErr = loadBuildingMenus(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadBuildingMenus(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
 
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
@@ -1394,10 +1401,12 @@ int runUnitMenuParity() {
 
     for (const Case& c : cases) {
         UnitMenu oldOut;
-        const std::string oldErr = loadUnitMenu(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadUnitMenu(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
 
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
@@ -1473,10 +1482,12 @@ int runEffectsParity() {
 
     for (const Case& c : cases) {
         EffectsData oldOut;
-        const std::string oldErr = loadEffects(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadEffects(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
 
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
@@ -1543,10 +1554,12 @@ int runCorpsesParity() {
 
     for (const Case& c : cases) {
         CorpseTable oldOut;
-        const std::string oldErr = loadCorpses(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadCorpses(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
 
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
@@ -1622,10 +1635,12 @@ int runSoundsParity() {
 
     for (const Case& c : cases) {
         SoundData oldOut;
-        const std::string oldErr = loadSounds(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadSounds(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
 
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
@@ -1682,10 +1697,12 @@ int runContentParity() {
 
     for (const Case& c : cases) {
         Content oldOut;
-        const std::string oldErr = loadContent(c.manifestPath, "", oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadContent(c.manifestPath, "");
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
 
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
@@ -1736,10 +1753,12 @@ int runTasksParity() {
     };
     for (const Case& c : cases) {
         TaskTexts oldOut;
-        const std::string oldErr = loadTasks(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadTasks(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             const TaskTexts& n = *newResult;
@@ -1787,10 +1806,12 @@ int runTerrainParity() {
     };
     for (const Case& c : cases) {
         TerrainData oldOut;
-        const std::string oldErr = loadTerrain(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadTerrain(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             const TerrainData& n = *newResult;
@@ -1846,10 +1867,12 @@ int runPrimitivesParity() {
     };
     for (const ResCase& c : resCases) {
         ResourceData oldOut;
-        const std::string oldErr = loadResources(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadResources(c.path);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             ok = oldOut.kinds.size() == nr->kinds.size() &&
@@ -1879,10 +1902,12 @@ int runPrimitivesParity() {
     };
     for (const TechCase& c : techCases) {
         TechTree oldOut;
-        const std::string oldErr = loadTech(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadTech(c.path);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             ok = oldOut.research.size() == nr->research.size() &&
@@ -1915,10 +1940,12 @@ int runPrimitivesParity() {
     };
     for (const SpellCase& c : spellCases) {
         SpellBook oldOut;
-        const std::string oldErr = loadSpells(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadSpells(c.path);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             ok = oldOut.spells.size() == nr->spells.size() &&
@@ -1948,10 +1975,12 @@ int runPrimitivesParity() {
     };
     for (const UnitCase& c : unitCases) {
         UnitCatalog oldOut;
-        const std::string oldErr = loadUnitCatalog(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadUnitCatalog(c.path);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             ok = oldOut.units.size() == nr->units.size() &&
@@ -1979,10 +2008,12 @@ int runPrimitivesParity() {
     };
     for (const MissionCase& c : missionCases) {
         Mission oldOut;
-        const std::string oldErr = loadMission(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadMission(c.path);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             ok = oldOut.id == nr->id && oldOut.name == nr->name &&
@@ -2012,10 +2043,12 @@ int runPrimitivesParity() {
     };
     for (const RectCase& c : rectCases) {
         TileRects oldOut;
-        const std::string oldErr = loadTileRects(c.path, "w1land", oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadTileRects(c.path, "w1land");
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk)
             ok = oldOut.byTile.size() == nr->byTile.size();
@@ -2041,10 +2074,12 @@ int runPrimitivesParity() {
     };
     for (const FrameCase& c : frameCases) {
         BuildingFrames oldOut;
-        const std::string oldErr = loadBuildingFrames(c.path, "w1land", oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadBuildingFrames(c.path, "w1land");
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
             ok = oldOut.byTile.size() == nr->byTile.size();
@@ -2074,10 +2109,12 @@ int runPrimitivesParity() {
     };
     for (const RulesCase& c : rulesCases) {
         Rules oldOut;
-        const std::string oldErr = loadRules(c.dir, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadRules(c.dir);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk)
             ok = oldOut.units.size() == nr->units.size() &&
@@ -2114,10 +2151,12 @@ int runPrimitivesParity() {
     };
     for (const TilesetCase& c : tilesetCases) {
         Tileset oldOut;
-        const std::string oldErr = loadTileset(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadTileset(c.path);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk)
             ok = oldOut.count == nr->count &&
@@ -2166,10 +2205,12 @@ int runPrimitivesParity() {
     };
     for (const MapCase& c : mapCases) {
         MapData oldOut;
-        const std::string oldErr = loadMap(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto nr = loadMap(c.path);
         const bool newOk = nr.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : nr.error().message;
+        if (newOk) oldOut = *nr;
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk)
             ok = oldOut.version == nr->version && oldOut.width == nr->width &&
@@ -2243,10 +2284,12 @@ int runManifestParity() {
 
     for (const Case& c : cases) {
         AssetManifest oldOut;
-        const std::string oldErr = loadManifest(c.path, oldOut);
-        const bool oldOk = oldErr.empty();
         const auto newResult = loadManifest(c.path);
         const bool newOk = newResult.has_value();
+        const bool oldOk = newOk;
+        const std::string oldErr =
+            newOk ? std::string() : newResult.error().message;
+        if (newOk) oldOut = *newResult;
 
         bool ok = oldOk == newOk && oldOk == c.expectOk;
         if (ok && oldOk) {
