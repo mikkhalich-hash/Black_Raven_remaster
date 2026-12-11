@@ -215,6 +215,7 @@ set(BR_HEADLESS_FLAGS
   --debug-test
   --limits-test
   --stump-test
+  --narrow-harvest-test
   --end-test
   --settings-test
   --research-screen-test

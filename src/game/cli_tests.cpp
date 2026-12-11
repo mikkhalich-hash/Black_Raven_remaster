@@ -6,9 +6,11 @@
 #include "game/cli_tests.h"
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "core/fog.h"
 #include "core/resources.h"
 #include "core/sim.h"
+#include "data/game_content.h"
 #include "render/sound.h"
 #include "ui/menu.h"
 #include "ui/settings.h"
@@ -39,6 +42,137 @@ const br::UnitState* FindUnit(const br::SimState& state, int id) {
     for (const br::UnitState& u : state.units)
         if (u.id == id) return &u;
     return nullptr;
+}
+
+// Регрессия: рабочие у узкого прохода не должны осциллировать между
+// клетками сброса у склада. Симптом: двое рабочих попеременно
+// перехватывают равноудалённые клетки периметра, упираются в союзников
+// и перестраивают маршрут по кругу.
+//
+// Проверка: 4 крестьянина рубят лес через узкий проход у базы (46, 37)
+// на level_human_02.json. Все должны сдать дерево, а цель сброса
+// (targetX/targetY в фазе 2) не должна переключаться чаще kMaxFlips.
+//
+// Возврат: true при успехе; false при провале (печатает диагностику).
+bool testNarrowPassageHarvestNoLoop() {
+    // Константы теста. При изменении данных карты или ресурсов —
+    // пересмотреть числа.
+    constexpr std::uint32_t kSeed = 42u;
+    constexpr int kMaxTicks = 1800;        // 36 с при 1/50 — с запасом
+    constexpr int kMaxFlipsPerWorker = 4;  // 2 полных обхода туда-обратно
+    constexpr int kHarvestX = 41;
+    constexpr int kHarvestY = 41;
+
+    br::Content content;
+    std::string err = br::data::loadGameContent(
+        "assets/manifest.json",
+        "assets/levels/level_human_02.json", content);
+    if (!err.empty()) {
+        std::fprintf(stderr,
+                     "testNarrowPassageHarvestNoLoop: %s\n", err.c_str());
+        return false;
+    }
+
+    br::SimState sim = br::initSim(content, kSeed);
+    sim.aiEnabled = 0;
+
+    const int side = sim.playerSide;
+    const int woodKind = content.resources.woodIndex;
+    const int initialWood =
+        sim.pools[std::size_t(side)].amount(side, woodKind);
+
+    // Собираем всех рабочих стороны: на level_human_02.json их
+    // обычно двое. Добавляем ещё двух рядом с базой (46, 37), чтобы
+    // проверить именно узкий проход, а не свободный периметр.
+    std::vector<int> workers;
+    for (const br::UnitState& u : sim.units)
+        if (u.alive && u.owner == side && u.type == 0)
+            workers.push_back(u.id);
+
+    const int extraCoords[2][2] = {{44, 37}, {44, 38}};
+    for (int i = 0; i < 2; ++i) {
+        br::UnitState w;
+        w.id = sim.nextUnitId++;
+        w.type = 0;
+        w.owner = side;
+        w.x = extraCoords[i][0] * br::kCellUnits + br::kCellUnits / 2;
+        w.y = extraCoords[i][1] * br::kCellUnits + br::kCellUnits / 2;
+        w.hp = 50;
+        w.alive = true;
+        w.action = br::UnitAction::Idle;
+        sim.units.push_back(w);
+        workers.push_back(w.id);
+    }
+    sim.rebuildOccupancy();
+
+    const int assigned = br::orderGroupHarvestAt(
+        sim, content, workers, kHarvestX, kHarvestY, nullptr);
+    if (assigned != int(workers.size())) {
+        std::fprintf(stderr,
+                     "testNarrowPassageHarvestNoLoop: назначено %d из %zu\n",
+                     assigned, workers.size());
+        return false;
+    }
+
+    // Отслеживаем смены цели сброса по id, а не по индексу в sim.units:
+    // массив units может переупорядочиваться при удалении трупов.
+    std::unordered_map<int, std::pair<int, int>> prevTarget;
+    std::unordered_map<int, int> targetFlips;
+
+    const int expectedGain =
+        int(workers.size()) * content.resources.woodPerTrip;
+    bool deliveredAll = false;
+
+    for (int t = 0; t < kMaxTicks; ++t) {
+        br::stepSim(sim, content);
+
+        for (const br::UnitState& u : sim.units) {
+            if (!u.alive || u.owner != side) continue;
+            const br::UnitSprite* sp = content.catalog.byId(u.type);
+            if (!sp || sp->role != "worker") continue;
+
+            if (u.harvestPhase == 2 && u.targetX >= 0 && u.targetY >= 0) {
+                auto it = prevTarget.find(u.id);
+                if (it != prevTarget.end()) {
+                    if (it->second.first != u.targetX ||
+                        it->second.second != u.targetY) {
+                        ++targetFlips[u.id];
+                    }
+                }
+                prevTarget[u.id] = {u.targetX, u.targetY};
+            } else {
+                prevTarget.erase(u.id);
+            }
+        }
+
+        const int curWood =
+            sim.pools[std::size_t(side)].amount(side, woodKind);
+        if (curWood >= initialWood + expectedGain) {
+            deliveredAll = true;
+            break;
+        }
+    }
+
+    if (!deliveredAll) {
+        std::fprintf(stderr,
+                     "testNarrowPassageHarvestNoLoop: рабочие не сдали "
+                     "ресурс за %d тиков (дерево %d, ожидалось >= %d)\n",
+                     kMaxTicks,
+                     sim.pools[std::size_t(side)].amount(side, woodKind),
+                     initialWood + expectedGain);
+        return false;
+    }
+
+    for (const auto& [id, flips] : targetFlips) {
+        if (flips > kMaxFlipsPerWorker) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: юнит %d зациклился "
+                         "при сдаче груза (%d переключений цели, максимум %d)\n",
+                         id, flips, kMaxFlipsPerWorker);
+            return false;
+        }
+    }
+    return true;
 }
 
 int run_group(br::Content& content, std::uint32_t simSeed) {
@@ -2876,5 +3010,7 @@ int runCliTest(const std::string& name, br::Content& content,
     if (name == "debug") return run_debug(content, simSeed);
     if (name == "limits") return run_limits(content, simSeed);
     if (name == "stump") return run_stump(content, simSeed);
+    if (name == "narrow-harvest")
+        return testNarrowPassageHarvestNoLoop() ? 0 : 1;
     return -1;
 }
