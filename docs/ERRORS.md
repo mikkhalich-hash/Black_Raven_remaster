@@ -227,3 +227,19 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 `loadJsonFile(path) -> expected<json::Value, LoadError>` (три
 одинаковых блока `fileExistsUtf8 + parseFile + strip prefix` уже
 появились в трёх модулях).
+
+## Модуль 4: effects
+
+Переведён на `tl::expected<EffectsData, LoadError>`; старая обёртка
+сохранена.
+
+* **`resolve()` не менялся.** Лямбда по-прежнему возвращает `""` и для
+  «путь небезопасен», и для «файла нет»; оба случая дают
+  `InvalidData{field = id спрайта, "не найден файл ..."}`. Разделение
+  на `NotFound`/`InvalidData` — после перевода всех `load*`.
+* **Нормализация вместо ошибки сохранена:** `frames <= 0 → 1`,
+  `directions` клампится в `1..16`. Паритет требует того же поведения.
+* **`p.type <= 0` — ошибка** (тип 0 зарезервирован), как и раньше.
+* **Паритет:** `--effects-parity` (ctest `effects-parity`), фикстуры в
+  `tests/data/effects/`; сравниваются статус, число спрайтов/снарядов
+  и `spriteIndex` каждого id.
