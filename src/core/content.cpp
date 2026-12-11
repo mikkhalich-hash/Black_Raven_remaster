@@ -294,11 +294,9 @@ tl::expected<Content, LoadError> loadContent(
     // Таблица координат тайлов в исходном листе 256x576.
     out.tileRectsPath = resolveAsset(out.manifest, "tile_rects");
     if (!out.tileRectsPath.empty() && assetExists(out.tileRectsPath)) {
-        std::string e =
-            loadTileRects(out.tileRectsPath, out.tilesetId, out.tileRects);
-        if (!e.empty())
-            return fromStr(std::move(e), out.tileRectsPath,
-                           "координаты тайлов");
+        auto r = loadTileRects(out.tileRectsPath, out.tilesetId);
+        if (!r) return fromErr(r.error(), "координаты тайлов");
+        out.tileRects = std::move(*r);
     }
 
     // Меню юнитов: тип -> список кнопок.

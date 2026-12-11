@@ -11,6 +11,9 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Прямоугольник тайла в атласе. w/h == 0 — тайла нет.
@@ -34,6 +37,8 @@ constexpr int kTileAtlasHeight = 576;
 //
 // Вход: path — tile_rects.json; tilesetId — id из карты.
 // Выход: пустая строка при успехе; если набора нет — пустая таблица.
+[[nodiscard]] tl::expected<TileRects, LoadError> loadTileRects(
+    const std::string& path, const std::string& tilesetId);
 std::string loadTileRects(const std::string& path, const std::string& tilesetId,
                           TileRects& out);
 
