@@ -150,18 +150,20 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     // 2. Параметры миссии.
     const json::Value* params = field(root, "params");
     if (!params || !params->isObject()) return path + ": нет объекта params";
-    meta.master = intField(*params, "MASTER", 0);
-    if (meta.master != 0 && meta.master != 1)
+    const int masterRaw = intField(*params, "MASTER", 0);
+    if (masterRaw != 0 && masterRaw != 1)
         return path + ": MASTER должен быть 0 или 1";
-    meta.biome = intField(*params, "fsLAND", 1);
-    if (meta.biome < 1 || meta.biome > 4)
+    meta.master = static_cast<Side>(masterRaw);
+    const int biomeRaw = intField(*params, "fsLAND", 1);
+    if (biomeRaw < 1 || biomeRaw > 4)
         return path + ": fsLAND вне 1..4";
+    meta.biome = static_cast<Biome>(biomeRaw);
     meta.music = intField(*params, "fsMUS", 0);
     if (meta.music < 0 || meta.music > 7)
         return path + ": fsMUS вне 0..7";
     meta.color = intField(*params, "COLOR", 0);
     meta.difficult = intField(*params, "DIFFICULT", 0);
-    meta.owner = intField(*params, "OWNER", meta.master);
+    meta.owner = intField(*params, "OWNER", static_cast<int>(meta.master));
     meta.levMax = intField(*params, "levMAX", 1);
     meta.lev1st = intField(*params, "lev1ST", 150);
     meta.levDel = intField(*params, "levDEL", 100);
@@ -182,9 +184,11 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     if (meta.startMoney < 0 || meta.startMoney > 999999 ||
         meta.startWood < 0 || meta.startWood > 999999)
         return path + ": стартовые ресурсы вне 0..999999";
-    meta.mapType = intField(*start, "lev_t", intField(*start, "map_type", 0));
-    if (meta.mapType != 0 && meta.mapType != 1)
+    const int mapTypeRaw =
+        intField(*start, "lev_t", intField(*start, "map_type", 0));
+    if (mapTypeRaw != 0 && mapTypeRaw != 1)
         return path + ": lev_t должен быть 0 или 1";
+    meta.mapType = static_cast<MapType>(mapTypeRaw);
 
     // 4. Карта.
     const json::Value* m = field(root, "map");
@@ -193,7 +197,8 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
     const int height = intField(*m, "height", 64);
     if (width < 8 || width > 256 || height < 8 || height > 256)
         return path + ": размер карты вне 8..256";
-    if (intField(*m, "map_type", meta.mapType) != meta.mapType)
+    if (intField(*m, "map_type", static_cast<int>(meta.mapType)) !=
+        static_cast<int>(meta.mapType))
         return path + ": map.map_type и start.lev_t расходятся";
 
     const json::Value* tiles = field(*m, "tiles");
@@ -221,9 +226,10 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         }
     }
     // Первый байт — тип карты; он обязан совпадать с lev_t.
-    if (!map.tiles.empty() && int(map.tiles[0]) != meta.mapType)
+    if (!map.tiles.empty() &&
+        int(map.tiles[0]) != static_cast<int>(meta.mapType))
         return path + ": tiles[0] не равен lev_t";
-    meta.mapType = int(map.tiles.empty() ? 0 : map.tiles[0]);
+    meta.mapType = static_cast<MapType>(map.tiles.empty() ? 0 : map.tiles[0]);
 
     // 5. Стартовые юниты.
     const json::Value* units = field(root, "units");
@@ -258,13 +264,13 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         sides.insert(rec.owner);
         map.units.push_back(rec);
     }
-    if (sides.empty()) sides.insert(meta.master);
-    if (sides.find(meta.master) == sides.end()) sides.insert(meta.master);
+    if (sides.empty()) sides.insert(static_cast<int>(meta.master));
+    if (sides.find(static_cast<int>(meta.master)) == sides.end()) sides.insert(static_cast<int>(meta.master));
     map.players = std::uint8_t(std::max<std::size_t>(2, sides.size()));
 
     // 6. Шахты: запас золота (datMIN). Только поверхность.
     if (const json::Value* objects = field(*m, "objects");
-        objects && objects->isArray() && meta.mapType == 0) {
+        objects && objects->isArray() && meta.mapType == MapType::Surface) {
         for (const json::Value& o : objects->items()) {
             if (lower(strField(o, "kind")) != "mine") continue;
             MineStock stock;
@@ -299,8 +305,8 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         json::Value mission(json::Value::Type::Object);
         mission.obj.push_back({"name", jstr(meta.name)});
         mission.obj.push_back({"source", jstr(meta.sourceMap)});
-        mission.obj.push_back({"human", jnum(meta.master)});
-        mission.obj.push_back({"players", playersJson(sides, meta.master)});
+        mission.obj.push_back({"human", jnum(static_cast<int>(meta.master))});
+        mission.obj.push_back({"players", playersJson(sides, static_cast<int>(meta.master))});
         mission.obj.push_back({"victory", jarr()});
         json::Value briefing(json::Value::Type::Array);
         for (const std::string& line : meta.taskLines)
@@ -317,9 +323,9 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         mission.obj.push_back({"level", jnum(meta.number)});
         mission.obj.push_back({"campaign", jstr(meta.campaign)});
         mission.obj.push_back({"end_condition", jstr(meta.endCondition)});
-        mission.obj.push_back({"biome", jnum(meta.biome)});
+        mission.obj.push_back({"biome", jnum(static_cast<int>(meta.biome))});
         mission.obj.push_back({"music", jnum(meta.music)});
-        mission.obj.push_back({"lev_t", jnum(meta.mapType)});
+        mission.obj.push_back({"lev_t", jnum(static_cast<int>(meta.mapType))});
         map.missionJson = json::dump(mission);
     }
     {
@@ -330,10 +336,10 @@ std::string loadLevelJson(const std::string& path, MapData& map, LevelFile& meta
         map.musicJson = json::dump(music);
     }
     {
-        const std::string id = "w" + std::to_string(meta.biome) + "land";
+        const std::string id = "w" + std::to_string(static_cast<int>(meta.biome)) + "land";
         json::Value ts(json::Value::Type::Object);
         ts.obj.push_back({"id", jstr(id)});
-        ts.obj.push_back({"name", jstr(biomeName(meta.biome))});
+        ts.obj.push_back({"name", jstr(biomeName(static_cast<int>(meta.biome)))});
         ts.obj.push_back({"file", jstr("tilesets/" + id + ".png")});
         ts.obj.push_back({"tile_size", jnum(16)});
         ts.obj.push_back({"tiles", jnum(385)});

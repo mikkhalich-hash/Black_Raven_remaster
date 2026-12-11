@@ -93,7 +93,7 @@ int runLevelTests() {
         c.check(map.width == 64 && map.height == 64,
                 meta.path + ": размер карты не 64x64");
         c.check(map.tiles.size() == 4096, meta.path + ": не 4096 тайлов");
-        c.check(!map.tiles.empty() && int(map.tiles[0]) == loaded.mapType,
+        c.check(!map.tiles.empty() && int(map.tiles[0]) == static_cast<int>(loaded.mapType),
                 meta.path + ": tiles[0] != mapType");
         c.check(map.units.size() <= 102, meta.path + ": юнитов больше 102");
         c.check(map.players >= 2, meta.path + ": сторон меньше двух");
@@ -123,10 +123,10 @@ int runLevelTests() {
         // Стороны: игрок из MASTER обязан присутствовать в расстановке.
         bool playerPresent = false;
         for (const UnitRecord& u : map.units)
-            if (int(u.owner) == loaded.master) playerPresent = true;
+            if (int(u.owner) == static_cast<int>(loaded.master)) playerPresent = true;
         // В некоторых уровнях игрок появляется позже (подкрепление), это
         // нормально; проверяем только, что сторона не «чужая».
-        c.check(loaded.master == 0 || loaded.master == 1,
+        c.check(loaded.master == br::Side::Human || loaded.master == br::Side::Kung,
                 meta.path + ": MASTER вне 0..1");
         (void)playerPresent;
 

@@ -46,8 +46,11 @@ std::string loadManifest(const std::string& path, AssetManifest& out) {
 
     out.root = fieldStr(root, "root", "assets");
     out.modsDir = fieldStr(root, "mods_dir", "mods");
-    if (!isSafeRelativePath(out.root) || !isSafeRelativePath(out.modsDir))
-        return path + ": root/mods_dir должны быть относительными путями";
+    out.missionsDir = fieldStr(root, "missions_dir", "data/missions");
+    if (!isSafeRelativePath(out.root) || !isSafeRelativePath(out.modsDir) ||
+        !isSafeRelativePath(out.missionsDir))
+        return path +
+               ": root/mods_dir/missions_dir должны быть относительными путями";
 
     // Убираем хвостовые разделители: иначе склейка путей даёт «assets//rel».
     auto stripTrailing = [](std::string& s) {
@@ -56,8 +59,9 @@ std::string loadManifest(const std::string& path, AssetManifest& out) {
     };
     stripTrailing(out.root);
     stripTrailing(out.modsDir);
-    if (out.root.empty() || out.modsDir.empty())
-        return path + ": root/mods_dir не должны быть пустыми";
+    stripTrailing(out.missionsDir);
+    if (out.root.empty() || out.modsDir.empty() || out.missionsDir.empty())
+        return path + ": root/mods_dir/missions_dir не должны быть пустыми";
 
     out.mods.clear();
     if (const json::Value* mods = root.find("mods")) {

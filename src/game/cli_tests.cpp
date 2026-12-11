@@ -662,17 +662,31 @@ int run_tech(br::Content& content, std::uint32_t simSeed) {
             for (br::UnitState& u : s2.units)
                 if (u.id == mechId) u.type = 4;   // мечник
 
+            // Сила мечника по уровням клинка — из оригинальной таблицы
+            // (см. rules.json, ветка blade). Имена констант — по уровням.
+            constexpr int kBladeForce[3] = {3, 4, 5};
+            constexpr int kShieldDefense[3] = {0, 1, 2};
             s2.research[0].blade = 0;
-            check("клинок 0: сила мечника", br::effectiveForce(s2, content, *FindUnit(s2, mechId)), 3);
+            check("клинок 0: сила мечника",
+                  br::effectiveForce(s2, content, *FindUnit(s2, mechId)),
+                  kBladeForce[0]);
             s2.research[0].blade = 1;
-            check("клинок 1: сила мечника", br::effectiveForce(s2, content, *FindUnit(s2, mechId)), 4);
+            check("клинок 1: сила мечника",
+                  br::effectiveForce(s2, content, *FindUnit(s2, mechId)),
+                  kBladeForce[1]);
             s2.research[0].blade = 2;
-            check("клинок 2: сила мечника", br::effectiveForce(s2, content, *FindUnit(s2, mechId)), 5);
+            check("клинок 2: сила мечника",
+                  br::effectiveForce(s2, content, *FindUnit(s2, mechId)),
+                  kBladeForce[2]);
 
             s2.research[0].shield = 0;
-            check("щиты 0: защита мечника", br::effectiveDefense(s2, content, *FindUnit(s2, mechId)), 0);
+            check("щиты 0: защита мечника",
+                  br::effectiveDefense(s2, content, *FindUnit(s2, mechId)),
+                  kShieldDefense[0]);
             s2.research[0].shield = 2;
-            check("щиты 2: защита мечника", br::effectiveDefense(s2, content, *FindUnit(s2, mechId)), 2);
+            check("щиты 2: защита мечника",
+                  br::effectiveDefense(s2, content, *FindUnit(s2, mechId)),
+                  kShieldDefense[2]);
 
             // Кони: у всадника скорость растёт с уровнем исследования.
             for (br::UnitState& u : s2.units)
@@ -686,24 +700,25 @@ int run_tech(br::Content& content, std::uint32_t simSeed) {
             if (!(speed3 > speed0)) ++fails;
 
             // Грюнвер: база 3/2, технология не должна разгонять выше 4.
+            // Константы — из оригинальной таблицы (rules.json, ветка horse,
+            // сторона кунгов: research[1]).
+            constexpr int kGrunSpeed[3] = {3, 3, 4};      // straight
+            constexpr int kGrunDiagSpeed[3] = {2, 3, 4};  // diagonal
             br::UnitState grun{};
             grun.type = 17;
             grun.owner = 1;
-            s2.research[1].horse = 0;
-            const int g0 = br::effectiveSpeed(s2, content, grun);
-            const int gd0 = br::effectiveDiagSpeed(s2, content, grun);
-            s2.research[1].horse = 2;
-            const int g2 = br::effectiveSpeed(s2, content, grun);
-            const int gd2 = br::effectiveDiagSpeed(s2, content, grun);
-            s2.research[1].horse = 3;
-            const int g3 = br::effectiveSpeed(s2, content, grun);
-            const int gd3 = br::effectiveDiagSpeed(s2, content, grun);
-            const bool grunOk = g0 == 3 && gd0 == 2 && g2 == 3 &&
-                                gd2 == 3 && g3 == 4 && gd3 == 4;
-            std::printf("  %-46s %d/%d -> %d/%d -> %d/%d %s\n",
-                        "грюнвер: скорость 0/2/3 уровня",
-                        g0, gd0, g2, gd2, g3, gd3,
-                        grunOk ? "ок" : "ОШИБКА");
+            const int levels[3] = {0, 2, 3};
+            bool grunOk = true;
+            std::printf("  %-46s", "грюнвер: скорость 0/2/3 уровня");
+            for (int k = 0; k < 3; ++k) {
+                s2.research[1].horse = levels[k];
+                const int straight = br::effectiveSpeed(s2, content, grun);
+                const int diag = br::effectiveDiagSpeed(s2, content, grun);
+                std::printf(" %d/%d", straight, diag);
+                if (straight != kGrunSpeed[k] || diag != kGrunDiagSpeed[k])
+                    grunOk = false;
+            }
+            std::printf(" %s\n", grunOk ? "ок" : "ОШИБКА");
             if (!grunOk) ++fails;
         }
 

@@ -3,6 +3,7 @@
  "note": "Именованные пути к ассетам. Мод может подменить любой файл, положив свой в mods/<id>/ с тем же относительным путём.",
  "root": "assets",
  "mods_dir": "mods",
+ "missions_dir": "data/missions",
  "mods": [],
  "paths": {
   "data": "data",

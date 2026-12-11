@@ -16,10 +16,11 @@ namespace {
 // манифеста. Это не зависит от того, подменил ли мод весь каталог data.
 std::string findMissionPath(const AssetManifest& manifest,
                             const std::string& stem) {
-    // "data/missions/<stem>.json" всегда безопасен: stem — имя файла
+    // "<missions_dir>/<stem>.json" всегда безопасен: stem — имя файла
     // без разделителей (fileStemUtf8). Правила обхода модов — общие
     // с resolveRelativeAsset.
-    return resolveRelativeAsset(manifest, "data/missions/" + stem + ".json");
+    return resolveRelativeAsset(manifest,
+                                manifest.missionsDir + "/" + stem + ".json");
 }
 
 // Обязательные ассеты: без них игра не запустится.

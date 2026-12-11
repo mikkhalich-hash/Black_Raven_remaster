@@ -55,7 +55,8 @@ bool validateContent(const Content& content, bool strict, std::string* err) {
     const UnitCatalog& catalog = content.catalog;
     report(!catalog.units.empty(), "каталог юнитов пуст");
 
-    constexpr int kCell = 24;   // ячейка атласа в render/units.cpp
+    // Общая с render/units.h константа (см. core/units.h).
+    constexpr int kCell = kUnitCellPx;
     std::unordered_set<int> unitIds;
     for (const UnitSprite& u : catalog.units) {
         char buf[192];

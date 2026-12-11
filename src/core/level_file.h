@@ -15,6 +15,15 @@
 
 namespace br {
 
+// Сторона игрока (params.MASTER). 0 — люди, 1 — кунги.
+enum class Side : int { Human = 0, Kung = 1 };
+
+// Тип карты (LEV_T). 0 — поверхность, 1 — подземелье.
+enum class MapType : int { Surface = 0, Underground = 1 };
+
+// Биом (fsLAND). 1 — лес, 2 — равнины, 3 — пустыня, 4 — зима.
+enum class Biome : int { Forest = 1, Plains = 2, Desert = 3, Winter = 4 };
+
 // Условие завершения миссии, выведенное из logic.end_condition.
 enum class EndCondition {
     Standard = 0,     // обычное: победить врага / потерять всех
@@ -33,9 +42,9 @@ struct LevelFile {
     std::string name;          // имя карты (stem files.map), например w101_s4
     std::string campaign;      // human / kung
     int number = 0;            // номер миссии 1..99
-    int master = 0;            // сторона игрока: 0 — люди, 1 — кунги
-    int mapType = 0;           // 0 — поверхность, 1 — подземелье (LEV_T)
-    int biome = 1;             // fsLAND: 1 лес, 2 равнины, 3 пустыня, 4 зима
+    Side master = Side::Human; // сторона игрока
+    MapType mapType = MapType::Surface;
+    Biome biome = Biome::Forest;
     int music = 0;             // fsMUS: номер трека
     int startMoney = 0;
     int startWood = 0;
@@ -58,8 +67,8 @@ struct LevelFile {
     std::string sourceMap;     // files.map (w101_s4.MAP)
 
     // Удобные проверки.
-    bool underground() const { return mapType == 1; }
-    bool playerIsKung() const { return master == 1; }
+    bool underground() const { return mapType == MapType::Underground; }
+    bool playerIsKung() const { return master == Side::Kung; }
 };
 
 // Переводит строку end_condition в перечисление.

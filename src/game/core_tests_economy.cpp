@@ -183,7 +183,7 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
     {
         Content cave = content;
         cave.levelFile.valid = true;
-        cave.levelFile.mapType = 1;
+        cave.levelFile.mapType = br::MapType::Underground;
         cave.map.width = 16;
         cave.map.height = 16;
         cave.map.tiles.assign(16 * 16, 1);

@@ -25,6 +25,7 @@ namespace br {
 struct AssetManifest {
     std::string root = "assets";             // каталог с файлами игры
     std::string modsDir = "mods";            // каталог с модами
+    std::string missionsDir = "data/missions"; // каталог миссий (от корня)
     std::vector<std::string> mods;           // активные моды, по порядку
     std::vector<std::pair<std::string, std::string>> paths;  // имя -> путь
 

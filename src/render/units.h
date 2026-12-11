@@ -24,7 +24,7 @@ namespace br {
 // Атлас юнитов.
 class UnitAtlas {
 public:
-    static constexpr int kCell = 24;   // сторона ячейки в пикселях
+    static constexpr int kCell = kUnitCellPx;   // сторона ячейки атласа
     static constexpr int kCols = 16;   // ячеек в ряду
 
     UnitAtlas() = default;

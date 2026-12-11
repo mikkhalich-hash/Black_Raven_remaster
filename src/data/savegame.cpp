@@ -97,9 +97,9 @@ std::string saveGame(const SimState& state, const Content& content,
         put(lvl, "name", jstr(content.levelFile.name));
         put(lvl, "campaign", jstr(content.levelFile.campaign));
         put(lvl, "number", jnum(content.levelFile.number));
-        put(lvl, "master", jnum(content.levelFile.master));
-        put(lvl, "mapType", jnum(content.levelFile.mapType));
-        put(lvl, "biome", jnum(content.levelFile.biome));
+        put(lvl, "master", jnum(static_cast<int>(content.levelFile.master)));
+        put(lvl, "mapType", jnum(static_cast<int>(content.levelFile.mapType)));
+        put(lvl, "biome", jnum(static_cast<int>(content.levelFile.biome)));
         put(lvl, "music", jnum(content.levelFile.music));
         put(lvl, "endCondition", jstr(content.levelFile.endCondition));
         put(payload, "level", std::move(lvl));
@@ -398,12 +398,12 @@ std::string loadGame(SimState& state, Content& content,
                 v->asString(content.levelFile.campaign);
         content.levelFile.number =
             getInt(*lvl, "number", content.levelFile.number);
-        content.levelFile.master =
-            getInt(*lvl, "master", content.levelFile.master);
-        content.levelFile.mapType =
-            getInt(*lvl, "mapType", content.levelFile.mapType);
-        content.levelFile.biome =
-            getInt(*lvl, "biome", content.levelFile.biome);
+        content.levelFile.master = static_cast<Side>(
+            getInt(*lvl, "master", static_cast<int>(content.levelFile.master)));
+        content.levelFile.mapType = static_cast<MapType>(
+            getInt(*lvl, "mapType", static_cast<int>(content.levelFile.mapType)));
+        content.levelFile.biome = static_cast<Biome>(
+            getInt(*lvl, "biome", static_cast<int>(content.levelFile.biome)));
         content.levelFile.music =
             getInt(*lvl, "music", content.levelFile.music);
         if (const json::Value* v = field(*lvl, "endCondition")) {
@@ -485,10 +485,9 @@ std::string loadGame(SimState& state, Content& content,
         }
 
         // Синхронизируем набор тайлов и рамки зданий под биом сохранения.
+        const int biomeRaw = static_cast<int>(content.levelFile.biome);
         const int biome =
-            (content.levelFile.biome >= 1 && content.levelFile.biome <= 4)
-                ? content.levelFile.biome
-                : 1;
+            (biomeRaw >= 1 && biomeRaw <= 4) ? biomeRaw : 1;
         const std::string nextTsId =
             "w" + std::to_string(biome) + "land";
         if (content.tilesetId != nextTsId) {

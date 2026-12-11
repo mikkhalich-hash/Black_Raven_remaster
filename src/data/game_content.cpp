@@ -35,16 +35,19 @@ void fillLegacyLevel(Content& content) {
     lf.path = content.mapPath;
     lf.name = content.mission.name.empty() ? content.mission.id
                                            : content.mission.name;
-    lf.master = content.mission.human;
-    lf.campaign = lf.master == 1 ? "kung" : "human";
+    lf.master = static_cast<Side>(content.mission.human);
+    lf.campaign = lf.master == Side::Kung ? "kung" : "human";
     lf.number = content.limits.valid ? content.limits.level : 0;
-    lf.mapType = (!content.map.tiles.empty() && content.map.tiles[0] == 1) ? 1 : 0;
+    lf.mapType = (!content.map.tiles.empty() && content.map.tiles[0] == 1)
+                      ? MapType::Underground
+                      : MapType::Surface;
     const std::string tilesetId = jsonString(content.map.tilesetJson, "id");
     // id набора тайлов — шесть символов: w1land .. w4land. При другой длине
     // проверка индексов [0]/[2] пропускала бы неверный формат.
     if (tilesetId.size() == 6 && tilesetId[0] == 'w' && tilesetId[2] == 'l') {
         const char digit = tilesetId[1];
-        if (digit >= '1' && digit <= '4') lf.biome = digit - '0';
+        if (digit >= '1' && digit <= '4')
+            lf.biome = static_cast<Biome>(digit - '0');
     }
     lf.music = jsonInt(content.map.musicJson, "index", 0);
     lf.color = 0;
@@ -82,7 +85,7 @@ std::string loadGameContent(const std::string& manifestPath,
     // Имя миссии и брифинг: в JSON-уровне нет ссылки на tasks.json,
     // строки задания уже лежат в task.lines.
     out.mission.name = meta.name;
-    out.mission.human = meta.master;
+    out.mission.human = static_cast<int>(meta.master);
     out.mission.id = std::to_string(meta.number);
     out.mission.briefingLines = meta.taskLines;
     // Секция LEVEL из JSON уже разобрана loadContent в out.limits.
