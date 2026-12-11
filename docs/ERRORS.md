@@ -457,3 +457,9 @@ typed-only: сравнивают результат с ожидаемым ста
 `tl::expected<LevelFile, LoadError>`; `loadLevelFile` использует
 `loadJsonFile`. `data::loadLevelJson` и тесты обновлены. Контракт
 «out.valid=false при ошибке» заменён возвратом значения.
+
+## Стадия 2, A3: loadUnitSheets удалён
+
+Оба overload'а `loadUnitSheets` не имели ни одного вызова в репозитории
+(`grep` по `src/`), а `Content::sheets` нигде не заполнялся. Удалены
+как мёртвый код; тип `UnitSheets` и `sheetByName`/`unitPixel` оставлены.

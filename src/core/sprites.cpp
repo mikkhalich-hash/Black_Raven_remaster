@@ -12,68 +12,6 @@
 
 namespace br {
 
-std::string loadUnitSheets(const std::string& dir, UnitSheets& out) {
-    struct Item {
-        const char* name;
-        std::vector<std::uint8_t>* dst;
-    };
-    const Item items[] = {
-        {"wshum.dat", &out.hum},
-        {"wsorc.dat", &out.orc},
-        {"wscreat1.dat", &out.creat1},
-        {"wscreat2.dat", &out.creat2},
-        {"wgrizold.dat", &out.grizold},
-    };
-
-    for (const Item& it : items) {
-        const std::string path = dir + "/" + it.name;
-        FILE* f = openFileUtf8(path, "rb");
-        if (!f) return std::string("не открыть лист спрайтов: ") + path;
-
-        it.dst->clear();
-        std::uint8_t chunk[4096];
-        std::size_t n;
-        while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0)
-            it.dst->insert(it.dst->end(), chunk, chunk + n);
-        std::fclose(f);
-
-        if (it.dst->empty())
-            return std::string("лист спрайтов пуст: ") + path;
-    }
-    return {};
-}
-
-std::string loadUnitSheets(const AssetManifest& manifest, UnitSheets& out) {
-    struct Item {
-        const char* asset;
-        std::vector<std::uint8_t>* dst;
-    };
-    const Item items[] = {
-        {"units_hum", &out.hum},
-        {"units_orc", &out.orc},
-        {"units_creat1", &out.creat1},
-        {"units_creat2", &out.creat2},
-        {"units_grizold", &out.grizold},
-    };
-
-    for (const Item& it : items) {
-        const std::string path = resolveAsset(manifest, it.asset);
-        FILE* f = openFileUtf8(path, "rb");
-        if (!f) return std::string("не открыть лист спрайтов: ") + path;
-
-        it.dst->clear();
-        std::uint8_t chunk[4096];
-        std::size_t n;
-        while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0)
-            it.dst->insert(it.dst->end(), chunk, chunk + n);
-        std::fclose(f);
-
-        if (it.dst->empty())
-            return std::string("лист спрайтов пуст: ") + path;
-    }
-    return {};
-}
-
 const std::vector<std::uint8_t>* sheetByName(const UnitSheets& sheets,
                                              const std::string& name) {
     if (name == "hum") return &sheets.hum;

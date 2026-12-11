@@ -32,17 +32,6 @@ struct UnitSheets {
     std::vector<std::uint8_t> grizold;  // гризольда, 1024 байта
 };
 
-// Читает листы спрайтов юнитов из каталога.
-//
-// Вход: dir — каталог с файлами (например "assets/data").
-// Выход: пустая строка при успехе; иначе текст ошибки с именем файла.
-// Побочные эффекты: заполняет out.
-std::string loadUnitSheets(const std::string& dir, UnitSheets& out);
-
-// Тот же загрузчик, но каждый .dat разрешается отдельно по манифесту —
-// мод может подменить только один лист (wshum.dat и т.п.).
-std::string loadUnitSheets(const AssetManifest& manifest, UnitSheets& out);
-
 // Возвращает лист по имени из каталога.
 //
 // Вход: sheets — загруженные листы; name — "hum", "orc", "creat1", "creat2".
