@@ -608,7 +608,7 @@ int run_idle(br::Content& content, std::uint32_t simSeed) {
         // поэтому проверяем на длинном отрезке.
         int changes = 0;
         int clockwise = 0;
-        int counter = 0;
+        int counterClockwise = 0;
         int lastDir = startDir;
         int lastChangeTick = 0;
         for (int t = 0; t < 4000; ++t) {
@@ -619,7 +619,7 @@ int run_idle(br::Content& content, std::uint32_t simSeed) {
                     ++changes;
                     const int step = (u.direction - lastDir + 8) % 8;
                     if (step == 1) ++clockwise;
-                    if (step == 7) ++counter;
+                    if (step == 7) ++counterClockwise;
                     std::printf("  тик %d (+%d): направление %d -> %d (%s)\n", t,
                                 t - lastChangeTick, lastDir, u.direction,
                                 step == 1 ? "по часовой" : "против");
@@ -639,10 +639,14 @@ int run_idle(br::Content& content, std::uint32_t simSeed) {
 
         std::printf("оглядывание: смен %d (по часовой %d, против %d), "
                     "с места не сдвинулся: %s\n",
-                    changes, clockwise, counter,
+                    changes, clockwise, counterClockwise,
                     (endX == startX && endY == startY) ? "да" : "нет");
-        const bool ok = changes >= 2 && clockwise > 0 && counter > 0 &&
-                        endX == startX && endY == startY;
+        // Оглядывание случайно (шаг 40..70 тиков, пауза до 450); для этого
+        // сида проверено, что за 4000 тиков есть повороты в обе стороны.
+        // Если тест упадёт — проверить параметры updateIdle (core/sim.cpp).
+        const bool ok = changes >= 2 && clockwise > 0 &&
+                        counterClockwise > 0 && endX == startX &&
+                        endY == startY;
         return ok ? 0 : 1;
     
 }
