@@ -350,3 +350,10 @@ field `ranges` (нет массива, элемент не объект, гра�
 `loadJsonFile` → `NotFound`/`ParseError`; field: `research` (нет раздела,
 порядок/число веток) или id ветки (уровни/цена). Паритет — секция tech в
 `--primitives-parity`.
+
+## Модуль 11: spells (primitive)
+
+Переведён на `tl::expected<SpellBook, LoadError>`; обёртка сохранена.
+field: `spells` (нет массива/элемент не объект) или id заклинания
+(неизвестный effect, плохие id/mana). Паритет — секция spells в
+`--primitives-parity`.

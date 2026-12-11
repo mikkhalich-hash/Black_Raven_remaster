@@ -1897,6 +1897,39 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // spells
+    struct SpellCase {
+        const char* path;
+        bool expectOk;
+    };
+    const SpellCase spellCases[] = {
+        {"assets/data/spells.json", true},
+        {"tests/data/spells/missing.json", false},
+        {"tests/data/spells/broken.json", false},
+        {"tests/data/spells/not_object.json", false},
+        {"tests/data/spells/no_spells.json", false},
+        {"tests/data/spells/spells_not_array.json", false},
+        {"tests/data/spells/item_not_object.json", false},
+        {"tests/data/spells/bad_effect.json", false},
+        {"tests/data/spells/bad_id.json", false},
+    };
+    for (const SpellCase& c : spellCases) {
+        SpellBook oldOut;
+        const std::string oldErr = loadSpells(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadSpells(c.path);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            ok = oldOut.spells.size() == nr->spells.size() &&
+                 oldOut.maxMana == nr->maxMana;
+            if (ok)
+                for (std::size_t i = 0; i < oldOut.spells.size(); ++i)
+                    if (oldOut.spells[i].id != nr->spells[i].id) ok = false;
+        }
+        check(c.path, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;
