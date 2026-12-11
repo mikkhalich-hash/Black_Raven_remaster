@@ -394,3 +394,11 @@ field: `spells` (нет массива/элемент не объект) или 
 обёртка сохранена, `loadContent` переключён. Отсутствие набора — успех
 с пустыми рамками. field пуст, тексты прежние. Паритет — секция
 building_frames в `--primitives-parity`.
+
+## Модуль 17: rules (primitive)
+
+Оба overload'а (`dir` и `AssetManifest`) переведены на
+`tl::expected<Rules, LoadError>`; старые обёртки сохранены,
+`loadContent` переключён. Внутренний `loadRulesFiles` возвращает
+`expected`; `path` указывает на units.json или buildings.json.
+Паритет — секция rules (dir-вызовы) в `--primitives-parity`.

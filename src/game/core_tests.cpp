@@ -2061,6 +2061,30 @@ int runPrimitivesParity() {
         check(c.path, ok);
     }
 
+    // rules (dir overload)
+    struct RulesCase {
+        const char* dir;
+        bool expectOk;
+    };
+    const RulesCase rulesCases[] = {
+        {"assets/data", true},
+        {"tests/data/rules/missing", false},
+        {"tests/data/rules/broken_units", false},
+        {"tests/data/rules/no_units", false},
+    };
+    for (const RulesCase& c : rulesCases) {
+        Rules oldOut;
+        const std::string oldErr = loadRules(c.dir, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto nr = loadRules(c.dir);
+        const bool newOk = nr.has_value();
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk)
+            ok = oldOut.units.size() == nr->units.size() &&
+                 oldOut.buildings.size() == nr->buildings.size();
+        check(c.dir, ok);
+    }
+
     std::printf("итог: %s\n",
                 fails ? "есть ошибки" : "паритет primitives пройден");
     return fails == 0 ? 0 : 1;
