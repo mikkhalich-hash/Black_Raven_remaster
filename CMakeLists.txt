@@ -209,6 +209,7 @@ set(BR_HEADLESS_FLAGS
   --settings-test
   --research-screen-test
   --music-test
+  --building-menu-parity
   --manifest-parity)
 
 foreach(flag IN LISTS BR_HEADLESS_FLAGS)

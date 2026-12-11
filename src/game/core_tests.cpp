@@ -1306,6 +1306,69 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
     }
 }
 
+int runBuildingMenuParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/data/building_menu.json", true},
+        {"tests/data/building_menu/missing.json", false},
+        {"tests/data/building_menu/broken.json", false},
+        {"tests/data/building_menu/no_buildings.json", false},
+        {"tests/data/building_menu/empty_key.json", false},
+        {"tests/data/building_menu/empty_list.json", false},
+        {"tests/data/building_menu/bad_action.json", false},
+    };
+
+    for (const Case& c : cases) {
+        BuildingMenus oldOut;
+        const std::string oldErr = loadBuildingMenus(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadBuildingMenus(c.path);
+        const bool newOk = newResult.has_value();
+
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const BuildingMenus& n = *newResult;
+            ok = oldOut.byKey.size() == n.byKey.size();
+            for (const auto& [key, actions] : oldOut.byKey) {
+                const auto it = n.byKey.find(key);
+                if (it == n.byKey.end() ||
+                    it->second.size() != actions.size()) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok) {
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        } else if (!oldOk) {
+            // Паритет статуса не ловит «диагностика опустела».
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.path.empty()) {
+                std::printf("    пустой message/path на %s\n", c.path);
+                ok = false;
+            }
+        }
+        check(c.path, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет loadBuildingMenus пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;

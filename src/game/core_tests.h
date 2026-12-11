@@ -21,4 +21,10 @@ int runCoreTests(Content& content, std::uint32_t simSeed);
 // статус и одинаковые поля на реальных и синтетических манифестах.
 int runManifestParity();
 
+// То же для loadBuildingMenus.
+int runBuildingMenuParity();
+
+// То же для loadUnitMenu.
+int runUnitMenuParity();
+
 }  // namespace br
