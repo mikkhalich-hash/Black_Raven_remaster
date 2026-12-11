@@ -362,12 +362,23 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         Content brokenContent = content;
         const std::string mapPathBefore = brokenContent.mapPath;
         const std::size_t tilesBefore = brokenContent.map.tiles.size();
-        auto crcR = data::loadGame(broken, brokenContent, path);
+        FogState sentinelFog;
+        (void)initFog(sentinelFog, int(content.map.width),
+                      int(content.map.height));
+        sentinelFog.seen[0] = 1;
+        std::vector<int> sentinelGroups[10];
+        sentinelGroups[0].push_back(777);
+        auto crcR =
+            data::loadGame(broken, brokenContent, path, &sentinelFog,
+                           sentinelGroups);
         check("повреждённый файл отвергнут", !crcR.has_value());
         check("при ошибке состояние не изменилось", broken.tick == 123);
         check("при ошибке контент не изменился",
               brokenContent.mapPath == mapPathBefore &&
                   brokenContent.map.tiles.size() == tilesBefore);
+        check("при ошибке туман не изменился", sentinelFog.seen[0] == 1);
+        check("при ошибке группы не изменились",
+              sentinelGroups[0].size() == 1 && sentinelGroups[0][0] == 777);
     }
 
     // Коды ошибок savegame.

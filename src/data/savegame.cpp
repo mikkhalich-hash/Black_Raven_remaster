@@ -978,30 +978,38 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
     }
     state.rebuildOccupancy();
 
-    // Туман войны: текущий обзор + ранее разведанные подклетки.
+    // Туман и группы готовим локально: коммит только вместе с state/content.
+    FogState stagedFog;
+    bool hasStagedFog = false;
+    std::vector<int> stagedGroups[10];
+
     if (fog) {
-        if (!initFog(*fog, int(content.map.width), int(content.map.height)))
-            return bad(path + ": туман: размер карты вне 0.." +
-                   std::to_string(kMaxMapDim));
-        updateFog(*fog, state, content.rules, state.playerSide);
+        if (!initFog(stagedFog, int(content.map.width),
+                     int(content.map.height))) {
+            return tl::unexpected(LoadError{
+                LoadError::Code::InvalidData, path, "fog",
+                "размер карты вне 0.." + std::to_string(kMaxMapDim)});
+        }
+        updateFog(stagedFog, state, content.rules, state.playerSide);
         if (const json::Value* fogObj = field(*payload, "fog");
             fogObj && fogObj->isObject()) {
             const int sw = getInt(*fogObj, "subWidth", 0);
             const int sh = getInt(*fogObj, "subHeight", 0);
             const json::Value* seenVal = field(*fogObj, "seen");
-            if (sw == fog->subWidth && sh == fog->subHeight && seenVal) {
+            if (sw == stagedFog.subWidth && sh == stagedFog.subHeight &&
+                seenVal) {
                 const std::string mask = seenVal->asString();
                 for (std::size_t i = 0;
-                     i < mask.size() && i < fog->seen.size(); ++i) {
-                    if (mask[i] == '1') fog->seen[i] = 1;
+                     i < mask.size() && i < stagedFog.seen.size(); ++i) {
+                    if (mask[i] == '1') stagedFog.seen[i] = 1;
                 }
             }
         }
+        hasStagedFog = true;
     }
 
     // Контрольные группы: только живые существующие юниты.
     if (groups) {
-        for (int g = 0; g < 10; ++g) groups[g].clear();
         if (const json::Value* groupsArr = field(*payload, "groups");
             groupsArr && groupsArr->isArray()) {
             const auto& slots = groupsArr->items();
@@ -1011,13 +1019,17 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                      slots[std::size_t(g)].items()) {
                     const int id = item.asInt(-1);
                     const UnitState* u = state.findUnit(id);
-                    if (u && u->alive) groups[g].push_back(id);
+                    if (u && u->alive) stagedGroups[g].push_back(id);
                 }
             }
         }
     }
     outState = std::move(state);
     outContent = std::move(content);
+    if (hasStagedFog) *fog = std::move(stagedFog);
+    if (groups) {
+        for (int g = 0; g < 10; ++g) groups[g] = std::move(stagedGroups[g]);
+    }
     return {};
 }
 
