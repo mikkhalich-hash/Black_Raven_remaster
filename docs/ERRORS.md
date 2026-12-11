@@ -118,7 +118,7 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 4. `level_json` / `loadLevelFileFromJson`;
 5. `loadContent` — последним: 20+ вызовов и агрегация предупреждений.
 
-После каждого шага — `scripts/ci-check.sh` и отсутствие новых
+После каждого шага — `scripts/ci_check.py` и отсутствие новых
 предупреждений при `-Werror` на `core/`.
 
 ## 8. Открытые вопросы
