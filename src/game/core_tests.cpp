@@ -1594,6 +1594,74 @@ int runCorpsesParity() {
     return fails == 0 ? 0 : 1;
 }
 
+int runSoundsParity() {
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    struct Case {
+        const char* path;
+        bool expectOk;
+    };
+    const Case cases[] = {
+        {"assets/data/sounds.json", true},
+        {"tests/data/sounds/missing.json", false},
+        {"tests/data/sounds/broken.json", false},
+        {"tests/data/sounds/not_object.json", false},
+        {"tests/data/sounds/effects_not_array.json", false},
+        {"tests/data/sounds/bad_id.json", false},
+        {"tests/data/sounds/empty_wav.json", false},
+        {"tests/data/sounds/duplicate.json", false},
+        {"tests/data/sounds/empty_effects.json", false},
+        {"tests/data/sounds/impact_not_array.json", false},
+        {"tests/data/sounds/bad_impact_type.json", false},
+        {"tests/data/sounds/unknown_impact.json", false},
+    };
+
+    for (const Case& c : cases) {
+        SoundData oldOut;
+        const std::string oldErr = loadSounds(c.path, oldOut);
+        const bool oldOk = oldErr.empty();
+        const auto newResult = loadSounds(c.path);
+        const bool newOk = newResult.has_value();
+
+        bool ok = oldOk == newOk && oldOk == c.expectOk;
+        if (ok && oldOk) {
+            const SoundData& n = *newResult;
+            ok = oldOut.effects.size() == n.effects.size() &&
+                 oldOut.impactByUnit == n.impactByUnit;
+            if (ok) {
+                for (std::size_t i = 0; i < oldOut.effects.size(); ++i) {
+                    if (oldOut.effects[i].id != n.effects[i].id) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if (!ok) std::printf("    РАСХОЖДЕНИЕ ПОЛЕЙ на %s\n", c.path);
+        }
+        if (!ok) {
+            std::printf("    статус: old=%s new=%s ожидался %s\n",
+                        oldOk ? "ok" : oldErr.c_str(),
+                        newOk ? "ok" : newResult.error().message.c_str(),
+                        c.expectOk ? "ok" : "fail");
+        } else if (!oldOk) {
+            const LoadError& e = newResult.error();
+            if (e.message.empty() || e.path.empty()) {
+                std::printf("    пустой message/path на %s\n", c.path);
+                ok = false;
+            }
+        }
+        check(c.path, ok);
+    }
+
+    std::printf("итог: %s\n",
+                fails ? "есть ошибки" : "паритет loadSounds пройден");
+    return fails == 0 ? 0 : 1;
+}
+
 int runManifestParity() {
     namespace fs = std::filesystem;
     int fails = 0;
