@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "core/error.h"
+#include "core/expected.h"
 #include "core/unit_menu.h"
 
 namespace br {
@@ -25,8 +27,20 @@ struct BuildingMenus {
     std::map<std::string, std::vector<MenuAction>> byKey;
 };
 
-// Читает building_menu.json. Ошибки — строкой; отсутствие объекта
-// buildings, пустой объект buildings или пустой файл считаются ошибкой.
+// Читает building_menu.json, возвращая типизированный результат.
+//
+// Ошибки: NotFound — файла нет; ParseError — синтаксис JSON сломан;
+// InvalidData — нет объекта buildings, пустой ключ здания, пустой
+// список buildings, ошибка в действиях здания (field = ключ здания
+// или "buildings").
+//
+// Контракт: при ошибке не возвращается частично заполненный BuildingMenus.
+[[nodiscard]] tl::expected<BuildingMenus, LoadError> loadBuildingMenus(
+    const std::string& path);
+
+// Устаревшая обёртка над новой сигнатурой. Удалить, когда
+// `grep -rn "loadBuildingMenus(.*, .*&"` покажет ноль вызовов старой формы
+// (кроме теста паритета).
 std::string loadBuildingMenus(const std::string& path, BuildingMenus& out);
 
 }  // namespace br
