@@ -213,10 +213,12 @@ tl::expected<Content, LoadError> loadContent(
 
     // Пределы миссии из секции LEVEL (может отсутствовать — тогда нули).
     {
-        const std::string limErr =
-            loadLevelLimits(out.map.levelJson, out.limits);
-        if (!limErr.empty())
-            out.warnings.push_back("лимиты миссии: " + limErr);
+        auto limR = loadLevelLimits(out.map.levelJson);
+        if (!limR) {
+            out.warnings.push_back("лимиты миссии: " + limR.error().message);
+        } else {
+            out.limits = *limR;
+        }
     }
 
     // Блоки зданий собираем один раз: дальше их использует и симуляция,

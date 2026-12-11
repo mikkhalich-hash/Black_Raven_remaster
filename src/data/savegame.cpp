@@ -478,7 +478,8 @@ std::string loadGame(SimState& state, Content& content,
                     LevelLimits freshLimits;
                     const std::string limitsJson =
                         "{\"sides\":" + json::dump(sides) + "}";
-                    if (loadLevelLimits(limitsJson, freshLimits).empty())
+                    auto limR = loadLevelLimits(limitsJson);
+        if (limR) freshLimits = *limR;
                         content.limits = freshLimits;
                 }
             }

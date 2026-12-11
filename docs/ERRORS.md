@@ -442,3 +442,11 @@ typed-only: сравнивают результат с ожидаемым ста
 Итог раскатки: 13 primitive-загрузчиков и 6 ранее мигрированных
 возвращают `tl::expected`, старые обёртки удалены, паритеты переведены
 на typed-only, `scripts/ci_check.py` зелёный.
+
+## Стадия 2, A1: loadLevelLimits
+
+`loadLevelLimits` переведён на `tl::expected<LevelLimits, LoadError>`.
+Это не файл: `path` пуст, `ParseError` для пустой/битой секции,
+`InvalidData` для структуры и диапазонов. Контракт «при ошибке
+`valid = false`» заменён на «при ошибке значения нет»; вызывающие
+(`content`, `savegame`, тесты) обновлены.

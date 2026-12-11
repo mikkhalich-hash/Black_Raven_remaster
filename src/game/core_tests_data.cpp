@@ -543,17 +543,14 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
               researchLimit(content.limits, 0, "blade") == 2);
         runner.check("правила: horse max = 3",
               researchLimit(content.limits, 0, "horse") == 3);
-        LevelLimits bad;
-        bad.valid = true;
-        runner.check("LEVEL: ошибка сбрасывает valid",
-              !loadLevelLimits("", bad).empty() && !bad.valid);
+        const auto badR = loadLevelLimits("");
+        runner.check("LEVEL: пустая секция — ошибка", !badR.has_value());
 
-        LevelLimits wall;
-        const std::string err = loadLevelLimits(
-            "{\"sides\":{\"hWALL\":17,\"kWALL\":17}}", wall);
+        const auto wallR = loadLevelLimits(
+            "{\"sides\":{\"hWALL\":17,\"kWALL\":17}}");
         runner.check("LEVEL: hWALL=17 читается как флаг",
-              err.empty() && wall.sides[0].wall == 1 &&
-                  wall.sides[1].wall == 1);
+              wallR && (*wallR).sides[0].wall == 1 &&
+                  (*wallR).sides[1].wall == 1);
     }
 
     // 3д. TileRects: null допустим, битые/отрицательные — ошибка.

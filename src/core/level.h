@@ -25,6 +25,9 @@
 
 #include <string>
 
+#include "core/error.h"
+#include "core/expected.h"
+
 namespace br {
 
 // Пределы одной стороны.
@@ -71,7 +74,8 @@ struct LevelLimits {
 // Вход: json — текст секции; out — куда записать.
 // Выход: пустая строка при успехе; иначе текст ошибки (out не меняется,
 //   кроме valid = false).
-std::string loadLevelLimits(const std::string& json, LevelLimits& out);
+[[nodiscard]] tl::expected<LevelLimits, LoadError> loadLevelLimits(
+    const std::string& json);
 
 // Предел уровня ветки исследований для стороны.
 //

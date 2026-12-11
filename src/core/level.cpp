@@ -38,17 +38,28 @@ SideLimits readSide(const json::Value& sides, char prefix) {
 
 }  // namespace
 
-std::string loadLevelLimits(const std::string& json, LevelLimits& out) {
+tl::expected<LevelLimits, LoadError> loadLevelLimits(
+    const std::string& json) {
+    auto invalid = [](std::string msg) {
+        return tl::unexpected(LoadError{LoadError::Code::InvalidData, "",
+                                        "", std::move(msg)});
+    };
+
     // Контракт: при любой ошибке out.valid = false, даже если передан
     // объект от предыдущей карты.
-    out.valid = false;
-    if (json.empty()) return "секция LEVEL пуста";
+    if (json.empty()) {
+        return tl::unexpected(LoadError{LoadError::Code::ParseError, "",
+                                        "", "секция LEVEL пуста"});
+    }
     json::Value root;
     std::string err;
-    if (!json::parse(json, root, err)) return err;
-    if (!root.isObject()) return "LEVEL: ожидался объект";
+    if (!json::parse(json, root, err)) {
+        return tl::unexpected(LoadError{LoadError::Code::ParseError, "",
+                                        "", std::move(err)});
+    }
+    if (!root.isObject()) return invalid("LEVEL: ожидался объект");
     const json::Value* sides = root.find("sides");
-    if (!sides || !sides->isObject()) return "LEVEL: нет объекта sides";
+    if (!sides || !sides->isObject()) return invalid("LEVEL: нет объекта sides");
 
     LevelLimits lim;
     lim.sides[0] = readSide(*sides, 'h');
@@ -65,7 +76,7 @@ std::string loadLevelLimits(const std::string& json, LevelLimits& out) {
     lim.pntTar = fieldInt(*sides, "pntTAR", 0);
     lim.peonW = fieldInt(*sides, "peon_W", 0);
     if (const json::Value* rally = root.find("rally")) {
-        if (!rally->isObject()) return "LEVEL: rally должен быть объектом";
+        if (!rally->isObject()) return invalid("LEVEL: rally должен быть объектом");
         lim.pntX = fieldInt(*rally, "pntX", lim.pntX);
         lim.pntY = fieldInt(*rally, "pntY", lim.pntY);
         lim.pntDel = fieldInt(*rally, "pntDEL", lim.pntDel);
@@ -77,31 +88,30 @@ std::string loadLevelLimits(const std::string& json, LevelLimits& out) {
         const SideLimits& s = lim.sides[i];
         const std::string who = (i == 0) ? "h" : "k";
         if (s.tower < 1 || s.tower > 4)
-            return "LEVEL: " + who + "TOWER вне 1..4";
+            return invalid("LEVEL: " + who + "TOWER вне 1..4");
         if (s.archer < 0 || s.archer > kMaxArcherLevel)
-            return "LEVEL: " + who + "ARC вне 0..2";
+            return invalid("LEVEL: " + who + "ARC вне 0..2");
         if (s.horse < 0 || s.horse > kMaxHorseLevel)
-            return "LEVEL: " + who + "HORSE вне 0..3";
+            return invalid("LEVEL: " + who + "HORSE вне 0..3");
         if (s.shield < 0 || s.shield > kMaxShieldLevel)
-            return "LEVEL: " + who + "SHILD вне 0..2";
+            return invalid("LEVEL: " + who + "SHILD вне 0..2");
         if (s.blade < 0 || s.blade > kMaxBladeLevel)
-            return "LEVEL: " + who + "BLADE вне 0..2";
+            return invalid("LEVEL: " + who + "BLADE вне 0..2");
         if (s.maxCleric < 0 || s.maxCleric > 3)
-            return "LEVEL: " + who + "maxC вне 0..3";
+            return invalid("LEVEL: " + who + "maxC вне 0..3");
         if (s.maxWizard < 0 || s.maxWizard > 3)
-            return "LEVEL: " + who + "maxW вне 0..3";
+            return invalid("LEVEL: " + who + "maxW вне 0..3");
         if (s.maxB1 < 0 || s.maxB1 > 2)
-            return "LEVEL: " + who + "maxB1 вне 0..2";
+            return invalid("LEVEL: " + who + "maxB1 вне 0..2");
         if (s.maxB2 < 0 || s.maxB2 > 4)
-            return "LEVEL: " + who + "maxB2 вне 0..4";
+            return invalid("LEVEL: " + who + "maxB2 вне 0..4");
     }
-    if (lim.master < 0 || lim.master > 1) return "LEVEL: MASTER вне 0..1";
+    if (lim.master < 0 || lim.master > 1) return invalid("LEVEL: MASTER вне 0..1");
     if (lim.levMax < 0 || lim.lev1st < 0 || lim.levDel < 0)
-        return "LEVEL: отрицательные параметры волн";
+        return invalid("LEVEL: отрицательные параметры волн");
 
     lim.valid = true;
-    out = lim;
-    return {};
+    return lim;
 }
 
 int researchLimit(const LevelLimits& limits, int side,
