@@ -274,3 +274,51 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
   `impactByUnit` инициализируется `kMaxUnitTypes` значениями `-1`.
 * **Паритет:** `--sounds-parity` (ctest `sounds-parity`), фикстуры в
   `tests/data/sounds/`; сравниваются ids эффектов и весь `impactByUnit`.
+
+## Модуль: loadContent (hybrid)
+
+`loadContent` переведён на `expected<Content, LoadError>` **до** того,
+как все внутренние `load*` мигрированы. Внутри:
+
+* Для migrated-загрузчиков (`loadManifest`, `loadBuildingMenus`,
+  `loadUnitMenu`, `loadEffects`, `loadCorpses`, `loadSounds`) —
+  `expected` пробрасывается через `fromErr` с `category = "<подсистема>"`.
+* Для оставшихся primitive loads (`loadTerrain`, `loadRules`,
+  `loadTileRoles`, `loadResources`, `loadMap`, `loadTasks`,
+  `loadMission`, `loadTileset`, `loadTileRects`, `loadBuildingFrames`,
+  `loadTech`, `loadSpells`, `loadUnitCatalog`) — строковая ошибка
+  оборачивается через `fromStr` в `LoadError{InvalidData, path, {},
+  msg, category}`.
+
+### Следствие
+
+Удаление старых обёрток **невозможно**, пока все primitives не
+переведены. `loadContent` после hybrid всё ещё вызывает их старые формы.
+
+### Поле `category` в `LoadError`
+
+Добавлено для агрегатора. Пусто у одиночных загрузчиков
+(`loadManifest` и т.п.), заполняется `loadContent` для подсистем
+(`"манифест"`, `"местность"`, ...). Старая обёртка `loadContent`
+печатает `<category>: <path>: <msg>` — эквивалент старого формата.
+Конструктор `LoadError` добавлен, чтобы brace-init с четырьмя полями
+не давал `-Wmissing-field-initializers` под `-Werror`.
+
+### Что дальше (primitives)
+
+Мигрировать по одному модулю, тот же шаблон:
+`<module>: declare typed <loadX>` → `<module>: implement` →
+`tests: parity` → `docs: record`.
+
+При миграции primitive в `content.cpp` меняются три строки:
+`std::string e = loadX(p, out); if (!e.empty()) return fromStr(...)`
+→ `auto r = loadX(p); if (!r) return fromErr(r.error(), cat); out.X = std::move(*r);`
+
+Порядок:
+
+1. `terrain`, `tileset`, `tile_rects` — графика.
+2. `rules`, `resources`, `tech`, `spells` — данные правил.
+3. `tasks`, `mission`, `level_file`, `level` — миссии.
+4. `units` (loadUnitCatalog), `map` — объекты.
+5. `level_json` — сборщик карты.
+6. Удаление обёрток → `-Werror` для game/ui/render.
