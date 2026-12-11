@@ -971,231 +971,320 @@ int run_groups(br::Content& content, std::uint32_t simSeed) {
     
 }
 
-int run_economy(br::Content& content, std::uint32_t simSeed) {
-    br::MapData& map = content.map;
+namespace {
 
-        // Добыча: рабочий сам доходит до леса/шахты, приносит ресурс.
-        // Юнитов не переставляем: проверяем реальный цикл с поиском пути.
-        br::SimState s7 = br::initSim(content, simSeed);
+// Общее состояние run_economy: чтобы не дублировать сигнатуру в каждой
+// подпроверке и явно видеть, что каждая из них читает и мутирует.
+//
+// Почему struct: сценарии зависят от порядка (wood-cycle → mine-click →
+// move-preserves-gold → stop → mine-cycle → pose → stop-inside). Вынос
+// в один контекст делает эти зависимости видимыми.
+struct EconomyCtx {
+    br::SimState& sim;
+    br::Content& content;
+    int workerId = -1;
+    int woodBefore = 0;
+    int moneyBefore = 0;
+    int forestX = -1;
+    int forestY = -1;
+    int mineX = -1;
+    int mineY = -1;
+    int fails = 0;
 
-        int fails = 0;
-        auto check = [&](const char* what, bool ok) {
-            std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
-            if (!ok) ++fails;
-        };
+    EconomyCtx(br::SimState& s, br::Content& c) : sim(s), content(c) {}
 
-        int workerId = -1;
-        int woodBefore = s7.pools[0].amount(0, 1);
-        int moneyBefore = s7.pools[0].amount(0, 0);
-        for (const br::UnitState& u : s7.units)
-            if (u.alive && u.owner == 0 && content.catalog.byId(u.type) &&
-                content.catalog.byId(u.type)->role == "worker")
-                workerId = u.id;
-        check("на карте есть рабочий", workerId >= 0);
+    void check(const char* what, bool ok) {
+        std::printf("  %-46s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    }
+};
 
-        if (workerId >= 0) {
-            check("приказ рубить лес принят",
-                  br::orderHarvest(s7, content, workerId, false));
-            int chopSeen = 0;
-            for (int t = 0; t < 20000; ++t) {
-                br::stepSim(s7, content);
-                for (const br::UnitState& u : s7.units)
-                    if (u.id == workerId && u.carryAmount > 0) chopSeen = u.carryAmount;
-                if (s7.pools[0].amount(0, 1) > woodBefore) break;
+// Добыча леса + клик по конкретной клетке леса.
+// Заполняет ctx.forestX/Y (нужно сценариям с orderHarvestAt).
+void check_wood_cycle(EconomyCtx& ctx) {
+    if (ctx.workerId < 0) return;
+    ctx.check("приказ рубить лес принят",
+              br::orderHarvest(ctx.sim, ctx.content, ctx.workerId, false));
+    int chopSeen = 0;
+    for (int t = 0; t < 20000; ++t) {
+        br::stepSim(ctx.sim, ctx.content);
+        for (const br::UnitState& u : ctx.sim.units)
+            if (u.id == ctx.workerId && u.carryAmount > 0)
+                chopSeen = u.carryAmount;
+        if (ctx.sim.pools[0].amount(0, 1) > ctx.woodBefore) break;
+    }
+    std::printf("  лес: было %d, стало %d, в руках было %d\n", ctx.woodBefore,
+                ctx.sim.pools[0].amount(0, 1), chopSeen);
+    ctx.check("рабочий брал груз в руки", chopSeen > 0);
+    ctx.check("лес доставлен", ctx.sim.pools[0].amount(0, 1) > ctx.woodBefore);
+
+    // Клик по клетке леса: приказ ставит источник именно туда
+    // (то же, что делает ПКМ по дереву в игре).
+    for (int yy = 0; yy < int(ctx.content.map.height) && ctx.forestX < 0; ++yy)
+        for (int xx = 0; xx < int(ctx.content.map.width) && ctx.forestX < 0;
+             ++xx) {
+            const int v = int(ctx.content.map.tile(std::uint16_t(xx),
+                                                   std::uint16_t(yy)));
+            if (v >= 61 && v <= 63) {
+                ctx.forestX = xx;
+                ctx.forestY = yy;
             }
-            std::printf("  лес: было %d, стало %d, в руках было %d\n", woodBefore,
-                        s7.pools[0].amount(0, 1), chopSeen);
-            check("рабочий брал груз в руки", chopSeen > 0);
-            check("лес доставлен", s7.pools[0].amount(0, 1) > woodBefore);
-
-            // Клик по конкретной клетке леса: приказ ставит источник именно
-            // туда (то же, что делает ПКМ по дереву в игре).
-            int forestX = -1;
-            int forestY = -1;
-            for (int yy = 0; yy < int(map.height) && forestX < 0; ++yy)
-                for (int xx = 0; xx < int(map.width) && forestX < 0; ++xx) {
-                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)));
-                    if (v >= 61 && v <= 63) { forestX = xx; forestY = yy; }
-                }
-            if (forestX >= 0) {
-                const bool okAt = br::orderHarvestAt(s7, content, workerId, forestX,
-                                                     forestY, false);
-                bool onCell = false;
-                for (const br::UnitState& u : s7.units)
-                    if (u.id == workerId && u.harvestX == forestX && u.harvestY == forestY)
-                        onCell = true;
-                check("клик по лесу даёт добычу этой клетки", okAt && onCell);
-            }
-
-            // Клик по клетке шахты — то же для золота.
-            int mineX = -1;
-            int mineY = -1;
-            for (int yy = 0; yy < int(map.height) && mineX < 0; ++yy)
-                for (int xx = 0; xx < int(map.width) && mineX < 0; ++xx)
-                    if (int(map.tile(std::uint16_t(xx), std::uint16_t(yy))) == 78) {
-                        mineX = xx;
-                        mineY = yy;
-                    }
-            if (mineX >= 0) {
-                const bool okAt = br::orderHarvestAt(s7, content, workerId, mineX, mineY, true);
-                bool onCell = false;
-                for (const br::UnitState& u : s7.units)
-                    if (u.id == workerId && u.harvestX == mineX && u.harvestY == mineY)
-                        onCell = true;
-                check("клик по шахте даёт добычу этой клетки", okAt && onCell);
-
-            // Кайма рудника: клик по ней должен приводить к центру шахты.
-            int rimX = -1;
-            int rimY = -1;
-            for (int yy = 0; yy < int(map.height) && rimX < 0; ++yy)
-                for (int xx = 0; xx < int(map.width) && rimX < 0; ++xx) {
-                    const int v = int(map.tile(std::uint16_t(xx), std::uint16_t(yy)));
-                    if (v < 120 || v > 127) continue;
-                    int ccx = 0;
-                    int ccy = 0;
-                    if (!br::buildingCenterAt(map, xx, yy, &ccx, &ccy)) continue;
-                    if (int(map.tile(std::uint16_t(ccx), std::uint16_t(ccy))) != 78)
-                        continue;
-                    rimX = xx;
-                    rimY = yy;
-                }
-            if (rimX >= 0) {
-                const bool okRim = br::orderHarvestAt(s7, content, workerId, rimX, rimY, true);
-                bool atCenter = false;
-                for (const br::UnitState& u : s7.units)
-                    if (u.id == workerId && u.harvestMine && u.harvestX != rimX)
-                        atCenter = true;
-                std::printf("  кайма рудника (%d,%d): приказ %s\n", rimX, rimY,
-                            okRim && atCenter ? "на центр" : "не принят");
-                check("клик по кайме рудника даёт добычу", okRim && atCenter);
-            }
-
-            // Приказ движения останавливает цикл добычи, но сохраняет груз в руках.
-            br::orderHarvestAt(s7, content, workerId, forestX, forestY, false);
-            if (br::UnitState* wu = s7.findUnit(workerId)) {
-                wu->type = 2;
-                wu->baseType = 0;
-                wu->carryKind = content.resources.moneyIndex;
-                wu->carryAmount = 100;
-            }
-            br::orderMove(s7, workerId, 30, 30);
-            const br::UnitState* afterMove = s7.findUnit(workerId);
-            check("приказ идти снимает цикл добычи, но сохраняет золото",
-                  afterMove && afterMove->harvestX < 0 &&
-                      afterMove->carryAmount == 100 && afterMove->type == 2);
-
-            br::dropCargo(s7, workerId);
-            check("dropCargo сбрасывает груз",
-                  afterMove && afterMove->carryAmount == 0 && afterMove->type == 0);
-
-            // Стоп тоже снимает всё.
-            br::orderHarvestAt(s7, content, workerId, forestX, forestY, false);
-            br::orderStop(s7, workerId);
-            bool stopped = true;
-            for (const br::UnitState& u : s7.units)
-                if (u.id == workerId &&
-                    (u.harvestX >= 0 || u.targetId >= 0 || !u.path.empty() ||
-                     u.action != br::UnitAction::Idle))
-                    stopped = false;
-            check("стоп снимает добычу и приказы", stopped);
-
-            check("приказ работать на шахте принят",
-                  br::orderHarvest(s7, content, workerId, true));
-            bool sawInside = false;
-            int sawSack = -1;
-            // Суммируем запас ВСЕХ шахт: рабочих может отправить к любой.
-            auto mineStock = [&]() {
-                int sum = 0;
-                for (const br::BuildingState& b : s7.buildings) {
-                    const br::BuildingInfo* bi = content.rules.building(b.type);
-                    if (bi && bi->key == "mine" && b.alive) sum += b.stock;
-                }
-                return sum;
-            };
-            const int stockBefore = mineStock();
-            for (int t = 0; t < 20000; ++t) {
-                br::stepSim(s7, content);
-                for (const br::UnitState& u : s7.units)
-                    if (u.id == workerId) {
-                        if (u.inside) sawInside = true;
-                        if (u.carryKind == 0 && u.carryAmount > 0) sawSack = u.type;
-                    }
-                if (s7.pools[0].amount(0, 0) > moneyBefore) break;
-            }
-            check("рабочий заходил в шахту", sawInside);
-            std::printf("  рабочий с золотом: тип %d\n", sawSack);
-            check("с золотом рабочий с мешком (тип 2)", sawSack == 2);
-            const int stockAfter = mineStock();
-            std::printf("  запас шахты: было %d, стало %d\n", stockBefore, stockAfter);
-            check("запас шахты уменьшился", stockAfter < stockBefore);
-            check("за ходку 100 денег", s7.pools[0].amount(0, 0) == moneyBefore + 100);
-
-            // Выработанная шахта исчезает: у всех шахт остаётся по одной
-            // ходке, после неё шахта «выработана» и больше не считается.
-            auto aliveMines = [&]() {
-                int n = 0;
-                for (const br::BuildingState& b : s7.buildings) {
-                    const br::BuildingInfo* bi = content.rules.building(b.type);
-                    if (bi && bi->key == "mine" && b.alive) ++n;
-                }
-                return n;
-            };
-            for (br::BuildingState& b : s7.buildings) {
-                const br::BuildingInfo* bi = content.rules.building(b.type);
-                if (bi && bi->key == "mine" && b.alive) b.stock = 1;
-            }
-            const int minesBefore = aliveMines();
-            br::orderHarvest(s7, content, workerId, true);
-            for (int t = 0; t < 8000; ++t) br::stepSim(s7, content);
-            std::printf("  шахт: было %d, стало %d\n", minesBefore, aliveMines());
-            check("выработанная шахта исчезла", aliveMines() < minesBefore);
-            std::printf("  деньги: было %d, стало %d\n", moneyBefore,
-                        s7.pools[0].amount(0, 0));
-            check("деньги с шахты пришли", s7.pools[0].amount(0, 0) > moneyBefore);
-
-            // Стоп во время рубки не должен оставлять кадр удара.
-            for (br::UnitState& u : s7.units)
-                if (u.id == workerId) {
-                    u.harvestX = forestX;
-                    u.harvestY = forestY;
-                    u.harvestPhase = 1;
-                    u.attackPhase = 1;
-                    u.attackTicksLeft = 5;
-                }
-            br::orderStop(s7, workerId);
-            bool poseClean = true;
-            for (const br::UnitState& u : s7.units)
-                if (u.id == workerId && (u.attackPhase != 0 || u.harvestX >= 0))
-                    poseClean = false;
-            check("после стопа нет кадра удара", poseClean);
-
-            // Стоп внутри шахты: рабочий должен оказаться снаружи.
-            if (mineX >= 0) {
-                for (br::UnitState& u : s7.units)
-                    if (u.id == workerId) {
-                        u.harvestX = mineX;
-                        u.harvestY = mineY;
-                        u.harvestMine = true;
-                        u.harvestPhase = 1;
-                        u.inside = true;
-                        u.x = mineX * br::kCellUnits + br::kCellUnits / 2;
-                        u.y = mineY * br::kCellUnits + br::kCellUnits / 2;
-                    }
-                br::orderStop(s7, workerId);
-                bool outside = true;
-                for (const br::UnitState& u : s7.units)
-                    if (u.id == workerId && u.inside) outside = false;
-                std::printf("  стоп внутри шахты: рабочий %s\n",
-                            outside ? "снаружи" : "внутри");
-                check("стоп выводит рабочего из шахты", outside);
-            }
-            }
-
         }
+    if (ctx.forestX < 0) return;
+    const bool okAt = br::orderHarvestAt(ctx.sim, ctx.content, ctx.workerId,
+                                         ctx.forestX, ctx.forestY, false);
+    bool onCell = false;
+    for (const br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId && u.harvestX == ctx.forestX &&
+            u.harvestY == ctx.forestY)
+            onCell = true;
+    ctx.check("клик по лесу даёт добычу этой клетки", okAt && onCell);
+}
 
-        std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
-        return fails ? 1 : 0;
-    
+// Клик по шахте и её кайме. Заполняет ctx.mineX/Y.
+//
+// Если на карте нет шахты (нет тайла 78) — просто выходим. Это не
+// «пропустить проверку»: без шахты нет и клика по шахте, а сценарий
+// mining-cycle запустится отдельно и корректно провалится (orderHarvest
+// вернёт false, mineStock не изменится).
+void check_mine_click(EconomyCtx& ctx) {
+    if (ctx.workerId < 0) return;
+    for (int yy = 0; yy < int(ctx.content.map.height) && ctx.mineX < 0; ++yy)
+        for (int xx = 0; xx < int(ctx.content.map.width) && ctx.mineX < 0;
+             ++xx)
+            if (int(ctx.content.map.tile(std::uint16_t(xx),
+                                         std::uint16_t(yy))) == 78) {
+                ctx.mineX = xx;
+                ctx.mineY = yy;
+            }
+    if (ctx.mineX < 0) return;
+
+    const bool okAt = br::orderHarvestAt(ctx.sim, ctx.content, ctx.workerId,
+                                         ctx.mineX, ctx.mineY, true);
+    bool onCell = false;
+    for (const br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId && u.harvestX == ctx.mineX &&
+            u.harvestY == ctx.mineY)
+            onCell = true;
+    ctx.check("клик по шахте даёт добычу этой клетки", okAt && onCell);
+
+    // Кайма рудника: клик по клетке 120..127 с центром 78 должен
+    // приводить к добыче из центра, а не из каймы.
+    int rimX = -1;
+    int rimY = -1;
+    for (int yy = 0; yy < int(ctx.content.map.height) && rimX < 0; ++yy)
+        for (int xx = 0; xx < int(ctx.content.map.width) && rimX < 0; ++xx) {
+            const int v = int(ctx.content.map.tile(std::uint16_t(xx),
+                                                   std::uint16_t(yy)));
+            if (v < 120 || v > 127) continue;
+            int ccx = 0;
+            int ccy = 0;
+            if (!br::buildingCenterAt(ctx.content.map, xx, yy, &ccx, &ccy))
+                continue;
+            if (int(ctx.content.map.tile(std::uint16_t(ccx),
+                                         std::uint16_t(ccy))) != 78)
+                continue;
+            rimX = xx;
+            rimY = yy;
+        }
+    if (rimX < 0) return;
+    const bool okRim = br::orderHarvestAt(ctx.sim, ctx.content, ctx.workerId,
+                                          rimX, rimY, true);
+    bool atCenter = false;
+    for (const br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId && u.harvestMine && u.harvestX != rimX)
+            atCenter = true;
+    std::printf("  кайма рудника (%d,%d): приказ %s\n", rimX, rimY,
+                okRim && atCenter ? "на центр" : "не принят");
+    ctx.check("клик по кайме рудника даёт добычу", okRim && atCenter);
+}
+
+// Приказ движения останавливает цикл добычи, но сохраняет груз в руках;
+// dropCargo сбрасывает груз.
+void check_move_preserves_gold(EconomyCtx& ctx) {
+    if (ctx.workerId < 0) return;
+    // orderHarvestAt с (-1,-1) — no-op: используется только чтобы сбросить
+    // предыдущий приказ рубки перед ручной установкой груза; если клетка
+    // леса не найдена, состояние не меняется.
+    br::orderHarvestAt(ctx.sim, ctx.content, ctx.workerId, ctx.forestX,
+                       ctx.forestY, false);
+    if (br::UnitState* wu = ctx.sim.findUnit(ctx.workerId)) {
+        wu->type = 2;
+        wu->baseType = 0;
+        wu->carryKind = ctx.content.resources.moneyIndex;
+        wu->carryAmount = 100;
+    }
+    br::orderMove(ctx.sim, ctx.workerId, 30, 30);
+    const br::UnitState* afterMove = ctx.sim.findUnit(ctx.workerId);
+    ctx.check("приказ идти снимает цикл добычи, но сохраняет золото",
+              afterMove && afterMove->harvestX < 0 &&
+                  afterMove->carryAmount == 100 && afterMove->type == 2);
+
+    br::dropCargo(ctx.sim, ctx.workerId);
+    ctx.check("dropCargo сбрасывает груз",
+              afterMove && afterMove->carryAmount == 0 &&
+                  afterMove->type == 0);
+}
+
+// Стоп снимает все приказы.
+void check_stop_clears_orders(EconomyCtx& ctx) {
+    if (ctx.workerId < 0) return;
+    br::orderHarvestAt(ctx.sim, ctx.content, ctx.workerId, ctx.forestX,
+                       ctx.forestY, false);
+    br::orderStop(ctx.sim, ctx.workerId);
+    bool stopped = true;
+    for (const br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId &&
+            (u.harvestX >= 0 || u.targetId >= 0 || !u.path.empty() ||
+             u.action != br::UnitAction::Idle))
+            stopped = false;
+    ctx.check("стоп снимает добычу и приказы", stopped);
+}
+
+// Полный цикл добычи золота: доходит до шахты, приносит 100 монет;
+// выработанная шахта исчезает.
+//
+// В отличие от прежней версии — запускается всегда, а не только при
+// найденной клетке тайла 78. Рабочий идёт к любой живой шахте
+// (mineStock суммирует все), и на карте без шахт эта проверка
+// корректно провалится на orderHarvest.
+void check_mine_cycle(EconomyCtx& ctx) {
+    if (ctx.workerId < 0) return;
+    ctx.check("приказ работать на шахте принят",
+              br::orderHarvest(ctx.sim, ctx.content, ctx.workerId, true));
+
+    auto mineStock = [&]() {
+        int sum = 0;
+        for (const br::BuildingState& b : ctx.sim.buildings) {
+            const br::BuildingInfo* bi = ctx.content.rules.building(b.type);
+            if (bi && bi->key == "mine" && b.alive) sum += b.stock;
+        }
+        return sum;
+    };
+    auto aliveMines = [&]() {
+        int n = 0;
+        for (const br::BuildingState& b : ctx.sim.buildings) {
+            const br::BuildingInfo* bi = ctx.content.rules.building(b.type);
+            if (bi && bi->key == "mine" && b.alive) ++n;
+        }
+        return n;
+    };
+
+    const int stockBefore = mineStock();
+    bool sawInside = false;
+    int sawSack = -1;
+    for (int t = 0; t < 20000; ++t) {
+        br::stepSim(ctx.sim, ctx.content);
+        for (const br::UnitState& u : ctx.sim.units)
+            if (u.id == ctx.workerId) {
+                if (u.inside) sawInside = true;
+                if (u.carryKind == 0 && u.carryAmount > 0) sawSack = u.type;
+            }
+        if (ctx.sim.pools[0].amount(0, 0) > ctx.moneyBefore) break;
+    }
+    ctx.check("рабочий заходил в шахту", sawInside);
+    std::printf("  рабочий с золотом: тип %d\n", sawSack);
+    ctx.check("с золотом рабочий с мешком (тип 2)", sawSack == 2);
+    const int stockAfter = mineStock();
+    std::printf("  запас шахты: было %d, стало %d\n", stockBefore, stockAfter);
+    ctx.check("запас шахты уменьшился", stockAfter < stockBefore);
+    ctx.check("за ходку 100 денег",
+              ctx.sim.pools[0].amount(0, 0) == ctx.moneyBefore + 100);
+
+    // Выработанная шахта исчезает: у всех шахт остаётся по одной ходке,
+    // после неё шахта «выработана» и больше не считается.
+    for (br::BuildingState& b : ctx.sim.buildings) {
+        const br::BuildingInfo* bi = ctx.content.rules.building(b.type);
+        if (bi && bi->key == "mine" && b.alive) b.stock = 1;
+    }
+    const int minesBefore = aliveMines();
+    br::orderHarvest(ctx.sim, ctx.content, ctx.workerId, true);
+    for (int t = 0; t < 8000; ++t) br::stepSim(ctx.sim, ctx.content);
+    std::printf("  шахт: было %d, стало %d\n", minesBefore, aliveMines());
+    ctx.check("выработанная шахта исчезла", aliveMines() < minesBefore);
+    std::printf("  деньги: было %d, стало %d\n", ctx.moneyBefore,
+                ctx.sim.pools[0].amount(0, 0));
+    ctx.check("деньги с шахты пришли",
+              ctx.sim.pools[0].amount(0, 0) > ctx.moneyBefore);
+}
+
+// Стоп во время рубки не оставляет кадр удара.
+void check_stop_clears_pose(EconomyCtx& ctx) {
+    if (ctx.workerId < 0) return;
+    for (br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId) {
+            u.harvestX = ctx.forestX;
+            u.harvestY = ctx.forestY;
+            u.harvestPhase = 1;
+            u.attackPhase = 1;
+            u.attackTicksLeft = 5;
+        }
+    br::orderStop(ctx.sim, ctx.workerId);
+    bool poseClean = true;
+    for (const br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId && (u.attackPhase != 0 || u.harvestX >= 0))
+            poseClean = false;
+    ctx.check("после стопа нет кадра удара", poseClean);
+}
+
+// Стоп внутри шахты: рабочий должен оказаться снаружи.
+void check_stop_inside_mine(EconomyCtx& ctx) {
+    if (ctx.workerId < 0 || ctx.mineX < 0) return;
+    for (br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId) {
+            u.harvestX = ctx.mineX;
+            u.harvestY = ctx.mineY;
+            u.harvestMine = true;
+            u.harvestPhase = 1;
+            u.inside = true;
+            u.x = ctx.mineX * br::kCellUnits + br::kCellUnits / 2;
+            u.y = ctx.mineY * br::kCellUnits + br::kCellUnits / 2;
+        }
+    br::orderStop(ctx.sim, ctx.workerId);
+    bool outside = true;
+    for (const br::UnitState& u : ctx.sim.units)
+        if (u.id == ctx.workerId && u.inside) outside = false;
+    std::printf("  стоп внутри шахты: рабочий %s\n",
+                outside ? "снаружи" : "внутри");
+    ctx.check("стоп выводит рабочего из шахты", outside);
+}
+
+}  // namespace
+
+int run_economy(br::Content& content, std::uint32_t simSeed) {
+    // Добыча: рабочий сам доходит до леса/шахты, приносит ресурс.
+    // Юнитов не переставляем: проверяем реальный цикл с поиском пути.
+    //
+    // Сценарии вынесены в подфункции (см. EconomyCtx выше). Порядок
+    // важен: wood → mine-click → move-gold → stop → mine-cycle →
+    // stop-pose → stop-inside. Каждая подфункция сама решает, что
+    // проверять на текущей карте.
+    br::SimState s7 = br::initSim(content, simSeed);
+    EconomyCtx ctx(s7, content);
+
+    ctx.woodBefore = ctx.sim.pools[0].amount(0, 1);
+    ctx.moneyBefore = ctx.sim.pools[0].amount(0, 0);
+    for (const br::UnitState& u : ctx.sim.units)
+        if (u.alive && u.owner == 0 && content.catalog.byId(u.type) &&
+            content.catalog.byId(u.type)->role == "worker")
+            ctx.workerId = u.id;
+    ctx.check("на карте есть рабочий", ctx.workerId >= 0);
+    if (ctx.workerId < 0) {
+        std::printf("итог: есть ошибки\n");
+        return 1;
+    }
+
+    check_wood_cycle(ctx);
+    check_mine_click(ctx);
+    check_move_preserves_gold(ctx);
+    check_stop_clears_orders(ctx);
+    check_mine_cycle(ctx);
+    check_stop_clears_pose(ctx);
+    check_stop_inside_mine(ctx);
+
+    std::printf("итог: %s\n",
+                ctx.fails ? "есть ошибки" : "все проверки прошли");
+    return ctx.fails ? 1 : 0;
 }
 
 int run_keys(br::Content& content, std::uint32_t simSeed) {
