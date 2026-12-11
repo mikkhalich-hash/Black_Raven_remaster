@@ -43,6 +43,32 @@ std::uint32_t crc32Of(const std::string& data) {
 
 std::uint32_t crc32(const std::string& data) { return crc32Of(data); }
 
+tl::expected<void, LoadError> validateSaveEnvelope(const json::Value& root,
+                                                   const std::string& path) {
+    const json::Value* fmt = field(root, "format");
+    const std::string version = fmt ? fmt->asString() : std::string();
+    if (version != kSaveFormatV1 && version != kSaveFormatV2) {
+        return tl::unexpected(LoadError{
+            LoadError::Code::Unsupported, path, "format",
+            "неподдерживаемый формат сохранения"});
+    }
+    const json::Value* payload = field(root, "payload");
+    if (!payload) {
+        return tl::unexpected(LoadError{LoadError::Code::ParseError, path,
+                                        "payload", "нет payload"});
+    }
+    const std::uint32_t crc = std::uint32_t(getNum(root, "crc", 0.0));
+    if (crc != crc32Of(json::dump(*payload))) {
+        return tl::unexpected(LoadError{
+            LoadError::Code::InvalidData, path, "crc",
+            "контрольная сумма не совпала (файл повреждён)"});
+    }
+    return {};
+}
+
+// v1 -> v2: пока структура payload не менялась; хук для будущих полей.
+void migrateSavePayload(json::Value& /*payload*/, int /*fromVersion*/) {}
+
 tl::expected<void, LoadError> saveGame(const SimState& state,
                                        const Content& content,
                                        const std::string& path,
@@ -50,7 +76,7 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
                                        const std::vector<int>* groups,
                                        const std::string& screenshot) {
     json::Value payload = jobj();
-    put(payload, "format", jstr("blackraven.save/1"));
+    put(payload, "format", jstr(kSaveFormatV2));
     // Метаданные для списка сохранений: уровень, сторона, дата и миниатюра.
     {
         json::Value meta = jobj();
@@ -332,7 +358,7 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
 
     const std::string body = json::dump(payload);
     json::Value root = jobj();
-    put(root, "format", jstr("blackraven.save/1"));
+    put(root, "format", jstr(kSaveFormatV2));
     put(root, "crc", jnum(double(crc32Of(body))));
     put(root, "payload", std::move(payload));
 
@@ -373,18 +399,18 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
     auto loadedRoot = loadJsonFile(path);
     if (!loadedRoot) return tl::unexpected(loadedRoot.error());
     const json::Value& root = *loadedRoot;
+    auto envelope = validateSaveEnvelope(root, path);
+    if (!envelope) return tl::unexpected(envelope.error());
+
     const json::Value* fmt = field(root, "format");
-    if (!fmt || fmt->asString() != "blackraven.save/1") {
-        return tl::unexpected(LoadError{LoadError::Code::Unsupported,
-                                        path, {}, "неподдерживаемый "
-                                                    "формат сохранения"});
-    }
+    const std::string version = fmt ? fmt->asString() : std::string();
+    json::Value migrated;
     const json::Value* payload = field(root, "payload");
-    if (!payload) return bad(path + ": нет payload");
-    const std::uint32_t crc =
-        std::uint32_t(getNum(root, "crc", 0.0));
-    if (crc != crc32Of(json::dump(*payload)))
-        return bad(path + ": контрольная сумма не совпала (файл повреждён)");
+    if (version == kSaveFormatV1) {
+        migrated = *payload;
+        migrateSavePayload(migrated, 1);
+        payload = &migrated;
+    }
 
     // Форму карты проверяем ДО того, как менять content: ниже перезаписываются
     // метаданные уровня, лимиты и тайлсет, а разбор карты идёт уже после них.

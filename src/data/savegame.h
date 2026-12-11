@@ -17,10 +17,15 @@
 #include "core/error.h"
 #include "core/expected.h"
 #include "core/fog.h"
+#include "core/json.h"
 #include "core/sim.h"
 
 namespace br {
 namespace data {
+
+// Версии формата сейва. Writer пишет текущую, loader читает обе.
+inline constexpr const char* kSaveFormatV1 = "blackraven.save/1";
+inline constexpr const char* kSaveFormatV2 = "blackraven.save/2";
 
 // Сохраняет состояние. Content нужен для карты (тайлы) и для списка
 // триггеров/цен ресурсов.
@@ -42,6 +47,11 @@ namespace data {
 
 // CRC32 (IEEE 802.3) — для проверки целостности сейва.
 std::uint32_t crc32(const std::string& data);
+
+// Проверяет конверт сейва: формат (v1/v2), наличие payload и CRC.
+// Используется loadGame и listSaveSlots; payload не мигрирует.
+[[nodiscard]] tl::expected<void, LoadError> validateSaveEnvelope(
+    const json::Value& root, const std::string& path);
 
 // --- 2 быстрых и 8 основных слотов сохранения ---
 

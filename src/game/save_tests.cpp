@@ -196,6 +196,24 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     }
     check("файл создан", !readFile(path).empty());
 
+    // v1-совместимость: меняем только корневой format (payload и CRC не
+    // трогаем), загрузчик должен применить миграционный хук.
+    {
+        std::string v1 = readFile(path);
+        const std::size_t pos = v1.find("blackraven.save/2");
+        if (pos != std::string::npos)
+            v1.replace(pos, std::string("blackraven.save/2").size(),
+                       "blackraven.save/1");
+        const std::string v1path = "core_test_v1_save.json";
+        TempPathGuard v1Guard(v1path, false);
+        writeFile(v1path, v1);
+        SimState v1State;
+        Content v1Content = content;
+        auto v1R = data::loadGame(v1State, v1Content, v1path);
+        check("v1-сейв читается (миграция)", v1R.has_value());
+        if (v1R) check("v1: tick совпал", v1State.tick == sim.tick);
+    }
+
     Content copy = content;
     // Заведомо другие лимиты: если loadGame не восстановит их из сейва,
     // проверка ниже это заметит.
