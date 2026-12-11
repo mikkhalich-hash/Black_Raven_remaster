@@ -2234,7 +2234,7 @@ int runGoldenLoaders() {
     // Фикстуры для бинарных проверок создаём сами: golden не должен
     // зависеть от порядка тестов.
     {
-        std::ofstream empty("build/tileset_empty.dat", std::ios::binary);
+        std::ofstream empty("build/golden_tileset_empty.dat", std::ios::binary);
         auto writeHeader = [](const char* path, std::uint16_t version) {
             std::ofstream f(path, std::ios::binary);
             f.write("BRMP", 4);
@@ -2251,10 +2251,10 @@ int runGoldenLoaders() {
             f.put(char(0));
             f.put(char(0));
         };
-        writeHeader("build/map_version.brmap", 99);
-        writeHeader("build/map_short.brmap", 4);
+        writeHeader("build/golden_map_version.brmap", 99);
+        writeHeader("build/golden_map_short.brmap", 4);
         {
-            std::ofstream f("build/map_short.brmap", std::ios::binary);
+            std::ofstream f("build/golden_map_short.brmap", std::ios::binary);
             f.write("BRMP", 4);
         }
     }
@@ -2359,17 +2359,17 @@ int runGoldenLoaders() {
               !r && r.error().code == LoadError::Code::InvalidData);
     }
     {
-        auto r = loadTileset("build/tileset_empty.dat");
+        auto r = loadTileset("build/golden_tileset_empty.dat");
         check("golden: tileset пустой → ParseError",
               !r && r.error().code == LoadError::Code::ParseError);
     }
     {
-        auto r = loadMap("build/map_version.brmap");
+        auto r = loadMap("build/golden_map_version.brmap");
         check("golden: map version 99 → Unsupported",
               !r && r.error().code == LoadError::Code::Unsupported);
     }
     {
-        auto r = loadMap("build/map_short.brmap");
+        auto r = loadMap("build/golden_map_short.brmap");
         check("golden: map short → ParseError",
               !r && r.error().code == LoadError::Code::ParseError);
     }
@@ -2411,7 +2411,7 @@ int runGoldenLoaders() {
               !r && r.error().field == "units");
     }
     {
-        auto r = loadMap("build/map_version.brmap");
+        auto r = loadMap("build/golden_map_version.brmap");
         check("golden: map version → field version",
               !r && r.error().field == "version");
     }
