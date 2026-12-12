@@ -5,7 +5,7 @@
 > **Сборка:** `build/blackraven.exe` (6,5 МБ), `build/braeditor.exe` (3,9 МБ),
 > `build/SDL3.dll`.
 > **Проверки:** `ctest` — **74/74 passed**; `scripts/ci_check.py` — exit 0
-> (UTF-8 180 файлов, сборка, T8, ctest).
+> (UTF-8 184 файлов, сборка, T8, ctest).
 >
 > Это основной документ о текущем состоянии. Если другой документ
 > противоречит этому — актуален этот (бета), а тот помечен как исторический
@@ -210,14 +210,19 @@ run-editor.cmd
     приказ больше не идёт в центр рудника и не подменяется fallback-клеткой
     за деревом. Если входа нет — `Idle` + `timer = 15`. Регрессия — ctest
     `mine_click_jitter`.
-25. **Скриншоты** `docs/screenshots/*.png` отсутствуют в рабочем дереве
+25. **Постановка здания снимала выделение с рабочего — исправлено
+    2026-12-12.** Клик постановки в режиме `BuildPreview` теперь помечает
+    `app_.commandClick`, поэтому mouse-up не обрабатывается повторно как
+    клик по земле и не очищает `selection`. Регрессия — блок «стройка:
+    выделение рабочего сохраняется» в ctest `input`.
+26. **Скриншоты** `docs/screenshots/*.png` отсутствуют в рабочем дереве
     (tracked-файлы удалены до 2026-12-12); README содержит текстовые ссылки.
 
 ## 5. Метрики текущего прогона
 
 ```
 ctest --test-dir build --output-on-failure   -> 74/74 passed, 0 failed
-python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 180 файлов
+python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 184 файлов
 cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 ```
 
@@ -243,7 +248,7 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 | `docs/PROGRESS.md` | актуализирован; исторические детали помечены |
 | `docs/WORKING_BUILD.md` | актуален: сборка и запуск |
 | `docs/ARCHITECTURE.md`, `docs/SPEC_COMPLIANCE.md` | актуализированы |
-| `docs/AI_FIX_PLAN_STATUS.md` | актуален (74/74, 180 файлов) |
+| `docs/AI_FIX_PLAN_STATUS.md` | актуален (74/74, 184 файлов) |
 | `docs/AI_COMPARISON.md`, `docs/AI_FIX_PLAN.md` | план/сравнение от 2026-12-11; помечены как исторические с указанием, что исправлено |
 | `docs/ROADMAP.md` | историческая дорожная карта (M0–M9); статус — здесь |
 | `docs/AUDIT.md`, `docs/AUDIT_FIXES.md`, `docs/OPTIMIZATION.md` | исторические отчёты |

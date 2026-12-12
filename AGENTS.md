@@ -272,7 +272,9 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
   текущего `levelFile`, `loadGameContent` очищает `mission`/`levelFile` перед
   загрузкой. При нехватке ресурсов ремонт сбрасывает `repairBuildingId`,
   `action = Idle` и `attackPhase = 0`; `orderRepair` заранее требует 2
-  золота / 3 дерева. Регрессия — ctest `ui_building_repair_fixes`.
+  золота / 3 дерева. Постановка здания в режиме `BuildPreview` помечает
+  `app_.commandClick`, чтобы mouse-up не снимал выделение рабочего.
+  Регрессия — ctest `ui_building_repair_fixes` и блок в `input`.
 - `scripts/ci_check.py` проверяет наличие `ai_limits`, `ai_mage_retreat`,
   `ai_start_workers`, `ai_mage_spell`, `ai_target_retry`, `ai_small_fixes`,
   `ai_aggression`, `restart_map_reset`, `mine_depleted_radius`,

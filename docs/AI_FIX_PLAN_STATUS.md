@@ -278,7 +278,7 @@ python "$root\scripts\ci_check.py" build --no-clean -j 8
 
 - сборка `blackraven.exe` и `braeditor.exe` — без предупреждений (`-Werror`);
 - **ctest: 74/74 passed**;
-- `ci_check.py`: UTF-8 180 файлов, сборка, T8 и ctest — `ok`.
+- `ci_check.py`: UTF-8 184 файлов, сборка, T8 и ctest — `ok`.
 
 Дополнительно прогнаны `--ai-test` на миссиях 1–5 людей. Миссии 1 и 5 не
 проходят проверку «ИИ отправил волну» **из-за отсутствия зданий ИИ на карте**

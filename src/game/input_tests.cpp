@@ -226,6 +226,51 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                   session.appState().selection.size() == 2 && session.appState().selection[0] == w1.id &&
                       session.appState().selection[1] == w2.id && !session.appState().boxActive);
 
+            // Приказ строить не должен снимать выделение с рабочего.
+            {
+                const br::BuildingInfo* hut =
+                    content.rules.buildingByKey("hut");
+                if (!hut) hut = content.rules.buildingByKey("shack");
+                check("есть hut для проверки выделения", hut != nullptr);
+                if (hut) {
+                    session.appState().selection = {w1.id};
+                    session.appState().boxActive = false;
+                    session.appState().boxDragging = false;
+                    preview.type = hut->id;
+                    preview.size = hut->size;
+                    const int bx = std::min(
+                        w1.x / kCellUnits + 3, int(content.map.width) - 2);
+                    const int by = w1.y / kCellUnits;
+                    const float bxS = ecam.worldToScreenX(
+                        float(bx * br::Tileset::kTileSide +
+                              br::Tileset::kTileSide / 2),
+                        content.map);
+                    const float byS = ecam.worldToScreenY(
+                        float(by * br::Tileset::kTileSide +
+                              br::Tileset::kTileSide / 2),
+                        content.map);
+                    SDL_Event down{};
+                    down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    down.button.button = SDL_BUTTON_LEFT;
+                    down.button.clicks = 1;
+                    down.button.x = bxS;
+                    down.button.y = byS;
+                    SDL_PushEvent(&down);
+                    SDL_Event up{};
+                    up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                    up.button.button = SDL_BUTTON_LEFT;
+                    up.button.clicks = 1;
+                    up.button.x = bxS;
+                    up.button.y = byS;
+                    SDL_PushEvent(&up);
+                    while (SDL_PollEvent(&ev)) session.handleEvent(ev, running);
+                    check("стройка: выделение рабочего сохраняется",
+                          session.appState().selection.size() == 1 &&
+                              session.appState().selection[0] == w1.id);
+                    preview = BuildPreview{};
+                }
+            }
+
             // Зум: колесо над картой меняет масштаб, над правой панелью —
             // нет. Идём через GameSession, чтобы проверить и уведомление.
             {

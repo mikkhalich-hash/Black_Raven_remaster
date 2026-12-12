@@ -363,6 +363,10 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
     // Режим постройки: ЛКМ ставит здание, ПКМ отменяет.
     if (buildPreview_.type >= 0) {
         if (ev.button.button == keyCfg_.mouseSelect) {
+            // Клик постановки не должен обрабатываться ещё раз на mouse-up
+            // как клик по земле: иначе выделение рабочих снимается сразу
+            // после приказа строить.
+            app_.commandClick = true;
             // Если за время выбора места выделение потеряло всех рабочих — сбрасываем режим.
             if (app_.selection.empty()) {
                 buildPreview_ = BuildPreview{};
