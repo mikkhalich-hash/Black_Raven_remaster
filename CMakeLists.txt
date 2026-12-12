@@ -114,6 +114,8 @@ add_executable(blackraven src/game/main.cpp
     src/game/level_tests.cpp
     src/game/queue_tests.cpp
     src/game/ai_tests.cpp
+    src/game/mission2_regression_tests.cpp
+    src/game/restart_tests.cpp
     src/game/campaign_smoke.cpp
     src/game/spell_tests.cpp
     src/game/all_tests.cpp
@@ -272,7 +274,66 @@ add_test(NAME ai_building COMMAND blackraven --level 3 --campaign human --ai-bui
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME ai_target COMMAND blackraven --level 3 --campaign human --ai-target-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(ai ai_hold ai_building ai_target PROPERTIES
+# Техпрофиль ИИ в кампании за кунгов: лимиты всегда берутся из k*-блока.
+add_test(NAME ai_limits COMMAND blackraven --level 1 --campaign kung --ai-limits-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Маги ИИ не должны останавливать собственный отход (updateAiMageReactions).
+add_test(NAME ai_mage_retreat COMMAND blackraven --level 3 --campaign human --ai-mage-retreat-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Стартовые рабочие ИИ: грузовой тип 1/2/10/11 сбрасывается на 0/9.
+add_test(NAME ai_start_workers COMMAND blackraven --level 3 --campaign human --ai-start-workers-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Заклинания магов ИИ: таблица ролей 10..17 (лечение/пояс/дождь/призывы).
+add_test(NAME ai_mage_spell COMMAND blackraven --level 3 --campaign human --ai-mage-spell-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Недостижимая цель не должна пересчитывать A* каждый тик (u.timer).
+add_test(NAME ai_target_retry COMMAND blackraven --level 3 --campaign human --ai-target-retry-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Мелкие правки ИИ: REpeon (+160 к волне), ZAMENA при levTYP=0, OUTme.
+add_test(NAME ai_small_fixes COMMAND blackraven --level 3 --campaign human --ai-small-fixes-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Балансировка агрессивности: приоритет зданий и лимит levTYP == 2.
+add_test(NAME ai_aggression COMMAND blackraven --level 3 --campaign human --ai-aggression-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME ai_waves_require_producer
+         COMMAND blackraven --level 3 --campaign human --ai-waves-require-producer-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Перезапуск миссии: content перезагружается с диска, карта сбрасывается.
+add_test(NAME restart_map_reset
+         COMMAND blackraven --level 3 --campaign human --restart-map-reset-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Автопоиск нового рудника: радиус 20 и проверка разведанности.
+add_test(NAME mine_depleted_radius
+         COMMAND blackraven --level 2 --campaign human --mine-depleted-radius-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Четыре регрессии по прохождению миссии 2.
+add_test(NAME drop_blocked_loop
+         COMMAND blackraven --level 2 --campaign human --drop-blocked-loop-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME building_overlap_tiles
+         COMMAND blackraven --level 2 --campaign human --building-overlap-tiles-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME ai_guard_mine_watch
+         COMMAND blackraven --level 2 --campaign human --ai-guard-mine-watch-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME combat_chokepoint_queue
+         COMMAND blackraven --level 2 --campaign human --combat-chokepoint-queue-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME attack_building_align
+         COMMAND blackraven --level 2 --campaign human --attack-building-align-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME ui_building_repair_fixes
+         COMMAND blackraven --level 2 --campaign human --ui-building-repair-fixes-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME mine_click_jitter
+         COMMAND blackraven --level 2 --campaign human --mine-click-jitter-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(ai ai_hold ai_building ai_target ai_limits ai_mage_retreat
+  ai_start_workers ai_mage_spell ai_target_retry ai_small_fixes ai_aggression
+  restart_map_reset mine_depleted_radius drop_blocked_loop building_overlap_tiles
+  ai_guard_mine_watch combat_chokepoint_queue ai_waves_require_producer
+  attack_building_align ui_building_repair_fixes mine_click_jitter
+  PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # Кампания целиком: каждая миссия грузится заново и крутится без окна.

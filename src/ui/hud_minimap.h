@@ -49,3 +49,7 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
 
 // Освобождает кэшированную текстуру миникарты.
 void destroyMinimapResources();
+
+// Сбрасывает кэш ландшафта/тумана: вызывается при перезапуске миссии,
+// когда content.map.tiles перезагружен с диска, а tick снова 0.
+void invalidateMinimapCache();

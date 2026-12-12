@@ -24,6 +24,16 @@ namespace br {
 // Работает только при state.aiEnabled != 0 и пока миссия идёт.
 void updateAI(SimState& state, const Content& content);
 
+// Выбор и каст заклинания ИИ-магом без реакции на близкого врага.
+//
+// Это «магическая» часть runAiMageLogic: проверка/отход врага вынесены
+// наружу, чтобы поведение заклинаний можно было тестировать отдельно и
+// чтобы повторно использовать каст вне контура Idle-ролей.
+//
+// Вход: state; content; u — живой юнит ИИ (священник/волшебник).
+// Выход: true, если заклинание заказано; иначе false.
+bool castAiMageSpell(SimState& state, const Content& content, UnitState& u);
+
 // Тревога HELPme: свободные боевые юниты ИИ в радиусе слышат удар и
 // отвечают обидчику. Рабочие/маги только останавливаются.
 void triggerHelpMe(SimState& state, int side, int cx, int cy, int byId,

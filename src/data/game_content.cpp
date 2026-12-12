@@ -63,6 +63,10 @@ void fillLegacyLevel(Content& content) {
 std::string loadGameContent(const std::string& manifestPath,
                             const std::string& path, Content& out,
                             const std::vector<std::string>& mods) {
+    // Не оставляем брифинг/метаданные предыдущей миссии, если загрузка
+    // следующей карты не перезапишет какое-то поле.
+    out.mission = Mission{};
+    out.levelFile = LevelFile{};
     if (!isLevelJson(path)) {
         auto r = loadContent(manifestPath, path, mods);
         if (!r) {

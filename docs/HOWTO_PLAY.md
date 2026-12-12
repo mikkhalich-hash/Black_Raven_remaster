@@ -2,23 +2,25 @@
 
 ## Запуск
 
+Из корня репозитория (стадия — бета; актуальный статус — `BETA_STATUS.md`):
+
 ```bat
-port\run-game.cmd
+run-game.cmd
 ```
 
 Или из консоли — тогда видны сообщения движка:
 
 ```bat
-cd port
-build\brgame.exe --map assets/data/maps/w101_s4.brmap
+build\blackraven.exe --map assets/data/maps/w101_s4.brmap
 ```
 
-Ключи `--map`, `--zoom`, `--mods`, `--shot` и остальные — в
-[`port/README.md`](../port/README.md). Запускать нужно из каталога `port`:
-ассеты ищутся относительно него. Ярлыки `run-*.cmd` переходят туда сами.
+Ключи `--map`, `--zoom`, `--mods`, `--shot` и остальные — в `README.md`
+(корень) и `build\blackraven.exe --help`. Запускать нужно **из корня
+репозитория**: ассеты ищутся относительно рабочего каталога. Ярлыки
+`run-*.cmd` делают это сами.
 
-Окно не появилось или закрылось сразу — запустите `build\brgame.exe` прямо из
-консоли и прочитайте вывод.
+Окно не появилось или закрылось сразу — запустите `build\blackraven.exe`
+прямо из консоли и прочитайте вывод.
 
 ## Управление
 
@@ -44,7 +46,7 @@ build\brgame.exe --map assets/data/maps/w101_s4.brmap
 | Отладочный экран | `F1` |
 | Выход | `Esc` |
 
-Все клавиши переназначаются в `port/assets/data/keys.json` и читаются при
+Все клавиши переназначаются в `assets/data/keys.json` и читаются при
 запуске — пересборка не нужна. Имена клавиш — в нотации SDL: `W`, `LEFT`,
 `ESCAPE`, `=`, `Keypad +`. У команды может быть несколько клавиш:
 срабатывает любая.
@@ -54,7 +56,7 @@ build\brgame.exe --map assets/data/maps/w101_s4.brmap
 "stop": ["X"]
 ```
 
-Проверка раскладки: `build\brgame.exe --keys-test`.
+Проверка раскладки: `build\blackraven.exe --keys-test`.
 
 ## Тайлы и цвет
 
@@ -155,7 +157,7 @@ build\brgame.exe --map assets/data/maps/w101_s4.brmap
 клик ПКМ: экран (900,420) -> клетка (55,25), тайл 7
 ```
 
-То же можно проверить без мыши: `build\brgame.exe --click-test X Y`.
+То же можно проверить без мыши: `build\blackraven.exe --click-test X Y`.
 
 ## Смерть и трупы
 
@@ -199,7 +201,7 @@ build\brgame.exe --map assets/data/maps/w101_s4.brmap
 
 | Симптом | Что проверить |
 |---|---|
-| «Не найден build\brgame.exe» | собрать: `scripts\build.cmd` |
+| «Не найден build\blackraven.exe» | собрать: `cmake --build build -j 8` (см. `ENVIRONMENT.md`) |
 | «не хватает ассетов» | запускать из каталога `port`, а не из корня |
 | Нет звука | `--no-music`; звук идёт через SDL3, устройство по умолчанию |
 | Окно закрылось сразу | запустить из консоли и прочитать вывод |

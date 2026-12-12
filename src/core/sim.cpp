@@ -157,15 +157,18 @@ SimState initSim(const Content& content, std::uint32_t seed) {
 
     // Стартовые уровни исследований из секции LEVEL (hARC, hBLADE, ...):
     // в оригинале это состояние на начало миссии, а не предел.
+    // Техпрофиль ИИ берётся из k*-блока (sides[1]) — см. limitsIndexForSide.
     if (content.limits.valid) {
         for (int i = 0; i < 2; ++i) {
             const SideLimits& s = content.limits.sides[i];
-            sim.research[i].archer = s.archer;
-            sim.research[i].blade = s.blade;
-            sim.research[i].shield = s.shield;
-            sim.research[i].horse = s.horse;
-            sim.research[i].cleric = s.maxCleric;
-            sim.research[i].wizard = s.maxWizard;
+            const SideLimits& profile =
+                content.limits.sides[limitsIndexForSide(i, sim.playerSide)];
+            sim.research[i].archer = profile.archer;
+            sim.research[i].blade = profile.blade;
+            sim.research[i].shield = profile.shield;
+            sim.research[i].horse = profile.horse;
+            sim.research[i].cleric = profile.maxCleric;
+            sim.research[i].wizard = profile.maxWizard;
             // В оригинале ветки «Развитие» не было: доступ к продвинутым
             // зданиям задавался hmaxB2/kmaxB2. Чтобы не ломать экономику
             // 32 оригинальных миссий лишними 3500 золота, стартовый уровень
@@ -180,6 +183,8 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             // Для кастомных карт без LEVEL ветку можно изучать с нуля.
             // При появлении явного поля development в JSON уровня приоритет
             // следует отдавать ему, оставляя формулу ниже как fallback.
+            // maxB2 — лимит строительства, он берётся из блока
+            // стороны-владельца (sides[i]), а не из техпрофиля.
             sim.research[i].development = (s.maxB2 >= 3) ? 3 : s.maxB2;
         }
     }
@@ -275,13 +280,20 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             if (role == "worker") {
                 // P4.2: стартовый тип задаёт профессию, как NEWenm:
                 // 0/9 — ремонтник, 1/10 — лесоруб, 2/11 — рудокоп.
+                // NEWenm сбрасывает «грузовой» тип 1/2/10/11 на пустой
+                // 0/9: иначе рабочий стартует со спрайтом несущего, а
+                // isCarryingCargo() считает его гружёным при carryAmount==0.
                 const int baseType = (rec.type >= 9) ? rec.type - 9 : rec.type;
-                if (baseType == 1)
+                const int emptyType = (rec.type >= 9) ? 9 : 0;
+                if (baseType == 1) {
                     u.aiRole = AiRole::Lumberjack;
-                else if (baseType == 2)
+                    u.type = emptyType;
+                } else if (baseType == 2) {
                     u.aiRole = AiRole::Miner;
-                else
+                    u.type = emptyType;
+                } else {
                     u.aiRole = AiRole::Builder;
+                }
             } else if (role == "priest") {
                 u.aiRole = AiRole::ClericGuard;
             } else if (role == "wizard") {
@@ -395,7 +407,9 @@ void orderStop(SimState& state, int unitId) {
 bool setBuildingRallyPoint(SimState& state, const Content& content,
                            int buildingId, int x, int y, bool append) {
     BuildingState* b = state.findBuilding(buildingId);
-    if (!b || !b->alive) return false;
+    if (!b || !b->alive || b->buildProgress > 0) return false;
+    const BuildingInfo* bi = content.rules.building(b->type);
+    if (!bi || bi->produces.empty()) return false;
     if (x < 0 || y < 0 || x >= int(content.map.width) ||
         y >= int(content.map.height))
         return false;

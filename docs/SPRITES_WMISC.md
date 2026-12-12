@@ -1,5 +1,7 @@
 # WMISC: трупы, огонь, магия и снаряды
 
+> **Примечание (2026-12-12):** иллюстрации `docs/images/*` и `docs/WMISC_TABLE.xlsx` в текущую поставку не входят; ссылки оставлены исторически.
+
 Сравнение текущих ресурсов игры с цветным листом `WMISC.bmp`. Разметка
 пользователя проверена по пикселям: все 60 спрайтов листа совпали с
 кадрами `.dat` (0 расхождений).
@@ -8,18 +10,18 @@
 тип снаряда 5, направления стрел и камней, добавлен труп катапульты и
 неиспользуемые эффекты. Стрелы сделаны светлее.
 
-![Разметка WMISC](images/wmisc_catalog.png)
+Разметка WMISC (иллюстрация отсутствует в поставке)
 
 Коротко:
 
 | Что | Где |
 |---|---|
-| Цветной лист | `port/assets/art/sprites/WMISC.png` (256×192) |
+| Цветной лист | `assets/art/sprites/WMISC.png` (256×192) |
 | Исходник | `br_port/src/release/nedogame/images/WMISC.bmp` |
 | Однобитные данные | `assets/data/wmisc.dat` + `wscreat1.dat` (хвост с 8608) |
-| Карта спрайтов (JSON) | `port/assets/art/units_bmp/wmisc_map.json` |
+| Карта спрайтов (JSON) | `assets/art/units_bmp/wmisc_map.json` |
 | Визуальная таблица | `docs/WMISC_TABLE.xlsx` |
-| Генератор карты | `port/tools/map_wmisc.py` |
+| Генератор карты | `tools/map_wmisc.py` |
 
 ---
 
@@ -180,7 +182,7 @@
 `type_to_view` не ссылался на 16 и 17. После исправления осталось
 16 обычных видов (0..15) и вид 16 — крупный труп катапульты.
 
-![Трупы: было и WMISC](images/wmisc_corpses_compare.png)
+Трупы: было и WMISC (иллюстрация отсутствует в поставке)
 
 ### Труп катапульты
 
@@ -200,7 +202,7 @@
 `effects.json` описывал 9 спрайтов. Почти у всех была неверная геометрия:
 8×8-кадры читались как 8×16, поэтому в одном «кадре» лежали два спрайта.
 
-![Снаряды: сейчас и WMISC](images/wmisc_effects_compare.png)
+Снаряды: сейчас и WMISC (иллюстрация отсутствует в поставке)
 
 | Спрайт | Было в JSON | Правильно | Что было видно |
 |---|---|---|---|
@@ -271,12 +273,12 @@
    светло-оранжевый у кунгов.
 9. **Неиспользуемые эффекты добавлены**: дым, слабое и сильное пламя.
 
-![Сетка эффектов: стрелы, камни, взрывы](images/wmisc_fx_grid.png)
+Сетка эффектов: стрелы, камни, взрывы (иллюстрация отсутствует в поставке)
 
 Сетка `--fx-grid`: сверху 4 стрелы по направлениям, в середине 8 камней,
 внизу три фазы взрыва катапульты.
 
-![Труп катапульты в игре](images/wmisc_catapult_corpse.png)
+Труп катапульты в игре (иллюстрация отсутствует в поставке)
 
 Труп катапульты — отдельная текстура 24×24, рисуется на 1,5 клетки.
 
@@ -287,10 +289,10 @@
 | Файл | Что |
 |---|---|
 | `docs/WMISC_TABLE.xlsx` | снимок до исправления: ресурс, было, WMISC, координаты, статус |
-| `port/assets/art/units_bmp/wmisc_map.json` | все 60 спрайтов с координатами и использованием |
-| `port/tools/map_wmisc.py` | проверка и генерация карты |
-| `port/tools/gen_wmisc_sprites.py` | сборка PNG трупов и эффектов из WMISC |
-| `port/assets/sprites/corpses/catapult.png` | труп катапульты 24×24 |
+| `assets/art/units_bmp/wmisc_map.json` | все 60 спрайтов с координатами и использованием |
+| `tools/map_wmisc.py` | проверка и генерация карты |
+| `tools/gen_wmisc_sprites.py` | сборка PNG трупов и эффектов из WMISC |
+| `assets/sprites/corpses/catapult.png` | труп катапульты 24×24 |
 | `docs/images/wmisc_catalog.png` | размеченный лист |
 | `docs/images/wmisc_corpses_compare.png` | трупы: было и WMISC |
 | `docs/images/wmisc_effects_compare.png` | снаряды: было и WMISC |
@@ -305,8 +307,8 @@ python tools\map_wmisc.py --verify
 python tools\map_wmisc.py --json assets\art\units_bmp\wmisc_map.json
 
 :: посмотреть сетку снарядов и труп катапульты
-build\brgame.exe --fx-grid --no-briefing --shot build\fx.bmp
-build\brgame.exe --map assets\data\maps\w0_s1.brmap --corpse-demo 7 ^
+build\blackraven.exe --fx-grid --no-briefing --shot build\fx.bmp
+build\blackraven.exe --map assets\data\maps\w0_s1.brmap --corpse-demo 7 ^
                  --no-briefing --shot build\corpse.bmp
 ```
 

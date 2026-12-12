@@ -85,7 +85,7 @@ struct UnitRecord {
 | Скрипты Python | `snake_case` | `gen_rules_json.py` |
 | Скрипты сборки | `kebab-case` | `run-game.cmd`, `test-all.cmd` |
 | Данные и ассеты | `snake_case` | `units_sprites.json`, `w1land.png` |
-| Каталоги | `snake_case`, строчными | `src/core`, `docs/formats`, `port/tests` |
+| Каталоги | `snake_case`, строчными | `src/core`, `docs/chapters`, `tests` |
 | Документы | `UPPER_CASE.md` | `PROGRESS.md`, `HOWTO_PLAY.md` |
 | Каталог документации | строчными | `formats/`, `sources/`, `assets/` |
 

@@ -1,8 +1,10 @@
 # Цветные тайлы карты и здания
 
+> **Примечание (2026-12-12):** ссылки на `docs/sources/*` и `br_port/*` относятся к внешнему архиву-донору и в поставку не входят.
+
 Цветные тайлы — это исходные листы NedoOS `W?LAND.bmp` **без перепаковки**.
-`port/assets/sprites/tiles/w1land.png … w4land.png` — точная копия
-`port/assets/art/objects/w1land.png … w4land.png` (256×576, 16×36).
+`assets/sprites/tiles/w1land.png … w4land.png` — точная копия
+`assets/art/objects/w1land.png … w4land.png` (256×576, 16×36).
 Игра берёт из неё тайлы по таблице координат.
 
 Палитра `terrain.json` осталась запасным путём и для `--mono-tiles`.
@@ -13,7 +15,7 @@
 |---|---|
 | `br_port/.../images/W?LAND.bmp` | 256×576, 36×16 ячеек, палитра EGA |
 | `br_port/.../images/W?LAND.dat` | текстовая карта «ячейка BMP → номер тайла» |
-| [sources/black_raven_atlas.md](sources/black_raven_atlas.md) | координаты блоков зданий |
+| `sources/black_raven_atlas.md` (внешний архив) | координаты блоков зданий |
 
 `W?LAND.dat` содержит 36 строк по 16 чисел. Смещение по Y:
 

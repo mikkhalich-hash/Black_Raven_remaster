@@ -1,5 +1,7 @@
 # Иконки кнопок из WHUMBUTT / WORCBUTT
 
+> **Примечание (2026-12-12):** `unit_menus.html` и контактные листы `build/ui_tiles/*` в поставку не входят; ссылки оставлены исторически.
+
 ## 1. Разметка листа
 
 | Параметр | Значение |
@@ -20,7 +22,7 @@ assets/sprites/ui/buttons/hum/00.png … 69.png
 assets/sprites/ui/buttons/orc/00.png … 69.png
 ```
 
-Контактные листы (4×): `port/build/ui_tiles/hum_contact.png`, `orc_contact.png`.
+Контактные листы (4×): `build/ui_tiles/hum_contact.png`, `orc_contact.png`.
 
 ## 2. Предварительная расшифровка (люди)
 
@@ -103,7 +105,7 @@ assets/sprites/ui/buttons/orc/00.png … 69.png
 | 77 | «Люди» | население |
 | 78 | «Пища» | еда |
 
-Полная таблица с картинками — [unit_menus.html](unit_menus.html).
+Полная таблица с картинками — `unit_menus.html` (нет в поставке).
 
 ## 3. Что нужно уточнить
 

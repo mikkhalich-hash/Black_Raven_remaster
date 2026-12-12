@@ -1,6 +1,11 @@
 # Как получены WAV-файлы музыки
 
-Саундтрек в `port/assets/music/*.wav` — это **не запись эмулятора и не
+> **Историческая запись (до 2026-12-12).** Пути к `z80play.exe`/`z80ref.mjs`
+> относятся к прежней раскладке; `z80play.exe` сейчас в карантине
+> `_TRIAGE_2026-12-12/`, плеер пересобирается из `tools/z80play.cpp`.
+> Актуальные треки — `assets/music/`, каталог — `assets/data/tracks.json`.
+
+Саундтрек в `assets/music/*.wav` — это **не запись эмулятора и не
 скриншот-захват**. Файлы `.mus` в оригинале — самозвучащие плееры: в них
 лежит Z80-код, который сам пишет в порты AY-3.8910. Поэтому музыка
 получается так:
@@ -26,12 +31,12 @@
 
 ## 2. Снятие потока записей AY (эталонное ядро)
 
-Поток снимает `port/tools/z80ref.mjs` — прогон на `@dcorp80/z80cpu`
+Поток снимает `tools/z80ref.mjs` — прогон на `@dcorp80/z80cpu`
 (Node.js). Именно он использован для готовых файлов: своё ядро
 (`z80play.cpp`) осталось как запасное и для отладки.
 
 ```bat
-node port\tools\z80ref.mjs ^
+node tools\z80ref.mjs ^
   --mus br_port\src\release\nedogame\bobov\crow_3.mus ^
   --load EC77 --frames 9000 --out build\crow_3.raw.json
 ```
@@ -42,7 +47,7 @@ node port\tools\z80ref.mjs ^
 ## 3. Определение длины и обрезка
 
 ```bat
-python port\tools\music_trim.py build\crow_3.raw.json build\crow_3.writes.json 9000
+python tools\music_trim.py build\crow_3.raw.json build\crow_3.writes.json 9000
 ```
 
 `music_trim.py` смотрит, где кончаются записи:
@@ -61,7 +66,7 @@ python port\tools\music_trim.py build\crow_3.raw.json build\crow_3.writes.json 9
 ## 4. Синтез WAV
 
 ```bat
-port\tools\z80play.exe --writes build\crow_3.writes.json --wav build\crow_3.wav
+tools\z80play.exe --writes build\crow_3.writes.json --wav build\crow_3.wav
 ```
 
 `z80play` применяет записи по кадрам (50 кадров в секунду), считает AY
@@ -71,7 +76,7 @@ port\tools\z80play.exe --writes build\crow_3.writes.json --wav build\crow_3.wav
 ## 5. Сжатие в OGG
 
 ```bat
-ffmpeg -y -i build\crow_3.wav -c:a libvorbis -q:a 5 port\assets\music\crow_3.ogg
+ffmpeg -y -i build\crow_3.wav -c:a libvorbis -q:a 5 assets\music\crow_3.ogg
 ```
 
 Игра грузит `*.ogg` (см. `render/audio.cpp`), WAV оставлен для проверок.
@@ -82,8 +87,8 @@ ffmpeg -y -i build\crow_3.wav -c:a libvorbis -q:a 5 port\assets\music\crow_3.ogg
 не завершается. Их цикл подбирается **по звуку**:
 
 ```bat
-python port\tools\make_loop4.py build\crow_5.wav build\crow_5_loop.wav 1.5
-ffmpeg -y -i build\crow_5_loop.wav -c:a libvorbis -q:a 5 port\assets\music\crow_5_loop.ogg
+python tools\make_loop4.py build\crow_5.wav build\crow_5_loop.wav 1.5
+ffmpeg -y -i build\crow_5_loop.wav -c:a libvorbis -q:a 5 assets\music\crow_5_loop.ogg
 ```
 
 `make_loop4.py` перебирает длины цикла, максимизируя спектральную
@@ -94,29 +99,29 @@ ffmpeg -y -i build\crow_5_loop.wav -c:a libvorbis -q:a 5 port\assets\music\crow_
 ## 7. Каталог
 
 ```bat
-python port\tools\music_catalog.py
+python tools\music_catalog.py
 ```
 
-Пишет `port/assets/music/catalog.md` и `catalog.json`: длительность, размер
+Пишет `assets/music/catalog.md` и `catalog.json`: длительность, размер
 WAV/OGG, RMS, число различных высот, основные частоты.
 
 ## 8. Всё сразу
 
-`port/tools/render_all_music.ps1` прогоняет шаги 2–5 для всех треков:
+`tools/render_all_music.ps1` прогоняет шаги 2–5 для всех треков:
 
 ```powershell
-.\port\tools\render_all_music.ps1            # 9000 кадров
-.\port\tools\render_all_music.ps1 -KeepWav   # оставить WAV
+.\tools\render_all_music.ps1            # 9000 кадров
+.\tools\render_all_music.ps1 -KeepWav   # оставить WAV
 ```
 
-Лог — `port/assets/music/render_log.txt`.
+Лог — `assets/music/render_log.txt`.
 
 ## 9. Проверка
 
 `music_check.py` проверяет, что в WAV действительно музыка:
 
 ```bat
-python port\tools\music_check.py port\assets\music\crow_3.wav
+python tools\music_check.py assets\music\crow_3.wav
 ```
 
 Смотрит центрированность сигнала и ход доминирующей частоты по окнам.

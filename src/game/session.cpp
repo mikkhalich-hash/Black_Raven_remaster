@@ -321,7 +321,7 @@ void GameSession::update() {
     if (accumulator_ > 0.5) accumulator_ = 0.5;   // защита от рывка
     bool stepped = false;
     while (accumulator_ >= kStep) {
-        br::stepSim(sim_, content_, fogEnabled_ ? &fog_ : nullptr);
+        br::stepSim(sim_, content_, &fog_);
         for (int sid : sim_.soundEvents) sound_.play(sid);
         br::applyNewBuildings(sim_, content_);
         br::applyDestroyedBuildings(sim_, content_);
@@ -560,9 +560,12 @@ void GameSession::render() {
                 sim_.findBuilding(app_.selectedBuilding);
             sb && sb->alive && sb->owner == playerSide_ &&
             sb->rallyX >= 0 && sb->rallyY >= 0) {
-            drawRallyPoint(ren_, hudFontOk_ ? &hudFont_ : nullptr, cam_,
-                           map_, sb->cx, sb->cy,
-                           sb->rallyWaypoints, sb->rallyX, sb->rallyY);
+            const br::BuildingInfo* bi = rules_.building(sb->type);
+            if (bi && !bi->produces.empty()) {
+                drawRallyPoint(ren_, hudFontOk_ ? &hudFont_ : nullptr, cam_,
+                               map_, sb->cx, sb->cy,
+                               sb->rallyWaypoints, sb->rallyX, sb->rallyY);
+            }
         }
     }
 
@@ -756,9 +759,14 @@ void GameSession::render() {
                 (content_.levelFile.campaign == "kung") ? "Кунги" : "Люди";
             lvlLabel = sideName + "-" + std::to_string(content_.levelFile.number);
         }
+        const std::string briefingArt =
+            content_.levelFile.fromJson
+                ? briefingScreenFor(content_.levelFile.campaign,
+                                    content_.levelFile.number)
+                : std::string();
         drawBriefing(ren_, hudFont_, content_.mission.briefingLines,
                      content_.mission.name, lvlLabel, sim_.aiDifficult,
-                     sim_.tick / 50, std::string(),
+                     sim_.tick / 50, briefingArt,
                      briefingScrollY_, &briefingMaxScroll_,
                      uiCtx.viewW, uiCtx.viewH);
     }

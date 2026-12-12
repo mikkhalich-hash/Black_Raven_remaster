@@ -1,7 +1,11 @@
 # Меню юнитов и зданий: состояние
 
+> **Историческая запись (port-эпоха).** Часть ссылок на `UNIT_MENUS.xlsx`,
+> `unit_menus.html` и `images/*` в текущую поставку не входит; актуальное
+> состояние — [`BETA_STATUS.md`](BETA_STATUS.md).
+
 Реализовано data-driven меню. Картинки и слоты — в
-[UNIT_MENUS.xlsx](UNIT_MENUS.xlsx) / [unit_menus.html](unit_menus.html).
+`UNIT_MENUS.xlsx` (нет в поставке) / `unit_menus.html` (нет в поставке).
 
 ## Что сделано
 
@@ -44,10 +48,10 @@
 - `--validate-data`: 0 ошибок.
 - `--sim-test`, `--fight-test`, `--raise-test`, `--resources-test`,
   `--tech-test` — проходят.
-- Скриншоты: [крестьянин](images/unit_menu_worker.png),
-  [страница 4](images/unit_menu_worker_page4.png),
-  [мечник](images/unit_menu_sword.png),
-  [церковь](images/unit_menu_church.png),
-  [башня](images/unit_menu_tower.png),
-  [Городище/Развитие](images/unit_menu_main_development.png).
+- Скриншоты: крестьянин (иллюстрация отсутствует),
+  страница 4 (иллюстрация отсутствует),
+  мечник (иллюстрация отсутствует),
+  церковь (иллюстрация отсутствует),
+  башня (иллюстрация отсутствует),
+  Городище/Развитие (иллюстрация отсутствует).
 - `python tools/check_menus.py`: 0 ошибок.

@@ -92,7 +92,10 @@ bool startProduction(SimState& state, const Content& content, BuildingState& b,
         return false;
     }
     const int side = b.owner & 1;
-    if (!isUnitAllowedByFortCap(content.limits, side, unitType)) {
+    // ИИ берёт техпрофиль из k*-блока (sides[1]) — см. limitsIndexForSide.
+    if (!isUnitAllowedByFortCap(
+            content.limits, limitsIndexForSide(side, state.playerSide),
+            unitType)) {
         if (reason) *reason = "недоступно в этой миссии (уровень крепости)";
         return false;
     }
@@ -265,7 +268,10 @@ bool canQueueProduce(const SimState& state, const Content& content,
     if (!content.catalog.byId(unitType)) return fail("нет спрайта юнита");
 
     // hTOWER/kTOWER: крепость на раннем уровне не готовит продвинутых юнитов.
-    if (!isUnitAllowedByFortCap(content.limits, b->owner & 1, unitType))
+    // Для ИИ лимит берётся из k*-блока (sides[1]).
+    if (!isUnitAllowedByFortCap(
+            content.limits,
+            limitsIndexForSide(b->owner & 1, state.playerSide), unitType))
         return fail("недоступно в этой миссии (уровень крепости)");
 
     if (const BuildingInfo* bi = content.rules.building(b->type);

@@ -1,5 +1,7 @@
 # Цветные спрайты юнитов: листы BMP и карта кадров
 
+> **Примечание (2026-12-12):** иллюстрации `docs/images/*` и файл `docs/SPRITES_COLOR_MAP.csv` в текущую поставку не входят; ссылки на них оставлены исторически. Актуальные данные — `assets/data/units_sprites.json` и `assets/sprites/`.
+
 Разбор того, как устроены спрайты юнитов в игре и как они соотносятся с
 цветными листами `WHUM1/2`, `WORC1/2`, `WCREAT1/2`. Итог — проверенная
 таблица «тип → кадр → прямоугольник в цветном листе».
@@ -9,7 +11,7 @@
 для 23..26, добавлен `wgrizold.dat` и лист `grizold`, у 24..26 включён
 16-й зеркальный кадр. `.dat` остаётся запасным путём — проверен отдельно.
 
-![До замены и цветной лист](images/units_color_compare.png)
+До замены и цветной лист (иллюстрация отсутствует в поставке)
 
 Слева — то, что игра рисовала до замены (плоская заливка из `.dat`, кроме
 типа 0), справа — тот же кадр из цветного листа.
@@ -18,15 +20,15 @@
 
 | Что | Где |
 |---|---|
-| Каталог спрайтов | `port/assets/data/units_sprites.json` |
-| Однобитные листы | `port/assets/data/wshum.dat`, `wsorc.dat`, `wscreat1.dat`, `wscreat2.dat`, `wgrizold.dat` |
-| Цветные листы | `port/assets/art/sprites/*.png` |
-| Карта кадров (JSON) | `port/assets/art/units_bmp/color_unit_map.json` |
+| Каталог спрайтов | `assets/data/units_sprites.json` |
+| Однобитные листы | `assets/data/wshum.dat`, `wsorc.dat`, `wscreat1.dat`, `wscreat2.dat`, `wgrizold.dat` |
+| Цветные листы | `assets/art/sprites/*.png` |
+| Карта кадров (JSON) | `assets/art/units_bmp/color_unit_map.json` |
 | Карта кадров (CSV) | `docs/SPRITES_COLOR_MAP.csv` — 557 строк, все кадры |
-| Генератор/проверка | `port/tools/gen_color_units.py` |
+| Генератор/проверка | `tools/gen_color_units.py` |
 
-Цветные листы лежат в `port/assets/art/sprites` — это источник правды.
-Копия `port/build/assets` (частичный старый снимок) удалена при уборке
+Цветные листы лежат в `assets/art/sprites` — это источник правды.
+Копия `build/assets` (частичный старый снимок) удалена при уборке
 репозитория; если она понадобится снова, её создаёт сборка.
 
 ---
@@ -258,7 +260,7 @@ PNG есть для всех типов 0..27. После замены 28.11.202
 | 25 | WCREAT2 | 16×24 | 15 | 0 | 1422 |
 | 26 | WCREAT2 | 16×24 | 15 | 0 | 2232 |
 
-Повторить: `python port/tools/gen_color_units.py --verify`.
+Повторить: `python tools/gen_color_units.py --verify`.
 
 ---
 
@@ -368,7 +370,7 @@ PNG есть для всех типов 0..27. После замены 28.11.202
 
 Для всех строк ширина/высота — из таблицы 4.1. Полная таблица по каждому
 кадру — `docs/SPRITES_COLOR_MAP.csv` (557 строк) и
-`port/assets/art/units_bmp/color_unit_map.json`.
+`assets/art/units_bmp/color_unit_map.json`.
 
 ### 4.4. Пример: тип 0, все 24 кадра
 
@@ -457,7 +459,7 @@ id 23, sheet "creat1", offset 7168, width 16, height 16, frames 16
 стеногрызом. Теперь: 24 — серый костолом, 25 — красный демон, 26 — белый
 стеногрыз. Исправление проверено и с PNG, и через запасной путь `.dat`.
 
-![В игре: до замены и с цветными листами](images/units_in_game_compare.png)
+В игре: до замены и с цветными листами (иллюстрация отсутствует в поставке)
 
 Сверху вниз: 7 катапульта, 13 кунг, 23 гризольда, 24 костолом, 25 демон,
 26 стеногрыз. Слева — состояние до замены, справа — кадры из BMP.
@@ -542,14 +544,14 @@ python tools\gen_color_units.py --strips build\color_units_final --mirror-fill
 ### 6.3. Проверка
 
 ```bat
-build\brgame.exe --validate-data
-build\brgame.exe --dir-test 0 --zoom 4 --no-fog --shot build\after_0.bmp
-build\brgame.exe --dir-test 7 --zoom 4 --no-fog --shot build\after_7.bmp
-build\brgame.exe --dir-test 13 --zoom 4 --no-fog --shot build\after_13.bmp
-build\brgame.exe --dir-test 23 --zoom 4 --no-fog --shot build\after_23.bmp
-build\brgame.exe --dir-test 24 --zoom 4 --no-fog --shot build\after_24.bmp
-build\brgame.exe --dir-test 25 --zoom 4 --no-fog --shot build\after_25.bmp
-build\brgame.exe --dir-test 26 --zoom 4 --no-fog --shot build\after_26.bmp
+build\blackraven.exe --validate-data
+build\blackraven.exe --dir-test 0 --zoom 4 --no-fog --shot build\after_0.bmp
+build\blackraven.exe --dir-test 7 --zoom 4 --no-fog --shot build\after_7.bmp
+build\blackraven.exe --dir-test 13 --zoom 4 --no-fog --shot build\after_13.bmp
+build\blackraven.exe --dir-test 23 --zoom 4 --no-fog --shot build\after_23.bmp
+build\blackraven.exe --dir-test 24 --zoom 4 --no-fog --shot build\after_24.bmp
+build\blackraven.exe --dir-test 25 --zoom 4 --no-fog --shot build\after_25.bmp
+build\blackraven.exe --dir-test 26 --zoom 4 --no-fog --shot build\after_26.bmp
 ```
 
 Результаты:
@@ -563,7 +565,7 @@ build\brgame.exe --dir-test 26 --zoom 4 --no-fog --shot build\after_26.bmp
 6. `--resources-test`, `--sim-test`, `--fight-test`, `--raise-test`,
    `--tech-test` проходят.
 
-![После замены в игре](images/units_in_game_after.png)
+После замены в игре (иллюстрация отсутствует в поставке)
 
 Сверху вниз: 0 крестьянин, 7 катапульта, 13 кунг, 23 гризольда,
 24 костолом, 25 демон, 26 стеногрыз. Кадры — из установленных PNG.
@@ -573,8 +575,8 @@ build\brgame.exe --dir-test 26 --zoom 4 --no-fog --shot build\after_26.bmp
 PNG и JSON в git. Откат:
 
 ```bat
-git checkout -- port/assets/sprites/units port/assets/data/units_sprites.json
-git checkout -- port/src/core/sprites.h port/src/core/sprites.cpp
+git checkout -- assets/sprites/units assets/data/units_sprites.json
+git checkout -- src/core/sprites.h src/core/sprites.cpp
 ```
 
 Файл `wgrizold.dat` можно оставить: он не мешает.
@@ -585,9 +587,9 @@ git checkout -- port/src/core/sprites.h port/src/core/sprites.cpp
 
 | Файл | Что |
 |---|---|
-| `port/tools/gen_color_units.py` | карта, проверка, сборка полос кадров |
-| `port/assets/art/units_bmp/color_unit_map.json` | машиночитаемая карта |
-| `port/assets/data/wgrizold.dat` | лист Гризольды, 1024 байта (16×16, 16 кадров) |
+| `tools/gen_color_units.py` | карта, проверка, сборка полос кадров |
+| `assets/art/units_bmp/color_unit_map.json` | машиночитаемая карта |
+| `assets/data/wgrizold.dat` | лист Гризольды, 1024 байта (16×16, 16 кадров) |
 | `docs/SPRITES_COLOR_MAP.csv` | плоская таблица всех 557 кадров |
 | `docs/images/units_color_compare.png` | сравнение «до замены / цветной лист» |
 | `docs/images/units_in_game_compare.png` | сравнение в игре до/после |

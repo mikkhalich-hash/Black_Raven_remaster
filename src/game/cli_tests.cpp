@@ -6,6 +6,7 @@
 #include "game/cli_tests.h"
 
 #include <array>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -174,6 +175,258 @@ bool testNarrowPassageHarvestNoLoop() {
                          "testNarrowPassageHarvestNoLoop: юнит %d зациклился "
                          "при сдаче груза (%d переключений цели, максимум %d)\n",
                          id, flips, kMaxFlipsPerWorker);
+            return false;
+        }
+    }
+
+    // ---- Сценарий: клетка периметра свободна, но проход к ней перекрыт ----
+    // Стоящие союзные бойцы окружают склад кольцом; клетки периметра
+    // свободны, но findPath до них не проходит. Старый pickDropoffCell
+    // отправлял рабочего в обход, и тот бегал вокруг препятствия.
+    {
+        br::SimState blockedSim = br::initSim(content, kSeed);
+        blockedSim.aiEnabled = 0;
+        blockedSim.units.clear();
+        blockedSim.buildings.clear();
+
+        const br::BuildingInfo* mainInfo =
+            content.rules.buildingByKey("main");
+        if (!mainInfo) mainInfo = content.rules.buildingByKey("main_kungi");
+        if (!mainInfo) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: нет main-здания\n");
+            return false;
+        }
+
+        const int w = blockedSim.grid.width;
+        const int h = blockedSim.grid.height;
+        const int bx = w / 2;
+        const int by = h / 2;
+        if (bx < 12 || by < 12 || bx + 12 >= w || by + 12 >= h) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: карта мала (%dx%d)\n",
+                         w, h);
+            return false;
+        }
+        // Открытая площадка вокруг склада: статические препятствия не мешают.
+        for (int y = by - 10; y <= by + 10; ++y)
+            for (int x = bx - 10; x <= bx + 10; ++x)
+                blockedSim.grid.blocked[std::size_t(y) *
+                                            std::size_t(blockedSim.grid.width) +
+                                        std::size_t(x)] = 0;
+
+        br::BuildingState mainB;
+        mainB.id = blockedSim.nextBuildingId++;
+        mainB.type = mainInfo->id;
+        mainB.owner = side;
+        mainB.size = mainInfo->size;
+        mainB.hp = mainInfo->health;
+        mainB.alive = true;
+        mainB.cx = bx;
+        mainB.cy = by;
+        blockedSim.buildings.push_back(mainB);
+
+        br::UnitState worker;
+        worker.id = blockedSim.nextUnitId++;
+        worker.type = 0;
+        worker.owner = side;
+        worker.hp = 50;
+        worker.alive = true;
+        worker.action = br::UnitAction::Idle;
+        worker.x = (bx + 6) * br::kCellUnits + br::kCellUnits / 2;
+        worker.y = by * br::kCellUnits + br::kCellUnits / 2;
+        worker.harvestPhase = 2;   // несёт груз к складу
+        worker.carryKind = woodKind;
+        worker.carryAmount = content.resources.woodPerTrip;
+        worker.harvestX = -1;
+        worker.harvestY = -1;
+        worker.targetX = -1;
+        worker.targetY = -1;
+        const int workerId = worker.id;
+        blockedSim.units.push_back(worker);
+
+        // Кольцо стоящих бойцов на радиусе 3 вокруг склада.
+        std::vector<int> blockers;
+        for (int dy = -3; dy <= 3; ++dy)
+            for (int dx = -3; dx <= 3; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != 3) continue;
+                br::UnitState b;
+                b.id = blockedSim.nextUnitId++;
+                b.type = 4;
+                b.owner = side;
+                b.hp = 70;
+                b.alive = true;
+                b.action = br::UnitAction::Idle;
+                b.x = (bx + dx) * br::kCellUnits + br::kCellUnits / 2;
+                b.y = (by + dy) * br::kCellUnits + br::kCellUnits / 2;
+                blockedSim.units.push_back(b);
+                blockers.push_back(b.id);
+            }
+        blockedSim.rebuildOccupancy();
+
+        br::stepSim(blockedSim, content);
+        const br::UnitState* wu = blockedSim.findUnit(workerId);
+        if (!wu || wu->action != br::UnitAction::Idle || wu->timer != 15) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: рабочий с грузом "
+                         "не ждёт перекрытый проход (action %d, timer %d)\n",
+                         wu ? int(wu->action) : -1, wu ? wu->timer : -1);
+            return false;
+        }
+
+        // Войска отходят — путь освобождается, груз сразу сдаётся.
+        for (int id : blockers) {
+            br::UnitState* b = blockedSim.findUnit(id);
+            if (b) {
+                b->alive = false;
+                b->hp = 0;
+            }
+        }
+        blockedSim.rebuildOccupancy();
+        const int woodBefore =
+            blockedSim.pools[std::size_t(side)].amount(side, woodKind);
+        bool delivered = false;
+        for (int t = 0; t < 400 && !delivered; ++t) {
+            br::stepSim(blockedSim, content);
+            if (blockedSim.pools[std::size_t(side)].amount(side, woodKind) >
+                woodBefore)
+                delivered = true;
+        }
+        if (!delivered) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: после ухода войск "
+                         "груз так и не сдан\n");
+            return false;
+        }
+    }
+
+    // ---- Сценарий: крестьянин с золотом застрял у входа в шахту ----
+    // Проход к складу перекрыт, но рабочий стоит на входе в рудник.
+    // Он должен отойти на 3..5 клеток от шахты, освободив вход, а после
+    // освобождения коридора — сдать золото.
+    {
+        br::SimState mineSim = br::initSim(content, kSeed);
+        mineSim.aiEnabled = 0;
+        mineSim.units.clear();
+        mineSim.buildings.clear();
+
+        const br::BuildingInfo* mainInfo =
+            content.rules.buildingByKey("main");
+        if (!mainInfo) mainInfo = content.rules.buildingByKey("main_kungi");
+        if (!mainInfo) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: нет main-здания "
+                         "для шахты\n");
+            return false;
+        }
+        const int w = mineSim.grid.width;
+        const int h = mineSim.grid.height;
+        const int bx = w / 2;
+        const int by = h / 2;
+        const int mx = bx - 8;
+        if (mx < 6 || bx < 12 || by < 12 || w < 24 || h < 24) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: карта мала (%dx%d)\n",
+                         w, h);
+            return false;
+        }
+        for (int y = by - 12; y <= by + 12; ++y)
+            for (int x = mx - 6; x <= bx + 12; ++x) {
+                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                mineSim.grid.blocked[std::size_t(y) *
+                                         std::size_t(mineSim.grid.width) +
+                                     std::size_t(x)] = 0;
+            }
+
+        br::BuildingState mainB;
+        mainB.id = mineSim.nextBuildingId++;
+        mainB.type = mainInfo->id;
+        mainB.owner = side;
+        mainB.size = mainInfo->size;
+        mainB.hp = mainInfo->health;
+        mainB.alive = true;
+        mainB.cx = bx;
+        mainB.cy = by;
+        mineSim.buildings.push_back(mainB);
+
+        br::UnitState worker;
+        worker.id = mineSim.nextUnitId++;
+        worker.type = 0;
+        worker.owner = side;
+        worker.hp = 50;
+        worker.alive = true;
+        worker.action = br::UnitAction::Idle;
+        worker.x = (mx + 2) * br::kCellUnits + br::kCellUnits / 2;
+        worker.y = by * br::kCellUnits + br::kCellUnits / 2;
+        worker.harvestMine = true;
+        worker.harvestPhase = 2;
+        worker.harvestX = mx;
+        worker.harvestY = by;
+        worker.carryKind = content.resources.moneyIndex;
+        worker.carryAmount = content.resources.moneyPerTrip;
+        worker.targetX = -1;
+        worker.targetY = -1;
+        const int workerId = worker.id;
+        mineSim.units.push_back(worker);
+
+        std::vector<int> blockers;
+        for (int dy = -3; dy <= 3; ++dy)
+            for (int dx = -3; dx <= 3; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != 3) continue;
+                br::UnitState b;
+                b.id = mineSim.nextUnitId++;
+                b.type = 4;
+                b.owner = side;
+                b.hp = 70;
+                b.alive = true;
+                b.action = br::UnitAction::Idle;
+                b.x = (bx + dx) * br::kCellUnits + br::kCellUnits / 2;
+                b.y = (by + dy) * br::kCellUnits + br::kCellUnits / 2;
+                mineSim.units.push_back(b);
+                blockers.push_back(b.id);
+            }
+        mineSim.rebuildOccupancy();
+
+        br::stepSim(mineSim, content);
+        const br::UnitState* wu = mineSim.findUnit(workerId);
+        const bool aside =
+            wu && wu->action == br::UnitAction::Move &&
+            wu->targetX >= 0 && wu->targetY >= 0 &&
+            std::max(std::abs(wu->targetX - mx),
+                     std::abs(wu->targetY - by)) >= 3 &&
+            std::max(std::abs(wu->targetX - mx),
+                     std::abs(wu->targetY - by)) <= 5;
+        if (!aside) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: крестьянин с золотом "
+                         "не отошёл от входа в шахту "
+                         "(action %d, target %d,%d)\n",
+                         wu ? int(wu->action) : -1, wu ? wu->targetX : -1,
+                         wu ? wu->targetY : -1);
+            return false;
+        }
+
+        for (int id : blockers) {
+            br::UnitState* b = mineSim.findUnit(id);
+            if (b) {
+                b->alive = false;
+                b->hp = 0;
+            }
+        }
+        mineSim.rebuildOccupancy();
+        const int moneyBefore = mineSim.pools[std::size_t(side)].amount(
+            side, content.resources.moneyIndex);
+        bool delivered = false;
+        for (int t = 0; t < 600 && !delivered; ++t) {
+            br::stepSim(mineSim, content);
+            if (mineSim.pools[std::size_t(side)].amount(
+                    side, content.resources.moneyIndex) > moneyBefore)
+                delivered = true;
+        }
+        if (!delivered) {
+            std::fprintf(stderr,
+                         "testNarrowPassageHarvestNoLoop: золото так и не "
+                         "сдано после освобождения коридора\n");
             return false;
         }
     }
@@ -1814,6 +2067,121 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
             }
         }
 
+        // 4. Осиротевшая кайма 120..127 без центра здания — чистый грунт.
+        {
+            br::MapData m;
+            m.width = 8;
+            m.height = 8;
+            m.tiles.assign(8 * 8, 1);
+            m.tiles[std::size_t(3) * 8 + 3] = 121;
+            check("кайма без центра -> грунт 1",
+                  br::resolveTile(m, 3, 3) == 1);
+            m.tiles[std::size_t(0) * 8 + 0] = 120;
+            check("кайма у края карты -> грунт 1",
+                  br::resolveTile(m, 0, 0) == 1);
+        }
+
+        // 5. Площадка пересекает живое здание, хотя grid.blocked сброшен.
+        {
+            br::Content tc = content;
+            br::SimState ts = br::initSim(tc, simSeed);
+            const br::BuildingState* live = nullptr;
+            for (const br::BuildingState& b : ts.buildings)
+                if (b.alive && b.owner == 0) {
+                    live = &b;
+                    break;
+                }
+            check("есть живое здание для проверки пересечения", live != nullptr);
+            if (live && workerId >= 0) {
+                const int bx = live->cx;
+                const int by = live->cy;
+                const int span = (live->size >= 3) ? 1 : 0;
+                for (int dy = -span; dy <= span; ++dy)
+                    for (int dx = -span; dx <= span; ++dx) {
+                        const int x = bx + dx;
+                        const int y = by + dy;
+                        tc.map.tiles[std::size_t(y) * tc.map.width +
+                                     std::size_t(x)] = 1;
+                        ts.grid.blocked[std::size_t(y) * ts.grid.width +
+                                        std::size_t(x)] = 0;
+                    }
+                for (br::UnitState& u : ts.units)
+                    if (u.alive && std::abs(u.x / br::kCellUnits - bx) <=
+                                       span + 1 &&
+                        std::abs(u.y / br::kCellUnits - by) <= span + 1) {
+                        u.x = br::kCellUnits + br::kCellUnits / 2;
+                        u.y = br::kCellUnits + br::kCellUnits / 2;
+                    }
+                ts.rebuildOccupancy();
+                check("canPlace: пересечение со зданием запрещено",
+                      !br::canPlaceBuilding(ts, tc, hutId, bx, by, -1));
+
+                ts.pools[0].add(0, content.resources.moneyIndex, 5000);
+                ts.pools[0].add(0, content.resources.woodIndex, 5000);
+                std::string why;
+                const bool orderedOverlap =
+                    br::orderBuild(ts, tc, workerId, hutId, bx, by, &why);
+                check("orderBuild: пересечение со зданием запрещено",
+                      !orderedOverlap &&
+                          why.find("зданием") != std::string::npos);
+            }
+        }
+
+        // 6. orderRepair на недостроенное здание: далёкий рабочий сначала Move.
+        {
+            br::Content tc = content;
+            br::SimState ts = br::initSim(tc, simSeed);
+            int repairWorker = -1;
+            for (const br::UnitState& u : ts.units)
+                if (u.alive && u.owner == 0 && content.catalog.byId(u.type) &&
+                    content.catalog.byId(u.type)->role == "worker") {
+                    repairWorker = u.id;
+                    break;
+                }
+            br::BuildingState* site = nullptr;
+            for (br::BuildingState& b : ts.buildings)
+                if (b.alive && b.owner == 0) {
+                    site = &b;
+                    break;
+                }
+            check("есть недострой для orderRepair", site != nullptr);
+            if (site && repairWorker >= 0) {
+                site->buildProgress = 50;
+                for (br::UnitState& u : ts.units) {
+                    if (u.id != repairWorker) {
+                        u.buildId = -1;
+                        u.buildType = -1;
+                    }
+                }
+                const int cx = site->cx;
+                const int cy = site->cy;
+                for (int y = cy - 5; y <= cy + 5; ++y)
+                    for (int x = cx - 5; x <= cx + 5; ++x) {
+                        if (x < 0 || y < 0 || x >= ts.grid.width ||
+                            y >= ts.grid.height)
+                            continue;
+                        tc.map.tiles[std::size_t(y) * tc.map.width +
+                                     std::size_t(x)] = 1;
+                        ts.grid.blocked[std::size_t(y) * ts.grid.width +
+                                        std::size_t(x)] = 0;
+                    }
+                br::UnitState* w = ts.findUnit(repairWorker);
+                w->x = (cx + 5) * br::kCellUnits + br::kCellUnits / 2;
+                w->y = cy * br::kCellUnits + br::kCellUnits / 2;
+                w->action = br::UnitAction::Idle;
+                w->timer = 0;
+                w->path.clear();
+                ts.rebuildOccupancy();
+                std::string why;
+                const bool okRepair =
+                    br::orderRepair(ts, tc, repairWorker, site->id, &why);
+                const br::UnitState* after = ts.findUnit(repairWorker);
+                check("orderRepair: далёкий рабочий сначала идёт (Move)",
+                      okRepair && after &&
+                          after->action == br::UnitAction::Move);
+            }
+        }
+
         std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
         return fails ? 1 : 0;
     
@@ -2985,6 +3353,119 @@ int run_stump(br::Content& content, std::uint32_t simSeed) {
     return ok ? 0 : 1;
 }
 
+// Проверка автопоиска рудника после выработки: радиус <= 20 и разведанность.
+int testMineDepletedRadius() {
+    br::Content content;
+    const std::string err = br::data::loadGameContent(
+        "assets/manifest.json", "assets/levels/level_human_02.json", content);
+    if (!err.empty()) {
+        std::fprintf(stderr, "testMineDepletedRadius: %s\n", err.c_str());
+        return 1;
+    }
+
+    int fails = 0;
+    auto check = [&](const char* what, bool ok) {
+        std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+
+    auto addBuilding = [&](br::SimState& sim, const br::BuildingInfo& info,
+                           int owner, int cx, int cy, int stock) {
+        br::BuildingState b;
+        b.id = sim.nextBuildingId++;
+        b.type = info.id;
+        b.owner = owner;
+        b.size = info.size;
+        b.hp = info.health;
+        b.stock = stock;
+        b.alive = true;
+        b.cx = cx;
+        b.cy = cy;
+        sim.buildings.push_back(b);
+    };
+
+    auto runCase = [&](int mineX, int mineY, bool revealCorner, bool maze,
+                       int& outX, int& outY, int& outAction) -> bool {
+        br::Content tc = content;
+        tc.map.width = 64;
+        tc.map.height = 64;
+        tc.map.tiles.assign(64 * 64, 1);
+        tc.map.tiles[std::size_t(20) * 64 + 18] = 78;   // старый рудник
+        tc.map.tiles[std::size_t(mineY) * 64 + mineX] = 78;
+        if (maze) {
+            // Близкий по прямой рудник за длинной стеной: путь > 40 клеток.
+            for (int y = 1; y <= 62; ++y)
+                tc.map.tiles[std::size_t(y) * 64 + 23] = 66;
+        }
+
+        br::SimState sim = br::initSim(tc, 42);
+        sim.aiEnabled = 0;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const br::BuildingInfo* mainInfo = content.rules.buildingByKey("main");
+        if (!mainInfo) mainInfo = content.rules.buildingByKey("main_kungi");
+        const br::BuildingInfo* mineInfo = content.rules.buildingByKey("mine");
+        if (!mainInfo || !mineInfo) return false;
+        const int side = sim.playerSide;
+        addBuilding(sim, *mainInfo, side, 20, 20, 0);
+        addBuilding(sim, *mineInfo, 2, 18, 20, 0);       // выработан
+        addBuilding(sim, *mineInfo, 2, mineX, mineY, 50);
+
+        br::UnitState w;
+        w.id = sim.nextUnitId++;
+        w.type = 0;
+        w.owner = side;
+        w.hp = 50;
+        w.alive = true;
+        w.action = br::UnitAction::Idle;
+        w.x = 22 * br::kCellUnits + br::kCellUnits / 2;
+        w.y = 20 * br::kCellUnits + br::kCellUnits / 2;
+        w.harvestMine = true;
+        w.harvestPhase = 2;
+        w.harvestX = 18;
+        w.harvestY = 20;
+        w.carryKind = content.resources.moneyIndex;
+        w.carryAmount = content.resources.moneyPerTrip;
+        const int wid = w.id;
+        sim.units.push_back(w);
+        sim.rebuildOccupancy();
+
+        br::FogState fog;
+        if (!br::initFog(fog, int(tc.map.width), int(tc.map.height)))
+            return false;
+        if (revealCorner) br::fogReveal(fog, mineX - 1, mineY - 1, 0);
+
+        br::stepSim(sim, tc, &fog);
+        const br::UnitState* after = sim.findUnit(wid);
+        if (!after) return false;
+        outX = after->harvestX;
+        outY = after->harvestY;
+        outAction = int(after->action);
+        return true;
+    };
+
+    int x = 0;
+    int y = 0;
+    int action = 0;
+    check("рудник: ближний неразведанный игнорируется",
+          runCase(25, 20, false, false, x, y, action) && x == -1 &&
+              action == int(br::UnitAction::Idle));
+    check("рудник: дальний (> 20) игнорируется",
+          runCase(55, 55, true, false, x, y, action) && x == -1 &&
+              action == int(br::UnitAction::Idle));
+    check("рудник: ближний разведанный выбран",
+          runCase(25, 20, true, false, x, y, action) && x == 25 && y == 20 &&
+              action == int(br::UnitAction::Move));
+    check("рудник: близкий, но путь > 40 игнорируется",
+          runCase(25, 20, true, true, x, y, action) && x == -1 &&
+              action == int(br::UnitAction::Idle));
+
+    std::printf("итог: %s\n", fails == 0 ? "автопоиск рудника ограничен"
+                                         : "ЕСТЬ ОШИБКИ");
+    return fails == 0 ? 0 : 1;
+}
+
 int runCliTest(const std::string& name, br::Content& content,
                std::uint32_t simSeed) {
     if (name == "group") return run_group(content, simSeed);
@@ -3017,5 +3498,6 @@ int runCliTest(const std::string& name, br::Content& content,
     if (name == "stump") return run_stump(content, simSeed);
     if (name == "narrow-harvest")
         return testNarrowPassageHarvestNoLoop() ? 0 : 1;
+    if (name == "mine-radius") return testMineDepletedRadius();
     return -1;
 }

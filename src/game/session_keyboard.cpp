@@ -14,7 +14,6 @@
 #include "ui/hud_minimap.h"
 #include "ui/intro.h"
 #include "ui/missions.h"
-#include "ui/research.h"
 
 // Меняет зум и, если он реально изменился, показывает его величину
 // уведомлением справа — тем же, что и при сохранении.
@@ -579,12 +578,6 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
             app_.debugPlaceType = req.buildType;
             std::printf("отладка: ЛКМ — место здания, ПКМ — отмена\n");
         }
-    } else if (keyCfg_.researchScreen.matches(sc)) {
-        // Экран исследований: Таб.
-        br::setCursor(br::CursorKind::Default);
-        br::runResearch(ren_, hudFont_, sim_, content_, playerSide_);
-        accumulator_ = 0.0;
-        lastCounter_ = SDL_GetPerformanceCounter();
     } else if (keyCfg_.zoomIn.matches(sc)) {
         applyZoom(cam_.zoom + 1);
     } else if (keyCfg_.zoomOut.matches(sc)) {

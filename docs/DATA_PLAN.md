@@ -287,7 +287,7 @@ br::loadContent()  ──►  br::Content { map, rules, resources, terrain, cata
 ```json
 {
   "version": 1,
-  "window": { "width": 1280, "height": 720, "title": "Чёрный Ворон — brgame" },
+  "window": { "width": 1280, "height": 720, "title": "Чёрный Ворон — blackraven" },
   "font": { "path": "data/wfont.fnt", "scale": 1 },
   "panel": {
     "sprite": "sprites/ui/panel.png", "sprite_width": 62, "sprite_height": 192,

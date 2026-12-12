@@ -127,6 +127,14 @@ tl::expected<LevelLimits, LoadError> loadLevelLimits(
     return lim;
 }
 
+int limitsIndexForSide(int side, int playerSide) {
+    if (side < 0 || side > 1) return -1;
+    // Сторона игрока — свой блок (h* при MASTER=0, k* при MASTER=1).
+    if (playerSide >= 0 && side == playerSide) return side;
+    // ИИ (и обе стороны демо-битвы): в оригинале pntINI всегда читает k*.
+    return kComputerLimitsIndex;
+}
+
 int researchLimit(const LevelLimits& limits, int side,
                   const std::string& branchId) {
     if (side < 0 || side > 1) return 0;
@@ -147,10 +155,10 @@ int researchLimit(const LevelLimits& limits, int side,
     return 0;
 }
 
-bool isUnitAllowedByFortCap(const LevelLimits& limits, int side,
+bool isUnitAllowedByFortCap(const LevelLimits& limits, int limitsIndex,
                             int unitType) {
-    if (!limits.valid || (side != 0 && side != 1)) return true;
-    const int towerCap = limits.sides[side].tower;
+    if (!limits.valid || (limitsIndex != 0 && limitsIndex != 1)) return true;
+    const int towerCap = limits.sides[limitsIndex].tower;
     if (towerCap <= 0) return true;
     int rank = 0;
     if (unitType == 4 || unitType == 13) rank = 1;

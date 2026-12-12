@@ -35,13 +35,16 @@ int chebyshev(int x0, int y0, int x1, int y1) {
 // P1.2: разрешён ли тип юнита в волне по техпрофилю стороны.
 // Повторяет pntEN: лучник — tower >= 2, конница — >= 3, катапульта — >= 4,
 // священник/волшебник — по maxCleric/maxWizard, пехота — всегда.
+// ВАЖНО: pntINI в оригинале всегда читает k*-блок, поэтому у ИИ профиль —
+// sides[1] даже в кампании за кунгов (MASTER=1, ИИ играет за людей, side=0).
 bool isWaveTypeAllowed(const Content& content, int side, int type) {
     if (!content.limits.valid) return true;
+    const int limitsIndex = limitsIndexForSide(side, content.mission.human);
     if (isPriestUnit(content, type))
-        return content.limits.sides[side & 1].maxCleric > 0;
+        return content.limits.sides[limitsIndex].maxCleric > 0;
     if (isWizardUnit(content, type))
-        return content.limits.sides[side & 1].maxWizard > 0;
-    return isUnitAllowedByFortCap(content.limits, side, type);
+        return content.limits.sides[limitsIndex].maxWizard > 0;
+    return isUnitAllowedByFortCap(content.limits, limitsIndex, type);
 }
 
 // Ближайшее вражеское здание в радиусе (P2.3: автоатака базы).
@@ -86,10 +89,10 @@ int nearestEnemyUnit(const SimState& state, int side, int cx, int cy,
 
 // Выбор новой общей цели волны (selTAR).
 //
-// Отступление от оригинала (решение ремастера, НЕ менять на обратное):
-// в оригинале сначала проверялись здания игрока, затем юниты. Здесь
-// приоритет сознательно обратный: сначала живые юниты игрока, и только
-// когда их не осталось — здания. Это не даёт ИИ игнорировать армию.
+// Как в оригинале (selNEW, WSTRATEG.A80:389-403): сначала выбирается
+// случайное здание игрока (кроме шахт), и только если зданий нет —
+// случайный живой юнит. В бой с встречной армией юниты вступают по
+// локальному скану (updateCombat).
 void selectGlobalTarget(SimState& state, const Content& content, int aiSide) {
     AiState& ai = state.ai[aiSide & 1];
     if (ai.targetUnitId >= 0) {
@@ -102,15 +105,6 @@ void selectGlobalTarget(SimState& state, const Content& content, int aiSide) {
     }
     if (ai.targetUnitId >= 0 || ai.targetBuildingId >= 0) return;
 
-    std::vector<int> enemyUnits;
-    for (const UnitState& u : state.units)
-        if (u.alive && u.owner != aiSide && !u.inside) enemyUnits.push_back(u.id);
-    if (!enemyUnits.empty()) {
-        ai.targetUnitId =
-            enemyUnits[std::size_t(randomBelow(state, int(enemyUnits.size())))];
-        return;
-    }
-
     std::vector<int> enemyBuildings;
     for (const BuildingState& b : state.buildings) {
         if (!b.alive || b.owner == aiSide) continue;
@@ -121,12 +115,25 @@ void selectGlobalTarget(SimState& state, const Content& content, int aiSide) {
     if (!enemyBuildings.empty()) {
         ai.targetBuildingId = enemyBuildings[std::size_t(randomBelow(
             state, int(enemyBuildings.size())))];
+        return;
+    }
+
+    std::vector<int> enemyUnits;
+    for (const UnitState& u : state.units)
+        if (u.alive && u.owner != aiSide && !u.inside) enemyUnits.push_back(u.id);
+    if (!enemyUnits.empty()) {
+        ai.targetUnitId =
+            enemyUnits[std::size_t(randomBelow(state, int(enemyUnits.size())))];
     }
 }
 
 // P2.2: атакующий идёт к общей цели как к точке маршрута, а в бой
 // вступает по локальному скану (updateCombat). Здание — статичная цель,
 // поэтому для него достаточно orderAttackBuilding (он сам подводит).
+//
+// P5: если приказ не построился (цель за стеной/водой или окружена),
+// action остаётся Idle, и без задержки A* пересчитывался бы каждый тик.
+// Поэтому неудача откладывает повтор на 16 тиков (2 такта pntACT).
 void issueAttackerOrder(SimState& state, const Content& content, int aiSide,
                         UnitState& u) {
     AiState& ai = state.ai[aiSide & 1];
@@ -136,119 +143,24 @@ void issueAttackerOrder(SimState& state, const Content& content, int aiSide,
         if (target && target->alive && !target->inside) {
             const int tx = target->x / kCellUnits;
             const int ty = target->y / kCellUnits;
-            if (u.action == UnitAction::Idle && (u.targetX != tx || u.targetY != ty))
-                orderMove(state, u.id, tx, ty);
+            if (u.action == UnitAction::Idle &&
+                (u.targetX != tx || u.targetY != ty)) {
+                if (!orderMove(state, u.id, tx, ty)) u.timer = 16;
+            }
         }
     } else if (ai.targetBuildingId >= 0) {
-        orderAttackBuilding(state, u.id, ai.targetBuildingId);
+        if (!orderAttackBuilding(state, u.id, ai.targetBuildingId))
+            u.timer = 16;
     }
 }
 
-// Магия ИИ: лечение, баффы, призывы и боевые заклинания по ролям 10..17.
+// Магия ИИ в простое: лечение, баффы, призывы и боевые заклинания.
+// Реакция на близкого врага (kwwMAG: 7/8 замирание, 1/8 отход) живёт в
+// updateAiMageReactions и применяется только к Move/Attack, поэтому каст
+// здесь не смешивается с отходом. Иначе проверка угрозы в простое
+// перекрывала бы все заклинания при враге ближе 10 клеток.
 bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
-    const int side = u.owner & 1;
-    const bool limitsOk = content.limits.valid;
-    const SideLimits& lim = content.limits.sides[side];
-    const int ux = u.x / kCellUnits;
-    const int uy = u.y / kCellUnits;
-
-    // P3.4: маги сканируют с радиусом 11. Враг ближе 10 — 7/8 «замирают»,
-    // 1/8 отходят (на высокой сложности отход 1/2). Без врага — 1/16 стоп.
-    AiState& ai = state.ai[side];
-    const int threat = nearestEnemyUnit(state, u.owner, ux, uy, 11);
-    if (threat >= 0) {
-        const UnitState* foe = state.findUnit(threat);
-        const int dist = foe ? chebyshev(ux, uy, foe->x / kCellUnits,
-                                         foe->y / kCellUnits)
-                             : 99;
-        if (dist < 10) {
-            const int fleeRoll = state.aiDifficult ? 2 : 8;
-            if (randomBelow(state, fleeRoll) != 0) {
-                orderStop(state, u.id);
-                return true;
-            }
-            const int rx = (u.homeX >= 0) ? u.homeX : ai.rallyX;
-            const int ry = (u.homeY >= 0) ? u.homeY : ai.rallyY;
-            if (rx >= 0 && ry >= 0) {
-                orderMove(state, u.id, rx, ry);
-                return true;
-            }
-            orderStop(state, u.id);
-            return true;
-        }
-    } else if (randomBelow(state, 16) == 0) {
-        orderStop(state, u.id);
-        return true;
-    }
-
-    if (isPriestUnit(content, u.type)) {
-        if ((!limitsOk || lim.maxCleric >= 3) && int(u.aiRole) >= 14 &&
-            u.mana >= 239) {
-            if (u.type == 5) {
-                for (const UnitState& ally : state.units) {
-                    if (!ally.alive || ally.owner != u.owner ||
-                        ally.auraTicks > 0)
-                        continue;
-                    if (chebyshev(ux, uy, ally.x / kCellUnits,
-                                  ally.y / kCellUnits) <= 8) {
-                        if (orderSpell(state, content, u.id, 18, ally.id, 0, 0))
-                            return true;
-                    }
-                }
-            } else if (orderSpell(state, content, u.id, 19, -1, ux, uy)) {
-                return true;
-            }
-        }
-        if (u.mana >= 60) {
-            for (const UnitState& ally : state.units) {
-                if (!ally.alive || ally.owner != u.owner) continue;
-                const UnitStats* st = content.rules.unit(ally.type);
-                if (!st || ally.hp >= st->health - 15) continue;
-                if (chebyshev(ux, uy, ally.x / kCellUnits,
-                              ally.y / kCellUnits) > 8)
-                    continue;
-                if (u.type == 5 &&
-                    orderSpell(state, content, u.id, 16, ally.id, 0, 0))
-                    return true;
-                if (u.type == 14 && u.mana >= 239 &&
-                    orderSpell(state, content, u.id, 21, ally.id, 0, 0))
-                    return true;
-            }
-        }
-        return false;
-    }
-
-    if (isWizardUnit(content, u.type)) {
-        const int foeId = nearestEnemyUnit(state, u.owner, ux, uy, 8);
-        int fx = ux;
-        int fy = uy;
-        if (foeId >= 0) {
-            if (const UnitState* f = state.findUnit(foeId)) {
-                fx = f->x / kCellUnits;
-                fy = f->y / kCellUnits;
-            }
-        }
-
-        if ((!limitsOk || lim.maxWizard >= 3) &&
-            (u.aiRole == AiRole::WizardGuard || int(u.aiRole) >= 17) &&
-            u.mana >= 239) {
-            const int spell = (u.type == 6) ? 12 : 15;
-            if (orderSpell(state, content, u.id, spell, -1, ux, uy))
-                return true;
-        }
-        if ((!limitsOk || lim.maxWizard >= 2) && int(u.aiRole) >= 16 &&
-            foeId >= 0 && u.mana >= 120) {
-            const int spell = (u.type == 6) ? 11 : 14;
-            if (orderSpell(state, content, u.id, spell, -1, fx, fy))
-                return true;
-        }
-        if (u.mana >= 60 && (foeId >= 0 || u.mana >= 230)) {
-            const int spell = (u.type == 6) ? 10 : 13;
-            if (orderSpell(state, content, u.id, spell, -1, ux, uy))
-                return true;
-        }
-    }
-    return false;
+    return castAiMageSpell(state, content, u);
 }
 
 // kINTEL: поведение простаивающего юнита ИИ согласно его роли.
@@ -265,7 +177,8 @@ void updateAiRoles(SimState& state, const Content& content, int side) {
 
         switch (u.aiRole) {
             case AiRole::Guard:
-                if (u.homeX >= 0 && chebyshev(cx, cy, u.homeX, u.homeY) > 1)
+                if (u.timer <= 0 && u.homeX >= 0 &&
+                    chebyshev(cx, cy, u.homeX, u.homeY) > 1)
                     orderMove(state, u.id, u.homeX, u.homeY);
                 break;
 
@@ -276,7 +189,9 @@ void updateAiRoles(SimState& state, const Content& content, int side) {
                 break;
 
             case AiRole::Attacker:
-                issueAttackerOrder(state, content, side, u);
+                // P5: после неудачного приказа (цель недостижима) не
+                // пересчитывать A* каждый тик — ждём u.timer.
+                if (u.timer <= 0) issueAttackerOrder(state, content, side, u);
                 break;
 
             case AiRole::Lumberjack:
@@ -307,7 +222,9 @@ void updateAiRoles(SimState& state, const Content& content, int side) {
                 break;
 
             default:
-                if (!runAiMageLogic(state, content, u))
+                // То же для боевых магов без каста: повтор приказа не чаще
+                // чем раз в 16 тиков, если цель недостижима.
+                if (!runAiMageLogic(state, content, u) && u.timer <= 0)
                     issueAttackerOrder(state, content, side, u);
                 break;
         }
@@ -349,13 +266,25 @@ int pickHomogeneousWaveType(SimState& state, const Content& content, int side) {
 // pntACT: сбор отряда у точки сбора и отправка в атаку.
 void updateAiWaves(SimState& state, const Content& content, int side) {
     AiState& ai = state.ai[side & 1];
+
+    // Волны собираются и отправляются только при наличии хотя бы одного
+    // живого достроенного здания, способного производить юнитов.
+    std::vector<const BuildingState*> myBuildings;
+    bool hasProducer = false;
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side || b.buildProgress > 0) continue;
+        myBuildings.push_back(&b);
+        const BuildingInfo* info = content.rules.building(b.type);
+        if (info && !info->produces.empty()) hasProducer = true;
+    }
+    if (!hasProducer) {
+        ai.waveRemaining = 0;
+        return;
+    }
+
     if (ai.waveTimer > 0) return;
 
     if (ai.waveRemaining <= 0) {
-        std::vector<const BuildingState*> myBuildings;
-        for (const BuildingState& b : state.buildings)
-            if (b.alive && b.owner == side && b.buildProgress == 0)
-                myBuildings.push_back(&b);
         if (myBuildings.empty()) return;
 
         const BuildingState* rallyBld = myBuildings[std::size_t(
@@ -471,11 +400,14 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
                     ++waveCount;
                 }
             }
-            // levTYP == 2: до 10 случайных попыток отправить в атаку
-            // дополнительных живых юнитов ИИ.
+            // levTYP == 2: случайные попытки отправить в атаку охранников ИИ,
+            // находящихся неподалёку от сил противника (2 попытки на норме,
+            // 5 на высокой сложности; радиус <= 20 клеток от врага).
             if (content.limits.valid && content.limits.levTyp == 2 &&
                 !state.units.empty()) {
-                for (int attempt = 0; attempt < 10; ++attempt) {
+                constexpr int kAmbushMaxRange = 20;
+                const int maxAttempts = state.aiDifficult ? 5 : 2;
+                for (int attempt = 0; attempt < maxAttempts; ++attempt) {
                     const std::size_t idx =
                         std::size_t(randomBelow(state, int(state.units.size())));
                     UnitState& extra = state.units[idx];
@@ -483,10 +415,35 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
                     if (roleOf(content, extra.type) == "worker" ||
                         roleOf(content, extra.type) == "hero")
                         continue;
-                    if (extra.aiRole == AiRole::Guard) {
-                        extra.aiRole = AiRole::Attacker;
-                        ++waveCount;
+                    if (extra.aiRole != AiRole::Guard) continue;
+
+                    const int ex = extra.x / kCellUnits;
+                    const int ey = extra.y / kCellUnits;
+                    bool inRange = false;
+                    for (const UnitState& foe : state.units) {
+                        if (!foe.alive || foe.owner == side || foe.inside)
+                            continue;
+                        if (chebyshev(ex, ey, foe.x / kCellUnits,
+                                      foe.y / kCellUnits) <=
+                            kAmbushMaxRange) {
+                            inRange = true;
+                            break;
+                        }
                     }
+                    if (!inRange) {
+                        for (const BuildingState& fb : state.buildings) {
+                            if (!fb.alive || fb.owner == side) continue;
+                            if (chebyshev(ex, ey, fb.cx, fb.cy) <=
+                                kAmbushMaxRange) {
+                                inRange = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!inRange) continue;
+
+                    extra.aiRole = AiRole::Attacker;
+                    ++waveCount;
                 }
             }
 
@@ -578,6 +535,9 @@ void updateAiMaintenance(SimState& state, const Content& content, int side) {
                          info->key == "main_kungi")) {
                 b.produceType = workerType;
                 b.produceTicksLeft = 100;
+                // REpeon: заказ рабочего отодвигает следующую волну
+                // (pntDEL += 20; 20 * 8 = 160 тиков).
+                state.ai[side & 1].waveTimer += 160;
                 break;
             }
         }
@@ -635,6 +595,18 @@ void updateAiMageReactions(SimState& state, int side) {
         if (role < 10 || role > 17) continue;
         if (u.action != UnitAction::Move && u.action != UnitAction::Attack)
             continue;
+
+        // Точка отхода: домашняя клетка охраны, иначе точка сбора.
+        const int rx = (u.homeX >= 0) ? u.homeX : ai.rallyX;
+        const int ry = (u.homeY >= 0) ? u.homeY : ai.rallyY;
+
+        // Уже идёт в точку отхода — не сбрасывать приказ. Иначе на каждом
+        // следующем тике маг снова попадает в этот контур и с шансом 7/8
+        // останавливает сам себя (orderStop), так и не дойдя до дома/сбора.
+        if (u.action == UnitAction::Move && rx >= 0 && ry >= 0 &&
+            u.targetX == rx && u.targetY == ry)
+            continue;
+
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
         const int threat = nearestEnemyUnit(state, side, ux, uy, 11);
@@ -648,8 +620,6 @@ void updateAiMageReactions(SimState& state, int side) {
                 orderStop(state, u.id);
                 continue;
             }
-            const int rx = (u.homeX >= 0) ? u.homeX : ai.rallyX;
-            const int ry = (u.homeY >= 0) ? u.homeY : ai.rallyY;
             if (rx >= 0 && ry >= 0)
                 orderMove(state, u.id, rx, ry);
             else
@@ -679,10 +649,114 @@ void updateAiBuildingScan(SimState& state, const Content& content, int side) {
 
 }  // namespace
 
+// Магическая часть ИИ-мага (WWIZARD.A80:10..17): лечение, пояс, призывы.
+//
+// Логика ролей (пороги маны 60/120/239 = уровни веток 1..3):
+//   10 ClericGuard   — лечение 16 с шансом 1/16;
+//   12..14 священник — лечение 16 каждый тик, роль 14+ и maxCleric>=3 —
+//                      «Огненный пояс» 18 на союзного атакующего без ауры;
+//   11 WizardGuard   — призыв ур.1/3, огненный дождь при maxWizard>=2;
+//   15..17 волшебник — призыв ур.1, дождь при maxWizard>=2 (роль 16+),
+//                      призыв ур.3 при maxWizard>=3 (роль 17+).
+//
+// ИИ всегда читает техпрофиль из k*-блока (pntINI), см. limitsIndexForSide.
+// Вызывается из runAiMageLogic для Idle-ролей; kwwMAG-реакция на угрозу
+// выполняется отдельно в updateAiMageReactions (Move/Attack).
+bool castAiMageSpell(SimState& state, const Content& content, UnitState& u) {
+    const int side = u.owner & 1;
+    const bool limitsOk = content.limits.valid;
+    const SideLimits& lim =
+        content.limits.sides[limitsIndexForSide(side, state.playerSide)];
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
+
+    if (isPriestUnit(content, u.type)) {
+        // 18 «Огненный пояс»: роль 14+ (атакующий ур. 3), ветка открыта.
+        if ((!limitsOk || lim.maxCleric >= 3) && int(u.aiRole) >= 14 &&
+            u.mana >= 239) {
+            for (const UnitState& ally : state.units) {
+                if (!ally.alive || ally.owner != u.owner || ally.id == u.id ||
+                    ally.auraTicks > 0)
+                    continue;
+                // Только атакующие роли: 3 — боец, 12..17 — маги атаки.
+                const int r = int(ally.aiRole);
+                if (r != int(AiRole::Attacker) && (r < 12 || r > 17))
+                    continue;
+                if (chebyshev(ux, uy, ally.x / kCellUnits,
+                              ally.y / kCellUnits) <= 8 &&
+                    orderSpell(state, content, u.id, 18, ally.id, 0, 0))
+                    return true;
+            }
+        }
+        // 16 «Лечение»: охранник — 1/16 за тик, атакующие — каждый тик.
+        // Работает для священника (5) и некроманта (14): casterAllows
+        // разрешает 16..21 обоим (роль priest).
+        if (u.mana >= 60) {
+            const bool guard = u.aiRole == AiRole::ClericGuard;
+            if (!guard || randomBelow(state, 16) == 0) {
+                for (const UnitState& ally : state.units) {
+                    if (!ally.alive || ally.owner != u.owner) continue;
+                    const UnitStats* st = content.rules.unit(ally.type);
+                    if (!st || ally.hp >= st->health - 15) continue;
+                    if (chebyshev(ux, uy, ally.x / kCellUnits,
+                                  ally.y / kCellUnits) > 8)
+                        continue;
+                    if (orderSpell(state, content, u.id, 16, ally.id, 0, 0))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    if (isWizardUnit(content, u.type)) {
+        const bool guard = u.aiRole == AiRole::WizardGuard;
+        const int foeId = nearestEnemyUnit(state, u.owner, ux, uy, 8);
+        int fx = ux;
+        int fy = uy;
+        if (foeId >= 0) {
+            if (const UnitState* f = state.findUnit(foeId)) {
+                fx = f->x / kCellUnits;
+                fy = f->y / kCellUnits;
+            }
+        }
+
+        // Призыв ур. 3: 12 (люди) / 15 (кунги).
+        if ((!limitsOk || lim.maxWizard >= 3) &&
+            (guard || int(u.aiRole) >= 17) && u.mana >= 239) {
+            const int spell = (u.type == 6) ? 12 : 15;
+            if (orderSpell(state, content, u.id, spell, -1, ux, uy))
+                return true;
+        }
+        // Огненный дождь / смерч: 11 (люди) / 14 (кунги).
+        if ((!limitsOk || lim.maxWizard >= 2) &&
+            (guard || int(u.aiRole) >= 16) && foeId >= 0 && u.mana >= 120) {
+            const int spell = (u.type == 6) ? 11 : 14;
+            if (orderSpell(state, content, u.id, spell, -1, fx, fy))
+                return true;
+        }
+        // Призыв ур. 1: 10 (люди) / 13 (кунги).
+        if (u.mana >= 60 && (foeId >= 0 || u.mana >= 239)) {
+            const int spell = (u.type == 6) ? 10 : 13;
+            if (orderSpell(state, content, u.id, spell, -1, ux, uy))
+                return true;
+        }
+    }
+    return false;
+}
+
 void triggerHelpMe(SimState& state, int side, int cx, int cy, int byId,
                    int radius, int levTyp) {
     if (!state.aiEnabled || side == state.playerSide) return;
+    // P3.1: юнит, только что занявший пост по ZAMENA, не должен в этом же
+    // проходе снова попасть под HELPme (иначе при levTYP >= 1 его тут же
+    // перевели бы в Attacker и пост остался бы пустым).
+    std::vector<int> substituted;
     for (UnitState& u : state.units) {
+        if (!substituted.empty() &&
+            std::find(substituted.begin(), substituted.end(), u.id) !=
+                substituted.end())
+            continue;
         if (!u.alive || u.owner != side || u.id == byId) continue;
         const int dist = chebyshev(u.x / kCellUnits, u.y / kCellUnits, cx, cy);
         if (dist > radius) continue;
@@ -702,22 +776,24 @@ void triggerHelpMe(SimState& state, int side, int cx, int cy, int byId,
         if (u.targetId >= 0 || u.targetBuildingId >= 0) continue;
         if (!orderAttack(state, u.id, byId)) continue;
 
-        // P3.1: охранник становится атакующим при levTYP >= 1 (режим 2
-        // включает поведение режима 1); иначе остаётся охранником и после
-        // боя вернётся на home.
-        if (u.aiRole == AiRole::Guard && levTyp >= 1) {
-            if (u.homeX >= 0) {
-                for (UnitState& sub : state.units) {
-                    if (sub.alive && sub.owner == side &&
-                        sub.type == u.type &&
-                        sub.aiRole == AiRole::WaveRecruit) {
-                        sub.aiRole = AiRole::Guard;
-                        sub.homeX = u.homeX;
-                        sub.homeY = u.homeY;
-                        break;
-                    }
+        // P3.1: ZAMENA. Пост охранника всегда занимает WaveRecruit того же
+        // типа (как в оригинале), а levTYP >= 1 определяет только переход
+        // самого охранника в Attacker. При levTYP == 0 он остаётся Guard и
+        // после боя вернётся домой, но пост уже подменён.
+        if (u.aiRole == AiRole::Guard && u.homeX >= 0) {
+            for (UnitState& sub : state.units) {
+                if (sub.alive && sub.owner == side &&
+                    sub.type == u.type &&
+                    sub.aiRole == AiRole::WaveRecruit) {
+                    sub.aiRole = AiRole::Guard;
+                    sub.homeX = u.homeX;
+                    sub.homeY = u.homeY;
+                    substituted.push_back(sub.id);
+                    break;
                 }
             }
+        }
+        if (u.aiRole == AiRole::Guard && levTyp >= 1) {
             u.aiRole = AiRole::Attacker;
             u.homeX = -1;
             u.homeY = -1;
@@ -749,6 +825,9 @@ void triggerAiRetreat(SimState& state, int side, int cx, int cy) {
     AiState& ai = state.ai[side & 1];
     for (UnitState& u : state.units) {
         if (!u.alive || u.owner != side) continue;
+        // OUTme: призванные/нейтральные существа (типы 18+) не поддаются
+        // панике при смерти союзников.
+        if (u.type >= 18) continue;
         if (chebyshev(u.x / kCellUnits, u.y / kCellUnits, cx, cy) >= 9)
             continue;
         if (u.aiRole == AiRole::Guard && u.homeX >= 0) {
@@ -1067,12 +1146,17 @@ void updateAI(SimState& state, const Content& content) {
             updateAiMaintenance(state, content, side);
 
         updateAiGuardLeash(state, side);
-        updateAiMageReactions(state, side);
 
         // selTAR каждый тик: цель проверяется/выбирается, даже если
         // атакующих сейчас нет.
         selectGlobalTarget(state, content, side);
         updateAiRoles(state, content, side);
+
+        // Реакция магов на угрозу — после ролей: если роль отдала приказ
+        // движения/атаки, kwwMAG-контур может его затормозить (7/8), а
+        // мага, который в простое кастует заклинание, не трогает. Раньше
+        // контур шёл до ролей, и роли каждый тик заново отменяли стоп.
+        updateAiMageReactions(state, side);
 
         if ((state.tick & 1) == 1)
             updateAiBuildingScan(state, content, side);
@@ -1102,7 +1186,9 @@ void updateAI(SimState& state, const Content& content) {
                 if (!isMilitary(content, u) || isMageUnit(content, u.type))
                     continue;
                 u.aiRole = AiRole::Attacker;
-                issueAttackerOrder(state, content, side, u);
+                // Тот же кулдаун после неудачного приказа, иначе тревога
+                // заново запускала бы A* каждый тик.
+                if (u.timer <= 0) issueAttackerOrder(state, content, side, u);
             }
         }
     }

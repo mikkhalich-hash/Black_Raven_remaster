@@ -198,7 +198,10 @@ int main(int argc, char** argv) {
     br::MapData& map = content.map;
     br::Rules& rules = content.rules;
     br::UnitCatalog& catalog = content.catalog;
-    o.mapPath = content.mapPath;
+    o.mapPath = (content.levelFile.fromJson &&
+                 !content.levelFile.path.empty())
+                    ? content.levelFile.path
+                    : content.mapPath;
     AppState app;
 
 
@@ -670,7 +673,10 @@ int main(int argc, char** argv) {
             std::printf("%s\n", err.c_str());
             return false;
         }
-        o.mapPath = content.mapPath;
+        o.mapPath = (content.levelFile.fromJson &&
+                     !content.levelFile.path.empty())
+                        ? content.levelFile.path
+                        : content.mapPath;
         if (!atlas.texture() || content.tilesetId != prevTilesetId ||
             content.tilesetColorPath != prevTilesetColor) {
             if (!buildTileAtlas(ren, atlas, content, o.colorTiles))
@@ -805,6 +811,14 @@ int main(int argc, char** argv) {
                     o.mapPath = br::data::levelPath(
                         content.manifest, content.levelFile.campaign,
                         content.levelFile.number);
+                    content.mapPath = o.mapPath;
+                } else if (!content.mapPath.empty()) {
+                    // Произвольная .brmap: путь сохранён в meta нового сейва,
+                    // иначе остаётся от текущей загрузки.
+                    o.mapPath = content.mapPath;
+                } else if (!content.levelFile.path.empty()) {
+                    o.mapPath = content.levelFile.path;
+                    content.mapPath = o.mapPath;
                 }
 
                 if (!buildTileAtlas(ren, atlas, content, o.colorTiles)) {
@@ -842,7 +856,10 @@ int main(int argc, char** argv) {
                 if (rc == 0) return 0;
                 if (rc == 2) {
                     skipMenu = true;
-                    needReload = false;
+                    // «Начать с начала»: content мог быть изменён пнями,
+                    // дорогами, постройками и руинами — перезагружаем его
+                    // с диска, а не только SimState.
+                    needReload = true;
                 } else if (rc == 3) {
                     const std::string nextPath = br::data::levelPath(
                         content.manifest, content.levelFile.campaign,
@@ -902,7 +919,14 @@ int main(int argc, char** argv) {
         }
         skipMenu = false;
 
-        if (needReload && !reloadForMap(o.mapPath)) return 1;
+        if (needReload) {
+            const std::string restartPath =
+                (content.levelFile.fromJson && !content.levelFile.path.empty())
+                    ? content.levelFile.path
+                    : (!o.mapPath.empty() ? o.mapPath : content.mapPath);
+            if (!reloadForMap(restartPath)) return 1;
+            invalidateMinimapCache();
+        }
         needReload = true;
 
         // Стороны берём из выбранной миссии.
@@ -977,7 +1001,10 @@ int main(int argc, char** argv) {
             br::saveProgress("progress.json", progress);
         }
         if (rc == 0) return 0;          // выход из игры
-        if (rc == 2) skipMenu = true;   // «Заново» — сразу миссия
+        if (rc == 2) {
+            skipMenu = true;            // «Заново» — сразу миссия
+            needReload = true;          // content перезагрузить с диска
+        }
         if (rc == 3) {
             const std::string nextPath = br::data::levelPath(
                 content.manifest, content.levelFile.campaign,

@@ -369,6 +369,14 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
+void invalidateMinimapCache() {
+    // Текстуру не уничтожаем — только помечаем, что её содержимое устарело:
+    // при следующем кадре ландшафт и туман перерисуются из нового content.
+    gMinimapTex.lastTick = -1;
+    gMinimapTex.lastSide = -1;
+    gMinimapTex.lastTilesetKey.clear();
+}
+
 void destroyMinimapResources() {
     if (gMinimapTex.tex) SDL_DestroyTexture(gMinimapTex.tex);
     gMinimapTex = MinimapTextureCache{};

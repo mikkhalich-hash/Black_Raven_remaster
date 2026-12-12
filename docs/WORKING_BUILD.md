@@ -16,15 +16,15 @@ D:\src\DeepSeek\BlackRaven_src2
 
 | Компонент | Путь на этой машине |
 |---|---|
-| w64devkit | `D:\src\DeepSeek\_game\toolchain\w64devkit\bin` |
-| SDL3 CMake | `D:\src\DeepSeek\_game\toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cmake\SDL3` |
+| w64devkit | `toolchain\w64devkit\bin` |
+| SDL3 CMake | `toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cmake\SDL3` |
 | Python + Pillow | только для генерации ассетов, для сборки не нужен |
 
 Минимальные проверки:
 
 ```powershell
-Test-Path "D:\src\DeepSeek\_game\toolchain\w64devkit\bin\g++.exe"
-Test-Path "D:\src\DeepSeek\_game\toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cmake\SDL3\SDL3Config.cmake"
+Test-Path "toolchain\w64devkit\bin\g++.exe"
+Test-Path "toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cmake\SDL3\SDL3Config.cmake"
 ```
 
 ---
@@ -34,9 +34,9 @@ Test-Path "D:\src\DeepSeek\_game\toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cm
 Из корня репозитория:
 
 ```powershell
-$root = "D:\src\DeepSeek\BlackRaven_src2"
-$tc   = "D:\src\DeepSeek\_game\toolchain\w64devkit\bin"
-$sdl  = "D:\src\DeepSeek\_game\toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cmake\SDL3"
+$root = (Get-Location).Path
+$tc   = "$root\toolchain\w64devkit\bin"
+$sdl  = "$root\toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cmake\SDL3"
 $env:PATH = "$tc;$env:PATH"
 
 cmake -S $root -B "$root\build" -G "MinGW Makefiles" `
@@ -73,7 +73,7 @@ build\SDL3.dll
 DLL также можно взять из:
 
 ```
-D:\src\DeepSeek\_game\toolchain\SDL3-3.4.20\x86_64-w64-mingw32\bin\SDL3.dll
+toolchain\SDL3-3.4.20\x86_64-w64-mingw32\bin\SDL3.dll
 ```
 
 ---
@@ -135,7 +135,7 @@ BlackRaven\
 Команды:
 
 ```powershell
-$root = "D:\src\DeepSeek\BlackRaven_src2"
+$root = (Get-Location).Path
 $dist = Join-Path $root "dist\BlackRaven"
 
 # Удаляем только точный целевой каталог
@@ -213,8 +213,8 @@ Set-Location "$root\dist\BlackRaven"
 ## 6. Быстрая пересборка после правок кода
 
 ```powershell
-$root = "D:\src\DeepSeek\BlackRaven_src2"
-$tc   = "D:\src\DeepSeek\_game\toolchain\w64devkit\bin"
+$root = (Get-Location).Path
+$tc   = "$root\toolchain\w64devkit\bin"
 $env:PATH = "$tc;$env:PATH"
 
 cmake --build "$root\build" -j 8

@@ -153,6 +153,20 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
     const int sx = cellOf(u->x);
     const int sy = cellOf(u->y);
 
+    // Приказ в собственную клетку: считаем его выполненным сразу.
+    // Иначе findPath(start==goal) пуст, а keepHarvest-проверка ниже
+    // ошибочно возвращала false на свободной клетке входа.
+    if (sx == x && sy == y) {
+        u->targetX = x;
+        u->targetY = y;
+        u->path.clear();
+        u->pathIndex = 0;
+        u->stuckTicks = 0;
+        snapToCellCenter(*u);
+        u->action = UnitAction::Idle;
+        return true;
+    }
+
     // Маршрут считается по сетке, где клетки врагов закрыты. Свои
     // клетки не закрываем: сквозь своих проходить разрешено.
     // Копируем базовую сетку в переиспользуемый буфер без новой
@@ -185,8 +199,15 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
     std::vector<int> path = findPath(grid, sx, sy, x, y);
 
     // Пути нет: как в оригинале, идём к ближайшей доступной клетке
-    // вокруг цели. Перебираем кольцами от радиуса 1 до 6.
+    // вокруг цели. Для доставки ресурсов (keepHarvest) не подменяем цель
+    // на дальнюю клетку в 2..6 тайлах от склада — сразу возвращаем false.
     if (path.empty()) {
+        // Для доставки ресурсов цель — свободная клетка периметра склада;
+        // подменять её дальней клеткой нельзя. Для дерева/шахты цель —
+        // непроходимый тайл, и запасной перебор вокруг него нужен: внутри
+        // findPath ищет только соседей r=1, а у 3×3-рудника они заняты
+        // самим зданием.
+        if (keepHarvest && grid.free(x, y)) return false;
         int bestX = -1;
         int bestY = -1;
         std::size_t bestLen = static_cast<std::size_t>(-1);
@@ -430,6 +451,30 @@ void updateMovement(SimState& state, const Content& content) {
             ++u.stuckTicks;
             // Боец упёрся в союзника — сразу отдаём выбор слота бою.
             if (!blockedByEnemy && u.targetId >= 0 && u.stuckTicks > 6) {
+                bool bypass = false;
+                const int wantX = u.targetX;
+                const int wantY = u.targetY;
+                if (wantX >= 0 && wantY >= 0 &&
+                    moveOrderInternal(state, u.id, wantX, wantY, false,
+                                      false)) {
+                    // moveOrderInternal не учитывает юнитов в сетке: если
+                    // новый маршрут снова идёт через того же союзника или
+                    // цель подменена соседней клеткой, обхода нет — ждём.
+                    if (u.targetX == wantX && u.targetY == wantY) {
+                        const int blockedIdx = state.grid.pack(nx, ny);
+                        bypass = true;
+                        for (int cell : u.path) {
+                            if (cell == blockedIdx) {
+                                bypass = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (bypass) {
+                    u.stuckTicks = 0;
+                    continue;
+                }
                 u.stuckTicks = 0;
                 if (state.grid.free(cx, cy)) snapToCellCenter(u);
                 u.targetX = -1;
@@ -437,6 +482,9 @@ void updateMovement(SimState& state, const Content& content) {
                 u.path.clear();
                 u.pathIndex = 0;
                 u.action = UnitAction::Idle;
+                // Проход забит своими: ждём, а не перезапускаем orderMove
+                // на следующем тике (иначе воин дёргается каждые 7 тиков).
+                u.timer = 15;
                 continue;
             }
             if (u.stuckTicks > 15) {

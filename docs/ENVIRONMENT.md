@@ -1,7 +1,7 @@
 # Окружение, тулчейн и настройки
 
-Всё, что нужно, чтобы собрать проект на чистой машине, и все места, где
-хранятся настройки.
+Актуально на 2026-12-12 (бета). Всё, что нужно, чтобы собрать проект на
+чистой машине, и все места, где хранятся настройки.
 
 ## 1. Версии
 
@@ -13,14 +13,15 @@
 | CMake | 4.4.4 | `toolchain/w64devkit/bin/cmake.exe` |
 | SDL3 | 3.4.20, MinGW x86_64 | `toolchain/SDL3-3.4.20/x86_64-w64-mingw32` |
 | Python | 3.12+ (проверено на 3.13) | системный |
-| numpy, Pillow | см. `requirements.txt` | `pip install -r requirements.txt` |
+| numpy, Pillow | только для генераторов ассетов | `pip install -r requirements.txt` (если файл есть) |
 
-Версии для C++ проверяются CMake: `CMAKE_CXX_STANDARD 20`, `cmake_minimum_required 3.20`.
+Версии для C++ проверяются CMake: `CMAKE_CXX_STANDARD 20`,
+`cmake_minimum_required 3.20`.
 
 ## 2. Тулчейн
 
-`toolchain/` **не входит в репозиторий** (≈800 МБ, в `.gitignore`). Свежий клон
-без него не соберётся — это ожидаемо.
+`toolchain/` **не входит в репозиторий** (≈800 МБ, в `.gitignore`). Свежий
+клон без него не соберётся — это ожидаемо.
 
 Скачать:
 
@@ -43,81 +44,90 @@ toolchain/
 `SDL3_DIR`, на который рассчитывает сборка:
 `toolchain/SDL3-3.4.20/x86_64-w64-mingw32/lib/cmake/SDL3`.
 
-`scripts/build.cmd` проверяет оба пути и подсказывает, чего не хватает.
+## 3. PATH и сборка
 
-## 3. PATH
+Тулчейн не прописывается в систему: добавьте его в `PATH` только на время
+сборки:
 
-Тулчейк не прописывается в систему: `scripts/build.cmd` добавляет
-`toolchain/w64devkit/bin` в `PATH` только на время сборки. Для ручной сборки:
-
-```bat
-set PATH=%CD%\toolchain\w64devkit\bin;%PATH%
+```powershell
+$env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
+cmake -S . -B build -G "MinGW Makefiles" `
+  -DCMAKE_MAKE_PROGRAM="$PWD\toolchain\w64devkit\bin\make.exe" `
+  -DCMAKE_C_COMPILER="$PWD\toolchain\w64devkit\bin\gcc.exe" `
+  -DCMAKE_CXX_COMPILER="$PWD\toolchain\w64devkit\bin\g++.exe" `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DSDL3_DIR="$PWD\toolchain\SDL3-3.4.20\x86_64-w64-mingw32\lib\cmake\SDL3"
+cmake --build build -j 8
 ```
+
+Результат: `build/blackraven.exe`, `build/braeditor.exe`, `build/SDL3.dll`.
 
 ## 4. Переменные окружения
 
-Шаблон — [`.env.example`](../.env.example). Скопируйте в `.env`; скрипты
-`scripts/build.cmd` и `scripts/test-all.cmd` подхватывают его через
-`scripts/load-env.cmd`. Приложение читает переменные из процесса — сам файл
-`.env` оно не разбирает.
+`.env`-файлы не используются: приложение читает переменные процесса.
+Удобно задавать в PowerShell перед запуском.
 
 | Переменная | Что делает | Безопасное значение |
 |---|---|---|
 | `SDL_VIDEODRIVER` | видеодрайвер SDL3; `dummy` — работа без окна (CI, тесты, скриншоты) | пусто (обычное окно) |
 | `SDL_AUDIODRIVER` | аудиодрайвер SDL3; `dummy` — звук не открывается | пусто (обычное устройство) |
-| `BR_HARVEST_TRACE` | печать трассировки добычи: состояние рабочего, груз, ходки | пусто (выключено) |
-| `BR_UNIT_DUMP` | печать всех юнитов каждый кадр: тип, клетка, направление, кадр | пусто |
-| `BR_ATLAS_DUMP` | сохранить атлас тайлов в BMP; значение — путь к файлу | пусто |
-| `BR_UNITS_DUMP` | сохранить атлас юнитов в BMP; значение — путь к файлу | пусто |
-| `BR_GROUP_DEBUG` | печать назначения групп 1…9 при отрисовке рамки | пусто |
+| `BR_HARVEST_TRACE` | трассировка добычи: состояние рабочего, груз, ходки | пусто (выключено) |
+| `BR_UNIT_DUMP` | печать всех юнитов каждый кадр | пусто |
+| `BR_ATLAS_DUMP` | сохранить атлас тайлов в BMP; значение — путь | пусто |
+| `BR_UNITS_DUMP` | сохранить атлас юнитов в BMP | пусто |
+| `BR_GROUP_DEBUG` | печать назначения групп 1…9 | пусто |
 
-Переменные `BR_*` — отладочные, унаследованы от разбора оригинала; в обычной
-игре не нужны. `--dump`, `--shot` и `--*-test` покрывают большинство задач без них.
+`BR_*` — отладочные; в обычной игре не нужны. `--dump`, `--shot` и `--*-test`
+покрывают большинство задач без них.
 
 ## 5. Настройки игры
 
-`port/settings.json` — состояние, которое игра пишет сама (громкости, скорость),
-рядом с исполняемым файлом. В git не хранится: в репозитории лежит шаблон
-[`port/settings.example.json`](../port/settings.example.json).
+`settings.json` — состояние, которое игра пишет сама (громкость, скорость,
+разрешение, бинды), рядом с исполняемым файлом/в корне запуска. В git не
+хранится; шаблон — `settings.example.json` в корне.
 
 | Поле | Смысл | По умолчанию |
 |---|---|---|
-| `version` | версия формата | `1` |
+| `version` | версия формата (сейчас 2, читается и 1) | `2` |
 | `music_volume` | громкость музыки, 0…100 | `60` |
 | `sound_volume` | громкость звуков, 0…100 | `80` |
-| `game_speed` | скорость игры, тиков в секунду | `50` |
+| `game_speed` | скорость игры, % | `100` |
+| `fullscreen`, `resolution`, `ui_scale` | видео | окно, 100 % |
+| `command_keys`, `camera_keys` | бинды | см. пример |
 
 Нет файла или он битый — берутся значения по умолчанию. Проверка чтения и
-записи: `brgame --settings-test`.
+записи: `build\blackraven.exe --settings-test`.
 
 ## 6. Настройки интерфейса и клавиш
 
 | Файл | Что настраивает | Пересборка |
 |---|---|---|
-| `port/assets/data/keys.json` | привязки клавиш (имена в нотации SDL: `W`, `LEFT`, `Keypad +`) | не нужна |
-| `port/assets/data/ui.json` | геометрия панели, шрифт, координаты элементов | не нужна |
-| `port/assets/manifest.json` | пути ко всем ассетам, список модов | не нужна |
-| `port/mods/<имя>/` | подмена любого файла ассетов | не нужна |
+| `assets/data/keys.json` | привязки клавиш (нотация SDL: `W`, `LEFT`, `Keypad +`) | не нужна |
+| `assets/data/ui.json` | геометрия панели, шрифт, координаты элементов | не нужна |
+| `assets/manifest.json` | пути ко всем ассетам, список модов | не нужна |
+| `mods/<имя>/` (если создан) | подмена любого файла ассетов | не нужна |
 
 ## 7. Типичные ошибки
 
 | Симптом | Причина | Что делать |
 |---|---|---|
-| `Could not find a package configuration file provided by "SDL3"` | нет `-DSDL3_DIR` или не разложен тулчейн | см. раздел 2, запустить `scripts\build.cmd` |
-| `cmake` или `g++` не найдены | `w64devkit\bin` не в `PATH` | `set PATH=...\toolchain\w64devkit\bin;%PATH%` |
-| `Не найден build\brgame.exe` | не собрано | `scripts\build.cmd` |
-| Ассеты не найдены, чёрный экран | запуск не из `port/` | запускать через `port\run-game.cmd` |
-| В консоли «РїРѕСЃР»Рµ» вместо русского | консоль не в UTF-8 | `chcp 65001` (скрипты делают это сами) |
-| Тест зависает | запущен интерактивный режим, а не проверка | проверки — только флаги `--*-test`, `--headless` |
+| `Could not find a package configuration file provided by "SDL3"` | нет `-DSDL3_DIR` или не разложен тулчейн | см. §2–3, переконфигурировать `cmake -S . -B build` |
+| `cmake` или `g++` не найдены | `w64devkit\bin` не в `PATH` | `$env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"` |
+| `Не найден build\blackraven.exe` | не собрано | `cmake --build build -j 8` |
+| Ассеты не найдены, чёрный экран | запуск не из корня репозитория | запускать `run-game.cmd` из корня или указать `--assets` |
+| В консоли «РїРѕСЃР»Рµ» вместо русского | консоль не в UTF-8 | `chcp 65001` |
+| Тест зависает | запущен интерактивный режим | проверки — только флаги `--*-test`, `--headless` |
 
 ## 8. CI
 
 Схема для CI (Windows-раннер): кэшировать `toolchain/` по версии, затем
 
-```bat
-scripts\build.cmd
-scripts\test-all.cmd
-python port\tools\doc_audit.py
+```powershell
+$env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
+cmake --build build -j 8
+ctest --test-dir build --output-on-failure
+python scripts/ci_check.py build --no-clean -j 8
 ```
 
-Все три команды возвращают 0 при успехе.
+`ci_check.py` проверяет UTF-8 исходников, сборку, T8 и ctest; exit 0 —
+успех. Ожидаемые значения на 2026-12-12: 74/74 тестов, UTF-8 180 файлов.

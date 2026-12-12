@@ -336,6 +336,18 @@ bool canPlaceBuilding(const SimState& state, const Content& content,
         for (const UnitState& u : state.units)
             if (u.alive && u.x / kCellUnits == x && u.y / kCellUnits == y)
                 return false;
+        // Прямая проверка пересечения с живыми зданиями: grid.blocked может
+        // разойтись с state.buildings, и тогда новый блок затирает центр
+        // соседнего здания (оставляя битую кайму 120..127).
+        for (const BuildingState& b : state.buildings) {
+            if (!b.alive) continue;
+            const int bx0 = b.cx - 1;
+            const int by0 = b.cy - 1;
+            const int bx1 = (b.size >= 3) ? (b.cx + 1) : b.cx;
+            const int by1 = (b.size >= 3) ? (b.cy + 1) : b.cy;
+            if (x >= bx0 && x <= bx1 && y >= by0 && y <= by1)
+                return false;
+        }
     }
 
     if (side >= 0) {
@@ -389,6 +401,16 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
             if (other.alive && other.x / kCellUnits == x &&
                 other.y / kCellUnits == y)
                 return fail("площадка занята юнитом");
+        // См. canPlaceBuilding: не полагаемся только на grid.blocked.
+        for (const BuildingState& b : state.buildings) {
+            if (!b.alive) continue;
+            const int bx0 = b.cx - 1;
+            const int by0 = b.cy - 1;
+            const int bx1 = (b.size >= 3) ? (b.cx + 1) : b.cx;
+            const int by1 = (b.size >= 3) ? (b.cy + 1) : b.cy;
+            if (x >= bx0 && x <= bx1 && y >= by0 && y <= by1)
+                return fail("площадка занята зданием");
+        }
     }
 
     if (!hasPerimeterRoad(content.map, cx, cy, info->size, side))
@@ -972,7 +994,9 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
             moveOrderInternal(state, unitId, bx, by, false);
         if (UnitState* x = state.findUnit(unitId)) {
             if (!hasPrimaryBuilder) {
-                x->action = UnitAction::Build;
+                // Сначала дойти до площадки: Move переключится на Build в
+                // updateBuild, когда рабочий окажется рядом.
+                x->action = moved ? UnitAction::Move : UnitAction::Build;
                 x->buildType = bType;
                 x->buildId = bId;
                 x->buildTicksLeft = remTicks;
@@ -992,6 +1016,16 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     }
 
     // Починка готового здания с золотом или деревом в руках запрещена.
+    if (u->owner == state.playerSide) {
+        const int side = u->owner & 1;
+        if (content.resources.moneyIndex < 0 ||
+            content.resources.woodIndex < 0 ||
+            state.pools[std::size_t(side)].amount(
+                side, content.resources.moneyIndex) < 2 ||
+            state.pools[std::size_t(side)].amount(
+                side, content.resources.woodIndex) < 3)
+            return fail("недостаточно ресурсов для ремонта");
+    }
     const bool carrying = isCarryingCargo(*u);
     if (carrying) return fail("сначала сдайте или бросьте груз");
 
@@ -1005,7 +1039,13 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     u->repairBuildingId = buildingId;
     u->action = UnitAction::Repair;
 
-    moveOrderInternal(state, unitId, b->cx, b->cy, false);
+    // Если рабочий уже у периметра здания, не отправляем его в путь:
+    // moveOrderInternal на занятый центр мог увести его в сторону.
+    const int need = b->size / 2 + 1;
+    if (std::abs(u->x / kCellUnits - b->cx) > need ||
+        std::abs(u->y / kCellUnits - b->cy) > need) {
+        moveOrderInternal(state, unitId, b->cx, b->cy, false);
+    }
     u->action = UnitAction::Repair;
     u->repairBuildingId = buildingId;
     return true;
@@ -1109,6 +1149,7 @@ void updateRepair(SimState& state, const Content& content) {
                 content.resources.woodIndex < 0) {
                 u.repairBuildingId = -1;
                 u.action = UnitAction::Idle;
+                u.attackPhase = 0;
                 continue;
             }
             const std::pair<int, int> costs[2] = {
@@ -1119,6 +1160,7 @@ void updateRepair(SimState& state, const Content& content) {
                 state.events.push_back("не хватает ресурсов для ремонта");
                 u.repairBuildingId = -1;
                 u.action = UnitAction::Idle;
+                u.attackPhase = 0;
                 continue;
             }
         }

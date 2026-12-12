@@ -20,6 +20,12 @@
 //
 // "h*" — люди, "k*" — кунги.
 //
+// Важно: при MASTER = 1 (кампания за кунгов) игрок — кунги (playerSide = 1),
+// а ИИ играет за людей (side = 0). При этом в оригинале процедура pntINI
+// для ИИ всегда читает блок k* (kTOWER, kmaxC, kmaxW) независимо от MASTER.
+// Поэтому индексация лимитов — не просто sides[side], а результат
+// limitsIndexForSide: игрок берёт свой блок, ИИ — всегда sides[1].
+//
 // Зависимости: core/json.h.
 #pragma once
 
@@ -82,6 +88,20 @@ struct LevelLimits {
 [[nodiscard]] tl::expected<LevelLimits, LoadError> loadLevelLimits(
     const std::string& json);
 
+// Индекс k*-блока: техпрофиль ИИ (pntINI).
+constexpr int kComputerLimitsIndex = 1;
+
+// Индекс блока лимитов, из которого сторона берёт техпрофиль.
+//
+// Вход: side (0 — люди, 1 — кунги) — сторона-владелец; playerSide — сторона
+//   игрока (MASTER; -1 в демо-битве, где ИИ ведёт обе стороны).
+// Выход: 0 (h*) для стороны игрока, 1 (k*) для ИИ; -1 для недопустимой
+//   стороны.
+//
+// Игрок читает свой блок: при MASTER = 0 — h*, при MASTER = 1 — k*.
+// ИИ всегда читает k*-блок (sides[1]), даже когда играет за людей.
+int limitsIndexForSide(int side, int playerSide);
+
 // Предел уровня ветки исследований для стороны.
 //
 // Вход: limits; side (0 — люди, 1 — кунги); branchId — id ветки из
@@ -90,8 +110,12 @@ struct LevelLimits {
 int researchLimit(const LevelLimits& limits, int side,
                   const std::string& branchId);
 
-// Доступен ли тип юнита при текущем ограничении крепости (hTOWER/kTOWER).
-bool isUnitAllowedByFortCap(const LevelLimits& limits, int side, int unitType);
+// Доступен ли тип юнита при ограничении крепости (hTOWER/kTOWER).
+//
+// limitsIndex — индекс блока лимитов из limitsIndexForSide (для ИИ он
+// всегда kComputerLimitsIndex, даже если ИИ играет за людей).
+bool isUnitAllowedByFortCap(const LevelLimits& limits, int limitsIndex,
+                            int unitType);
 
 // Доступно ли здание по лимитам миссии (hmaxB1/hmaxB2, kmaxB1/kmaxB2).
 bool isBuildingAllowedByLevel(const LevelLimits& limits, int side,

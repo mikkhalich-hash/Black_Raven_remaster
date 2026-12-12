@@ -373,8 +373,8 @@ br::Content  ──►  симуляция, рендер, интерфейс, з
 
 - Пути — `assets/manifest.json`.
 - Загрузка — `core/content.cpp`.
-- Проверка данных — `brgame --validate-data`.
-- Экспорт миссии карты — `brgame --export-mission assets/data/missions`.
+- Проверка данных — `blackraven --validate-data`.
+- Экспорт миссии карты — `blackraven --export-mission assets/data/missions`.
 - Аудит документации — `python tools/doc_audit.py`.
 
 

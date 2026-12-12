@@ -1,6 +1,7 @@
 # Соответствие ТЗ (DEVELOPMENT_SPEC-v4)
 
 Статусы: ✅ выполнено, 🟡 частично, ⬜ не начато.
+Актуально на 2026-12-12 (бета); сводка — `BETA_STATUS.md`.
 
 ## Модули
 
@@ -20,7 +21,7 @@
 | 5.1 | Ближний/дальний бой, каденции | ✅ | `core/sim_combat.cpp` |
 | 5.2 | Пул снарядов, урон по площади | ✅ | `SimState::effects`, `hitArea` |
 | 5.3 | 12 заклинаний | ✅ | `core/sim_magic.cpp`, `spells.json`, `--spell-test` |
-| 6.1 | `kINTEL`, волны, роли | 🟡 | ИИ: экономика, найм, охрана; стоит до обнаружения игрока, затем атакует военных, рабочих и здания |
+| 6.1 | `kINTEL`, волны, роли | 🟡 | волны, роли, охрана, `HELPme`/`ZAMENA`/`OUTme`, маршрут к цели; не сделаны P1.1/P4.1/P5.1/P5.2 — см. `AI_FIX_PLAN_STATUS.md` |
 | 6.2 | Скрипты миссий 1/113/114/208, подземелья | 🟡 | миссия 1, выход из пещер, стандарт; спецпатчи 113/114/208 — нет |
 | 7.1 | Цветные тайлы/спрайты, здания, эффекты | ✅ | `render/*`, атласы 4 биомов; вода 113..127 с правильным сдвигом кадров |
 | 7.2 | HUD, кнопки, цены | ✅ | `ui/hud.cpp` |
@@ -33,7 +34,7 @@
 |---|---|---|
 | 4.1 Камера WASD/стрелки/край/MMB/зум | ✅ | `game/camera.cpp`, `ui.json` → `camera` |
 | 4.2 Группы `Ctrl+1..0`, бейдж на спрайте | ✅ | `game/selection.cpp`, `render/world_view.cpp` |
-| 4.3 Очередь найма `+1/+5`, отмена, счётчик | ✅ | `sim_production.cpp`, `hud.cpp`, `--queue-test` |
+| 4.3 Очередь найма `+1/+5`, отмена, счётчик | ✅ | `sim_produce.cpp`, `hud.cpp`, `--queue-test` |
 | 4.4 Миникарта с раскладкой из JSON | ✅ | `ui/hud_minimap.*`, `MinimapLayoutConfig` |
 
 ## Этапы
@@ -44,11 +45,17 @@
 | 2. Карта, камера, движение, туман | ✅ | юниты ходят, туман раскрывается, стены обходятся |
 | 3. Экономика, стройка, очередь | ✅ | база строится с нуля, найм очередями |
 | 4. Бой, группы, магия | ✅ | сражения, 12 заклинаний, бейджи групп |
-| 5. ИИ и кампания | 🟡 | волны и экономика ИИ, условия победы; спецмиссии 113/114/208 не выделены |
+| 5. ИИ и кампания | ✅ | 32 миссии и условия победы; ИИ P1.2–P5 и P1.2a; спецмиссии 113/114/208 — ограничение (см. `BETA_STATUS.md`) |
 | 6. UI, звук, сейвы | ✅ | миникарта, музыка, JSON-сейвы с CRC |
 
 ## Проверки
 
-43 теста `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
-`ai_building`, `water`, `input`, `queue`, `spells`, `save`, `sim`.
-Полный прогон ~2 с на Release.
+74 тестов `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
+`ai_building`/`ai_limits`/`ai_mage_retreat`/`ai_start_workers`/`ai_mage_spell`/
+`ai_target_retry`/`ai_small_fixes`/`ai_aggression`,
+`ai_waves_require_producer`, `restart_map_reset`,
+`mine_depleted_radius`, `drop_blocked_loop`, `building_overlap_tiles`,
+`ai_guard_mine_watch`, `combat_chokepoint_queue`, `attack_building_align`,
+`ui_building_repair_fixes`, `mine_click_jitter`, `campaign_smoke` (32 миссии),
+`editor_cycle_tileset`, `water`, `input`, `queue`, `spells`, `save`, `sim`.
+Полный прогон ~12 с на Release (2026-12-12).

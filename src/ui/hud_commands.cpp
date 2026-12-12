@@ -147,8 +147,12 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         }
 
         // hTOWER/kTOWER: в крепости доступны только первые N слотов найма.
+        // В HUD сторона — это сторона меню; limitsIndexForSide оставляет
+        // индексацию игрока прежней (свой блок).
         if (b.kind == CmdKind::Hire &&
-            !br::isUnitAllowedByFortCap(content.limits, side, a.arg)) {
+            !br::isUnitAllowedByFortCap(
+                content.limits, br::limitsIndexForSide(side, sim.playerSide),
+                a.arg)) {
             out.push_back(CmdButton{});
             return;
         }

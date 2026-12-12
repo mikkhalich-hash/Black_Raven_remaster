@@ -65,6 +65,30 @@ LaunchOptions parseArgs(int argc, char** argv) {
         else if (a == "--ai-hold-test") o.cliTest = "ai-hold";
         else if (a == "--ai-building-test") o.cliTest = "ai-building";
         else if (a == "--ai-target-test") o.cliTest = "ai-target";
+        else if (a == "--ai-limits-test") o.cliTest = "ai-limits";
+        else if (a == "--ai-mage-retreat-test") o.cliTest = "ai-mage-retreat";
+        else if (a == "--ai-start-workers-test") o.cliTest = "ai-start-workers";
+        else if (a == "--ai-mage-spell-test") o.cliTest = "ai-mage-spell";
+        else if (a == "--ai-target-retry-test") o.cliTest = "ai-target-retry";
+        else if (a == "--ai-small-fixes-test") o.cliTest = "ai-small-fixes";
+        else if (a == "--ai-aggression-test") o.cliTest = "ai-aggression";
+        else if (a == "--ai-waves-require-producer-test")
+            o.cliTest = "ai-waves-require-producer";
+        else if (a == "--restart-map-reset-test") o.cliTest = "restart-map-reset";
+        else if (a == "--mine-depleted-radius-test") o.cliTest = "mine-radius";
+        else if (a == "--drop-blocked-loop-test") o.cliTest = "drop-blocked-loop";
+        else if (a == "--building-overlap-tiles-test")
+            o.cliTest = "building-overlap-tiles";
+        else if (a == "--ai-guard-mine-watch-test")
+            o.cliTest = "ai-guard-mine-watch";
+        else if (a == "--combat-chokepoint-queue-test")
+            o.cliTest = "combat-chokepoint-queue";
+        else if (a == "--attack-building-align-test")
+            o.cliTest = "attack-building-align";
+        else if (a == "--ui-building-repair-fixes-test")
+            o.cliTest = "ui-building-repair-fixes";
+        else if (a == "--mine-click-jitter-test")
+            o.cliTest = "mine-click-jitter";
         else if (a == "--spell-test") o.cliTest = "spells";
         else if (a == "--save-test") o.cliTest = "save";
         else if (a == "--water-test") o.cliTest = "water";

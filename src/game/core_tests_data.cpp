@@ -238,7 +238,7 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
               jsonString(text, "id") == "value");
     }
 
-    // 1з. Маркер 123..127 у 2x2-здания не выходит за блок.
+    // 1з. Осиротевший маркер 123..127 без центра здания — чистый грунт.
     {
         MapData m;
         m.width = 64;
@@ -246,8 +246,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
         m.tiles.assign(64 * 64, 1);
         m.tiles[std::size_t(8) * 64 + 12] = 112;   // центр 2x2
         m.tiles[std::size_t(9) * 64 + 11] = 127;   // маркер 3x3-каймы
-        runner.check("map: 2x2-маркер pos=7 не уходит в чужой блок",
-              resolveTile(m, 11, 9) == 127);
+        runner.check("map: осиротевшая кайма 127 -> грунт 1",
+              resolveTile(m, 11, 9) == 1);
     }
 
     // 1и. Одиночная клетка леса получает цельный тайл 384.

@@ -395,9 +395,16 @@ int effectiveSpeed(const SimState& state, const Content& content,
     return std::max(base, horse.speed);
 }
 
+// Доводит до центра клетки не быстрее maxStep (ограничение скорости шага).
+void snapToCellCenterCapped(UnitState& u, int maxStep) {
+    const int tx = cellCenter(u.x / kCellUnits);
+    const int ty = cellCenter(u.y / kCellUnits);
+    u.x += std::clamp(tx - u.x, -maxStep, maxStep);
+    u.y += std::clamp(ty - u.y, -maxStep, maxStep);
+}
+
 int effectiveDiagSpeed(const SimState& state, const Content& content,
-                       const UnitState& u) {
-    const UnitSprite* sp = content.catalog.byId(u.type);
+                       const UnitState& u) {    const UnitSprite* sp = content.catalog.byId(u.type);
     const int base = unitDiagSpeedPixels(content, u.type);
     const bool rider = (sp && sp->techSpeed) ||
                        (unitRole(content, u.type) == "cavalry" || u.type == 17);
@@ -608,29 +615,30 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             continue;
         }
 
-        // В ближнем бою доводим до центра своей клетки.
+        // В ближнем бою доводим до центра клетки плавно, без orderMove:
+        // иначе moveOrderInternal мог перенаправить в соседнюю клетку и
+        // запустить цикл «подошёл — отшагнул».
         const bool needAlign =
             (u.stance != UnitStance::Hold) &&
             (range == 1 ||
              (u.action == UnitAction::Move && !u.path.empty()));
-        if (needAlign && !isCellCentered(u)) {
-            u.attackPhase = 0;
-            u.attackTicksLeft = 0;
-            if (u.action != UnitAction::Move ||
-                u.targetX != ux || u.targetY != uy) {
-                const int savedBld = target->id;
-                if (moveOrderInternal(state, u.id, ux, uy, false)) {
-                    u.targetBuildingId = savedBld;
-                    continue;
-                }
-                snapToCellCenter(u);
-            } else {
+        if (needAlign && !isCellCentered(u) && state.grid.free(ux, uy)) {
+            if (u.action == UnitAction::Move) {
+                // Сначала останавливаемся в текущей клетке; выравнивание —
+                // следующим тиком, без движения и orderMove в том же тике.
+                u.path.clear();
+                u.pathIndex = 0;
+                u.targetX = -1;
+                u.targetY = -1;
+                u.action = UnitAction::Idle;
                 continue;
             }
+            snapToCellCenterCapped(u, 2 * kSubPixel);
         }
 
         if (u.action == UnitAction::Move) {
-            snapToCellCenter(u);
+            // Атака возможна из текущей позиции; snap в центр ломал
+            // ограничение скорости шага.
             u.path.clear();
             u.pathIndex = 0;
             u.targetX = -1;
@@ -1085,10 +1093,14 @@ void updateCombat(SimState& state, const Content& content) {
                 else if (u.aiRole == AiRole::Attacker ||
                          int(u.aiRole) >= 12)
                     reach = 9;
-                else
-                    reach = (foeSt && foeSt->guardScan > 0)
-                                ? foeSt->guardScan
-                                : 4;
+                else {
+                    const int rawScan = (foeSt && foeSt->guardScan > 0)
+                                            ? foeSt->guardScan
+                                            : 4;
+                    // Патрули замечают рабочих на дорогах и подходах к
+                    // рудникам: минимум 6 клеток вместо 4.
+                    reach = std::max(6, rawScan);
+                }
             }
             const int fx = foe.x / kCellUnits;
             const int fy = foe.y / kCellUnits;
@@ -1127,11 +1139,25 @@ void updateCombat(SimState& state, const Content& content) {
         if (!u.alive || u.targetId < 0) continue;
 
         UnitState* target = state.findUnit(u.targetId);
-        if (!target || !target->alive) {
+        // Для ИИ цель, ушедшая в рудник, становится недоступной; игрок
+        // сохраняет прежнее поведение (катапульта может бить по клетке).
+        if (!target || !target->alive ||
+            (target->inside && u.owner != state.playerSide)) {
             u.targetId = -1;
             if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
+            // Рабочий спрятался в шахте: охрана не разворачивается мгновенно,
+            // а ждёт выхода/следующую цель. Старый маршрут к цели сбрасываем,
+            // иначе охранник продолжит идти в её сторону.
+            if (u.owner != state.playerSide && u.aiRole == AiRole::Guard) {
+                u.timer = 45;
+                u.action = UnitAction::Idle;
+                u.path.clear();
+                u.pathIndex = 0;
+                u.targetX = -1;
+                u.targetY = -1;
+            }
             continue;
         }
 
@@ -1266,8 +1292,9 @@ void updateCombat(SimState& state, const Content& content) {
             continue;
         }
         if (dist > range) {
-            // Подход: приказ отдаётся один раз.
-            if (u.action != UnitAction::Move) {
+            // Подход: приказ отдаётся один раз; после застревания в заторе
+            // ждём u.timer, чтобы не дёргаться каждые 7 тиков.
+            if (u.action != UnitAction::Move && u.timer <= 0) {
                 const int curTx = target->x / kCellUnits;
                 const int curTy = target->y / kCellUnits;
                 int goalX = curTx;
@@ -1277,39 +1304,52 @@ void updateCombat(SimState& state, const Content& content) {
                         if (dist <= 2) continue;
                     }
                 }
-                if (!orderMove(state, u.id, goalX, goalY) &&
-                    (goalX != curTx || goalY != curTy)) {
-                    orderMove(state, u.id, curTx, curTy);
+                auto orderExact = [&](int gx, int gy) -> bool {
+                    if (!orderMove(state, u.id, gx, gy)) return false;
+                    const UnitState* self = state.findUnit(u.id);
+                    // orderMove мог подменить свободную цель дальней
+                    // клеткой через fallback r=1..6 — это не подход к
+                    // цели, а уход в тупик.
+                    return self && self->targetX == gx &&
+                           self->targetY == gy;
+                };
+                bool moved = orderExact(goalX, goalY);
+                if (!moved && (goalX != curTx || goalY != curTy)) {
+                    moved = orderExact(curTx, curTy);
+                }
+                if (!moved) {
+                    u.action = UnitAction::Idle;
+                    u.path.clear();
+                    u.pathIndex = 0;
+                    u.targetX = -1;
+                    u.targetY = -1;
+                    u.timer = 15;
                 }
                 u.targetId = target->id;
             }
             continue;
         }
 
-        // В радиусе: доводим до центра своей клетки.
+        // В радиусе: доводим до центра плавно, без orderMove (он мог
+        // перенаправить на соседнюю клетку и вызвать дёрганье вдоль стены).
         const bool needAlign =
             !isHold &&
             (isMeleeRange ||
              (u.action == UnitAction::Move && !u.path.empty()));
-        if (needAlign && !isCellCentered(u)) {
-            const int curUx = u.x / kCellUnits;
-            const int curUy = u.y / kCellUnits;
-            if (u.action != UnitAction::Move ||
-                u.targetX != curUx || u.targetY != curUy) {
-                const int savedTarget = target->id;
-                if (orderMove(state, u.id, curUx, curUy)) {
-                    u.targetId = savedTarget;
-                    continue;
-                }
-                snapToCellCenter(u);
-            } else {
+        if (needAlign && !isCellCentered(u) &&
+            state.grid.free(u.x / kCellUnits, u.y / kCellUnits)) {
+            if (u.action == UnitAction::Move) {
+                u.path.clear();
+                u.pathIndex = 0;
+                u.targetX = -1;
+                u.targetY = -1;
+                u.action = UnitAction::Idle;
                 continue;
             }
+            snapToCellCenterCapped(u, 2 * kSubPixel);
         }
 
-        // В дистанции: если ещё шли — останавливаемся и начинаем бой.
         if (u.action == UnitAction::Move) {
-            snapToCellCenter(u);
             u.path.clear();
             u.pathIndex = 0;
             u.targetX = -1;

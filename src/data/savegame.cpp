@@ -86,6 +86,9 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
         put(meta, "playerSide", jnum(state.playerSide));
         put(meta, "savedAt", jnum(double(std::time(nullptr))));
         put(meta, "screenshot", jstr(screenshot));
+        // Путь исходной карты/уровня: нужен для «Начать с начала» после
+        // загрузки сейва, особенно для произвольной .brmap-карты.
+        put(meta, "mapPath", jstr(content.mapPath));
         put(payload, "meta", std::move(meta));
     }
     put(payload, "tick", jnum(state.tick));
@@ -453,6 +456,17 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
         for (const json::Value& t : tiles->items()) {
             const int v = t.asInt(-1);
             if (v < 0 || v > 65535) return bad(path + ": тайл вне 0..65535");
+        }
+    }
+
+    // Путь исходной карты из сейва (новые сейвы). Нужен для рестарта:
+    // content.mapPath не меняется при loadGame, поэтому без этого поля
+    // «Начать с начала» после загрузки сейва другой карты открыл бы не ту.
+    if (const json::Value* meta = field(*payload, "meta");
+        meta && meta->isObject()) {
+        if (const json::Value* mp = field(*meta, "mapPath")) {
+            const std::string savedPath = mp->asString();
+            if (!savedPath.empty()) content.mapPath = savedPath;
         }
     }
 

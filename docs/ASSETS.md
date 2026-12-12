@@ -78,8 +78,8 @@ mods/example/
 Включить мод:
 
 ```bat
-brgame.exe --mods example
-brgame.exe --mods example,hd   :: несколько, побеждает последний
+blackraven.exe --mods example
+blackraven.exe --mods example,hd   :: несколько, побеждает последний
 ```
 
 Или прописать в манифесте:
@@ -93,7 +93,7 @@ brgame.exe --mods example,hd   :: несколько, побеждает пос�
 `mods/example/` перекрашивает рудник в зелёный — видно сразу:
 
 ```bat
-brgame.exe --mods example --shot build\mod.bmp
+blackraven.exe --mods example --shot build\mod.bmp
 ```
 
 Проверено: 4608 пикселей кадра отличаются от обычного запуска, подложка

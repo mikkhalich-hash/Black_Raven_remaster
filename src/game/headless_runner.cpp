@@ -11,6 +11,8 @@
 #include "game/input_tests.h"
 #include "game/level_tests.h"
 #include "game/queue_tests.h"
+#include "game/mission2_regression_tests.h"
+#include "game/restart_tests.h"
 #include "game/render_tests.h"
 #include "game/save_tests.h"
 #include "game/all_tests.h"
@@ -135,6 +137,39 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
         return br::runAIBuildingTests(content, opts.simSeed);
     if (opts.cliTest == "ai-target")
         return br::runAITargetTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-limits")
+        return br::runAILimitProfileTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-mage-retreat")
+        return br::runAIMageRetreatTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-start-workers")
+        return br::runAIStartWorkerTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-mage-spell")
+        return br::runAIMageSpellTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-target-retry")
+        return br::runAITargetRetryTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-small-fixes")
+        return br::runAISmallFixesTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-aggression")
+        return br::runAIAggressionTests(content, opts.simSeed);
+    if (opts.cliTest == "ai-waves-require-producer")
+        return br::runAIWavesRequireProducerTests(content, opts.simSeed);
+    if (opts.cliTest == "restart-map-reset")
+        return br::runRestartMapResetTests(content, opts.simSeed);
+    if (opts.cliTest == "drop-blocked-loop")
+        return br::runDropBlockedLoopTest(content, opts.simSeed);
+    if (opts.cliTest == "building-overlap-tiles")
+        return br::runBuildingOverlapTilesTest(content, opts.simSeed);
+    if (opts.cliTest == "ai-guard-mine-watch")
+        return br::runAiGuardMineWatchTest(content, opts.simSeed);
+    if (opts.cliTest == "combat-chokepoint-queue")
+        return br::runCombatChokepointQueueTest(content, opts.simSeed);
+    if (opts.cliTest == "attack-building-align")
+        return br::runAttackBuildingAlignTests(content, opts.simSeed);
+    if (opts.cliTest == "ui-building-repair-fixes")
+        return br::runUiBuildingRepairFixesTests(content,
+                                                 "assets/manifest.json");
+    if (opts.cliTest == "mine-click-jitter")
+        return br::runMineClickJitterTests(content, opts.simSeed);
     if (opts.cliTest == "spells")
         return br::runAllTests(content, opts.simSeed) == 0 ? 0 : 1;
     if (opts.cliTest == "save")

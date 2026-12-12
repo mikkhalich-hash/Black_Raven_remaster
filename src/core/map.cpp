@@ -511,12 +511,14 @@ int resolveTile(const MapData& map, int x, int y) {
     const int pos = v - 120;
     const int nx = x + kCenterDx[pos];
     const int ny = y + kCenterDy[pos];
-    if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return v;
+    if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return 1;
 
     const int c = map.tile(std::uint16_t(nx), std::uint16_t(ny));
     if (c >= 78 && c <= 107) return 128 + (c - 78) * 8 + pos;
     if (c >= 108 && c <= 112 && pos < 3) return 368 + (c - 108) * 3 + pos;
-    return v;
+    // Осиротевшая кайма без центра здания не должна рисоваться служебным
+    // тайлом: после перезаписи центра соседним зданием 120..127 — мусор.
+    return 1;
 }
 
 // Достаёт целое поле из JSON. Подробное описание — в map.h.
