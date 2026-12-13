@@ -2,7 +2,7 @@
 
 > **Статус: бета-тестирование** (2026-12-13, HEAD `17b7615` + правки
 > рабочего дерева: PNG-шрифт и тайлы).
-> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 75/75,
+> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 76/76,
 > `scripts/ci_check.py` exit 0. Актуальная сводка — [`docs/BETA_STATUS.md`](docs/BETA_STATUS.md).
 
 Ремастер классической RTS «Чёрный Ворон» (Black Raven, 1997): цветная 2D-графика,
@@ -47,7 +47,7 @@ run-game.cmd --map assets/data/maps/w105_s3.brmap  :: старая карта .b
 
 ```powershell
 $env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
-ctest --test-dir build --output-on-failure        # 75/75
+ctest --test-dir build --output-on-failure        # 76/76
 python scripts/ci_check.py build --no-clean -j 8  # exit 0
 ```
 

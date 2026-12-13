@@ -50,13 +50,14 @@
 
 ## Проверки
 
-75 тестов `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
+76 тестов `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
 `ai_building`/`ai_limits`/`ai_mage_retreat`/`ai_start_workers`/`ai_mage_spell`/
 `ai_target_retry`/`ai_small_fixes`/`ai_aggression`,
 `ai_waves_require_producer`, `restart_map_reset`,
 `mine_depleted_radius`, `drop_blocked_loop`, `building_overlap_tiles`,
 `ai_guard_mine_watch`, `combat_chokepoint_queue`, `attack_building_align`,
-`ui_building_repair_fixes`, `mine_click_jitter`, `png_assets` (PNG-шрифт и
+`ui_building_repair_fixes`, `mine_click_jitter`, `guard_reaction`,
+`png_assets` (PNG-шрифт и
 тайлы, отсутствие старых `.fnt`/`.dat`), `campaign_smoke` (32 миссии),
 `editor_cycle_tileset`, `water`, `input`, `queue`, `spells`, `save`, `sim`.
 Полный прогон ~12 с на Release (2026-12-13).

@@ -5,7 +5,7 @@
 > шрифт HUD и тайлы читаются только из PNG.
 > **Сборка:** `build/blackraven.exe` (6,4 МБ), `build/braeditor.exe` (3,8 МБ),
 > `build/SDL3.dll`.
-> **Проверки:** `ctest` — **75/75 passed**; `scripts/ci_check.py` — exit 0
+> **Проверки:** `ctest` — **76/76 passed**; `scripts/ci_check.py` — exit 0
 > (UTF-8 184 файлов, сборка, T8, ctest).
 >
 > Это основной документ о текущем состоянии. Если другой документ
@@ -69,7 +69,7 @@ run-editor.cmd
 | UI/PC-слой | HUD, миникарта, группы, очередь найма, настройки, исследования, камера/зум, полный экран; при нецелом `ui_scale` текст рисуется в физических пикселях без «полосок» |
 | Ассеты | шрифт HUD — `assets/data/wfont.png`; тайлы — `sprites/tiles/w?land.png` + `tile_rects.json`; старые `wfont.fnt` и `w?spr.dat` в `_ARCHIVE_2026-12-13/` |
 | Сейвы | JSON v2 + CRC32, старые сейвы читаются, атомарность fog/groups, битые слоты |
-| Сборка/CI | `cmake --build`, `ctest` 75/75, `scripts/ci_check.py` exit 0 |
+| Сборка/CI | `cmake --build`, `ctest` 76/76, `scripts/ci_check.py` exit 0 |
 
 ## 4. Известные ограничения беты
 
@@ -248,11 +248,20 @@ run-editor.cmd
     ожидания, пропуск ожидающих. Регрессии —
     `mine_depleted_radius`, `mine_click_jitter`, `drop_blocked_loop`,
     `build`, `core`, `ui_building_repair_fixes`, `settings`.
+29. **Отладочное меню, выбор миссии и охрана кунгов — 2026-12-13.**
+    Debug-меню переведено в две колонки: все строки, включая «Выиграть
+    миссию», «Финал» и «Закрыть», видны на 720p. Выбор миссии показывает
+    только 32 JSON-уровня кампании, отсортированных `human 1..16`, затем
+    `kung 1..16`; выбранный путь хранится в `LaunchOptions::restartMapPath`
+    и приоритетнее текущего `levelFile` при перезапуске. Причина пассивности
+    кунгов — `updateCombat` отбрасывал юнитов с `attack == 0`, то есть всех
+    лучников; теперь учитывается `shotDamage`. Регрессии — `debug`,
+    `missions`, `guard_reaction`.
 
 ## 5. Метрики текущего прогона
 
 ```
-ctest --test-dir build --output-on-failure   -> 75/75 passed, 0 failed
+ctest --test-dir build --output-on-failure   -> 76/76 passed, 0 failed
 python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 184 файлов
 cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 ```
@@ -279,7 +288,7 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 | `docs/PROGRESS.md` | актуализирован; исторические детали помечены |
 | `docs/WORKING_BUILD.md` | актуален: сборка и запуск |
 | `docs/ARCHITECTURE.md`, `docs/SPEC_COMPLIANCE.md` | актуализированы |
-| `docs/AI_FIX_PLAN_STATUS.md` | актуален (75/75, 184 файлов) |
+| `docs/AI_FIX_PLAN_STATUS.md` | актуален (76/76, 184 файлов) |
 | `docs/AI_COMPARISON.md`, `docs/AI_FIX_PLAN.md` | план/сравнение от 2026-12-11; помечены как исторические с указанием, что исправлено |
 | [`docs/PEASANT_ACCESS_PLAN.md`](PEASANT_ACCESS_PLAN.md) | план/реализация 2026-12-13: доступ к клеткам периметра, ожидание/повтор, настройки поведения; выполнен |
 | `docs/ROADMAP.md` | историческая дорожная карта (M0–M9); статус — здесь |

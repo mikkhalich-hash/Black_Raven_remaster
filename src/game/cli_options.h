@@ -34,6 +34,9 @@ struct LaunchOptions {
     std::string missionsShot;   // --missions-shot FILE
     std::vector<std::string> modsList;  // --mods a,b
     std::uint32_t simSeed = 0;  // --seed S
+    // Выбранная в отладочном меню миссия: приоритетнее текущего уровня
+    // при перезапуске. Не CLI-флаг, заполняется из GameSession.
+    std::string restartMapPath;
 
     bool flipUnits = false;     // --flip-units
     bool debugCells = false;    // --debug-cells

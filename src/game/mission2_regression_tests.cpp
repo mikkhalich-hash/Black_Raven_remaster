@@ -687,4 +687,95 @@ int runMineClickJitterTests(Content& content, std::uint32_t simSeed) {
     return c.fails == 0 ? 0 : 1;
 }
 
+int runGuardReactionTests(Content& content, std::uint32_t simSeed) {
+    Checker c;
+
+    // 1. Охрана в 5 клетках от крестьянина должна взять цель.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        UnitState g = makeUnit(sim.nextUnitId++, 13, 1, 10, 10);
+        g.aiRole = AiRole::Guard;
+        g.homeX = 10;
+        g.homeY = 10;
+        const int gid = g.id;
+        sim.units.push_back(g);
+        const int wid = sim.nextUnitId++;
+        sim.units.push_back(makeUnit(wid, 0, 0, 10, 15));
+        sim.rebuildOccupancy();
+        for (int t = 0; t < 10; ++t) stepSim(sim, tc);
+        const UnitState* guard = sim.findUnit(gid);
+        c.check("охрана: цель в 5 клетках взята",
+                guard && (guard->targetId == wid ||
+                          guard->action == UnitAction::Attack));
+    }
+
+    // 2. Охрана, идущая домой, прерывает возврат при враге рядом.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        UnitState g = makeUnit(sim.nextUnitId++, 13, 1, 10, 12);
+        g.aiRole = AiRole::Guard;
+        g.homeX = 10;
+        g.homeY = 10;
+        g.action = UnitAction::Move;
+        g.targetX = 10;
+        g.targetY = 10;
+        const int gid = g.id;
+        sim.units.push_back(g);
+        const int wid = sim.nextUnitId++;
+        sim.units.push_back(makeUnit(wid, 0, 0, 10, 15));
+        sim.rebuildOccupancy();
+        for (int t = 0; t < 10; ++t) stepSim(sim, tc);
+        const UnitState* guard = sim.findUnit(gid);
+        c.check("охрана: возврат домой прерван врагом",
+                guard && (guard->targetId == wid ||
+                          guard->action == UnitAction::Attack));
+    }
+
+    // 3. Реальный уровень 2: кунг у (61,53) реагирует на крестьянина.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        int guardId = -1;
+        for (const UnitState& u : sim.units) {
+            if (u.alive && u.owner == 1 &&
+                (u.type == 12 || u.type == 13) &&
+                u.x / kCellUnits == 61 && u.y / kCellUnits == 53) {
+                guardId = u.id;
+                break;
+            }
+        }
+        c.check("уровень 2: найден кунг (61,53)", guardId >= 0);
+        if (guardId >= 0) {
+            const int wid = sim.nextUnitId++;
+            UnitState w = makeUnit(wid, 0, 0, 57, 53);
+            sim.units.push_back(w);
+            sim.rebuildOccupancy();
+            for (int t = 0; t < 10; ++t) stepSim(sim, content);
+            const UnitState* guard = sim.findUnit(guardId);
+            c.check("уровень 2: кунг реагирует на крестьянина",
+                    guard && (guard->targetId == wid ||
+                              guard->action == UnitAction::Attack));
+            c.check("уровень 2: кунг реагирует на крестьянина",
+                    guard && (guard->targetId == wid ||
+                              guard->action == UnitAction::Attack));
+        }
+    }
+
+    std::printf("итог: %s\n", c.fails == 0 ? "охрана реагирует"
+                                           : "ЕСТЬ ОШИБКИ");
+    return c.fails == 0 ? 0 : 1;
+}
+
 }  // namespace br

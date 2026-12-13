@@ -32,6 +32,14 @@ thread_local std::vector<Item> items;
 
 }  // namespace
 
+SDL_FRect tileDstRect(float x, float y, float scale) {
+    const float x0 = std::round(x);
+    const float y0 = std::round(y);
+    const float x1 = std::round(x + scale);
+    const float y1 = std::round(y + scale);
+    return SDL_FRect{x0, y0, x1 - x0, y1 - y0};
+}
+
 // Рисует рамку установки (отладка). Описание — в world_view.h.
 void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
                         const br::MapData& map, int cx, int cy, int size,
@@ -402,7 +410,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             // иначе сквозь окна будет чёрная дыра.
             const float dx = float(cx) * scale - cam.x + offX;
             if (dx > viewW || dx + scale < 0) continue;
-            const SDL_FRect dst{dx, dy, scale, scale};
+            const SDL_FRect dst = tileDstRect(dx, dy, scale);
             // Вода анимируется: базовые тайлы 56..60 заменяются кадрами.
             const int t = underBuilding ? 1 : br::terrainAnimatedTile(
                 br::resolveTile(map, cx, cy), waterPhase);

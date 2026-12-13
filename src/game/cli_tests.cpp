@@ -3166,13 +3166,33 @@ int run_end(br::Content& content, std::uint32_t simSeed) {
     return ok == total ? 0 : 1;
 }
 
-// Миссии: каталог читается, список не пуст, у каждой есть карта.
+// Миссии: каталог читается, кампания отсортирована по номерам.
 int run_missions(br::Content& content, std::uint32_t simSeed) {
-    (void)content;
     (void)simSeed;
-    const std::vector<br::MissionEntry> list = br::listMissions();
+    const std::vector<br::MissionEntry> list =
+        br::listCampaignMissions(&content.manifest);
     std::printf("миссии: найдено %zu\n", list.size());
-    if (list.empty()) return 1;
+    if (list.size() != 32) {
+        std::printf("миссии: ожидали 32 уровня кампании\n");
+        return 1;
+    }
+    int expectedNumber = 1;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const std::string wantCampaign = i < 16 ? "human" : "kung";
+        const int wantNumber = expectedNumber;
+        if (list[i].campaign != wantCampaign ||
+            list[i].number != wantNumber) {
+            std::printf("миссии: нарушен порядок на %zu: %s %d\n", i,
+                        list[i].campaign.c_str(), list[i].number);
+            return 1;
+        }
+        if (++expectedNumber > 16) expectedNumber = 1;
+    }
+    const std::vector<br::MissionEntry> all = br::listMissions();
+    if (all.size() <= list.size()) {
+        std::printf("миссии: полный список не содержит legacy\n");
+        return 1;
+    }
     for (const br::MissionEntry& m : list)
         std::printf("  %s %s\n", m.id.c_str(), m.name.c_str());
     return 0;
@@ -3244,22 +3264,28 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
         br::FontAtlas font;
         if (font.load(ren, "assets/data/wfont.png")) {
             const float x0 = float(kWidth) * 0.16f;
-            const float rowW = float(kWidth) * 0.68f;
+            const float totalW = float(kWidth) * 0.68f;
+            const float colGap = 20.0f;
+            const float rowW = (totalW - colGap) * 0.5f;
             const float y0 = float(kHeight) * 0.07f;
             const float step = 24.0f + 2.0f;
             const float headerH = 20.0f;
-            // Те же заголовки разделов, что и в экране: перед строками 0, 2,
-            // 9, 12, 14 и 18 (7 веток исследований занимают строки 2..8).
+            // Те же заголовки и две колонки, что и в экране: 0..13 слева,
+            // 14..20 справа.
+            auto xFor = [&](int row) {
+                return x0 + (row >= 14 ? rowW + colGap : 0.0f);
+            };
             auto yFor = [&](int row) {
+                const int colStart = row >= 14 ? 14 : 0;
                 float y = y0;
-                for (int i = 0; i < row; ++i) {
+                for (int i = colStart; i < row; ++i) {
                     if (i == 0 || i == 2 || i == 9 || i == 12 || i == 14 ||
                         i == 18)
                         y += headerH;
                     y += step;
                 }
-                if (row == 0 || row == 2 || row == 9 || row == 12 || row == 14 ||
-                    row == 18)
+                if (row == 0 || row == 2 || row == 9 || row == 12 ||
+                    row == 14 || row == 18)
                     y += headerH;
                 return y;
             };
@@ -3274,6 +3300,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             const float plusX = x0 + rowW - 20.0f - 6.0f + 5.0f;
             const float minusX = x0 + rowW - 2.0f * 20.0f - 10.0f + 5.0f;
             const float rowY = yFor(0) + 12.0f;
+            const float rightX = xFor(15) + 30.0f;
             // Дадим денег, чтобы «−» было что списывать.
             br::debugAddResources(sim, side, content, 500, 0);
             const int moneyBefore = sim.pools[std::size_t(side)].amount(
@@ -3281,9 +3308,9 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             pushClick(plusX, rowY);      // «+» золото
             pushClick(minusX, rowY);     // «−» золото
             pushClick(minusX, rowY);     // «−» ещё раз
-            pushClick(x0 + 30.0f, yFor(15) + 12.0f);   // «Бессмертие: ВКЛ»
+            pushClick(rightX, yFor(15) + 12.0f);   // «Бессмертие: ВКЛ»
             // Закрываем экран, иначе цикл не завершится.
-            pushClick(x0 + 30.0f, yFor(18) + 12.0f);
+            pushClick(xFor(20) + 30.0f, yFor(20) + 12.0f);
             Camera cam;
             br::DebugRequest req;
             bool fogOn = true;
@@ -3298,7 +3325,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
 
             // «Построить здание» → запрос, а не постройка сразу.
             br::DebugRequest req2;
-            pushClick(x0 + 30.0f, yFor(13) + 12.0f);
+            pushClick(xFor(13) + 30.0f, yFor(13) + 12.0f);
             const std::size_t bldBefore = sim.buildings.size();
             bool fogOn2 = true;
             br::runDebugMenu(ren, font, sim, content, {}, side,
@@ -3310,7 +3337,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
 
             // «Закрыть» закрывает экран (без запроса).
             br::DebugRequest req3;
-            pushClick(x0 + 30.0f, yFor(18) + 12.0f);
+            pushClick(xFor(20) + 30.0f, yFor(20) + 12.0f);
             bool fogOn3 = true;
             br::runDebugMenu(ren, font, sim, content, {}, side,
                              fogOn3, req3);
@@ -3318,6 +3345,20 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
             if (req3.spawnType < 0 && req3.buildType < 0) ++ok;
             std::printf("мышь: закрытие %d/%d\n", req3.spawnType,
                         req3.buildType);
+
+            // «Выиграть миссию» видна и срабатывает.
+            ++total;
+            const bool winVisible =
+                yFor(17) >= 0.0f && yFor(17) + 24.0f <= float(kHeight) &&
+                xFor(17) >= 0.0f && xFor(17) + rowW <= float(kWidth);
+            br::DebugRequest req4;
+            pushClick(xFor(17) + 30.0f, yFor(17) + 12.0f);
+            bool fogOn4 = true;
+            br::runDebugMenu(ren, font, sim, content, {}, side,
+                             fogOn4, req4);
+            if (winVisible && req4.winMission) ++ok;
+            std::printf("мышь: выиграть видно=%d запрос=%d\n",
+                        int(winVisible), int(req4.winMission));
         }
     }
     if (ren) SDL_DestroyRenderer(ren);

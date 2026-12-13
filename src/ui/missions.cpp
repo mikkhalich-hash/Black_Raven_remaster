@@ -21,6 +21,22 @@ constexpr float kRowW = 520.0f;
 constexpr float kRowH = 26.0f;
 constexpr float kRowGap = 5.0f;
 
+int campaignRank(const MissionEntry& e) {
+    if (e.campaign == "human") return 0;
+    if (e.campaign == "kung") return 1;
+    return 2;
+}
+
+bool missionLess(const MissionEntry& a, const MissionEntry& b) {
+    const int ra = campaignRank(a);
+    const int rb = campaignRank(b);
+    if (ra != rb) return ra < rb;
+    if (ra < 2) {
+        if (a.number != b.number) return a.number < b.number;
+    }
+    return a.id < b.id;
+}
+
 bool inside(const SDL_FRect& r, float x, float y) {
     return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
@@ -66,6 +82,8 @@ std::vector<MissionEntry> listMissions(const AssetManifest* manifest) {
                     (lf.number < 10 ? "0" : "") + std::to_string(lf.number);
                 entry.name = who + " " + num + ": " + sanitize(lf.name);
                 entry.mapPath = lf.path;
+                entry.campaign = lf.campaign;
+                entry.number = lf.number;
                 out.push_back(std::move(entry));
             }
         }
@@ -107,10 +125,17 @@ std::vector<MissionEntry> listMissions(const AssetManifest* manifest) {
             if (!replaced) out.push_back(std::move(entry));
         }
     }
-    std::sort(out.begin(), out.end(),
-              [](const MissionEntry& a, const MissionEntry& b) {
-                  return a.id < b.id;
-              });
+    std::sort(out.begin(), out.end(), missionLess);
+    return out;
+}
+
+std::vector<MissionEntry> listCampaignMissions(const AssetManifest* manifest) {
+    std::vector<MissionEntry> out = listMissions(manifest);
+    out.erase(std::remove_if(out.begin(), out.end(),
+                             [](const MissionEntry& e) {
+                                 return e.campaign.empty();
+                             }),
+              out.end());
     return out;
 }
 

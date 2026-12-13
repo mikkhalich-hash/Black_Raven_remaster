@@ -927,10 +927,15 @@ int main(int argc, char** argv) {
 
         if (needReload) {
             const std::string restartPath =
-                (content.levelFile.fromJson && !content.levelFile.path.empty())
-                    ? content.levelFile.path
-                    : (!o.mapPath.empty() ? o.mapPath : content.mapPath);
+                !o.restartMapPath.empty()
+                    ? o.restartMapPath
+                    : ((content.levelFile.fromJson &&
+                        !content.levelFile.path.empty())
+                           ? content.levelFile.path
+                           : (!o.mapPath.empty() ? o.mapPath
+                                                 : content.mapPath));
             if (!reloadForMap(restartPath)) return 1;
+            o.restartMapPath.clear();
             invalidateMinimapCache();
         }
         needReload = true;

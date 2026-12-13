@@ -565,10 +565,10 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
             sim_.outcome = br::MissionOutcome::Win;
         } else if (req.selectMission) {
             const std::vector<br::MissionEntry> list =
-                br::listMissions(&content_.manifest);
+                br::listCampaignMissions(&content_.manifest);
             const int midx = br::runMissionSelect(ren_, hudFont_, list, -1);
             if (midx >= 0) {
-                opts_.mapPath = list[std::size_t(midx)].mapPath;
+                opts_.restartMapPath = list[std::size_t(midx)].mapPath;
                 running = false;
                 restartRequested_ = true;
                 nextMissionRequested_ = false;

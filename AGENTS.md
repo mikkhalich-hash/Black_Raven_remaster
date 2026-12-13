@@ -295,12 +295,19 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
   золота / 3 дерева. Постановка здания в режиме `BuildPreview` помечает
   `app_.commandClick`, чтобы mouse-up не снимал выделение рабочего.
   Регрессия — ctest `ui_building_repair_fixes` и блок в `input`.
+- **Лучники ИИ участвуют в локальном скане.** `updateCombat` проверяет
+  `attack > 0 || shotDamage > 0`; иначе все лучники (`attack == 0`,
+  урон в `shotDamage`) остаются пассивными. Debug-меню — две колонки,
+  выбор миссии — только 32 JSON-уровня с числовой сортировкой и
+  `LaunchOptions::restartMapPath`. Регрессии — `guard_reaction`, `debug`,
+  `missions`.
 - `scripts/ci_check.py` проверяет наличие `ai_limits`, `ai_mage_retreat`,
   `ai_start_workers`, `ai_mage_spell`, `ai_target_retry`, `ai_small_fixes`,
   `ai_aggression`, `restart_map_reset`, `mine_depleted_radius`,
   `drop_blocked_loop`, `building_overlap_tiles`, `ai_guard_mine_watch`,
   `combat_chokepoint_queue`, `ai_waves_require_producer`,
-  `attack_building_align`, `ui_building_repair_fixes` и `mine_click_jitter`
+  `attack_building_align`, `ui_building_repair_fixes`, `mine_click_jitter`
+  и `guard_reaction`
   в выводе `ctest -V`; переименование
   тестов требует правки `KEY_MARKERS`. Отдельный ctest `png_assets`
   проверяет PNG-шрифт, PNG-листы тайлов, границы `tile_rects.json` и

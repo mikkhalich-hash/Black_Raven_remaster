@@ -1,6 +1,7 @@
 // game/render_tests — проверка кадров воды.
 #include "game/render_tests.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include "core/file_io.h"
 #include "core/tile_rects.h"
 #include "render/font.h"
+#include "render/world_view.h"
 
 namespace br {
 
@@ -49,6 +51,26 @@ int runWaterTests() {
         std::printf("  %-56s %s\n", what.c_str(), ok ? "ок" : "ОШИБКА");
         if (!ok) ++fails;
     };
+
+    // Стыки тайлов при дробном смещении камеры (зум 3x, scale = 48).
+    {
+        const float scale = 48.0f;
+        bool integerBounds = true;
+        bool sharedEdges = true;
+        for (float off : {0.0f, 0.25f, 0.5f, 0.9f, 1.4f}) {
+            const SDL_FRect a = tileDstRect(off, off, scale);
+            const SDL_FRect right = tileDstRect(off + scale, off, scale);
+            const SDL_FRect below = tileDstRect(off, off + scale, scale);
+            integerBounds = integerBounds && a.x == std::round(a.x) &&
+                            a.y == std::round(a.y) &&
+                            a.w == std::round(a.w) &&
+                            a.h == std::round(a.h);
+            sharedEdges = sharedEdges && a.x + a.w == right.x &&
+                          a.y + a.h == below.y;
+        }
+        check("тайлы: целые границы при дробном смещении", integerBounds);
+        check("тайлы: соседние клетки делят границу", sharedEdges);
+    }
 
     json::Value root;
     std::string err;

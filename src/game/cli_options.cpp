@@ -89,6 +89,8 @@ LaunchOptions parseArgs(int argc, char** argv) {
             o.cliTest = "ui-building-repair-fixes";
         else if (a == "--mine-click-jitter-test")
             o.cliTest = "mine-click-jitter";
+        else if (a == "--guard-reaction-test")
+            o.cliTest = "guard-reaction";
         else if (a == "--spell-test") o.cliTest = "spells";
         else if (a == "--save-test") o.cliTest = "save";
         else if (a == "--water-test") o.cliTest = "water";

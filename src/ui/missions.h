@@ -26,13 +26,20 @@ struct MissionEntry {
     std::string id;
     std::string name;
     std::string mapPath;   // assets/data/maps/<id>.brmap
+    std::string campaign;  // human/kung для JSON-уровня; пусто для legacy
+    int number = 0;        // номер уровня кампании
 };
 
 // Сколько строк помещается на экране.
 constexpr int kMissionVisibleRows = 14;
 
-// Сканирует каталог миссий. Выход: список, отсортированный по id.
+// Сканирует каталог миссий. Выход: список, отсортированный по кампании
+// (human 1..16, kung 1..16), затем legacy-миссии по id.
 std::vector<MissionEntry> listMissions(const AssetManifest* manifest = nullptr);
+
+// Только играбельные JSON-уровни кампании (32), без legacy mission JSON.
+std::vector<MissionEntry> listCampaignMissions(
+    const AssetManifest* manifest = nullptr);
 
 // Прямоугольники видимых строк (одна раскладка для отрисовки и мыши).
 //

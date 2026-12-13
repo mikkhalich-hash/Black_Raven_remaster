@@ -179,6 +179,8 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
                                                  "assets/manifest.json");
     if (opts.cliTest == "mine-click-jitter")
         return br::runMineClickJitterTests(content, opts.simSeed);
+    if (opts.cliTest == "guard-reaction")
+        return br::runGuardReactionTests(content, opts.simSeed);
     if (opts.cliTest == "spells")
         return br::runAllTests(content, opts.simSeed) == 0 ? 0 : 1;
     if (opts.cliTest == "save")

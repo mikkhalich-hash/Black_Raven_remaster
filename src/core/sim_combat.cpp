@@ -1049,7 +1049,7 @@ void updateCombat(SimState& state, const Content& content) {
              unitRole(content, u.type) != "worker");
         if (u.action != UnitAction::Idle && !aiMoving) continue;
         const UnitStats* st = content.rules.unit(u.type);
-        if (!st || st->attack <= 0) continue;
+        if (!st || (st->attack <= 0 && st->shotDamage <= 0)) continue;
         // Радиус обнаружения: у ИИ — ksSCAN типа цели, у игрока — sSCAN.
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;

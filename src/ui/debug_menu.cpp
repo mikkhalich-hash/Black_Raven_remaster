@@ -4,6 +4,7 @@
 #include "ui/ui_config.h"
 #include "ui/debug_menu.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -189,9 +190,12 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
         unitType = content.rules.units.front().id;
 
     const float x0 = float(kWidth) * 0.16f;
-    const float rowW = float(kWidth) * 0.68f;
+    const float totalW = float(kWidth) * 0.68f;
     const float y0 = float(kHeight) * 0.07f;
     constexpr float kHeaderH = 20.0f;
+    constexpr int kColSplit = 14;   // 0..13 слева, 14..20 справа
+    constexpr float kColGap = 20.0f;
+    const float rowW = (totalW - kColGap) * 0.5f;
 
     // Заголовки разделов перед строками (не выбираются мышью и стрелками).
     auto headerBefore = [](int row) -> const char* {
@@ -203,9 +207,13 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
         if (row == kRowClose) return "ЗАКРЫТЬ";
         return nullptr;
     };
+    auto xFor = [&](int row) {
+        return x0 + (row >= kColSplit ? rowW + kColGap : 0.0f);
+    };
     auto yFor = [&](int row) {
+        const int colStart = row >= kColSplit ? kColSplit : 0;
         float y = y0;
-        for (int i = 0; i < row; ++i) {
+        for (int i = colStart; i < row; ++i) {
             if (headerBefore(i)) y += kHeaderH;
             y += kRowH + kRowGap;
         }
@@ -214,7 +222,7 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
     };
 
     auto rowRect = [&](int i) {
-        return SDL_FRect{x0, yFor(i), rowW, kRowH};
+        return SDL_FRect{xFor(i), yFor(i), rowW, kRowH};
     };
     auto minusRect = [&](int i) {
         const SDL_FRect r = rowRect(i);
@@ -363,7 +371,7 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
 
         for (int i = 0; i < kRows; ++i) {
             if (const char* h = headerBefore(i)) {
-                font.draw(ren, x0, yFor(i) - kHeaderH + 3.0f, 1, h,
+                font.draw(ren, xFor(i), yFor(i) - kHeaderH + 3.0f, 1, h,
                           SDL_Color{120, 200, 255, 255});
             }
             const SDL_FRect r = rowRect(i);
@@ -455,7 +463,9 @@ bool runDebugMenu(SDL_Renderer* ren, br::FontAtlas& font, br::SimState& sim,
             }
         }
 
-        font.draw(ren, x0, yFor(kRows) + 2.0f, 1,
+        const float footerY =
+            std::max(yFor(kColSplit - 1), yFor(kRows - 1)) + kRowH + 8.0f;
+        font.draw(ren, x0, footerY, 1,
                   "стрелки: выбор/значение, «−»/«+», Enter — действие, Esc — закрыть",
                   SDL_Color{150, 150, 150, 255});
         SDL_RenderPresent(ren);
