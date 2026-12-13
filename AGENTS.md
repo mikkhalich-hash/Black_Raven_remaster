@@ -301,6 +301,11 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
   выбор миссии — только 32 JSON-уровня с числовой сортировкой и
   `LaunchOptions::restartMapPath`. Регрессии — `guard_reaction`, `debug`,
   `missions`.
+- **Тайлы и клетки зданий выравниваются по физической сетке вывода.**
+  `queryOutputTransform` + `snapRectToOutputGrid` в `render/scene.cpp`
+  округляют левый/правый края в физических пикселях; `drawScene` и
+  `drawBuilding` используют эту сетку. Иначе при `ui_scale` 125/150 %
+  между тайлами просвечивает фон. Регрессия — `water`.
 - `scripts/ci_check.py` проверяет наличие `ai_limits`, `ai_mage_retreat`,
   `ai_start_workers`, `ai_mage_spell`, `ai_target_retry`, `ai_small_fixes`,
   `ai_aggression`, `restart_map_reset`, `mine_depleted_radius`,

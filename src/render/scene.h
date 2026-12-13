@@ -38,6 +38,22 @@ struct View {
     float offY = 0.0f;
 };
 
+// Преобразование логических координат рендерера в физические пиксели вывода.
+struct OutputTransform {
+    float sx = 1.0f;
+    float sy = 1.0f;
+    float offX = 0.0f;
+    float offY = 0.0f;
+};
+
+// Читает текущий режим logical presentation и размер вывода рендерера.
+OutputTransform queryOutputTransform(SDL_Renderer* ren);
+
+// Округляет границы прямоугольника в физических пикселях вывода, чтобы
+// соседние тайлы делили общую границу без щелей в 1 px при дробном uiScale.
+SDL_FRect snapRectToOutputGrid(float x, float y, float w, float h,
+                               const OutputTransform& tr);
+
 // Размер клетки на экране.
 float viewCell(const View& v, int tileSide);
 

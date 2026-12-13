@@ -25,6 +25,7 @@
 #include "render/effects.h"
 #include "render/corpses.h"
 #include "render/font.h"
+#include "render/scene.h"
 #include "render/units.h"
 
 // Отладка: рисовать рамку клетки под каждым юнитом (ключ --debug-cells).
@@ -42,6 +43,8 @@ struct BuildPreview {
 // Прямоугольник тайла на экране с целыми границами. Соседние тайлы
 // делят одну границу, поэтому при дробном смещении камеры нет щелей.
 SDL_FRect tileDstRect(float x, float y, float scale);
+SDL_FRect tileDstRect(float x, float y, float scale,
+                      const br::OutputTransform& tr);
 
 // Рисует предпросмотр стройки: полупрозрачные клетки будущего здания —
 // зелёные, где можно, красные, где нельзя, плюс рамка (сплошная или

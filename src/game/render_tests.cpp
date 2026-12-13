@@ -72,6 +72,36 @@ int runWaterTests() {
         check("тайлы: соседние клетки делят границу", sharedEdges);
     }
 
+    // Стыки тайлов при дробном масштабе вывода (uiScale 125% / 150%).
+    {
+        const float scale = 48.0f;
+        bool physAligned = true;
+        for (float uiScale : {1.25f, 1.5f}) {
+            br::OutputTransform tr;
+            tr.sx = uiScale;
+            tr.sy = uiScale;
+            tr.offX = 13.5f;
+            tr.offY = 7.25f;
+            for (float off : {0.0f, 0.3f, 0.7f, 1.2f}) {
+                const SDL_FRect a = tileDstRect(off, off, scale, tr);
+                const SDL_FRect right =
+                    tileDstRect(off + scale, off, scale, tr);
+                const SDL_FRect below =
+                    tileDstRect(off, off + scale, scale, tr);
+                const float aRightPhys = tr.offX + (a.x + a.w) * tr.sx;
+                const float rightLeftPhys = tr.offX + right.x * tr.sx;
+                const float aBotPhys = tr.offY + (a.y + a.h) * tr.sy;
+                const float belowTopPhys = tr.offY + below.y * tr.sy;
+                if (std::fabs(aRightPhys - rightLeftPhys) > 1e-4f ||
+                    std::fabs(aBotPhys - belowTopPhys) > 1e-4f) {
+                    physAligned = false;
+                }
+            }
+        }
+        check("тайлы: стык в физических пикселях при 125%/150%",
+              physAligned);
+    }
+
     json::Value root;
     std::string err;
     if (!json::parseFile("assets/data/tile_rects.json", root, err)) {
