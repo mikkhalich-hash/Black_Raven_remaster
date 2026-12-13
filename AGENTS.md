@@ -309,6 +309,12 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
   повторяет условия лечения/пояса/призыва/дождя. Настройка хранится как
   `mage_behavior`, UI — раздел «Маги» в «Настройках поведения».
   Регрессии — `mage_behavior`, `settings`, `ai_mage_spell`.
+- **«Развитие» не предлагается, если ничего не открывает.**
+  `developmentHasEffect` (`src/ui/hud_commands.cpp`) перебирает здания,
+  разрешённые `maxB2`, с `requiredDevelopmentLevel` выше текущего уровня.
+  Если таких нет (например, `hmaxB2=0`), кнопка disabled с причиной
+  «в этой миссии развитие ничего не открывает». На custom-картах без LEVEL
+  ветка остаётся рабочей. Регрессия — `debug`.
 - **Тайлы и клетки зданий выравниваются по физической сетке вывода.**
   `queryOutputTransform` + `snapRectToOutputGrid` в `render/scene.cpp`
   округляют левый/правый края в физических пикселях; `drawScene` и

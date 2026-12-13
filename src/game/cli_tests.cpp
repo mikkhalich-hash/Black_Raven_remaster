@@ -3278,6 +3278,34 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
         if (id >= 0 && sim.buildings.size() == before + 1) ++ok;
     }
 
+    // 5b. На уровне 2 hmaxB2=0: «Развитие» не должно тратить золото.
+    {
+        int mainId = -1;
+        for (const br::BuildingState& b : sim.buildings) {
+            const br::BuildingInfo* bi = content.rules.building(b.type);
+            if (b.alive && b.owner == side && bi && bi->key == "main") {
+                mainId = b.id;
+                break;
+            }
+        }
+        ++total;
+        bool disabled = false;
+        if (mainId >= 0) {
+            const std::vector<CmdButton> cmds = buildCommands(
+                sim, content, {}, mainId, side, nullptr, UiContext{});
+            for (const CmdButton& cb : cmds) {
+                if (cb.kind == CmdKind::Research &&
+                    cb.name == "Развитие") {
+                    disabled = !cb.enabled &&
+                               cb.disabledReason.find("развитие") !=
+                                   std::string::npos;
+                    break;
+                }
+            }
+        }
+        if (disabled) ++ok;
+    }
+
     // 6. Мышь на экране отладки: «+» и «−» у золота, «Построить здание»
     //    возвращает запрос установки, «Закрыть» закрывает экран.
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {

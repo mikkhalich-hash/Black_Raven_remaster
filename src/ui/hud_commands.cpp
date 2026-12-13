@@ -85,6 +85,22 @@ std::string commandTooltip(const CmdButton& b, const br::KeyConfig* keys) {
 }
 
 
+// Есть ли здание, которое ограничено maxB2, но ещё требует более высокого
+// уровня «Развития». Если таких нет, исследование в этой миссии бесполезно.
+bool developmentHasEffect(const br::SimState& sim, const br::Content& content,
+                          int side, int branch) {
+    if (branch < 0) return false;
+    const int current = br::researchLevel(sim, side, branch);
+    for (const br::BuildingInfo& bi : content.rules.buildings) {
+        const int need = br::requiredDevelopmentLevel(bi.key);
+        if (need <= current) continue;
+        if (!br::isBuildingAllowedByLevel(content.limits, side, bi.key))
+            continue;
+        return true;
+    }
+    return false;
+}
+
 // Базовый значок ветки исследований (номера из ui_buttons.json).
 int branchIcon(const std::string& id) {
     if (id == "archer") return gUi.buttons.bow;
@@ -284,6 +300,16 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             }
             const int current = br::researchLevel(sim, side, branch);
             const int target = a.level > 0 ? a.level : current + 1;
+            if (a.key == "development" &&
+                !developmentHasEffect(sim, content, side, branch)) {
+                b.arg = branch;
+                b.researchLevel = target;
+                b.enabled = false;
+                b.disabledReason =
+                    "в этой миссии развитие ничего не открывает";
+                out.push_back(b);
+                return;
+            }
             const br::TechStep step =
                 br::techLevelFor(content.tech, a.key, target);
             b.arg = branch;
