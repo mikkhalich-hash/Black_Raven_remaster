@@ -297,6 +297,27 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                       ecam.zoom == z1);
             }
 
+
+            // Зум 3x: дробная камера не должна давать щели между тайлами.
+            {
+                Camera zc;
+                zc.zoom = 3;
+                zc.viewW = float(kWidth);
+                zc.viewH = float(kHeight);
+                zc.x = 10.4f;
+                zc.y = 20.6f;
+                clampCamera(zc, content.map);
+                const bool integerCam =
+                    std::round(zc.x) == zc.x && std::round(zc.y) == zc.y;
+                const float x0 = zc.worldToScreenX(
+                    float(10 * br::Tileset::kTileSide), content.map);
+                const float x1 = zc.worldToScreenX(
+                    float(11 * br::Tileset::kTileSide), content.map);
+                check("зум 3x: камера и границы тайлов целые",
+                      integerCam && std::round(x0) == x0 &&
+                          std::round(x1) == x1 && x1 - x0 == 48.0f);
+            }
+
             // Рамка, край которой уходит на нижнюю панель, всё равно
             // выделяет юнитов (раньше отпускание над панелью её отменяло).
             {

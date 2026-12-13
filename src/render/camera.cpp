@@ -22,14 +22,14 @@ float offsetX(const br::MapData& map, const Camera& cam) {
     const float worldW = float(map.width) * float(br::Tileset::kTileSide) *
                          float(cam.zoom);
     const float vw = effectiveViewW(cam, map);
-    return worldW < vw ? (vw - worldW) * 0.5f : 0.0f;
+    return worldW < vw ? std::round((vw - worldW) * 0.5f) : 0.0f;
 }
 
 float offsetY(const br::MapData& map, const Camera& cam) {
     const float worldH = float(map.height) * float(br::Tileset::kTileSide) *
                          float(cam.zoom);
     const float vh = effectiveViewH(cam, map);
-    return worldH < vh ? (vh - worldH) * 0.5f : 0.0f;
+    return worldH < vh ? std::round((vh - worldH) * 0.5f) : 0.0f;
 }
 
 }  // namespace
@@ -59,6 +59,10 @@ void clampCamera(Camera& cam, const br::MapData& map) {
     const float vh = effectiveViewH(cam, map);
     cam.x = worldW <= vw ? 0.0f : SDL_clamp(cam.x, 0.0f, worldW - vw);
     cam.y = worldH <= vh ? 0.0f : SDL_clamp(cam.y, 0.0f, worldH - vh);
+    // Целые пиксели камеры: при целом зуме это даёт целые границы
+    // тайлов и убирает вертикальные щели/полосы на стыках (zoom 3x).
+    cam.x = std::round(cam.x);
+    cam.y = std::round(cam.y);
 }
 
 void zoomCameraAt(Camera& cam, const br::MapData& map, float screenX,
