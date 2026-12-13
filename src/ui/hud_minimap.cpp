@@ -9,7 +9,7 @@
 #include <string>
 
 #include "core/terrain.h"
-#include "core/tileset.h"
+#include "core/map.h"
 #include "render/scene.h"
 #include "ui/hud.h"
 
@@ -40,12 +40,12 @@ SDL_Color fallbackRangeColor(const br::TerrainData& terrain, int tile) {
                      std::uint8_t(paper & 0xFF), 255};
 }
 
-// Кэш средних цветов тайлов из цветного PNG или монохромного Tileset.
+// Кэш средних цветов тайлов из PNG-листа набора.
 const MinimapPaletteCache& minimapPalette(const br::Content& content) {
     static MinimapPaletteCache cache;
     const std::string nextKey =
         content.tilesetId + "|" + content.tilesetPath + "|" +
-        content.tilesetColorPath + "|" + content.tileRectsPath;
+        content.tileRectsPath;
     std::string fullKey = nextKey;
     for (const std::string& mod : content.manifest.mods)
         fullKey += "|" + mod;
@@ -57,8 +57,8 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
             fallbackRangeColor(content.terrain, t);
 
     SDL_Surface* surf = nullptr;
-    if (!content.tilesetColorPath.empty())
-        surf = SDL_LoadPNG(content.tilesetColorPath.c_str());
+    if (!content.tilesetPath.empty())
+        surf = SDL_LoadPNG(content.tilesetPath.c_str());
 
     if (surf && (!SDL_MUSTLOCK(surf) || SDL_LockSurface(surf))) {
         const SDL_PixelFormatDetails* fmt =
@@ -103,30 +103,6 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
         if (SDL_MUSTLOCK(surf)) SDL_UnlockSurface(surf);
     }
     if (surf) SDL_DestroySurface(surf);
-    else if (content.tiles.count > 0) {
-        const int nTiles = std::min(385, content.tiles.count);
-        for (int t = 0; t < nTiles; ++t) {
-            const br::TerrainRange* range =
-                br::terrainFor(content.terrain, t);
-            if (!range) continue;
-            std::uint64_t sumR = 0;
-            std::uint64_t sumG = 0;
-            std::uint64_t sumB = 0;
-            for (int py = 0; py < br::Tileset::kTileSide; ++py) {
-                for (int px = 0; px < br::Tileset::kTileSide; ++px) {
-                    const std::uint32_t c =
-                        content.tiles.pixel(t, px, py) ? range->ink
-                                                       : range->paper;
-                    sumR += (c >> 16) & 0xFF;
-                    sumG += (c >> 8) & 0xFF;
-                    sumB += c & 0xFF;
-                }
-            }
-            cache.tileColors[std::size_t(t)] = SDL_Color{
-                std::uint8_t(sumR / 256), std::uint8_t(sumG / 256),
-                std::uint8_t(sumB / 256), 255};
-        }
-    }
 
     std::uint32_t gr = 0, gg = 0, gb = 0;
     for (int t = 1; t <= 6; ++t) {
@@ -340,7 +316,7 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
     const float viewH =
         std::max(64.0f, float(windowHeight - gUi.bottom.height));
     const float tilePx =
-        float(br::Tileset::kTileSide) * float(std::max(1, camZoom));
+        float(br::kTileSide) * float(std::max(1, camZoom));
     const float spanX = viewW / tilePx;
     const float spanY = viewH / tilePx;
     const float vx = std::clamp(camX / tilePx, 0.0f, float(map.width));

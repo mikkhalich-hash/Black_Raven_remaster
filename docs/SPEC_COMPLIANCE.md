@@ -15,7 +15,7 @@
 | 3.1 | Скорости 1..4 px/тик, диагонали | ✅ | `core/sim_move.cpp` |
 | 3.2 | Поиск пути с лимитами и прозрачностью | 🟡 | A* + fallback, лимиты/исходный обход не 1:1 |
 | 3.3 | Туман войны, `y |= 0x80` | ✅ | `core/fog.*`, `updateFog` |
-| 4.1 | Шахты/лес, 100 за ходку, истощение | ✅ | `core/sim_economy.cpp` |
+| 4.1 | Шахты/лес, 100 за ходку, истощение | ✅ | `core/sim_economy.cpp`, `core/building_access.cpp` (доступ к периметру и ожидание) |
 | 4.2 | Стройка, лимиты, еда, ремонт | 🟡 | стройка/еда/лимиты есть; ремонт не подключён к UI |
 | 4.3 | Апгрейды `cTIC` | ✅ | `requestResearch`, `effective*` |
 | 5.1 | Ближний/дальний бой, каденции | ✅ | `core/sim_combat.cpp` |
@@ -50,12 +50,13 @@
 
 ## Проверки
 
-74 тестов `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
+75 тестов `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
 `ai_building`/`ai_limits`/`ai_mage_retreat`/`ai_start_workers`/`ai_mage_spell`/
 `ai_target_retry`/`ai_small_fixes`/`ai_aggression`,
 `ai_waves_require_producer`, `restart_map_reset`,
 `mine_depleted_radius`, `drop_blocked_loop`, `building_overlap_tiles`,
 `ai_guard_mine_watch`, `combat_chokepoint_queue`, `attack_building_align`,
-`ui_building_repair_fixes`, `mine_click_jitter`, `campaign_smoke` (32 миссии),
+`ui_building_repair_fixes`, `mine_click_jitter`, `png_assets` (PNG-шрифт и
+тайлы, отсутствие старых `.fnt`/`.dat`), `campaign_smoke` (32 миссии),
 `editor_cycle_tileset`, `water`, `input`, `queue`, `spells`, `save`, `sim`.
-Полный прогон ~12 с на Release (2026-12-12).
+Полный прогон ~12 с на Release (2026-12-13).

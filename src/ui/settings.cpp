@@ -174,12 +174,17 @@ std::vector<SettingsRowRect> settingsLayout() {
 }
 
 SDL_FRect settingsDoneRect() {
-    // Пара кнопок внизу центрируется: «По умолчанию» слева, «Готово» справа.
+    // Пара кнопок внизу: «По умолчанию» слева, «Готово» справа.
     const float w = 160.0f;
     const float h = 30.0f;
     const float gap = 12.0f;
     const float x0 = (float(kWidth) - (kDefaultsW + gap + w)) / 2.0f;
-    return SDL_FRect{x0 + kDefaultsW + gap, float(kHeight) * 0.85f, w, h};
+    // На 150 % (логическая высота 480) 14 строк доходят до 0.85·H;
+    // сдвигаем кнопки ниже, чтобы не накладывались на последнюю строку.
+    const float rowsEnd = float(kHeight) * 0.1f + 4.0f * kHeaderH +
+                          14.0f * (kRowH + kRowGap);
+    const float y = std::max(float(kHeight) * 0.85f, rowsEnd + 4.0f);
+    return SDL_FRect{x0 + kDefaultsW + gap, y, w, h};
 }
 
 SDL_FRect settingsDefaultsRect() {
@@ -235,6 +240,14 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
     }
     if (const json::Value* v = root.find("map_zoom"))
         out.mapZoom = SDL_clamp(v->asInt(out.mapZoom), 1, 4);
+    if (const json::Value* v = root.find("peasant_mine_search"))
+        out.peasantMineSearch = SDL_clamp(v->asInt(1), 0, 3);
+    if (const json::Value* v = root.find("peasant_wait_ticks")) {
+        const int w = v->asInt(15);
+        out.peasantWaitTicks = (w == 30 || w == 60) ? w : 15;
+    }
+    if (const json::Value* v = root.find("peasant_pass_waiting"))
+        out.peasantPassWaiting = v->asBool(false);
     if (const json::Value* v = root.find("command_keys");
         v && v->isArray() && v->items().size() >= 6) {
         for (int i = 0; i < 6; ++i) {
@@ -311,6 +324,12 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         ",\n \"resolution\": " + std::to_string(settings.resolution) +
         ",\n \"ui_scale\": " + std::to_string(settings.uiScale) +
         ",\n \"map_zoom\": " + std::to_string(settings.mapZoom) +
+        ",\n \"peasant_mine_search\": " +
+        std::to_string(settings.peasantMineSearch) +
+        ",\n \"peasant_wait_ticks\": " +
+        std::to_string(settings.peasantWaitTicks) +
+        ",\n \"peasant_pass_waiting\": " +
+        (settings.peasantPassWaiting ? "true" : "false") +
         ",\n \"command_keys\": " + keysArr +
         ",\n \"camera_keys\": " + camArr +
         ",\n \"mouse_select\": \"" + esc(settings.mouseSelect) + "\"" +
@@ -539,6 +558,191 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
     font.draw(ren, (float(kWidth) - float(font.textWidth(hint, 1))) / 2.0f,
               done.y + done.h + 12.0f, 1, hint,
               SDL_Color{150, 150, 150, 255});
+}
+
+// ---- Подэкран «Поведение крестьян» ----
+
+namespace {
+
+const char* const kPeasantLabels[3] = {
+    "Автопоиск рудника", "Ожидание при заторе", "Пропускать ожидающих"};
+
+std::string peasantValue(const GameSettings& s, int row) {
+    if (row == 0) {
+        switch (s.peasantMineSearch) {
+            case 0: return "Выкл";
+            case 2: return "Шире";
+            case 3: return "Известные";
+            default: return "Рядом";
+        }
+    }
+    if (row == 1) return s.peasantWaitTicks == 30 ? "0.6 с"
+                          : s.peasantWaitTicks == 60 ? "1.2 с"
+                                                     : "0.3 с";
+    return s.peasantPassWaiting ? "Разрешать" : "Строго";
+}
+
+void changePeasantValue(GameSettings& s, int row, int delta) {
+    if (row == 0) {
+        s.peasantMineSearch = SDL_clamp(s.peasantMineSearch + delta, 0, 3);
+    } else if (row == 1) {
+        static const int waits[3] = {15, 30, 60};
+        int idx = 0;
+        for (int i = 0; i < 3; ++i)
+            if (waits[i] == s.peasantWaitTicks) idx = i;
+        idx = SDL_clamp(idx + delta, 0, 2);
+        s.peasantWaitTicks = waits[idx];
+    } else {
+        s.peasantPassWaiting = !s.peasantPassWaiting;
+    }
+}
+
+std::vector<SettingsRowRect> peasantLayout() {
+    std::vector<SettingsRowRect> rows;
+    const float x0 = (float(kWidth) - kRowW) / 2.0f;
+    float y = float(kHeight) * 0.18f;
+    for (int i = 0; i < 3; ++i) {
+        SettingsRowRect r;
+        r.row = SDL_FRect{x0, y, kRowW, kRowH};
+        const float btnY = y + (kRowH - kBtn) / 2.0f;
+        r.minus = SDL_FRect{x0 + kRowW - 2.0f * kBtn - 8.0f, btnY, kBtn,
+                            kBtn};
+        r.plus = SDL_FRect{x0 + kRowW - kBtn - 4.0f, btnY, kBtn, kBtn};
+        r.slider = SDL_FRect{};
+        rows.push_back(r);
+        y += kRowH + 10.0f;
+    }
+    return rows;
+}
+
+SDL_FRect peasantBackRect() {
+    return SDL_FRect{float(kWidth) / 2.0f - 80.0f, float(kHeight) * 0.85f,
+                     160.0f, 30.0f};
+}
+
+void drawPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
+                         const GameSettings& settings, int sel) {
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    const std::string title = "ПОВЕДЕНИЕ КРЕСТЬЯН";
+    const int tw = font.textWidth(title, 2);
+    font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, kHeight * 0.04f, 2,
+              title, SDL_Color{255, 220, 60, 255});
+
+    // Подзаголовок: настройка общая для крестьян людей и пеонов кунгов.
+    const std::string subtitle = "Крестьяне / пеоны";
+    const int sw = font.textWidth(subtitle, 1);
+    font.draw(ren, (float(kWidth) - float(sw)) / 2.0f, kHeight * 0.10f, 1,
+              subtitle, SDL_Color{200, 170, 70, 255});
+
+    const std::vector<SettingsRowRect> rows = peasantLayout();
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const SettingsRowRect& r = rows[i];
+        const bool cur = int(i) == sel;
+        if (cur) {
+            SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+            SDL_RenderFillRect(ren, &r.row);
+        }
+        const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
+                                : SDL_Color{230, 230, 230, 255};
+        font.draw(ren, r.row.x + 10.0f, r.row.y + 6.0f, 1,
+                  kPeasantLabels[i], c);
+        const std::string val = peasantValue(settings, int(i));
+        const int vw = font.textWidth(val, 1);
+        font.draw(ren, r.minus.x - 12.0f - float(vw), r.row.y + 6.0f, 1, val,
+                  c);
+        for (int b = 0; b < 2; ++b) {
+            const SDL_FRect& br = (b == 0) ? r.minus : r.plus;
+            SDL_SetRenderDrawColor(ren, 70, 70, 70, 255);
+            SDL_RenderFillRect(ren, &br);
+            SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+            SDL_RenderRect(ren, &br);
+            const char* arrow = (b == 0) ? "<" : ">";
+            const int aw = font.textWidth(arrow, 1);
+            const int ah = FontAtlas::textHeight(1);
+            font.draw(ren, br.x + (kBtn - float(aw)) / 2.0f,
+                      br.y + (kBtn - float(ah)) / 2.0f, 1, arrow,
+                      SDL_Color{255, 220, 60, 255});
+        }
+    }
+
+    const SDL_FRect back = peasantBackRect();
+    SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+    SDL_RenderRect(ren, &back);
+    const std::string bl = "Назад";
+    const int bw = font.textWidth(bl, 1);
+    font.draw(ren, back.x + (back.w - float(bw)) / 2.0f, back.y + 11.0f, 1,
+              bl, SDL_Color{255, 220, 60, 255});
+    const std::string hint = "стрелки: изменить, Esc/Enter: назад";
+    font.draw(ren, (float(kWidth) - float(font.textWidth(hint, 1))) / 2.0f,
+              back.y + back.h + 12.0f, 1, hint,
+              SDL_Color{150, 150, 150, 255});
+}
+
+}  // namespace
+
+bool runPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
+                        GameSettings& settings) {
+    int sel = 0;
+    bool changed = false;
+    bool running = true;
+    while (running) {
+        const std::vector<SettingsRowRect> rows = peasantLayout();
+        SDL_Event ev;
+        while (running && SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
+            if (ev.type == SDL_EVENT_QUIT) return changed;
+            if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                for (std::size_t i = 0; i < rows.size(); ++i)
+                    if (inside(rows[i].row, ev.motion.x, ev.motion.y))
+                        sel = int(i);
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                       ev.button.button == SDL_BUTTON_LEFT) {
+                if (inside(peasantBackRect(), ev.button.x, ev.button.y)) {
+                    running = false;
+                    continue;
+                }
+                for (std::size_t i = 0; i < rows.size(); ++i) {
+                    if (inside(rows[i].minus, ev.button.x, ev.button.y)) {
+                        sel = int(i);
+                        changePeasantValue(settings, int(i), -1);
+                        changed = true;
+                    } else if (inside(rows[i].plus, ev.button.x,
+                                      ev.button.y)) {
+                        sel = int(i);
+                        changePeasantValue(settings, int(i), +1);
+                        changed = true;
+                    } else if (inside(rows[i].row, ev.button.x,
+                                      ev.button.y)) {
+                        sel = int(i);
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_KEY_DOWN) {
+                const SDL_Scancode sc = ev.key.scancode;
+                if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_RETURN ||
+                    sc == SDL_SCANCODE_BACKSPACE) {
+                    running = false;
+                } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
+                    sel = (sel + 2) % 3;
+                } else if (sc == SDL_SCANCODE_DOWN ||
+                           sc == SDL_SCANCODE_S) {
+                    sel = (sel + 1) % 3;
+                } else if (sc == SDL_SCANCODE_LEFT ||
+                           sc == SDL_SCANCODE_A) {
+                    changePeasantValue(settings, sel, -1);
+                    changed = true;
+                } else if (sc == SDL_SCANCODE_RIGHT ||
+                           sc == SDL_SCANCODE_D) {
+                    changePeasantValue(settings, sel, +1);
+                    changed = true;
+                }
+            }
+        }
+        drawPeasantSettings(ren, font, settings, sel);
+        SDL_RenderPresent(ren);
+        SDL_Delay(16);
+    }
+    return changed;
 }
 
 bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,

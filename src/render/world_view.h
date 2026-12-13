@@ -5,7 +5,7 @@
 // и туман войны; drawBuildPreview — подсветку места будущего здания.
 //
 // Зависимости: render/camera.h, core (map, sim, content, rules, fog, terrain,
-// tileset, units, sprites), render (atlas, units, corpses, font, scene).
+// units, sprites), render (atlas, units, corpses, font, scene).
 // Потокобезопасность: не требуется (главный поток).
 #pragma once
 

@@ -663,7 +663,8 @@ int runMineClickJitterTests(Content& content, std::uint32_t simSeed) {
         int lx = 16;
         int ly = 10;
         bool waited = false;
-        for (int t = 0; t < 60; ++t) {
+        int maxRetry = 0;
+        for (int t = 0; t < 120; ++t) {
             stepSim(sim, tc);
             const UnitState* u = sim.findUnit(w);
             if (!u) break;
@@ -674,9 +675,11 @@ int runMineClickJitterTests(Content& content, std::uint32_t simSeed) {
             }
             if (u->action == UnitAction::Idle && u->timer > 0)
                 waited = true;
+            maxRetry = std::max(maxRetry, u->accessRetry);
         }
         c.check("mine: недостижимый вход — рабочий стоит", changes <= 1);
         c.check("mine: недостижимый вход — ждёт с таймером", waited);
+        c.check("mine: повтор с backoff (>= 30)", maxRetry >= 30);
     }
 
     std::printf("итог: %s\n", c.fails == 0 ? "клик по руднику без дёрганья"

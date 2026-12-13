@@ -5,7 +5,7 @@
 // Мир рисуется тайлами 16x16, поэтому пиксель мира = клетка * 16;
 // экранная координата = пиксель мира * зум − камера + центрирование.
 //
-// Зависимости: SDL3, core/map.h, core/tileset.h, core/sim.h.
+// Зависимости: SDL3, core/map.h, core/sim.h.
 // Потокобезопасность: не требуется.
 #pragma once
 
@@ -13,7 +13,6 @@
 
 #include "core/map.h"
 #include "core/sim.h"
-#include "core/tileset.h"
 
 struct Camera {
     float x = 0.0f;       // левый край видимой области в пикселях мира

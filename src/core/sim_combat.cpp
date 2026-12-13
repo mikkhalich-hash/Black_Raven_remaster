@@ -82,8 +82,12 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
                       target.y / kCellUnits, byId, 6, state.aiLevTyp);
     if (target.hp <= 0) {
         if (target.buildType >= 0)
-            handoffPrimaryBuilder(state, target.id, target.buildId,
-                                  target.targetX, target.targetY);
+            handoffPrimaryBuilder(
+                state, target.id, target.buildId,
+                (target.buildSiteX >= 0) ? target.buildSiteX
+                                         : target.targetX,
+                (target.buildSiteY >= 0) ? target.buildSiteY
+                                         : target.targetY);
         target.hp = 0;
         target.alive = false;
         target.action = UnitAction::Dead;

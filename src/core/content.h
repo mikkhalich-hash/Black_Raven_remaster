@@ -8,7 +8,7 @@
 // Пути берутся из манифеста (`core/assets.h`), поэтому мод может подменить
 // любой файл, не меняя код.
 //
-// Зависимости: core/assets.h, core/map.h, core/tileset.h, core/terrain.h,
+// Зависимости: core/assets.h, core/map.h, core/terrain.h,
 //   core/units.h, core/sprites.h, core/rules.h, core/resources.h.
 // Потокобезопасность: только чтение после загрузки.
 #pragma once
@@ -35,7 +35,6 @@
 #include "core/terrain.h"
 #include "core/building_menu.h"
 #include "core/tile_rects.h"
-#include "core/tileset.h"
 #include "core/unit_menu.h"
 #include "core/units.h"
 
@@ -53,7 +52,6 @@ struct TileRoles {
 struct Content {
     AssetManifest manifest;
     MapData map;
-    Tileset tiles;
     TerrainData terrain;
     UnitCatalog catalog;
     UnitSheets sheets;
@@ -82,8 +80,7 @@ struct Content {
 
     std::string mapPath;          // откуда прочитана карта
     std::string tilesetId;        // идентификатор набора тайлов
-    std::string tilesetPath;
-    std::string tilesetColorPath; // цветной атлас тайлов; пусто — нет
+    std::string tilesetPath;      // PNG-лист набора (16×16 тайлы)
     std::string tileRectsPath;    // таблица «тайл -> прямоугольник»
 
     // Цветные рамки зданий для текущего набора (может быть пусто).

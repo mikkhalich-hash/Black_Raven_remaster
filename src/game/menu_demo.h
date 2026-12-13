@@ -17,9 +17,9 @@
 #include "render/units.h"
 #include "ui/settings.h"
 
-// Собирает TileAtlas из загруженного Content.
+// Собирает TileAtlas из PNG-листа загруженного Content.
 bool buildTileAtlas(SDL_Renderer* ren, br::TileAtlas& atlas,
-                    const br::Content& content, bool colorTiles);
+                    const br::Content& content);
 
 // Применяет отладочные демо-флаги к живому состоянию игры.
 void applyDebugOptions(LaunchOptions& o, AppState& app, br::SimState& sim,

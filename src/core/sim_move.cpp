@@ -98,6 +98,14 @@ bool blockingUnitAt(const SimState& state, int x, int y, int owner,
         const UnitState& u = state.units[std::size_t(idx)];
         if (!u.alive || u.inside || u.id == ignoreId) continue;
         if (u.owner == owner && u.action == UnitAction::Move) continue;
+        // Настройка «пропускать ожидающих»: союзник, который стоит в
+        // ожидании доступа с активным приказом добычи/доставки, не
+        // считается стеной. Иначе очередь из ожидающих запирает проход.
+        if (u.owner == owner && state.peasantPassWaiting &&
+            owner == state.playerSide && u.action == UnitAction::Idle &&
+            u.timer > 0 &&
+            (u.harvestX >= 0 || u.harvestPhase == 2))
+            continue;
         if (u.x / kCellUnits == x && u.y / kCellUnits == y) return true;
     }
     return false;
@@ -137,13 +145,17 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         if (u->harvestX >= 0 || u->harvestPhase != 0)
             stopHarvestLoop(state, unitId);
         if (u->buildType >= 0)
-            handoffPrimaryBuilder(state, u->id, u->buildId, u->targetX,
-                                  u->targetY);
+            handoffPrimaryBuilder(
+                state, u->id, u->buildId,
+                (u->buildSiteX >= 0) ? u->buildSiteX : u->targetX,
+                (u->buildSiteY >= 0) ? u->buildSiteY : u->targetY);
         // Ручной приказ движения/атаки снимает ремонт, стройку и
         // приказ по зданию, иначе updateRepair снова «приклеит» юнита.
         u->repairBuildingId = -1;
         u->buildType = -1;
         u->buildId = -1;
+        u->buildSiteX = -1;
+        u->buildSiteY = -1;
         u->buildTicksLeft = 0;
         u->targetBuildingId = -1;
         u->attackPhase = 0;
@@ -164,6 +176,7 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         u->stuckTicks = 0;
         snapToCellCenter(*u);
         u->action = UnitAction::Idle;
+        u->accessRetry = 0;
         return true;
     }
 
@@ -243,6 +256,7 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
     u->pathIndex = 0;
     u->action = UnitAction::Move;
     u->stuckTicks = 0;
+    u->accessRetry = 0;
     return true;
 }
 
@@ -488,6 +502,15 @@ void updateMovement(SimState& state, const Content& content) {
                 continue;
             }
             if (u.stuckTicks > 15) {
+                // Рабочий с активным приказом добычи/доставки не должен
+                // пересчитывать A* каждые 16 тиков: уходим в ожидание с
+                // backoff, приказ и груз сохраняются.
+                if (!blockedByEnemy &&
+                    (u.harvestX >= 0 || u.harvestPhase == 2)) {
+                    if (state.grid.free(cx, cy)) snapToCellCenter(u);
+                    enterAccessWait(u, state.peasantWaitTicks);
+                    continue;
+                }
                 if (u.targetX >= 0 && u.targetY >= 0) {
                     const bool keep = (u.harvestX >= 0 || u.buildType >= 0 ||
                                        u.repairBuildingId >= 0 ||

@@ -21,3 +21,4 @@ __pycache__/
 src/all_*.txt
 
 dist/
+_TRIAGE_*/

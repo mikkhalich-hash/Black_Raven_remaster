@@ -7,6 +7,7 @@
 // Потокобезопасность: не потокобезопасно; один поток симуляции.
 #pragma once
 
+#include <algorithm>
 #include <cstdlib>
 
 #include "core/content.h"
@@ -14,6 +15,31 @@
 #include "core/sim.h"
 
 namespace br {
+
+// Ожидание доступа к зданию: сначала 15 тиков, затем backoff до 90.
+// Используется добычей/доставкой и движением при заторе, чтобы рабочий
+// не пересчитывал A* каждый тик и не терял приказ/груз.
+constexpr int kAccessRetryTicks = 15;
+constexpr int kAccessRetryMax = 90;
+
+// Переводит юнита в ожидание с удвоением таймера при повторной неудаче.
+// Контекст приказа (harvestX/Y, harvestPhase, carryKind/Amount и т.п.)
+// не трогает: вызывающий сам решает, что сохранить.
+inline void enterAccessWait(UnitState& u, int base = kAccessRetryTicks) {
+    u.path.clear();
+    u.pathIndex = 0;
+    u.targetX = -1;
+    u.targetY = -1;
+    u.action = UnitAction::Idle;
+    u.stuckTicks = 0;
+    if (base <= 0) base = kAccessRetryTicks;
+    const int cap = std::max(kAccessRetryMax, base * 4);
+    const int next = (u.accessRetry > 0)
+                         ? std::min(u.accessRetry * 2, cap)
+                         : base;
+    u.accessRetry = next;
+    u.timer = next;
+}
 
 // --- общие геометрические помощники (inline, без отдельного .cpp) ---
 

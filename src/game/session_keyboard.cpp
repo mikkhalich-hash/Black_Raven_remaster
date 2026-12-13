@@ -230,6 +230,15 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                     }
                 }
                 break;
+            case br::PauseResult::PeasantSettings:
+                {
+                    br::setCursor(br::CursorKind::Default);
+                    if (br::runPeasantSettings(ren_, hudFont_, settings_))
+                        br::saveSettings("settings.json", settings_);
+                    accumulator_ = 0.0;
+                    lastCounter_ = SDL_GetPerformanceCounter();
+                }
+                break;
             case br::PauseResult::MainMenu:
                 pauseMenu_.close();
                 running = false;
@@ -261,9 +270,9 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             const float viewW = std::max(64.0f, panelFrame(kWidth, kHeight).x);
             const float viewH =
                 std::max(64.0f, float(kHeight - gUi.bottom.height));
-            cam_.x = (float(cx) + 0.5f) * float(br::Tileset::kTileSide) *
+            cam_.x = (float(cx) + 0.5f) * float(br::kTileSide) *
                          float(cam_.zoom) - viewW * 0.5f;
-            cam_.y = (float(cy) + 0.5f) * float(br::Tileset::kTileSide) *
+            cam_.y = (float(cy) + 0.5f) * float(br::kTileSide) *
                          float(cam_.zoom) - viewH * 0.5f;
             clampCamera(cam_, map_);
         } else {

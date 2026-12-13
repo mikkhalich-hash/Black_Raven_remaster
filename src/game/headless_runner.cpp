@@ -122,6 +122,15 @@ int validateData(br::Content& content) {
 int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
                     const std::string& manifestPath) {
     if (opts.validateData) return validateData(content);
+    if (opts.cliTest == "png-assets") {
+        UiConfig ui;
+        const std::string uiErr = loadUi("assets/data/ui.json", ui);
+        if (!uiErr.empty()) {
+            std::printf("ui.json: %s\n", uiErr.c_str());
+            return 1;
+        }
+        return br::runPngAssetsTests(content, ui.fontPath);
+    }
     // Кампания целиком: грузит уровни сама, поэтому идёт до остальных
     // режимов, которым нужно уже загруженное содержание.
     if (opts.cliTest == "campaign-smoke")

@@ -8,25 +8,25 @@ namespace {
 
 float effectiveViewW(const Camera& cam, const br::MapData& map) {
     if (cam.viewW > 0.0f) return cam.viewW;
-    return float(map.width) * float(br::Tileset::kTileSide) *
+    return float(map.width) * float(br::kTileSide) *
            float(cam.zoom);
 }
 
 float effectiveViewH(const Camera& cam, const br::MapData& map) {
     if (cam.viewH > 0.0f) return cam.viewH;
-    return float(map.height) * float(br::Tileset::kTileSide) *
+    return float(map.height) * float(br::kTileSide) *
            float(cam.zoom);
 }
 
 float offsetX(const br::MapData& map, const Camera& cam) {
-    const float worldW = float(map.width) * float(br::Tileset::kTileSide) *
+    const float worldW = float(map.width) * float(br::kTileSide) *
                          float(cam.zoom);
     const float vw = effectiveViewW(cam, map);
     return worldW < vw ? std::round((vw - worldW) * 0.5f) : 0.0f;
 }
 
 float offsetY(const br::MapData& map, const Camera& cam) {
-    const float worldH = float(map.height) * float(br::Tileset::kTileSide) *
+    const float worldH = float(map.height) * float(br::kTileSide) *
                          float(cam.zoom);
     const float vh = effectiveViewH(cam, map);
     return worldH < vh ? std::round((vh - worldH) * 0.5f) : 0.0f;
@@ -51,9 +51,9 @@ float Camera::screenToWorldY(float screenY, const br::MapData& map) const {
 }
 
 void clampCamera(Camera& cam, const br::MapData& map) {
-    const float worldW = float(map.width) * float(br::Tileset::kTileSide) *
+    const float worldW = float(map.width) * float(br::kTileSide) *
                          float(cam.zoom);
-    const float worldH = float(map.height) * float(br::Tileset::kTileSide) *
+    const float worldH = float(map.height) * float(br::kTileSide) *
                          float(cam.zoom);
     const float vw = effectiveViewW(cam, map);
     const float vh = effectiveViewH(cam, map);
@@ -73,9 +73,9 @@ void zoomCameraAt(Camera& cam, const br::MapData& map, float screenX,
     const float worldY = cam.screenToWorldY(screenY, map);
     cam.zoom = zoom;
 
-    const float worldW = float(map.width) * float(br::Tileset::kTileSide) *
+    const float worldW = float(map.width) * float(br::kTileSide) *
                          float(cam.zoom);
-    const float worldH = float(map.height) * float(br::Tileset::kTileSide) *
+    const float worldH = float(map.height) * float(br::kTileSide) *
                          float(cam.zoom);
     const float vw = effectiveViewW(cam, map);
     const float vh = effectiveViewH(cam, map);
@@ -95,9 +95,9 @@ void panCameraBy(Camera& cam, const br::MapData& map, float dx, float dy) {
 void screenToCell(float x, float y, const Camera& cam, const br::MapData& map,
                   int& outX, int& outY) {
     outX = int(std::floor(cam.screenToWorldX(x, map) /
-                          float(br::Tileset::kTileSide)));
+                          float(br::kTileSide)));
     outY = int(std::floor(cam.screenToWorldY(y, map) /
-                          float(br::Tileset::kTileSide)));
+                          float(br::kTileSide)));
 }
 
 bool centerCameraOnPlayer(Camera& cam, const br::MapData& map,

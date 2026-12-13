@@ -2,15 +2,12 @@
 //
 // Подробное описание — в render/font.h.
 //
-// Зависимости: SDL3, <cstdio>, <vector>.
+// Зависимости: SDL3.
 // Потокобезопасность: не требуется.
 #include "render/font.h"
 
-#include "core/file_io.h"
-
-#include <cstdint>
-#include <cstdio>
-#include <vector>
+#include <cmath>
+#include <cstddef>
 
 namespace br {
 
@@ -73,48 +70,66 @@ int FontAtlas::glyphIndex(const std::string& ch) {
     return -1;
 }
 
-// Загружает шрифт и собирает текстуру. Подробное описание — в font.h.
+// Инвертирует RGBA-поверхность шрифта. Подробное описание — в font.h.
+bool invertFontSurface(SDL_Surface* surf) {
+    if (!surf || surf->format != SDL_PIXELFORMAT_RGBA32) return false;
+    if (SDL_MUSTLOCK(surf) && !SDL_LockSurface(surf)) return false;
+    const SDL_PixelFormatDetails* fmt =
+        SDL_GetPixelFormatDetails(surf->format);
+    if (!fmt) {
+        if (SDL_MUSTLOCK(surf)) SDL_UnlockSurface(surf);
+        return false;
+    }
+    for (int y = 0; y < surf->h; ++y) {
+        Uint32* row = reinterpret_cast<Uint32*>(
+            static_cast<Uint8*>(surf->pixels) + std::size_t(y) * surf->pitch);
+        for (int x = 0; x < surf->w; ++x) {
+            Uint8 r = 0;
+            Uint8 g = 0;
+            Uint8 b = 0;
+            Uint8 a = 0;
+            SDL_GetRGBA(row[x], fmt, nullptr, &r, &g, &b, &a);
+            // Файл — чёрные чернила на белом фоне. Чернила делаем белыми
+            // непрозрачными, фон — прозрачным: alpha = 255 - яркость.
+            // Яркость считается по RGB; альфа файла (обычно 255) не важна.
+            (void)a;
+            const int lum = (int(r) + int(g) + int(b)) / 3;
+            row[x] = SDL_MapRGBA(fmt, nullptr, 255, 255, 255,
+                                 Uint8(255 - lum));
+        }
+    }
+    if (SDL_MUSTLOCK(surf)) SDL_UnlockSurface(surf);
+    return true;
+}
+
+// Загружает PNG-атлас шрифта. Подробное описание — в font.h.
 bool FontAtlas::load(SDL_Renderer* ren, const std::string& path) {
     destroy();
     if (!ren) return false;
 
-    FILE* f = openFileUtf8(path, "rb");
-    if (!f) return false;
-    std::vector<std::uint8_t> raw;
-    std::uint8_t chunk[1024];
-    std::size_t n;
-    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0)
-        raw.insert(raw.end(), chunk, chunk + n);
-    std::fclose(f);
-
-    if (raw.empty() || raw.size() % kGlyph != 0) return false;
-    count_ = int(raw.size() / kGlyph);
-    if (count_ > kCharCount) count_ = kCharCount;
-
-    rows_ = (count_ + kCols - 1) / kCols;
-    const int w = kCols * kGlyph;
-    const int h = rows_ * kGlyph;
-
-    SDL_Surface* surf = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface* raw = SDL_LoadPNG(path.c_str());
+    if (!raw) return false;
+    SDL_Surface* surf = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(raw);
     if (!surf) return false;
 
-    const Uint32 ink = 0xFFFFFFFFu;
-    const Uint32 clear = 0x00000000u;
-
-    for (int g = 0; g < count_; ++g) {
-        const int baseX = (g % kCols) * kGlyph;
-        const int baseY = (g / kCols) * kGlyph;
-        for (int y = 0; y < kGlyph; ++y) {
-            Uint32* row = static_cast<Uint32*>(static_cast<void*>(
-                static_cast<Uint8*>(surf->pixels) + (baseY + y) * surf->pitch));
-            const std::uint8_t bits = raw[std::size_t(g) * kGlyph + y];
-            for (int x = 0; x < kGlyph; ++x) {
-                // Нарисованное — нулевые биты, как в спрайтах игры.
-                const bool on = (bits & (0x80 >> x)) == 0;
-                row[baseX + x] = on ? ink : clear;
-            }
-        }
+    // Ширина фиксирована: 16 глифов в ряд по 40 px (32 px глиф + бордюр 4).
+    // Высота кратна стороне ячейки; число глифов = (w/40) * (h/40).
+    const bool sizeOk = surf->w == kCols * kCell && surf->h > 0 &&
+                        surf->h % kCell == 0;
+    if (!sizeOk) {
+        SDL_DestroySurface(surf);
+        return false;
     }
+    if (!invertFontSurface(surf)) {
+        SDL_DestroySurface(surf);
+        return false;
+    }
+
+    int slots = (surf->w / kCell) * (surf->h / kCell);
+    if (slots > kCharCount) slots = kCharCount;
+    count_ = slots;
+    rows_ = surf->h / kCell;
 
     tex_ = SDL_CreateTextureFromSurface(ren, surf);
     SDL_DestroySurface(surf);
@@ -134,22 +149,104 @@ void FontAtlas::draw(SDL_Renderer* ren, float x, float y, int scale,
     SDL_SetTextureColorMod(tex_, color.r, color.g, color.b);
     SDL_SetTextureAlphaMod(tex_, color.a);
 
-    float cx = x;
-    for (std::size_t i = 0; i < text.size();) {
-        int len = utf8Len(static_cast<unsigned char>(text[i]));
-        if (i + std::size_t(len) > text.size()) len = int(text.size() - i);
-        const std::string ch = text.substr(i, std::size_t(len));
-        i += std::size_t(len);
+    // Строка в заданной системе координат: origin — левый верхний угол,
+    // cellW/cellH — размер одного глифа на экране.
+    auto drawAt = [&](float originX, float originY, float cellW, float cellH) {
+        float cx = originX;
+        for (std::size_t i = 0; i < text.size();) {
+            int len = utf8Len(static_cast<unsigned char>(text[i]));
+            if (i + std::size_t(len) > text.size()) len = int(text.size() - i);
+            const std::string ch = text.substr(i, std::size_t(len));
+            i += std::size_t(len);
 
-        const int g = glyphIndex(ch);
-        if (g >= 0 && g < count_) {
-            const SDL_FRect src{float((g % kCols) * kGlyph),
-                                float((g / kCols) * kGlyph),
-                                float(kGlyph), float(kGlyph)};
-            const SDL_FRect dst{cx, y, float(kGlyph * scale), float(kGlyph * scale)};
-            SDL_RenderTexture(ren, tex_, &src, &dst);
+            const int g = glyphIndex(ch);
+            if (g >= 0 && g < count_) {
+                const SDL_FRect src{
+                    float((g % kCols) * kCell + kPad),
+                    float((g / kCols) * kCell + kPad),
+                    float(kTexGlyph), float(kTexGlyph)};
+                const SDL_FRect dst{cx, originY, cellW, cellH};
+                SDL_RenderTexture(ren, tex_, &src, &dst);
+            }
+            cx += cellW;
         }
-        cx += float(kGlyph * scale);
+    };
+
+    float sx = 1.0f;
+    float sy = 1.0f;
+    int lw = 0;
+    int lh = 0;
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    SDL_GetRenderLogicalPresentation(ren, &lw, &lh, &mode);
+    int outW = 0;
+    int outH = 0;
+    SDL_GetCurrentRenderOutputSize(ren, &outW, &outH);
+    // SDL_GetRenderScale() под logical presentation возвращает 1: реальный
+    // коэффициент считается из размера вывода и логического экрана.
+    if (mode != SDL_LOGICAL_PRESENTATION_DISABLED && lw > 0 && lh > 0 &&
+        outW > 0 && outH > 0) {
+        const float fitX = float(outW) / float(lw);
+        const float fitY = float(outH) / float(lh);
+        if (mode == SDL_LOGICAL_PRESENTATION_STRETCH) {
+            sx = fitX;
+            sy = fitY;
+        } else if (mode == SDL_LOGICAL_PRESENTATION_OVERSCAN) {
+            sx = sy = std::max(fitX, fitY);
+        } else if (mode == SDL_LOGICAL_PRESENTATION_INTEGER_SCALE) {
+            sx = sy = std::floor(std::min(fitX, fitY));
+        } else {  // LETTERBOX
+            sx = sy = std::min(fitX, fitY);
+        }
+    }
+    const auto nearInt = [](float v) {
+        return std::fabs(v - std::round(v)) < 0.01f;
+    };
+    const bool physical = mode != SDL_LOGICAL_PRESENTATION_DISABLED &&
+                          sx > 0.0f && sy > 0.0f &&
+                          (!nearInt(sx) || !nearInt(sy));
+
+    if (!physical) {
+        // Целочисленный масштаб: обычный логический путь, NEAREST.
+        SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_NEAREST);
+        drawAt(x, y, float(kGlyph * scale), float(kGlyph * scale));
+    } else {
+        // Нецелый масштаб (125/150 % или DPI): логическая строка глифа
+        // не делится нацело, и NEAREST дублирует строки растра — «полоски».
+        // На время строки отключаем logical presentation и рисуем в
+        // физических пикселях с LINEAR (SDL разрешает это внутри кадра).
+        SDL_Rect clip{};
+        const bool clipOn = SDL_RenderClipEnabled(ren);
+        if (clipOn) SDL_GetRenderClipRect(ren, &clip);
+
+        int outW = 0;
+        int outH = 0;
+        SDL_GetCurrentRenderOutputSize(ren, &outW, &outH);
+        // Центровка логического экрана в выводе (letterbox/integer) или
+        // отрицательный отступ для overscan; для stretch — 0.
+        const float offX = (float(outW) - float(lw) * sx) * 0.5f;
+        const float offY = (float(outH) - float(lh) * sy) * 0.5f;
+
+        SDL_SetRenderLogicalPresentation(ren, 0, 0,
+                                         SDL_LOGICAL_PRESENTATION_DISABLED);
+        SDL_SetRenderViewport(ren, nullptr);
+        SDL_SetRenderScale(ren, 1.0f, 1.0f);
+        if (clipOn) {
+            const SDL_Rect pc{
+                int(std::lround(offX + float(clip.x) * sx)),
+                int(std::lround(offY + float(clip.y) * sy)),
+                int(std::lround(float(clip.w) * sx)),
+                int(std::lround(float(clip.h) * sy))};
+            SDL_SetRenderClipRect(ren, &pc);
+        }
+        SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_LINEAR);
+        drawAt(offX + x * sx, offY + y * sy,
+               float(kGlyph) * float(scale) * sx,
+               float(kGlyph) * float(scale) * sy);
+
+        SDL_SetRenderClipRect(ren, nullptr);
+        SDL_SetRenderLogicalPresentation(ren, lw, lh, mode);
+        if (clipOn) SDL_SetRenderClipRect(ren, &clip);
+        SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_NEAREST);
     }
 
     SDL_SetTextureColorMod(tex_, 255, 255, 255);

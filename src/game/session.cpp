@@ -321,6 +321,11 @@ void GameSession::update() {
     if (accumulator_ > 0.5) accumulator_ = 0.5;   // защита от рывка
     bool stepped = false;
     while (accumulator_ >= kStep) {
+        // Настройки поведения крестьян применяются к симуляции каждый шаг:
+        // экран настроек меняет их на лету, без перезапуска миссии.
+        sim_.peasantMineSearch = settings_.peasantMineSearch;
+        sim_.peasantWaitTicks = settings_.peasantWaitTicks;
+        sim_.peasantPassWaiting = settings_.peasantPassWaiting;
         br::stepSim(sim_, content_, &fog_);
         for (int sid : sim_.soundEvents) sound_.play(sid);
         br::applyNewBuildings(sim_, content_);

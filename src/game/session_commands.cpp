@@ -295,16 +295,9 @@ void GameSession::quickLoad() {
 }
 void GameSession::applyLoadedState(const std::string& oldTileset,
                                    const std::string& label) {
-    // Смена биома требует пересборки атласа тайлов.
+    // Смена биома требует пересборки атласа тайлов из PNG-листа.
     if (content_.tilesetId != oldTileset) {
-        const bool colorPng =
-            opts_.colorTiles && !content_.tilesetColorPath.empty();
-        if (!(colorPng &&
-              atlas_.buildColor(ren_, content_.tilesetColorPath,
-                                content_.tileRects))) {
-            atlas_.build(ren_, content_.tiles, content_.terrain,
-                         opts_.colorTiles);
-        }
+        atlas_.build(ren_, content_.tilesetPath, content_.tileRects);
     }
     br::applyNewBuildings(sim_, content_);
     br::applyDestroyedBuildings(sim_, content_);

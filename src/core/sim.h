@@ -121,6 +121,10 @@ struct UnitState {
     UnitStance stance = UnitStance::Normal;
     bool revertMoveOnlyOnArrive = false;
     int timer = 0;           // тиков до следующего события действия
+    // Backoff ожидания доступа к зданию: 0 — не ждём, иначе текущая
+    // длительность (15 → 30 → 60 → 90). Не сохраняется в сейв: после
+    // загрузки ожидание начинается заново.
+    int accessRetry = 0;
     int targetId = -1;       // цель атаки, -1 — нет
 
     // Фаза атаки: 0 — не бьёт, 1 — замах (timer = strike_ticks),
@@ -195,6 +199,10 @@ struct UnitState {
     int buildType = -1;
     int buildTicksLeft = 0;
     int buildId = -1;   // id строящегося здания (-1 — ещё нет)
+    // Центр площадки стройки. targetX/Y могут указывать на клетку подхода
+    // (периметр), поэтому центр храним отдельно и не путаем с целью движения.
+    int buildSiteX = -1;
+    int buildSiteY = -1;
     int repairBuildingId = -1;  // id ремонтируемого здания
 
     // Отложенный на время стройки груз: если рабочий шёл с брёвнами/мешком,
@@ -412,6 +420,13 @@ struct SimState {
     int aiLevTyp = 0;            // levTYP: 1 — HELPme поднимает охрану в атаку
     int playerSide = 0;
     bool godMode = false;        // отладка: неуязвимость игрока
+
+    // Поведение крестьян (из настроек). Значения по умолчанию сохраняют
+    // прежнюю политику: автопоиск рядом (20/40), ожидание 15 тиков, строгая
+    // очередь. GameSession обновляет поля из GameSettings перед stepSim.
+    int peasantMineSearch = 1;   // 0 off, 1 near(20/40), 2 wide(40/60), 3 known(60/80)
+    int peasantWaitTicks = 15;   // база ожидания при заторе
+    bool peasantPassWaiting = false;  // пропускать ожидающих союзников
 
     // Стратегическое состояние каждой стороны (P5). Для кампании активно
     // только ai[aiSide()], но демо-битва и будущий «ИИ против ИИ» используют

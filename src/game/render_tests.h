@@ -22,4 +22,11 @@ int runWaterTests();
 int validateAtlases(const Content& content,
                     const std::string& unitsDir = "assets/sprites/units");
 
+// Проверяет PNG-ассеты после отказа от старых форматов:
+//   * шрифт wfont.png (128 px шириной, >= 164 глифов, белые чернила);
+//   * отсутствие wfont.fnt и w?spr.dat в assets/;
+//   * PNG-листы всех наборов тайлов и границы tile_rects.json.
+// Выход: 0 — всё в порядке, 1 — есть ошибки.
+int runPngAssetsTests(const Content& content, const std::string& fontPath);
+
 }  // namespace br

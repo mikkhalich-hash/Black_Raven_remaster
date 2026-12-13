@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -29,7 +30,7 @@
 #include "ui/hud.h"
 #include "render/world_view.h"
 #include "core/tech.h"
-#include "core/tileset.h"
+#include "core/map.h"
 #include "game/keys.h"
 #include "game/selection.h"
 
@@ -2445,7 +2446,7 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
     int total = 0;
     {
         br::FontAtlas font;
-        if (!font.load(ren, "assets/data/wfont.fnt")) {
+        if (!font.load(ren, "assets/data/wfont.png")) {
             std::printf("меню: шрифт не загружен — пропуск\n");
         } else {
             // 1. Enter выбирает первый пункт.
@@ -2501,7 +2502,7 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
 
             // 5. Меню паузы: сохранение, блокировка загрузки и навигация.
             {
-                const std::vector<SDL_FRect> pauseRects = br::menuRects(9);
+                const std::vector<SDL_FRect> pauseRects = br::menuRects(10);
                 br::PauseMenu pm;
                 pm.open(false);
 
@@ -2513,6 +2514,20 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
                 ++total;
                 if (pm.handleEvent(saveClick) == br::PauseResult::SaveGame)
                     ++ok;
+
+                SDL_Event behaviorClick{};
+                behaviorClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                behaviorClick.button.button = SDL_BUTTON_LEFT;
+                behaviorClick.button.x = pauseRects[7].x + 4.0f;
+                behaviorClick.button.y = pauseRects[7].y + 4.0f;
+                ++total;
+                if (pm.handleEvent(behaviorClick) ==
+                    br::PauseResult::PeasantSettings)
+                    ++ok;
+
+                // Возвращаем выбор на «Сохранить» для проверки навигации.
+                pm.open(false);
+                pm.handleEvent(saveClick);
 
                 SDL_Event disabledLoadClick{};
                 disabledLoadClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -2608,6 +2623,9 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.fullscreen = true;
     a.resolution = 4;
     a.uiScale = 125;
+    a.peasantMineSearch = 2;
+    a.peasantWaitTicks = 60;
+    a.peasantPassWaiting = true;
     if (!br::saveSettings("build/settings_test.json", a)) return 1;
     br::GameSettings b;
     const std::string err = br::loadSettings("build/settings_test.json", b);
@@ -2623,7 +2641,10 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         b.showUnitStanceBadges != a.showUnitStanceBadges ||
         b.showUnselectedStanceBadges != a.showUnselectedStanceBadges ||
         b.fullscreen != a.fullscreen || b.resolution != a.resolution ||
-        b.uiScale != a.uiScale) {
+        b.uiScale != a.uiScale ||
+        b.peasantMineSearch != a.peasantMineSearch ||
+        b.peasantWaitTicks != a.peasantWaitTicks ||
+        b.peasantPassWaiting != a.peasantPassWaiting) {
         std::printf("настройки: файл не совпал\n");
         return 1;
     }
@@ -2644,7 +2665,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     bool ok = false;
     {
         br::FontAtlas font;
-        if (font.load(ren, "assets/data/wfont.fnt")) {
+        if (font.load(ren, "assets/data/wfont.png")) {
             const int savedW = kWidth;
             const int savedH = kHeight;
             br::GameSettings g;
@@ -2670,6 +2691,23 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             ok = (g.musicVolume == 55);
             kWidth = savedW;
             kHeight = savedH;
+
+            // 2b. Отдельный экран «Настройки поведения»: RIGHT меняет
+            // профиль, Esc возвращает.
+            {
+                br::GameSettings pg;
+                SDL_Event right{};
+                right.type = SDL_EVENT_KEY_DOWN;
+                right.key.scancode = SDL_SCANCODE_RIGHT;
+                SDL_PushEvent(&right);
+                SDL_Event esc{};
+                esc.type = SDL_EVENT_KEY_DOWN;
+                esc.key.scancode = SDL_SCANCODE_ESCAPE;
+                SDL_PushEvent(&esc);
+                br::runPeasantSettings(ren, font, pg);
+                ok = ok && pg.peasantMineSearch == 2 &&
+                     pg.peasantWaitTicks == 15;
+            }
 
             // 3. Экран выбора мелодии: клики по галочкам и 2-му треку.
             const std::vector<br::MusicTrackInfo> testTracks = {
@@ -2941,6 +2979,60 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                         std::printf("настройки: applyDisplaySettings 150%%\n");
                         ok = false;
                     }
+
+                    // 6. Нецелый масштаб (125 %): текст рисуется в физических
+                    // пикселях. «P_» даёт bbox 19×9 (P: 7×7 логических,
+                    // «_»: 8×1), а не 16×8, как при логическом NEAREST.
+                    dg.uiScale = 125;
+                    br::applyDisplaySettings(dw, dren, dg, false);
+                    br::FontAtlas testFont;
+                    if (!testFont.load(dren, "assets/data/wfont.png")) {
+                        std::printf("настройки: шрифт 125%% не загружен\n");
+                        ok = false;
+                    } else {
+                        SDL_SetRenderDrawColor(dren, 0, 0, 0, 255);
+                        SDL_RenderClear(dren);
+                        testFont.draw(dren, 10.0f, 10.0f, 1, "P_",
+                                      SDL_Color{255, 255, 255, 255});
+                        SDL_Surface* shot = SDL_RenderReadPixels(dren, nullptr);
+                        int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;
+                        if (shot && (!SDL_MUSTLOCK(shot) ||
+                                     SDL_LockSurface(shot))) {
+                            const SDL_PixelFormatDetails* fmt =
+                                SDL_GetPixelFormatDetails(shot->format);
+                            for (int y = 0; y < shot->h; ++y) {
+                                const Uint8* row =
+                                    static_cast<const Uint8*>(shot->pixels) +
+                                    std::size_t(y) * std::size_t(shot->pitch);
+                                for (int x = 0; x < shot->w; ++x) {
+                                    Uint32 px = 0;
+                                    std::memcpy(
+                                        &px,
+                                        row + std::size_t(x) *
+                                                  fmt->bytes_per_pixel,
+                                        fmt->bytes_per_pixel);
+                                    Uint8 r = 0, g = 0, b = 0, a = 0;
+                                    SDL_GetRGBA(px, fmt, nullptr, &r, &g, &b, &a);
+                                    if (int(r) + int(g) + int(b) > 30) {
+                                        x0 = std::min(x0, x);
+                                        y0 = std::min(y0, y);
+                                        x1 = std::max(x1, x);
+                                        y1 = std::max(y1, y);
+                                    }
+                                }
+                            }
+                            if (SDL_MUSTLOCK(shot)) SDL_UnlockSurface(shot);
+                        }
+                        if (shot) SDL_DestroySurface(shot);
+                        const int bw = (x1 >= x0) ? (x1 - x0 + 1) : 0;
+                        const int bh = (y1 >= y0) ? (y1 - y0 + 1) : 0;
+                        if (bw != 19 || bh != 9) {
+                            std::printf(
+                                "настройки: текст 125%% — bbox %dx%d, ждали 19x9\n",
+                                bw, bh);
+                            ok = false;
+                        }
+                    }
                     SDL_DestroyRenderer(dren);
                     SDL_DestroyWindow(dw);
                 }
@@ -3014,7 +3106,7 @@ int run_research_screen(br::Content& content, std::uint32_t simSeed) {
     bool ok = false;
     {
         br::FontAtlas font;
-        if (font.load(ren, "assets/data/wfont.fnt")) {
+        if (font.load(ren, "assets/data/wfont.png")) {
             const SDL_FRect study = br::researchStudyRect();
             SDL_Event a{};
             a.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -3150,7 +3242,7 @@ int run_debug(br::Content& content, std::uint32_t simSeed) {
     SDL_Renderer* ren = w ? SDL_CreateRenderer(w, nullptr) : nullptr;
     if (ren) {
         br::FontAtlas font;
-        if (font.load(ren, "assets/data/wfont.fnt")) {
+        if (font.load(ren, "assets/data/wfont.png")) {
             const float x0 = float(kWidth) * 0.16f;
             const float rowW = float(kWidth) * 0.68f;
             const float y0 = float(kHeight) * 0.07f;
@@ -3353,7 +3445,8 @@ int run_stump(br::Content& content, std::uint32_t simSeed) {
     return ok ? 0 : 1;
 }
 
-// Проверка автопоиска рудника после выработки: радиус <= 20 и разведанность.
+// Проверка автопоиска рудника после выработки: профили радиуса/пути,
+// разведанность и реальный 3×3-footprint (путь в центр не работает).
 int testMineDepletedRadius() {
     br::Content content;
     const std::string err = br::data::loadGameContent(
@@ -3385,21 +3478,36 @@ int testMineDepletedRadius() {
     };
 
     auto runCase = [&](int mineX, int mineY, bool revealCorner, bool maze,
-                       int& outX, int& outY, int& outAction) -> bool {
+                       int& outX, int& outY, int& outAction,
+                       int policy = 1) -> bool {
         br::Content tc = content;
         tc.map.width = 64;
         tc.map.height = 64;
         tc.map.tiles.assign(64 * 64, 1);
         tc.map.tiles[std::size_t(20) * 64 + 18] = 78;   // старый рудник
         tc.map.tiles[std::size_t(mineY) * 64 + mineX] = 78;
+        // Реальный 3×3-footprint: центр и восемь соседних клеток
+        // непроходимы. Старый автопоиск искал путь в центр и всегда
+        // получал пустой маршрут; helper должен найти кольцо 2.
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = mineX + dx;
+                const int y = mineY + dy;
+                if (x < 0 || y < 0 || x >= 64 || y >= 64) continue;
+                if (dx != 0 || dy != 0)
+                    tc.map.tiles[std::size_t(y) * 64 + x] = 112;
+            }
         if (maze) {
             // Близкий по прямой рудник за длинной стеной: путь > 40 клеток.
-            for (int y = 1; y <= 62; ++y)
+            // Стена закрывает и верхний край, иначе обход сверху даёт ровно
+            // 40 клеток и политика «не длиннее 40» справедливо его пропускает.
+            for (int y = 0; y <= 62; ++y)
                 tc.map.tiles[std::size_t(y) * 64 + 23] = 66;
         }
 
         br::SimState sim = br::initSim(tc, 42);
         sim.aiEnabled = 0;
+        sim.peasantMineSearch = policy;
         sim.units.clear();
         sim.buildings.clear();
 
@@ -3459,6 +3567,12 @@ int testMineDepletedRadius() {
               action == int(br::UnitAction::Move));
     check("рудник: близкий, но путь > 40 игнорируется",
           runCase(25, 20, true, true, x, y, action) && x == -1 &&
+              action == int(br::UnitAction::Idle));
+    check("рудник: широкий профиль (40/60) выбирает дальний",
+          runCase(55, 55, true, false, x, y, action, 2) && x == 55 &&
+              y == 55 && action == int(br::UnitAction::Move));
+    check("рудник: профиль «выкл» не ищет даже ближний",
+          runCase(25, 20, true, false, x, y, action, 0) && x == -1 &&
               action == int(br::UnitAction::Idle));
 
     std::printf("итог: %s\n", fails == 0 ? "автопоиск рудника ограничен"

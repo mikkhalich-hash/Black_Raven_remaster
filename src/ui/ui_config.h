@@ -212,7 +212,7 @@ struct UiConfig {
     int windowWidth = 1280;
     int windowHeight = 720;
     std::string title = "Чёрный Ворон — brgame";
-    std::string fontPath = "assets/data/wfont.fnt";
+    std::string fontPath = "assets/data/wfont.png";
     UiPanel panel;
     UiBottom bottom;
     UiColors colors;

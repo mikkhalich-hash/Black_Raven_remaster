@@ -46,7 +46,6 @@ struct LaunchOptions {
     bool noFog = false;         // --no-fog
     bool noBriefing = false;    // --no-briefing: не рисовать брифинг в кадре
     bool fxGrid = false;        // --fx-grid: сетка эффектов для проверки
-    bool colorTiles = true;     // --color-tiles / --mono-tiles
     bool cameraGiven = false;   // --camera
     bool validateData = false;  // --validate-data: проверить данные
     bool fxDemo = false;        // --fx-demo: показать снаряд

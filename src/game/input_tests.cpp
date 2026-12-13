@@ -242,12 +242,12 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                         w1.x / kCellUnits + 3, int(content.map.width) - 2);
                     const int by = w1.y / kCellUnits;
                     const float bxS = ecam.worldToScreenX(
-                        float(bx * br::Tileset::kTileSide +
-                              br::Tileset::kTileSide / 2),
+                        float(bx * br::kTileSide +
+                              br::kTileSide / 2),
                         content.map);
                     const float byS = ecam.worldToScreenY(
-                        float(by * br::Tileset::kTileSide +
-                              br::Tileset::kTileSide / 2),
+                        float(by * br::kTileSide +
+                              br::kTileSide / 2),
                         content.map);
                     SDL_Event down{};
                     down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -297,7 +297,6 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                       ecam.zoom == z1);
             }
 
-
             // Зум 3x: дробная камера не должна давать щели между тайлами.
             {
                 Camera zc;
@@ -310,9 +309,9 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 const bool integerCam =
                     std::round(zc.x) == zc.x && std::round(zc.y) == zc.y;
                 const float x0 = zc.worldToScreenX(
-                    float(10 * br::Tileset::kTileSide), content.map);
+                    float(10 * br::kTileSide), content.map);
                 const float x1 = zc.worldToScreenX(
-                    float(11 * br::Tileset::kTileSide), content.map);
+                    float(11 * br::kTileSide), content.map);
                 check("зум 3x: камера и границы тайлов целые",
                       integerCam && std::round(x0) == x0 &&
                           std::round(x1) == x1 && x1 - x0 == 48.0f);
@@ -402,10 +401,10 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
                 const int camCenterX = int(
                     ecam.screenToWorldX(float(kWidth) * 0.4f, content.map) /
-                    float(Tileset::kTileSide));
+                    float(br::kTileSide));
                 const int camCenterY = int(
                     ecam.screenToWorldY(float(kHeight) * 0.45f, content.map) /
-                    float(Tileset::kTileSide));
+                    float(br::kTileSide));
 
                 check("SDL-клавиша '1' (2-е нажатие): камера перенесена к отряду",
                       std::abs(camCenterX - 45) <= 3 &&
@@ -531,10 +530,10 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 const float viewH = float(kHeight - gUi.bottom.height);
                 const int ledCamCellX = int(
                     ecam.screenToWorldX(viewW * 0.5f, content.map) /
-                    float(Tileset::kTileSide));
+                    float(br::kTileSide));
                 const int ledCamCellY = int(
                     ecam.screenToWorldY(viewH * 0.5f, content.map) /
-                    float(Tileset::kTileSide));
+                    float(br::kTileSide));
 
                 check("индикатор WBAR[0]: клик ЛКМ переносит камеру и сохраняет отряд",
                       std::abs(ledCamCellX - 48) <= 1 &&

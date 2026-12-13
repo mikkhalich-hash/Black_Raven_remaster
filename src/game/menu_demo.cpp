@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "core/corpses.h"
-#include "core/tileset.h"
+#include "core/map.h"
 #include "data/game_content.h"
 #include "data/level_json.h"
 #include "game/selection.h"
@@ -44,13 +44,8 @@ void configureDemoSim(br::SimState& sim, const br::Content& content) {
 }  // namespace
 
 bool buildTileAtlas(SDL_Renderer* ren, br::TileAtlas& atlas,
-                    const br::Content& content, bool colorTiles) {
-    const bool colorPng = colorTiles && !content.tilesetColorPath.empty();
-    if (colorPng &&
-        atlas.buildColor(ren, content.tilesetColorPath, content.tileRects)) {
-        return true;
-    }
-    return atlas.build(ren, content.tiles, content.terrain, colorTiles);
+                    const br::Content& content) {
+    return atlas.build(ren, content.tilesetPath, content.tileRects);
 }
 
 void applyDebugOptions(LaunchOptions& o, AppState& app, br::SimState& sim,
@@ -114,8 +109,8 @@ void applyDebugOptions(LaunchOptions& o, AppState& app, br::SimState& sim,
             }
             sim.units.push_back(u);
         }
-        cam.x = 6 * float(br::Tileset::kTileSide) * float(cam.zoom) - 40.0f;
-        cam.y = 5 * float(br::Tileset::kTileSide) * float(cam.zoom) - 40.0f;
+        cam.x = 6 * float(br::kTileSide) * float(cam.zoom) - 40.0f;
+        cam.y = 5 * float(br::kTileSide) * float(cam.zoom) - 40.0f;
         o.cameraGiven = true;
         std::printf("направления: 0..7 слева направо, тип %d\n", o.dirTest);
     }
@@ -284,7 +279,7 @@ void MenuDemoBattle::init(SDL_Renderer* ren, const std::string& manifestPath,
              .empty()) {
         return;
     }
-    if (!buildTileAtlas(ren, atlas_, content_, opts.colorTiles)) return;
+    if (!buildTileAtlas(ren, atlas_, content_)) return;
 
     unitAtlas_.build(ren, content_.catalog, "assets/sprites/units");
     sim_ = br::initSim(content_, 1997u);

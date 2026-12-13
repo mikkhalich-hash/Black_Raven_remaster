@@ -21,8 +21,7 @@ if(SDL3_DIR)
 endif()
 
 # ---- ядро: правила и данные, без SDL ----
-# map      — чтение .brmap
-# tileset  — тайлы ландшафта из .dat
+# map      — чтение .brmap и сторона тайла (kTileSide)
 # terrain  — типы местности и цвета (terrain_data.cpp сгенерирован)
 add_library(brcore STATIC
   src/core/assets.cpp
@@ -34,12 +33,12 @@ src/core/content_validate.cpp
   src/core/effects.cpp
   src/core/sounds.cpp
   src/core/tasks.cpp
-  src/core/tileset.cpp
   src/core/sim.cpp
   src/core/sim_move.cpp
   src/core/sim_combat.cpp
   src/core/sim_magic.cpp
   src/core/sim_economy.cpp
+  src/core/building_access.cpp
   src/core/sim_build.cpp
   src/core/sim_produce.cpp
   src/core/sim_triggers.cpp
@@ -254,6 +253,11 @@ add_test(NAME spell
 add_test(NAME validate_data
          COMMAND blackraven --validate-data
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# PNG-ассеты после отказа от старых форматов: шрифт, листы тайлов,
+# границы tile_rects и отсутствие .fnt/.dat в assets/.
+add_test(NAME png_assets
+         COMMAND blackraven --png-assets-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 # Проверка ввода, горячих клавиш, миникарты и блокировок HUD.
 add_test(NAME input
          COMMAND blackraven --input-test
@@ -262,7 +266,7 @@ add_test(NAME input
 add_test(NAME core
          COMMAND blackraven --core-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(spell validate_data input core PROPERTIES
+set_tests_properties(spell validate_data png_assets input core PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # ИИ проверяется на настоящем уровне кампании (JSON), а не на .brmap.

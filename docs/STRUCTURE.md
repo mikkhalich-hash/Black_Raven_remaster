@@ -33,7 +33,7 @@
 
 | Каталог | Содержимое |
 |---|---|
-| `src/core/` | детерминированная симуляция без SDL: `sim*.cpp`, `rules`, `level`, `path`, `fog`, `tech`, `assets`, `json` |
+| `src/core/` | детерминированная симуляция без SDL: `sim*.cpp`, `building_access`, `rules`, `level`, `path`, `fog`, `tech`, `assets`, `json` |
 | `src/data/` | загрузка JSON-уровней, контента, сейвы (`savegame.cpp`, CRC32) |
 | `src/render/` | атласы, сцена, камера, шрифт, звук (SDL3) |
 | `src/ui/` | HUD, миникарта, меню, настройки, исследования, отладочное меню |
@@ -44,7 +44,7 @@
 
 | Каталог | Содержимое |
 |---|---|
-| `assets/data/` | `units.json`, `buildings.json`, `tech.json`, `spells.json`, `resources.json`, `tracks.json`, `sounds.json`, `ui.json`, `keys.json`, `*_sprites.json`, `.dat`/`.fnt` |
+| `assets/data/` | `units.json`, `buildings.json`, `tech.json`, `spells.json`, `resources.json`, `tracks.json`, `sounds.json`, `ui.json`, `keys.json`, `*_sprites.json`, `wfont.png`, `tile_rects.json` |
 | `assets/levels/` | 32 JSON-уровня `level_<campaign>_<NN>.json` (карта, юниты, лимиты, задание) |
 | `assets/data/maps/` | 34 старых `.brmap` (v2/v3) для редактора и совместимости |
 | `assets/sprites/` | юниты, тайлы, снаряды, трупы, курсоры, UI, иконки |

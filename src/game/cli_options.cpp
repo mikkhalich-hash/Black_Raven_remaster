@@ -92,6 +92,7 @@ LaunchOptions parseArgs(int argc, char** argv) {
         else if (a == "--spell-test") o.cliTest = "spells";
         else if (a == "--save-test") o.cliTest = "save";
         else if (a == "--water-test") o.cliTest = "water";
+        else if (a == "--png-assets-test") o.cliTest = "png-assets";
         else if (a == "--input-test") o.cliTest = "input";
         else if (a == "--core-test") o.cliTest = "core";
     else if (a == "--manifest-parity") o.cliTest = "manifest-parity";
@@ -205,8 +206,6 @@ LaunchOptions parseArgs(int argc, char** argv) {
         else if (a == "--no-briefing") o.noBriefing = true;
         else if (a == "--fx-grid") o.fxGrid = true;
         else if (a == "--corpse-demo" && i + 1 < argc) o.corpseDemo = std::atoi(argv[++i]);
-        else if (a == "--color-tiles") o.colorTiles = true;
-        else if (a == "--mono-tiles") o.colorTiles = false;
         else if (a == "--validate-data") o.validateData = true;
         else if (a == "--fx-demo") o.fxDemo = true;
         else if (a == "--camera" && i + 2 < argc) {

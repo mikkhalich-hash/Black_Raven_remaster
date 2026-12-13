@@ -1,7 +1,7 @@
 # Задание: стадия 2 — завершение load* и качество ошибок
 
 > **Выполнено; историческая запись.** Гейт 55/55 на момент задания; сейчас
-> 74/74 (см. [`BETA_STATUS.md`](BETA_STATUS.md)).
+> 75/75 (см. [`BETA_STATUS.md`](BETA_STATUS.md)).
 
 Статус: **выполнено**. Теги `loaders-complete`, `werror-strict`.
 Итог: `loadLevelLimits`, `level_file`, `loadUnitSheets` (удалён),

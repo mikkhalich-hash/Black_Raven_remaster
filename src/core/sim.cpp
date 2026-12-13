@@ -369,8 +369,10 @@ void orderStop(SimState& state, int unitId) {
     UnitState* u = state.findUnit(unitId);
     if (!u) return;
     if (u->buildType >= 0)
-        handoffPrimaryBuilder(state, u->id, u->buildId, u->targetX,
-                              u->targetY);
+        handoffPrimaryBuilder(
+            state, u->id, u->buildId,
+            (u->buildSiteX >= 0) ? u->buildSiteX : u->targetX,
+            (u->buildSiteY >= 0) ? u->buildSiteY : u->targetY);
     if (u->harvestX >= 0) cancelHarvest(state, unitId);
     if (u->stashedCarryType >= 0) {
         u->type = (u->baseType >= 0) ? u->baseType

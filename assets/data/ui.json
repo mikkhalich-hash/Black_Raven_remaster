@@ -7,7 +7,7 @@
   "title": "Чёрный Ворон — ремастер"
  },
  "font": {
-  "path": "assets/data/wfont.fnt"
+  "path": "assets/data/wfont.png"
  },
  "panel": {
   "sprite": "assets/sprites/ui/panel.png",

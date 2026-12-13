@@ -2126,48 +2126,6 @@ int runPrimitivesParity() {
         check(c.dir, ok);
     }
 
-    // tileset (binary): фикстуры создаём во время теста
-    {
-        {
-            std::ofstream ok("build/tileset_ok.dat", std::ios::binary);
-            for (int i = 0; i < 32; ++i) ok.put(char(i));
-        }
-        {
-            std::ofstream empty("build/tileset_empty.dat", std::ios::binary);
-        }
-        {
-            std::ofstream bad("build/tileset_bad.dat", std::ios::binary);
-            for (int i = 0; i < 33; ++i) bad.put(char(i));
-        }
-        std::error_code ec;
-        std::filesystem::remove("build/tileset_missing.dat", ec);
-    }
-    struct TilesetCase {
-        const char* path;
-        bool expectOk;
-    };
-    const TilesetCase tilesetCases[] = {
-        {"assets/data/w1spr.dat", true},
-        {"build/tileset_ok.dat", true},
-        {"build/tileset_missing.dat", false},
-        {"build/tileset_empty.dat", false},
-        {"build/tileset_bad.dat", false},
-    };
-    for (const TilesetCase& c : tilesetCases) {
-        Tileset oldOut;
-        const auto nr = loadTileset(c.path);
-        const bool newOk = nr.has_value();
-        const bool oldOk = newOk;
-        const std::string oldErr =
-            newOk ? std::string() : nr.error().message;
-        if (newOk) oldOut = *nr;
-        bool ok = oldOk == newOk && oldOk == c.expectOk;
-        if (ok && oldOk)
-            ok = oldOut.count == nr->count &&
-                 oldOut.bytes.size() == nr->bytes.size();
-        check(c.path, ok);
-    }
-
     // map (binary)
     {
         auto writeHeader = [](const char* path, const char* sig,
@@ -2238,7 +2196,6 @@ int runGoldenLoaders() {
     // Фикстуры для бинарных проверок создаём сами: golden не должен
     // зависеть от порядка тестов.
     {
-        std::ofstream empty("build/golden_tileset_empty.dat", std::ios::binary);
         auto writeHeader = [](const char* path, std::uint16_t version) {
             std::ofstream f(path, std::ios::binary);
             f.write("BRMP", 4);
@@ -2315,10 +2272,6 @@ int runGoldenLoaders() {
               r && !r->units.empty() && !r->buildings.empty());
     }
     {
-        auto r = loadTileset("assets/data/w1spr.dat");
-        check("golden: tileset загружен", r && r->count > 0);
-    }
-    {
         auto r = loadMap("assets/data/maps/w101_s4.brmap");
         check("golden: map загружена",
               r && r->width == 64 && r->height == 64 &&
@@ -2361,11 +2314,6 @@ int runGoldenLoaders() {
         auto r = loadUnitCatalog("tests/data/units/no_units.json");
         check("golden: units no_units → InvalidData",
               !r && r.error().code == LoadError::Code::InvalidData);
-    }
-    {
-        auto r = loadTileset("build/golden_tileset_empty.dat");
-        check("golden: tileset пустой → ParseError",
-              !r && r.error().code == LoadError::Code::ParseError);
     }
     {
         auto r = loadMap("build/golden_map_version.brmap");

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/fog.h"
+#include "core/building_access.h"
 
 namespace br {
 
@@ -131,10 +132,8 @@ bool findNearestSource(const Content& content, const SimState& state,
 // Подбирает достижимое дерево и сразу строит к нему маршрут.
 // Сначала ищет дерево, не занятое другими лесорубами; если таких в округе нет,
 // разрешает делить уже занятое дерево.
-// Задержка перед повторной попыткой найти клетку сброса. 15 тиков при
-// 1/50 = 0.3 с: за это время соседи успевают сдвинуться, и периметр
-// склада становится доступен.
-constexpr int kDropoffRetryTicks = 15;
+// Задержка перед повторной попыткой найти клетку сброса задаётся в
+// sim_internal.h (kAccessRetryTicks, backoff до kAccessRetryMax).
 
 // Отводит рабочего с грузом от входа в шахту (кольцо 3..5 от центра),
 // если путь к складу сейчас заблокирован, чтобы не запирать других рабочих.
@@ -185,96 +184,25 @@ bool stepAsideFromMineEntrance(SimState& state, UnitState& u, int mx, int my) {
 //
 // Возврат false означает «на периметре нет свободных клеток». Вызывающий
 // должен НЕ отправлять рабочего в (bx, by) в обход, а подождать:
-// Idle + timer = kDropoffRetryTicks.
+// Idle + timer = kAccessRetryTicks.
 bool pickDropoffCell(SimState& state, int bx, int by, int bsize,
                      int ux, int uy, int ignoreUnitId,
                      int preferX, int preferY,
                      int& outX, int& outY) {
-    outX = bx;
-    outY = by;
-    const int need = bsize / 2 + 1;
-
-    auto isCellFreeForDrop = [&](int sx, int sy) -> bool {
-        if (!state.grid.free(sx, sy)) return false;
-        for (int idx = state.firstUnitAtCell(sx, sy); idx >= 0;
-             idx = state.nextUnitInCell(idx)) {
-            const UnitState& other = state.units[std::size_t(idx)];
-            if (!other.alive || other.inside || other.id == ignoreUnitId)
-                continue;
-            return false;
-        }
-        for (const UnitState& other : state.units) {
-            if (!other.alive || other.id == ignoreUnitId) continue;
-            if (other.harvestPhase == 2 && other.targetX >= 0 &&
-                other.targetY >= 0 && other.targetX == sx &&
-                other.targetY == sy) {
-                return false;
-            }
-        }
-        return true;
-    };
-
-    // Сетка с учётом стоящих/работающих юнитов: проверяем, что к клетке
-    // периметра склада реально можно пройти, не упираясь в затор в узком
-    // проходе (иначе moveOrderInternal подберёт точку за соседним деревом,
-    // и рабочий начнёт бегать вокруг него кругами).
-    PathGrid reachGrid = state.grid;
-    for (const UnitState& other : state.units) {
-        if (!other.alive || other.inside || other.id == ignoreUnitId) continue;
-        if (other.action == UnitAction::Move) continue;
-        const int ox = other.x / kCellUnits;
-        const int oy = other.y / kCellUnits;
-        if (ox >= 0 && oy >= 0 && ox < reachGrid.width &&
-            oy < reachGrid.height) {
-            reachGrid.blocked[std::size_t(oy) * std::size_t(reachGrid.width) +
-                              std::size_t(ox)] = 1;
-        }
-    }
-    if (ux >= 0 && uy >= 0 && ux < reachGrid.width && uy < reachGrid.height)
-        reachGrid.blocked[std::size_t(uy) * std::size_t(reachGrid.width) +
-                          std::size_t(ux)] = 0;
-
-    auto isReachable = [&](int sx, int sy) -> int {
-        if (ux == sx && uy == sy) return 0;
-        const std::vector<int> p = findPath(reachGrid, ux, uy, sx, sy);
-        return p.empty() ? -1 : int(p.size());
-    };
-
-    if (preferX >= 0 && preferY >= 0 &&
-        std::max(std::abs(preferX - bx), std::abs(preferY - by)) == need &&
-        isCellFreeForDrop(preferX, preferY) &&
-        isReachable(preferX, preferY) >= 0) {
-        outX = preferX;
-        outY = preferY;
-        return true;
-    }
-
-    int bestDist = 1 << 30;
-    bool found = false;
-    for (int dy = -need; dy <= need; ++dy) {
-        for (int dx = -need; dx <= need; ++dx) {
-            if (std::abs(dx) != need && std::abs(dy) != need) continue;
-            const int sx = bx + dx;
-            const int sy = by + dy;
-            if (!isCellFreeForDrop(sx, sy)) continue;
-            const int d = isReachable(sx, sy);
-            if (d < 0) continue;
-
-            // Детерминированный tie-break: при равном пути предпочитаем
-            // меньший sy, затем меньший sx. Без этого порядок обхода
-            // определял выбор, и двое рабочих могли «обменяться» целями
-            // на следующем тике.
-            if (d < bestDist ||
-                (d == bestDist &&
-                 (sy < outY || (sy == outY && sx < outX)))) {
-                bestDist = d;
-                outX = sx;
-                outY = sy;
-                found = true;
-            }
-        }
-    }
-    return found;
+    (void)ux;
+    (void)uy;
+    BuildingState b;
+    b.alive = true;
+    b.cx = bx;
+    b.cy = by;
+    b.size = bsize;
+    BuildingAccess access;
+    if (!findBuildingAccess(state, b, ignoreUnitId, BuildingUse::Dropoff,
+                            nullptr, false, 0, preferX, preferY, access))
+        return false;
+    outX = access.x;
+    outY = access.y;
+    return true;
 }
 
 // Подбирает достижимую свободную клетку входа в рудник (периметр 2).
@@ -282,73 +210,20 @@ bool pickDropoffCell(SimState& state, int bx, int by, int bsize,
 // выбирали одну и ту же клетку и не дёргались на месте.
 bool pickMineEntranceCell(SimState& state, int mx, int my, int bsize, int ux,
                           int uy, int ignoreId, int& outX, int& outY) {
-    const int need = bsize / 2 + 1;
-    PathGrid reachGrid = state.grid;
-    for (const UnitState& other : state.units) {
-        if (!other.alive || other.inside || other.id == ignoreId) continue;
-        if (other.action == UnitAction::Move) continue;
-        const int ox = other.x / kCellUnits;
-        const int oy = other.y / kCellUnits;
-        if (ox >= 0 && oy >= 0 && ox < reachGrid.width &&
-            oy < reachGrid.height) {
-            reachGrid.blocked[std::size_t(oy) * reachGrid.width +
-                              std::size_t(ox)] = 1;
-        }
-    }
-    if (ux >= 0 && uy >= 0 && ux < reachGrid.width && uy < reachGrid.height)
-        reachGrid.blocked[std::size_t(uy) * reachGrid.width +
-                          std::size_t(ux)] = 0;
-
-    int bestDist = 1 << 30;
-    bool found = false;
-    for (int dy = -need; dy <= need; ++dy) {
-        for (int dx = -need; dx <= need; ++dx) {
-            if (std::abs(dx) != need && std::abs(dy) != need) continue;
-            const int sx = mx + dx;
-            const int sy = my + dy;
-            if (!state.grid.free(sx, sy)) continue;
-            bool occupied = false;
-            for (int idx = state.firstUnitAtCell(sx, sy); idx >= 0;
-                 idx = state.nextUnitInCell(idx)) {
-                const UnitState& other = state.units[std::size_t(idx)];
-                if (!other.alive || other.inside || other.id == ignoreId)
-                    continue;
-                occupied = true;
-                break;
-            }
-            if (occupied) continue;
-
-            bool reserved = false;
-            for (const UnitState& other : state.units) {
-                if (!other.alive || other.id == ignoreId ||
-                    other.harvestPhase != 0 || !other.harvestMine)
-                    continue;
-                if (other.harvestX != mx || other.harvestY != my) continue;
-                if (other.targetX == sx && other.targetY == sy) {
-                    reserved = true;
-                    break;
-                }
-            }
-            if (reserved) continue;
-
-            int pathLen = 0;
-            if (sx != ux || sy != uy) {
-                const std::vector<int> p =
-                    findPath(reachGrid, ux, uy, sx, sy);
-                if (p.empty()) continue;
-                pathLen = int(p.size());
-            }
-            if (pathLen < bestDist ||
-                (pathLen == bestDist &&
-                 (sy < outY || (sy == outY && sx < outX)))) {
-                bestDist = pathLen;
-                outX = sx;
-                outY = sy;
-                found = true;
-            }
-        }
-    }
-    return found;
+    (void)ux;
+    (void)uy;
+    BuildingState b;
+    b.alive = true;
+    b.cx = mx;
+    b.cy = my;
+    b.size = bsize;
+    BuildingAccess access;
+    if (!findBuildingAccess(state, b, ignoreId, BuildingUse::MineEntrance,
+                            nullptr, false, 0, -1, -1, access))
+        return false;
+    outX = access.x;
+    outY = access.y;
+    return true;
 }
 
 bool assignReachableForest(SimState& state, const Content& content,
@@ -675,8 +550,7 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
             moveOrderInternal(state, unitId, ex, ey, true)) {
             return true;
         }
-        u->action = UnitAction::Idle;
-        u->timer = 15;
+        enterAccessWait(*u, state.peasantWaitTicks);
         return true;
     }
     return true;
@@ -788,8 +662,7 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
             moveOrderInternal(state, unitId, ex, ey, true)) {
             return true;
         }
-        u->action = UnitAction::Idle;
-        u->timer = 15;
+        enterAccessWait(*u, state.peasantWaitTicks);
         return true;
     }
     if (!moveOrderInternal(state, unitId, tx, ty, true)) {
@@ -990,7 +863,17 @@ bool orderDeliverCargo(SimState& state, const Content& content, int unitId) {
         u->action = UnitAction::Idle;
         return true;
     }
-    moveOrderInternal(state, unitId, bx, by, true);
+    BuildingState b;
+    b.alive = true;
+    b.cx = bx;
+    b.cy = by;
+    b.size = bsize;
+    BuildingAccess access;
+    if (findBuildingAccess(state, b, unitId, BuildingUse::Dropoff, nullptr,
+                           false, 0, -1, -1, access))
+        moveOrderInternal(state, unitId, access.x, access.y, true);
+    else
+        enterAccessWait(*u, state.peasantWaitTicks);
     return true;
 }
 
@@ -1186,11 +1069,10 @@ void updateHarvest(SimState& state, const Content& content,
                         moveOrderInternal(state, u.id, ex, ey, true)) {
                         continue;
                     }
-                    u.action = UnitAction::Idle;
-                    u.timer = 15;
+                    enterAccessWait(u, state.peasantWaitTicks);
                 } else if (!moveOrderInternal(state, u.id, u.harvestX,
                                               u.harvestY, true)) {
-                    u.timer = 15;
+                    enterAccessWait(u, state.peasantWaitTicks);
                 }
             }
             continue;
@@ -1309,12 +1191,7 @@ void updateHarvest(SimState& state, const Content& content,
                                 other.timer = 0;
                                 break;
                             }
-                            other.action = UnitAction::Idle;
-                            other.path.clear();
-                            other.pathIndex = 0;
-                            other.targetX = -1;
-                            other.targetY = -1;
-                            other.timer = kDropoffRetryTicks;
+                            enterAccessWait(other, state.peasantWaitTicks);
                         }
                     }
                     break;
@@ -1369,12 +1246,7 @@ void updateHarvest(SimState& state, const Content& content,
                     u.timer = 0;
                     continue;
                 }
-                u.action = UnitAction::Idle;
-                u.path.clear();
-                u.pathIndex = 0;
-                u.targetX = -1;
-                u.targetY = -1;
-                u.timer = kDropoffRetryTicks;
+                enterAccessWait(u, state.peasantWaitTicks);
             }
             continue;
         }
@@ -1422,12 +1294,7 @@ void updateHarvest(SimState& state, const Content& content,
                             u.timer = 0;
                             continue;
                         }
-                        u.action = UnitAction::Idle;
-                        u.path.clear();
-                        u.pathIndex = 0;
-                        u.targetX = -1;
-                        u.targetY = -1;
-                        u.timer = kDropoffRetryTicks;
+                        enterAccessWait(u, state.peasantWaitTicks);
                     }
                 }
                 continue;
@@ -1484,43 +1351,48 @@ void updateHarvest(SimState& state, const Content& content,
                     }
                 }
                 if (!validMine) {
-                    // Новый рудник ищем только рядом (<= 20 клеток) и только
-                    // разведанный: иначе рабочий уходит в туман/через карту.
-                    constexpr int kMaxAutoMineRadius = 20;
-                    constexpr int kMaxAutoMinePath = 40;
+                    // Новый рудник ищем только рядом и только разведанный:
+                    // иначе рабочий уходит в туман/через карту. Путь считаем
+                    // не в центр рудника (он непроходим), а до свободной
+                    // клетки периметра — см. building_access.
+                    // Политика: 0 — выкл, 1 — 20/40, 2 — 40/60, 3 — 60/80.
+                    // Настройка игрока не меняет поведение ИИ.
+                    const int policy =
+                        (u.owner == state.playerSide)
+                            ? state.peasantMineSearch
+                            : 1;
+                    int radius = 20;
+                    int maxPath = 40;
+                    if (policy <= 0) {
+                        radius = 0;
+                    } else if (policy == 2) {
+                        radius = 40;
+                        maxPath = 60;
+                    } else if (policy >= 3) {
+                        radius = 60;
+                        maxPath = 80;
+                    }
                     const int ux = u.x / kCellUnits;
                     const int uy = u.y / kCellUnits;
                     int mx = -1;
                     int my = -1;
-                    int bestD = 1 << 30;
+                    int bestPath = 1 << 30;
                     for (const BuildingState& b : state.buildings) {
+                        if (radius <= 0) break;
                         if (!b.alive || b.owner != 2 || b.stock <= 0) continue;
                         const BuildingInfo* info = content.rules.building(b.type);
                         if (!info || info->key != "mine") continue;
-                        if (unitFog && unitFog->width > 0) {
-                            const int lo = -1;
-                            const int hi = (b.size >= 3) ? 1 : 0;
-                            bool anySeen = false;
-                            for (int dy = lo; dy <= hi && !anySeen; ++dy)
-                                for (int dx = lo; dx <= hi; ++dx)
-                                    if (fogSeen(*unitFog, b.cx + dx, b.cy + dy)) {
-                                        anySeen = true;
-                                        break;
-                                    }
-                            if (!anySeen) continue;
-                        }
                         const int d = std::max(std::abs(b.cx - ux),
                                                std::abs(b.cy - uy));
-                        if (d > kMaxAutoMineRadius) continue;
-                        // Близкий по прямой, но далёкий по проходу рудник
-                        // (лес/река/здания) не тянем: путь длиннее 40 клеток.
-                        const std::vector<int> path =
-                            findPath(state.grid, ux, uy, b.cx, b.cy);
-                        if (path.empty() ||
-                            path.size() > std::size_t(kMaxAutoMinePath))
+                        if (d > radius) continue;
+                        BuildingAccess access;
+                        if (!findBuildingAccess(state, b, u.id,
+                                                BuildingUse::MineEntrance,
+                                                unitFog, true, maxPath, -1, -1,
+                                                access))
                             continue;
-                        if (d < bestD) {
-                            bestD = d;
+                        if (access.pathLen < bestPath) {
+                            bestPath = access.pathLen;
                             mx = b.cx;
                             my = b.cy;
                         }
@@ -1529,6 +1401,17 @@ void updateHarvest(SimState& state, const Content& content,
                         u.harvestX = -1;
                         u.harvestY = -1;
                         u.action = UnitAction::Idle;
+                        if (u.owner == state.playerSide) {
+                            const std::string msg =
+                                "Рудник истощён: рядом нет доступного рудника";
+                            bool exists = false;
+                            for (const std::string& ev : state.events)
+                                if (ev == msg) {
+                                    exists = true;
+                                    break;
+                                }
+                            if (!exists) state.events.push_back(msg);
+                        }
                         continue;
                     }
                     u.harvestX = mx;
@@ -1549,8 +1432,7 @@ void updateHarvest(SimState& state, const Content& content,
                     moveOrderInternal(state, u.id, ex, ey, true)) {
                     continue;
                 }
-                u.action = UnitAction::Idle;
-                u.timer = 15;
+                enterAccessWait(u, state.peasantWaitTicks);
             }
         }
     }

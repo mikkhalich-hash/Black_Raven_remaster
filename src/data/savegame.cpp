@@ -18,7 +18,6 @@
 #include "core/path.h"
 #include "core/resources.h"
 #include "core/tile_rects.h"
-#include "core/tileset.h"
 #include "data/level_json.h"
 #include "data/savegame_codec.h"
 
@@ -586,26 +585,9 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             content.tilesetId = nextTsId;
             const std::string tsPath = resolveAsset(
                 content.manifest, "tileset_w" + std::to_string(biome));
-            if (!tsPath.empty() && assetExists(tsPath)) {
-                auto ts = loadTileset(tsPath);
-                if (!ts) {
-                    return tl::unexpected(LoadError{
-                        LoadError::Code::InvalidData, tsPath, {},
-                        ts.error().message});
-                }
-                content.tiles = std::move(*ts);
-                content.tilesetPath = tsPath;
-            }
-            const char* colorAsset =
-                (biome == 1) ? "tileset_w1_color"
-                : (biome == 2) ? "tileset_w2_color"
-                : (biome == 3) ? "tileset_w3_color"
-                               : "tileset_w4_color";
-            const std::string colorPath =
-                resolveAsset(content.manifest, colorAsset);
-            content.tilesetColorPath =
-                (!colorPath.empty() && assetExists(colorPath)) ? colorPath
-                                                               : std::string();
+            content.tilesetPath =
+                (!tsPath.empty() && assetExists(tsPath)) ? tsPath
+                                                         : std::string();
             std::string rectsPath = content.tileRectsPath;
             if (rectsPath.empty())
                 rectsPath = resolveAsset(content.manifest, "tile_rects");
@@ -822,6 +804,8 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.baseType = getInt(o, "baseType", -1);
             u.inside = getBool(o, "inside");
             u.buildType = getInt(o, "buildType", -1);
+    u.buildSiteX = getInt(o, "buildSiteX", -1);
+    u.buildSiteY = getInt(o, "buildSiteY", -1);
             u.buildTicksLeft = getInt(o, "buildTicks");
             u.buildId = getInt(o, "buildId", -1);
             u.repairBuildingId = getInt(o, "repairBuilding", -1);

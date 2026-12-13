@@ -41,10 +41,10 @@ float viewY(const View& v, int cellY, int tileSide) {
 void drawBuilding(SDL_Renderer* ren, const MapData& map, const TileAtlas& atlas,
                   const BuildingFrames& frames, const BuildingBlock& b,
                   const View& v, int waterPhase) {
-    const float cell = viewCell(v, Tileset::kTileSide);
+    const float cell = viewCell(v, br::kTileSide);
 
     // Цветная рамка: у каждого здания свой рисунок 3x3/2x2.
-    if (atlas.fromPng() && atlas.texture()) {
+    if (atlas.texture()) {
         const int center = int(map.tile(b.cx, b.cy));
         if (const BuildingFrame* f = buildingFrame(frames, center)) {
             for (int row = 0; row < f->size; ++row) {
@@ -56,8 +56,8 @@ void drawBuilding(SDL_Renderer* ren, const MapData& map, const TileAtlas& atlas,
                     if (x < 0 || y < 0 || x >= map.width || y >= map.height)
                         continue;
                     const SDL_FRect src = atlas.srcRect(tile);
-                    const SDL_FRect dst{viewX(v, x, Tileset::kTileSide),
-                                        viewY(v, y, Tileset::kTileSide),
+                    const SDL_FRect dst{viewX(v, x, br::kTileSide),
+                                        viewY(v, y, br::kTileSide),
                                         cell, cell};
                     SDL_RenderTexture(ren, atlas.texture(), &src, &dst);
                 }
@@ -81,8 +81,8 @@ void drawBuilding(SDL_Renderer* ren, const MapData& map, const TileAtlas& atlas,
             if (tile <= 0) continue;
 
             const SDL_FRect src = atlas.srcRect(tile);
-            const SDL_FRect dst{viewX(v, x, Tileset::kTileSide),
-                                viewY(v, y, Tileset::kTileSide), cell, cell};
+            const SDL_FRect dst{viewX(v, x, br::kTileSide),
+                                viewY(v, y, br::kTileSide), cell, cell};
             SDL_RenderTexture(ren, atlas.texture(), &src, &dst);
         }
     }

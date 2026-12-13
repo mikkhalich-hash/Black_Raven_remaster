@@ -20,10 +20,11 @@ constexpr float kRowH = 26.0f;
 constexpr float kRowGap = 6.0f;
 
 // Пункты меню паузы (порядок = индекс выбора).
-const char* const kPauseLabels[9] = {
+const char* const kPauseLabels[10] = {
     "Продолжить",      "Начать с начала", "Сохранить игру",
     "Загрузить игру",  "Задание",         "Музыка",
-    "Настройки",       "В главное меню",  "Выход из игры"};
+    "Настройки",       "Настройки поведения", "В главное меню",
+    "Выход из игры"};
 
 // Попадает ли точка в прямоугольник.
 bool inside(const SDL_FRect& r, float x, float y) {
@@ -363,7 +364,7 @@ PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
         return PauseResult::None;
     }
 
-    const int n = 9;
+    const int n = 10;
     const std::vector<SDL_FRect> rs = rects_.empty() ? menuRects(n) : rects_;
     auto enabledAt = [&](int idx) { return idx != 3 || canLoad_; };
     auto resultAt = [&](int idx) {
@@ -375,7 +376,8 @@ PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {
             case 4: return PauseResult::Briefing;
             case 5: return PauseResult::Music;
             case 6: return PauseResult::Settings;
-            case 7: return PauseResult::MainMenu;
+            case 7: return PauseResult::PeasantSettings;
+            case 8: return PauseResult::MainMenu;
             default: return PauseResult::Quit;
         }
     };
@@ -442,7 +444,7 @@ void PauseMenu::draw(SDL_Renderer* ren, br::FontAtlas& font,
         return;
     }
     std::vector<MenuItem> items;
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 10; ++i)
         items.push_back(MenuItem{kPauseLabels[i], i != 3 || canLoad_});
     rects_ = drawMenu(ren, font, "ПАУЗА", mission, items, sel_, true);
 }

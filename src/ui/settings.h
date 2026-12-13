@@ -42,6 +42,13 @@ struct GameSettings {
     int uiScale = 100;           // масштаб интерфейса в % (75, 100, 125, 150)
     int mapZoom = 3;             // зум карты (1..4)
 
+    // Поведение крестьян (отдельный пункт «Настройки поведения»).
+    // 0 — автопоиск выкл, 1 — рядом (20/40), 2 — шире (40/60),
+    // 3 — известные (60/80).
+    int peasantMineSearch = 1;
+    int peasantWaitTicks = 15;   // 15/30/60
+    bool peasantPassWaiting = false;  // пропускать ожидающих союзников
+
     // Клавиши 6 слотов правой панели команд.
     std::array<std::string, 6> commandKeys{"R", "T", "Y", "U", "I", "O"};
 
@@ -133,6 +140,11 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                  MusicPlayer* music, SoundPlayer* sound,
                  const std::vector<MusicTrackInfo>& tracks = {},
                  int levelMusicId = -1);
+
+// Отдельный экран «Настройки поведения» (крестьяне). Возвращает true,
+// если значения менялись; сохранение settings.json — на вызывающем.
+bool runPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
+                        GameSettings& settings);
 
 // Список мелодий плеера: выбор трека из полного списка tracks.json.
 // Выход: true, если выбран новый трек или изменён режим.

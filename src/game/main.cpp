@@ -39,7 +39,6 @@
 #include "core/rules.h"
 #include "core/units.h"
 #include "core/terrain.h"
-#include "core/tileset.h"
 #include "render/atlas.h"
 #include "render/corpses.h"
 #include "render/font.h"
@@ -382,9 +381,8 @@ int main(int argc, char** argv) {
     if (!hudFontOk) std::printf("шрифт: не загружен\n");
 
     br::TileAtlas atlas;
-    // Если для набора есть цветной атлас, берём его. Иначе — обычная
-    // раскраска по местности (или монохром при --mono-tiles).
-    if (!buildTileAtlas(ren, atlas, content, o.colorTiles)) {
+    // Тайлы — только PNG-лист набора (sprites/tiles/w?land.png).
+    if (!buildTileAtlas(ren, atlas, content)) {
         std::printf("атлас: %s\n", SDL_GetError());
         return 1;
     }
@@ -664,7 +662,7 @@ int main(int argc, char** argv) {
     // Перезагрузка под другую карту: содержание и атласы.
     auto reloadForMap = [&](const std::string& mapPath) -> bool {
         const std::string prevTilesetId = content.tilesetId;
-        const std::string prevTilesetColor = content.tilesetColorPath;
+        const std::string prevTilesetPath = content.tilesetPath;
         // Всегда перечитываем с диска: content.map.tiles мог быть изменён
         // пнями, руинами, дорогами и постройками прошлой партии.
         const std::string err = br::data::loadGameContent(
@@ -678,8 +676,8 @@ int main(int argc, char** argv) {
                         ? content.levelFile.path
                         : content.mapPath;
         if (!atlas.texture() || content.tilesetId != prevTilesetId ||
-            content.tilesetColorPath != prevTilesetColor) {
-            if (!buildTileAtlas(ren, atlas, content, o.colorTiles))
+            content.tilesetPath != prevTilesetPath) {
+            if (!buildTileAtlas(ren, atlas, content))
                 return false;
         }
         if (!corpseOk) corpseOk = corpses.build(ren, content.corpses);
@@ -726,6 +724,7 @@ int main(int argc, char** argv) {
             items.push_back({"Интро"});
             items.push_back({"Музыка", !trackCatalog.empty()});
             items.push_back({"Настройки"});
+            items.push_back({"Настройки поведения"});
             items.push_back({"Выход"});
 
             auto drawMenuBg = [&]() {
@@ -821,7 +820,7 @@ int main(int argc, char** argv) {
                     content.mapPath = o.mapPath;
                 }
 
-                if (!buildTileAtlas(ren, atlas, content, o.colorTiles)) {
+                if (!buildTileAtlas(ren, atlas, content)) {
                     std::printf("атлас: не удалось собрать для сохранения\n");
                     continue;
                 }
@@ -913,6 +912,13 @@ int main(int argc, char** argv) {
                     const int n = int(trackFiles.size());
                     trackIndex = ((settings.musicTrack % n) + n) % n;
                 }
+                continue;
+            }
+            if (choice == idx + 6) {
+                // Отдельный пункт меню: только поведение крестьян, без
+                // общих настроек звука/экрана.
+                if (br::runPeasantSettings(ren, hudFont, settings))
+                    br::saveSettings("settings.json", settings);
                 continue;
             }
             return 0;

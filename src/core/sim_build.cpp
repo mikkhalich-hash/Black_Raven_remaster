@@ -1,6 +1,7 @@
 // core/sim_build — стройка, дороги, частокол и ремонт: реализация.
 #include "core/sim_internal.h"
 #include "core/level.h"
+#include "core/building_access.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -297,6 +298,8 @@ bool cancelBuildingConstruction(SimState& state, const Content& content,
         u.buildType = -1;
         u.buildId = -1;
         u.buildTicksLeft = 0;
+        u.buildSiteX = -1;
+        u.buildSiteY = -1;
         u.targetX = -1;
         u.targetY = -1;
         u.path.clear();
@@ -416,6 +419,29 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     if (!hasPerimeterRoad(content.map, cx, cy, info->size, side))
         return fail("нужна дорога рядом с площадкой");
 
+    // Клетка подхода к площадке: не центр (он может быть занят/непроходим),
+    // а свободная достижимая клетка периметра. Центр площадки хранится
+    // отдельно в buildSiteX/Y, чтобы updateBuild не путал его с целью хода.
+    auto orderSiteApproach = [&](int uid) -> bool {
+        BuildingState site;
+        site.alive = true;
+        site.cx = cx;
+        site.cy = cy;
+        site.size = info->size;
+        BuildingAccess access;
+        if (findBuildingAccess(state, site, uid, BuildingUse::Construction,
+                               nullptr, false, 0, -1, -1, access)) {
+            const UnitState* unit = state.findUnit(uid);
+            const bool sameCell =
+                unit && unit->x / kCellUnits == access.x &&
+                unit->y / kCellUnits == access.y;
+            if (!sameCell)
+                return moveOrderInternal(state, uid, access.x, access.y,
+                                         false);
+        }
+        return moveOrderInternal(state, uid, cx, cy, false);
+    };
+
     // Проверяем, не назначен ли уже другой рабочий на эту же площадку
     // (или пересекающуюся с ней), пока фундамент ещё не заложен.
     const int x0 = cx - 1;
@@ -430,17 +456,18 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
         const BuildingInfo* otherInfo =
             content.rules.building(other.buildType);
         if (!otherInfo) continue;
-        const int ox0 = other.targetX - 1;
-        const int oy0 = other.targetY - 1;
-        const int ox1 = (otherInfo->size >= 3) ? (other.targetX + 1)
-                                               : other.targetX;
-        const int oy1 = (otherInfo->size >= 3) ? (other.targetY + 1)
-                                               : other.targetY;
+        const int osx = (other.buildSiteX >= 0) ? other.buildSiteX
+                                                : other.targetX;
+        const int osy = (other.buildSiteY >= 0) ? other.buildSiteY
+                                                : other.targetY;
+        const int ox0 = osx - 1;
+        const int oy0 = osy - 1;
+        const int ox1 = (otherInfo->size >= 3) ? (osx + 1) : osx;
+        const int oy1 = (otherInfo->size >= 3) ? (osy + 1) : osy;
         const bool overlaps =
             !(x1 < ox0 || ox1 < x0 || y1 < oy0 || oy1 < y0);
         if (overlaps) {
-            if (other.targetX != cx || other.targetY != cy ||
-                other.buildType != buildType) {
+            if (osx != cx || osy != cy || other.buildType != buildType) {
                 return fail("площадка уже занята другой стройкой");
             }
             // Второй строитель не оплачивает здание повторно.
@@ -451,14 +478,13 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
             u->targetId = -1;
             // Помощник идёт к площадке, но не должен встать в её центр
             // раньше основного строителя: см. «уступаем место» в updateBuild.
-            const bool moved =
-                moveOrderInternal(state, unitId, cx, cy, false);
+            const bool moved = orderSiteApproach(unitId);
             if (UnitState* x = state.findUnit(unitId)) {
                 x->action = moved ? UnitAction::Move
                                   : UnitAction::Repair;
                 x->repairBuildingId = -1;
-                x->targetX = cx;
-                x->targetY = cy;
+                x->buildSiteX = cx;
+                x->buildSiteY = cy;
                 if (x->stashedCarryType >= 0) {
                     if (x->baseType < 0) x->baseType = x->type;
                     x->type = x->stashedCarryType;
@@ -481,6 +507,8 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     }
 
     u->buildType = buildType;
+    u->buildSiteX = cx;
+    u->buildSiteY = cy;
     // Базовый множитель времени стройки (согласован с починкой 5 HP/сек).
     const int totalBuildTicks =
         (info->buildTicks > 0 ? info->buildTicks : 100) * kBuildTimeScale;
@@ -495,11 +523,13 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
     u->harvestX = -1;
     u->retaliateId = -1;
     u->action = UnitAction::Build;
-    moveOrderInternal(state, unitId, cx, cy, false);
+    orderSiteApproach(unitId);
     // moveOrderInternal сбрасывает действие — возвращаем стройку.
     if (UnitState* x = state.findUnit(unitId)) {
         x->action = UnitAction::Build;
         x->buildType = buildType;
+        x->buildSiteX = cx;
+        x->buildSiteY = cy;
         x->buildTicksLeft = totalBuildTicks;
         if (x->stashedCarryType >= 0) {
             if (x->baseType < 0) x->baseType = x->type;
@@ -626,7 +656,8 @@ void updateBuild(SimState& state, const Content& content) {
     // место» не нужна и не должна сканировать всех юнитов каждый тик.
     bool hasPendingSite = false;
     for (const UnitState& o : state.units) {
-        if (o.alive && o.buildType >= 0 && o.buildId < 0 && o.targetX >= 0) {
+        if (o.alive && o.buildType >= 0 && o.buildId < 0 &&
+            (o.buildSiteX >= 0 || o.targetX >= 0)) {
             hasPendingSite = true;
             break;
         }
@@ -636,6 +667,8 @@ void updateBuild(SimState& state, const Content& content) {
         x.buildType = -1;
         x.buildId = -1;
         x.buildTicksLeft = 0;
+        x.buildSiteX = -1;
+        x.buildSiteY = -1;
         x.targetX = -1;
         x.targetY = -1;
         restoreWorkerCargo(x);
@@ -654,17 +687,26 @@ void updateBuild(SimState& state, const Content& content) {
             // сохраняем — по ним updateRepair привяжет помощника, когда
             // фундамент появится.
             if (hasPendingSite && u.action == UnitAction::Move &&
-                u.targetX >= 0 && u.targetY >= 0) {
+                (u.buildSiteX >= 0 || u.targetX >= 0) &&
+                (u.buildSiteY >= 0 || u.targetY >= 0)) {
+                const int usx = (u.buildSiteX >= 0) ? u.buildSiteX
+                                                    : u.targetX;
+                const int usy = (u.buildSiteY >= 0) ? u.buildSiteY
+                                                    : u.targetY;
                 bool sitePending = false;
                 for (const UnitState& o : state.units) {
-                    if (o.alive && o.id != u.id && o.buildType >= 0 &&
-                        o.targetX == u.targetX && o.targetY == u.targetY) {
+                    if (!o.alive || o.id == u.id || o.buildType < 0) continue;
+                    const int osx = (o.buildSiteX >= 0) ? o.buildSiteX
+                                                        : o.targetX;
+                    const int osy = (o.buildSiteY >= 0) ? o.buildSiteY
+                                                        : o.targetY;
+                    if (osx == usx && osy == usy) {
                         sitePending = true;
                         break;
                     }
                 }
-                const int dxs = std::abs(u.x / kCellUnits - u.targetX);
-                const int dys = std::abs(u.y / kCellUnits - u.targetY);
+                const int dxs = std::abs(u.x / kCellUnits - usx);
+                const int dys = std::abs(u.y / kCellUnits - usy);
                 if (sitePending && dxs <= 3 && dys <= 3) {
                     u.path.clear();
                     u.pathIndex = 0;
@@ -683,8 +725,8 @@ void updateBuild(SimState& state, const Content& content) {
             continue;
         }
 
-        const int cx = u.targetX;
-        const int cy = u.targetY;
+        const int cx = (u.buildSiteX >= 0) ? u.buildSiteX : u.targetX;
+        const int cy = (u.buildSiteY >= 0) ? u.buildSiteY : u.targetY;
         if (cx < 0 || cy < 0 || cx >= state.grid.width ||
             cy >= state.grid.height) {
             abandonBuild(u);
@@ -696,9 +738,22 @@ void updateBuild(SimState& state, const Content& content) {
         const int dy = uy > cy ? uy - cy : cy - uy;
         const int need = info->size / 2 + 1;
         if (dx > need || dy > need || !alignedToCellCenter(u)) {
-            // Ещё идём: приказ отдаём один раз, дальше ведёт движение.
-            if (u.action != UnitAction::Move)
-                moveOrderInternal(state, u.id, cx, cy, true);
+            // Ещё идём: цель движения — свободная клетка периметра, а не
+            // центр площадки (он может быть занят фундаментом/другим).
+            if (u.action != UnitAction::Move) {
+                BuildingState site;
+                site.alive = true;
+                site.cx = cx;
+                site.cy = cy;
+                site.size = info->size;
+                BuildingAccess access;
+                if (findBuildingAccess(state, site, u.id,
+                                       BuildingUse::Construction, nullptr,
+                                       false, 0, -1, -1, access))
+                    moveOrderInternal(state, u.id, access.x, access.y, true);
+                else
+                    moveOrderInternal(state, u.id, cx, cy, true);
+            }
             continue;
         }
         snapToCellCenter(u);
@@ -852,10 +907,14 @@ void updateBuild(SimState& state, const Content& content) {
         // Снимаем их приказ, иначе они создадут вторую стройку на том же месте.
         for (UnitState& other : state.units) {
             if (&other == &u) continue;
+            const int osx = (other.buildSiteX >= 0) ? other.buildSiteX
+                                                    : other.targetX;
+            const int osy = (other.buildSiteY >= 0) ? other.buildSiteY
+                                                    : other.targetY;
             if (other.buildId == site->id ||
                 (other.buildId < 0 && other.buildType == site->type &&
                  (other.owner & 1) == (site->owner & 1) &&
-                 ((other.targetX == cx && other.targetY == cy) ||
+                 ((osx == cx && osy == cy) ||
                   (other.targetX < 0 && other.targetY < 0)))) {
                 const int siteId = site->id;
                 const bool damaged = site->hp < info->health;
@@ -868,6 +927,8 @@ void updateBuild(SimState& state, const Content& content) {
         u.buildType = -1;
         u.buildId = -1;
         u.buildTicksLeft = 0;
+        u.buildSiteX = -1;
+        u.buildSiteY = -1;
         u.targetX = -1;
         u.targetY = -1;
 
@@ -907,6 +968,8 @@ void handoffPrimaryBuilder(SimState& state, int departingUnitId,
             promoted.buildType = site->type;
             promoted.buildId = site->id;
             promoted.buildTicksLeft = site->buildProgress;
+            promoted.buildSiteX = site->cx;
+            promoted.buildSiteY = site->cy;
             promoted.targetX = site->cx;
             promoted.targetY = site->cy;
             promoted.action = UnitAction::Build;
@@ -920,8 +983,10 @@ void handoffPrimaryBuilder(SimState& state, int departingUnitId,
     if (!departing || departing->buildType < 0) return;
 
     for (const UnitState& u : state.units) {
+        const int usx = (u.buildSiteX >= 0) ? u.buildSiteX : u.targetX;
+        const int usy = (u.buildSiteY >= 0) ? u.buildSiteY : u.targetY;
         if (u.alive && u.id != departingUnitId && u.buildType >= 0 &&
-            u.buildId < 0 && u.targetX == siteX && u.targetY == siteY) {
+            u.buildId < 0 && usx == siteX && usy == siteY) {
             return;
         }
     }
@@ -930,8 +995,10 @@ void handoffPrimaryBuilder(SimState& state, int departingUnitId,
     for (std::size_t i = 0; i < state.units.size(); ++i) {
         const UnitState& u = state.units[i];
         if (!u.alive || u.id == departingUnitId) continue;
+        const int usx = (u.buildSiteX >= 0) ? u.buildSiteX : u.targetX;
+        const int usy = (u.buildSiteY >= 0) ? u.buildSiteY : u.targetY;
         if (u.repairBuildingId < 0 && u.buildType < 0 &&
-            u.targetX == siteX && u.targetY == siteY &&
+            usx == siteX && usy == siteY &&
             (u.action == UnitAction::Repair ||
              u.action == UnitAction::Move)) {
             if (bestIdx < 0 ||
@@ -943,6 +1010,8 @@ void handoffPrimaryBuilder(SimState& state, int departingUnitId,
         UnitState& promoted = state.units[std::size_t(bestIdx)];
         promoted.buildType = departing->buildType;
         promoted.buildId = -1;
+        promoted.buildSiteX = siteX;
+        promoted.buildSiteY = siteY;
         promoted.buildTicksLeft = departing->buildTicksLeft;
         promoted.action = UnitAction::Build;
     }
@@ -990,8 +1059,13 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
         const int bId = b->id;
         const int bx = b->cx;
         const int by = b->cy;
-        const bool moved =
-            moveOrderInternal(state, unitId, bx, by, false);
+        BuildingAccess access;
+        bool moved = false;
+        if (findBuildingAccess(state, *b, unitId, BuildingUse::Construction,
+                               nullptr, false, 0, -1, -1, access))
+            moved = moveOrderInternal(state, unitId, access.x, access.y,
+                                      false);
+        if (!moved) moved = moveOrderInternal(state, unitId, bx, by, false);
         if (UnitState* x = state.findUnit(unitId)) {
             if (!hasPrimaryBuilder) {
                 // Сначала дойти до площадки: Move переключится на Build в
@@ -1005,8 +1079,8 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
                                   : UnitAction::Repair;
                 x->repairBuildingId = bId;
             }
-            x->targetX = bx;
-            x->targetY = by;
+            x->buildSiteX = bx;
+            x->buildSiteY = by;
             if (x->stashedCarryType >= 0) {
                 if (x->baseType < 0) x->baseType = x->type;
                 x->type = x->stashedCarryType;
@@ -1044,7 +1118,12 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     const int need = b->size / 2 + 1;
     if (std::abs(u->x / kCellUnits - b->cx) > need ||
         std::abs(u->y / kCellUnits - b->cy) > need) {
-        moveOrderInternal(state, unitId, b->cx, b->cy, false);
+        BuildingAccess access;
+        if (findBuildingAccess(state, *b, unitId, BuildingUse::Repair, nullptr,
+                               false, 0, -1, -1, access))
+            moveOrderInternal(state, unitId, access.x, access.y, false);
+        else
+            enterAccessWait(*u, state.peasantWaitTicks);
     }
     u->action = UnitAction::Repair;
     u->repairBuildingId = buildingId;
@@ -1057,12 +1136,15 @@ void updateRepair(SimState& state, const Content& content) {
         // Помощник, отправленный на ещё не заложенную стройку: как только
         // первый строитель заложил фундамент, привязываемся к зданию.
         if (u.alive && u.repairBuildingId < 0 && u.buildType < 0 &&
-            u.targetX >= 0 && u.targetY >= 0 &&
+            (u.buildSiteX >= 0 || u.targetX >= 0) &&
+            (u.buildSiteY >= 0 || u.targetY >= 0) &&
             (u.action == UnitAction::Repair ||
              u.action == UnitAction::Move)) {
+            const int sx = (u.buildSiteX >= 0) ? u.buildSiteX : u.targetX;
+            const int sy = (u.buildSiteY >= 0) ? u.buildSiteY : u.targetY;
             for (BuildingState& b : state.buildings) {
                 if (b.alive && (b.owner & 1) == (u.owner & 1) &&
-                    b.cx == u.targetX && b.cy == u.targetY) {
+                    b.cx == sx && b.cy == sy) {
                     u.repairBuildingId = b.id;
                     break;
                 }
@@ -1088,9 +1170,17 @@ void updateRepair(SimState& state, const Content& content) {
         const int dy = std::abs(uy - target->cy);
         const int need = target->size / 2 + 1;
         if (dx > need || dy > need) {
-            if (u.action != UnitAction::Move) {
-                moveOrderInternal(state, u.id, target->cx, target->cy, false);
-                u.repairBuildingId = target->id;
+            if (u.action != UnitAction::Move && u.timer <= 0) {
+                BuildingAccess access;
+                if (findBuildingAccess(state, *target, u.id,
+                                       BuildingUse::Repair, nullptr, false, 0,
+                                       -1, -1, access) &&
+                    moveOrderInternal(state, u.id, access.x, access.y,
+                                      false)) {
+                    u.repairBuildingId = target->id;
+                } else {
+                    enterAccessWait(u, state.peasantWaitTicks);
+                }
             }
             continue;
         }
@@ -1129,6 +1219,8 @@ void updateRepair(SimState& state, const Content& content) {
                 u.buildType = target->type;
                 u.buildId = target->id;
                 u.buildTicksLeft = target->buildProgress;
+                u.buildSiteX = target->cx;
+                u.buildSiteY = target->cy;
                 u.targetX = target->cx;
                 u.targetY = target->cy;
                 u.action = UnitAction::Build;

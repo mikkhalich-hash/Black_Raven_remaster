@@ -9,7 +9,7 @@
 #include <cmath>
 
 #include "core/terrain.h"
-#include "core/tileset.h"
+#include "core/map.h"
 #include "core/units.h"
 #include "core/path.h"
 #include "render/scene.h"
@@ -36,14 +36,14 @@ thread_local std::vector<Item> items;
 void drawPlacementFrame(SDL_Renderer* ren, const Camera& cam,
                         const br::MapData& map, int cx, int cy, int size,
                         bool ok) {
-    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+    const float scale = float(cam.zoom) * float(br::kTileSide);
     const int half = size >= 2 ? 1 : 0;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     for (int dy = -half; dy <= half; ++dy)
         for (int dx = -half; dx <= half; ++dx) {
             if (size == 2 && (dx > 0 || dy > 0)) continue;
-            const float wx = float((cx + dx) * br::Tileset::kTileSide);
-            const float wy = float((cy + dy) * br::Tileset::kTileSide);
+            const float wx = float((cx + dx) * br::kTileSide);
+            const float wy = float((cy + dy) * br::kTileSide);
             const SDL_FRect cell{cam.worldToScreenX(wx, map),
                                  cam.worldToScreenY(wy, map), scale, scale};
             if (ok) {
@@ -69,7 +69,7 @@ void drawRallyPoint(SDL_Renderer* ren, br::FontAtlas* font, const Camera& cam,
                     const std::vector<std::pair<int, int>>& waypoints,
                     int rallyX, int rallyY) {
     if (!ren || rallyX < 0 || rallyY < 0) return;
-    const float tilePx = float(br::Tileset::kTileSide);
+    const float tilePx = float(br::kTileSide);
 
     auto cellScreenX = [&](int cx) {
         return cam.worldToScreenX((float(cx) + 0.5f) * tilePx, map);
@@ -144,7 +144,7 @@ void drawRallyPoint(SDL_Renderer* ren, br::FontAtlas* font, const Camera& cam,
 void drawTargetOutline(SDL_Renderer* ren, const Camera& cam,
                        const br::MapData& map, int cx, int cy, int size,
                        bool hostile) {
-    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+    const float scale = float(cam.zoom) * float(br::kTileSide);
 
     // Для 1x1 — сама клетка (cx, cy); для 2x2 и 3x3 верхний левый угол — (cx-1, cy-1).
     const int x0 = (size >= 2) ? (cx - 1) : cx;
@@ -152,8 +152,8 @@ void drawTargetOutline(SDL_Renderer* ren, const Camera& cam,
     const float bw = float(size) * scale;
     const float bh = float(size) * scale;
 
-    const SDL_FRect box{cam.worldToScreenX(float(x0 * br::Tileset::kTileSide), map),
-                        cam.worldToScreenY(float(y0 * br::Tileset::kTileSide), map), bw, bh};
+    const SDL_FRect box{cam.worldToScreenX(float(x0 * br::kTileSide), map),
+                        cam.worldToScreenY(float(y0 * br::kTileSide), map), bw, bh};
 
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     if (hostile) {
@@ -277,15 +277,15 @@ void drawUnitStanceBadge(SDL_Renderer* ren, float px, float py, float scale,
 
 void drawHoverOutline(SDL_Renderer* ren, const Camera& cam,                      const br::MapData& map, int cx, int cy, int size,
                       SDL_Color color) {
-    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+    const float scale = float(cam.zoom) * float(br::kTileSide);
 
     const int x0 = (size >= 2) ? (cx - 1) : cx;
     const int y0 = (size >= 2) ? (cy - 1) : cy;
     const float bw = float(size) * scale;
     const float bh = float(size) * scale;
 
-    const SDL_FRect box{cam.worldToScreenX(float(x0 * br::Tileset::kTileSide), map),
-                        cam.worldToScreenY(float(y0 * br::Tileset::kTileSide), map), bw, bh};
+    const SDL_FRect box{cam.worldToScreenX(float(x0 * br::kTileSide), map),
+                        cam.worldToScreenY(float(y0 * br::kTileSide), map), bw, bh};
 
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, color.a);
@@ -302,7 +302,7 @@ void drawHoverOutline(SDL_Renderer* ren, const Camera& cam,                     
 void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
                       const Camera& cam, const br::MapData& map) {
     if (preview.type < 0) return;
-    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+    const float scale = float(cam.zoom) * float(br::kTileSide);
 
     const int half = preview.size / 2;
     for (int dy = -half; dy <= half; ++dy)
@@ -312,8 +312,8 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
             const int cx = preview.cx + dx;
             const int cy = preview.cy + dy;
             if (cx < 0 || cy < 0 || cx >= map.width || cy >= map.height) continue;
-            const float px = cam.worldToScreenX(float(cx * br::Tileset::kTileSide), map);
-            const float py = cam.worldToScreenY(float(cy * br::Tileset::kTileSide), map);
+            const float px = cam.worldToScreenX(float(cx * br::kTileSide), map);
+            const float py = cam.worldToScreenY(float(cy * br::kTileSide), map);
             SDL_FRect cell{px, py, scale, scale};
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
             if (preview.ok)
@@ -324,8 +324,8 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
         }
 
-    const float bx = cam.worldToScreenX(float((preview.cx - 1) * br::Tileset::kTileSide), map);
-    const float by = cam.worldToScreenY(float((preview.cy - 1) * br::Tileset::kTileSide), map);
+    const float bx = cam.worldToScreenX(float((preview.cx - 1) * br::kTileSide), map);
+    const float by = cam.worldToScreenY(float((preview.cy - 1) * br::kTileSide), map);
     const float bw = (preview.size == 2 ? 2.0f : 3.0f) * scale;
     const SDL_FRect box{bx, by, bw, bw};
     if (preview.ok) {
@@ -368,7 +368,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
-    const int tilePx = br::Tileset::kTileSide;
+    const int tilePx = br::kTileSide;
     const float scale = float(cam.zoom) * float(tilePx);
 
     // Размер видимой области берём из камеры; 0 — карта целиком.
@@ -398,9 +398,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         for (std::uint16_t cx = 0; cx < map.width; ++cx) {
             const bool underBuilding =
                 buildingMask[std::size_t(cy) * map.width + cx] != 0;
-            // В цветном атласе у зданий прозрачный фон: под ними нужна
-            // земля, иначе сквозь окна будет чёрная дыра.
-            if (underBuilding && !atlas.fromPng()) continue;
+            // В PNG-листе у зданий прозрачный фон: под ними нужна земля,
+            // иначе сквозь окна будет чёрная дыра.
             const float dx = float(cx) * scale - cam.x + offX;
             if (dx > viewW || dx + scale < 0) continue;
             const SDL_FRect dst{dx, dy, scale, scale};
@@ -580,7 +579,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         // Ячейка атласа 24×24 при клетке 16: крупные юниты выходят за
         // клетку, обычные стоят на её нижней границе. Держим низ по клетке.
         const float uh = scale * float(br::UnitAtlas::kCell) /
-                         float(br::Tileset::kTileSide);
+                         float(br::kTileSide);
         const SDL_FRect dst{px - (uh - scale) / 2.0f, py + scale - uh, uh, uh};
 
         // Фон клетки юнита — «бумага» из палитры стороны. Для внешних

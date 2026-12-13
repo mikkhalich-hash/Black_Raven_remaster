@@ -31,24 +31,17 @@ const char* const kRequired[] = {
     // Читаются loadContent без проверки на пустой путь — их отсутствие
     // даёт фатальную ошибку загрузки, поэтому проверяем заранее.
     "tiles_semantics", "tasks", "sounds", "effects", "corpses",
+    // PNG-листы тайлов всех биомов и таблица координат: .dat не читаются.
+    "tileset_w1", "tileset_w2", "tileset_w3", "tileset_w4", "tile_rects",
 };
 
-// Имя ассета набора тайлов по идентификатору из карты.
-// В оригинале идентификаторы w1land..w4land соответствуют файлам w1..w4spr.dat.
+// Имя PNG-листа набора тайлов по идентификатору из карты.
+// Тайлы — только PNG (sprites/tiles/w?land.png); старые .dat архивированы.
 const char* tilesetAsset(const std::string& id) {
     if (id == "w1land") return "tileset_w1";
     if (id == "w2land") return "tileset_w2";
     if (id == "w3land") return "tileset_w3";
     if (id == "w4land") return "tileset_w4";
-    return nullptr;
-}
-
-// Имя цветного атласа того же набора (PNG из W?LAND.bmp).
-const char* tilesetColorAsset(const std::string& id) {
-    if (id == "w1land") return "tileset_w1_color";
-    if (id == "w2land") return "tileset_w2_color";
-    if (id == "w3land") return "tileset_w3_color";
-    if (id == "w4land") return "tileset_w4_color";
     return nullptr;
 }
 
@@ -264,7 +257,8 @@ tl::expected<Content, LoadError> loadContent(
                 out.mission.briefingLines = t->lines;
     }
 
-    // 7. Набор тайлов — номер берётся из раздела карты.
+    // 7. Набор тайлов — номер берётся из раздела карты. Тайлы читаются
+    //    только как PNG-лист; старые w?spr.dat больше не поддерживаются.
     out.tilesetId = jsonString(out.map.tilesetJson, "id");
     const char* asset = tilesetAsset(out.tilesetId);
     if (!asset)
@@ -272,24 +266,20 @@ tl::expected<Content, LoadError> loadContent(
             LoadError::Code::InvalidData, out.mapPath, "tileset",
             "неизвестный набор тайлов " + out.tilesetId, "карта"});
     out.tilesetPath = resolveAsset(out.manifest, asset);
-    {
-        auto r = loadTileset(out.tilesetPath);
-        if (!r) return fromErr(r.error(), "тайлы");
-        out.tiles = std::move(*r);
+    if (out.tilesetPath.empty() || !assetExists(out.tilesetPath)) {
+        return tl::unexpected(LoadError{
+            LoadError::Code::NotFound, out.mapPath, "tileset",
+            "нет PNG-листа тайлов " + out.tilesetPath, "карта"});
     }
 
-    // Цветной атлас того же набора — необязательный: если файла нет,
-    // остаётся обычная раскраска по terrain.json.
-    out.tilesetColorPath.clear();
-    if (const char* colorAsset = tilesetColorAsset(out.tilesetId)) {
-        const std::string colorPath = resolveAsset(out.manifest, colorAsset);
-        if (!colorPath.empty() && assetExists(colorPath))
-            out.tilesetColorPath = colorPath;
-    }
-
-    // Таблица координат тайлов в исходном листе 256x576.
+    // Таблица координат тайлов в исходном листе 256x576 — обязательна.
     out.tileRectsPath = resolveAsset(out.manifest, "tile_rects");
-    if (!out.tileRectsPath.empty() && assetExists(out.tileRectsPath)) {
+    if (out.tileRectsPath.empty() || !assetExists(out.tileRectsPath)) {
+        return tl::unexpected(LoadError{
+            LoadError::Code::NotFound, out.mapPath, "tile_rects",
+            "нет tile_rects.json", "карта"});
+    }
+    {
         auto r = loadTileRects(out.tileRectsPath, out.tilesetId);
         if (!r) return fromErr(r.error(), "координаты тайлов");
         out.tileRects = std::move(*r);

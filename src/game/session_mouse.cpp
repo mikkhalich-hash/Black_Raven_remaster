@@ -50,11 +50,11 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 const float viewW = panelFrame(kWidth, kHeight).x;
                 const float viewH = float(kHeight - gUi.bottom.height);
                 cam_.x = (float(sim_.ledX[idx]) + 0.5f) *
-                             float(br::Tileset::kTileSide) *
+                             float(br::kTileSide) *
                              float(cam_.zoom) -
                          viewW * 0.5f;
                 cam_.y = (float(sim_.ledY[idx]) + 0.5f) *
-                             float(br::Tileset::kTileSide) *
+                             float(br::kTileSide) *
                              float(cam_.zoom) -
                          viewH * 0.5f;
                 clampCamera(cam_, map_);
@@ -120,9 +120,9 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             const float viewW = std::max(64.0f, panelFrame(kWidth, kHeight).x);
             const float viewH =
                 std::max(64.0f, float(kHeight - gUi.bottom.height));
-            cam_.x = (float(mcx) + 0.5f) * float(br::Tileset::kTileSide) *
+            cam_.x = (float(mcx) + 0.5f) * float(br::kTileSide) *
                          float(cam_.zoom) - viewW * 0.5f;
-            cam_.y = (float(mcy) + 0.5f) * float(br::Tileset::kTileSide) *
+            cam_.y = (float(mcy) + 0.5f) * float(br::kTileSide) *
                          float(cam_.zoom) - viewH * 0.5f;
             clampCamera(cam_, map_);
             return;

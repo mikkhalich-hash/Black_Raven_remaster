@@ -46,15 +46,14 @@
 | Шаг | Что | Откуда имя в манифесте |
 |---:|---|---|
 | 1 | манифест | `assets/manifest.json` |
-| 2 | проверка обязательных файлов | `terrain`, `units_sprites`, `units_rules`, `buildings`, `tech`, `resources`, `map_default` |
+| 2 | проверка обязательных файлов | `terrain`, `units_sprites`, `units_rules`, `buildings`, `tech`, `resources`, `tileset_w1`…`tileset_w4`, `tile_rects` |
 | 3 | местность | `terrain` |
 | 4 | правила | `data` |
 | 5 | ресурсы | `resources` |
 | 6 | карта | `--map` или `map_default` |
-| 7 | набор тайлов | по `id` из карты: `w1land` → `tileset_w1` |
-| 7a | цветной атлас тайлов | `tileset_w1_color` … `tileset_w4_color`; нет файла — обычная палитра |
+| 7 | набор тайлов | по `id` из карты: `w1land` → `tileset_w1` (PNG-лист `sprites/tiles/w?land.png`) |
 | 7b | рамки зданий | `building_frames`; нет набора — общие тайлы |
-| 7c | координаты тайлов в PNG | `tile_rects`; без них — сетка 16×24 |
+| 7c | координаты тайлов в PNG | `tile_rects` — обязательны: без них загрузка падает |
 | 7d | меню юнитов | `unit_menu`; 6 слотов + страницы |
 | 7e | меню зданий | `building_menu`; ключ здания → кнопки |
 | 8 | юниты и спрайты | `units_sprites`, `data` |

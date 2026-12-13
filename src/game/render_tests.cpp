@@ -9,7 +9,9 @@
 #include <SDL3/SDL.h>
 
 #include "core/json.h"
+#include "core/file_io.h"
 #include "core/tile_rects.h"
+#include "render/font.h"
 
 namespace br {
 
@@ -170,6 +172,182 @@ int validateAtlases(const Content& content, const std::string& unitsDir) {
     if (content.corpses.bigView >= 0)
         checkPng("трупы (крупный)", content.corpses.bigPng, 1, true);
 
+    return fails == 0 ? 0 : 1;
+}
+
+// Проверка PNG-ассетов после миграции со старых форматов.
+// Подробное описание — в render_tests.h.
+int runPngAssetsTests(const Content& content, const std::string& fontPath) {
+    int fails = 0;
+    auto check = [&](const std::string& what, bool ok) {
+        std::printf("  %-58s %s\n", what.c_str(), ok ? "ок" : "ОШИБКА");
+        if (!ok) ++fails;
+    };
+    auto alphaAt = [](SDL_Surface* surface, int x, int y) -> Uint8 {
+        const SDL_PixelFormatDetails* details =
+            SDL_GetPixelFormatDetails(surface->format);
+        if (!details || details->bytes_per_pixel == 0) return 0;
+        const Uint8* row = static_cast<const Uint8*>(surface->pixels) +
+                           std::size_t(y) * std::size_t(surface->pitch);
+        Uint32 pixel = 0;
+        std::memcpy(&pixel,
+                    row + std::size_t(x) * std::size_t(details->bytes_per_pixel),
+                    std::size_t(details->bytes_per_pixel));
+        Uint8 r = 0, g = 0, b = 0, a = 0;
+        SDL_GetRGBA(pixel, details, nullptr, &r, &g, &b, &a);
+        return a;
+    };
+
+    // 1. Шрифт: PNG-атлас 16 глифов в ряд, ячейка 40×40 (глиф 32×32 + бордюр 4).
+    //    В файле растр инвертирован (чёрные чернила на белом фоне),
+    //    загрузчик строит по яркости маску белых чернил на прозрачном.
+    check("шрифт: путь задан", !fontPath.empty());
+    SDL_Surface* rawFont =
+        fontPath.empty() ? nullptr : SDL_LoadPNG(fontPath.c_str());
+    SDL_Surface* font =
+        rawFont ? SDL_ConvertSurface(rawFont, SDL_PIXELFORMAT_RGBA32) : nullptr;
+    if (rawFont) SDL_DestroySurface(rawFont);
+    check("шрифт: PNG открыт (" + fontPath + ")", font != nullptr);
+    if (font) {
+        const int cell = FontAtlas::kCell;
+        check("шрифт: ширина 640", font->w == 16 * cell);
+        check("шрифт: высота кратна 40", font->h > 0 && font->h % cell == 0);
+        check("шрифт: глифов не меньше 164",
+              (font->w / cell) * (font->h / cell) >= 164);
+        int blackInk = 0;
+        int whiteBg = 0;
+        int other = 0;
+        int alphaNot255 = 0;
+        int blockMismatch = 0;
+        if (!SDL_MUSTLOCK(font) || SDL_LockSurface(font)) {
+            for (int y = 0; y < font->h; ++y) {
+                for (int x = 0; x < font->w; ++x) {
+                    const Uint8 a = alphaAt(font, x, y);
+                    const Rgba c = pixelAt(font, x, y);
+                    if (a != 255) {
+                        ++alphaNot255;
+                    } else if (c.r == 0 && c.g == 0 && c.b == 0) {
+                        ++blackInk;
+                    } else if (c.r == 255 && c.g == 255 && c.b == 255) {
+                        ++whiteBg;
+                    } else {
+                        ++other;
+                    }
+                    // Атлас — точное 4× размножение: блоки 4×4 однотонны.
+                    const Rgba ref = pixelAt(
+                        font, (x / FontAtlas::kAtlasScale) *
+                                  FontAtlas::kAtlasScale,
+                        (y / FontAtlas::kAtlasScale) *
+                            FontAtlas::kAtlasScale);
+                    if (c.r != ref.r || c.g != ref.g || c.b != ref.b)
+                        ++blockMismatch;
+                }
+            }
+            if (SDL_MUSTLOCK(font)) SDL_UnlockSurface(font);
+        } else {
+            check("шрифт: поверхность не заблокировать", false);
+        }
+        check("шрифт: файл — чёрные чернила", blackInk > 0);
+        check("шрифт: файл — белый фон", whiteBg > 0);
+        check("шрифт: файл без прозрачности", alphaNot255 == 0 && other == 0);
+        check("шрифт: атлас 4× без размытия", blockMismatch == 0);
+
+        const bool inverted = invertFontSurface(font);
+        check("шрифт: инверсия поверхности", inverted);
+        if (inverted) {
+            int whiteInk = 0;
+            int transparent = 0;
+            int opaqueOther = 0;
+            if (!SDL_MUSTLOCK(font) || SDL_LockSurface(font)) {
+                for (int y = 0; y < font->h; ++y) {
+                    for (int x = 0; x < font->w; ++x) {
+                        const Uint8 a = alphaAt(font, x, y);
+                        const Rgba c = pixelAt(font, x, y);
+                        if (a == 0) {
+                            ++transparent;
+                        } else if (a == 255 && c.r == 255 && c.g == 255 &&
+                                   c.b == 255) {
+                            ++whiteInk;
+                        } else if (a == 255) {
+                            ++opaqueOther;
+                        }
+                    }
+                }
+                if (SDL_MUSTLOCK(font)) SDL_UnlockSurface(font);
+            } else {
+                check("шрифт: поверхность не заблокировать", false);
+            }
+            check("шрифт: после инверсии чернила белые",
+                  whiteInk == blackInk && opaqueOther == 0);
+            check("шрифт: после инверсии фон прозрачный",
+                  transparent == whiteBg);
+        }
+        SDL_DestroySurface(font);
+    }
+
+    // 2. Старые файлы должны быть в архиве, а не в assets/.
+    for (const char* old : {"assets/data/wfont.fnt", "assets/data/w1spr.dat",
+                            "assets/data/w2spr.dat", "assets/data/w3spr.dat",
+                            "assets/data/w4spr.dat"})
+        check(std::string("архив: нет ") + old, !fileExistsUtf8(old));
+
+    // 3. PNG-листы всех наборов и координаты тайлов в их границах.
+    json::Value root;
+    std::string err;
+    const bool jsonOk = json::parseFile("assets/data/tile_rects.json", root,
+                                        err);
+    check("tile_rects.json читается", jsonOk);
+    if (jsonOk) {
+        const json::Value* sets = root.find("sets");
+        check("tile_rects: есть sets", sets && sets->isObject());
+        for (const char* setId : {"w1land", "w2land", "w3land", "w4land"}) {
+            const std::string tag = setId;
+            const json::Value* set = sets ? sets->find(setId) : nullptr;
+            check(tag + ": есть в tile_rects", set != nullptr);
+            if (!set) continue;
+            const json::Value* atlas = set->find("atlas");
+            const json::Value* rects = set->find("rects");
+            if (!atlas || !rects || !rects->isArray()) {
+                check(tag + ": atlas/rects", false);
+                continue;
+            }
+            const std::string img = "assets/" + atlas->asString();
+            const std::string key =
+                "tileset_w" + std::to_string(int(setId[1] - '0'));
+            check(tag + ": манифест " + key,
+                  resolveAsset(content.manifest, key) == img);
+            SDL_Surface* surf = SDL_LoadPNG(img.c_str());
+            check(tag + ": PNG открыт", surf != nullptr);
+            if (!surf) continue;
+            check(tag + ": ширина 256", surf->w == 16 * 16);
+            int valid = 0;
+            int bad = 0;
+            for (const json::Value& item : rects->items()) {
+                if (!item.isArray() || item.items().size() != 4) continue;
+                const int x = item.items()[0].asInt();
+                const int y = item.items()[1].asInt();
+                const int w = item.items()[2].asInt();
+                const int h = item.items()[3].asInt();
+                if (x < 0 || y < 0 || w <= 0 || h <= 0 ||
+                    x + w > surf->w || y + h > surf->h) {
+                    ++bad;
+                    continue;
+                }
+                if (w != 16 || h != 16) ++bad;
+                ++valid;
+            }
+            check(tag + ": координаты в границах", bad == 0);
+            check(tag + ": есть тайлы", valid > 0);
+            if (setId[1] != '3')
+                check(tag + ": все 385 координат", valid == 385);
+            else
+                check(tag + ": не меньше 99 координат", valid >= 99);
+            SDL_DestroySurface(surf);
+        }
+    }
+
+    std::printf("итог: %s\n",
+                fails == 0 ? "PNG-ассеты в порядке" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }
 

@@ -67,6 +67,7 @@ enum class PauseResult {
     Briefing,   // показать окно задания
     Music,      // выбор мелодии в плеере
     Settings,   // открыть настройки
+    PeasantSettings,  // отдельно: поведение крестьян
     MainMenu,   // выйти в главное меню
     Quit,       // выйти из игры
 };

@@ -13,7 +13,7 @@
 //   Ctrl+Z             — отменить последнюю правку;
 //   Esc                — выход.
 //
-// Зависимости: SDL3, brcore (map, tileset, terrain, sprites, units),
+// Зависимости: SDL3, brcore (map, terrain, sprites, units, tile_rects),
 // brrender (atlas, units).
 // Ассеты ищутся относительно текущего каталога: запускать из папки port/.
 #include <SDL3/SDL.h>
@@ -34,7 +34,6 @@
 #include "core/map.h"
 #include "core/sprites.h"
 #include "core/terrain.h"
-#include "core/tileset.h"
 #include "core/rules.h"
 #include "core/units.h"
 #include "render/camera.h"
@@ -256,28 +255,24 @@ std::string getString(const br::json::Value& obj, const char* key) {
     return v ? v->asString() : std::string();
 }
 
-// Переключает набор тайлов (биом): перечитывает .dat, таблицы координат,
-// цветные рамки зданий и пересобирает атлас.
+// Переключает набор тайлов (биом): перечитывает PNG-лист, таблицы
+// координат, рамки зданий и пересобирает атлас.
 bool applyTilesetSwitch(SDL_Renderer* ren, br::TileAtlas& atlas,
                         br::Content& content, const std::string& tilesetId) {
     if (tilesetId.size() < 2) return false;
     const std::string digit = tilesetId.substr(1, 1);
-    const std::string path = "assets/data/w" + digit + "spr.dat";
-    const std::string colorPng = "assets/sprites/tiles/w" + digit + "land.png";
-
-    auto tilesR = br::loadTileset(path);
-    if (!tilesR) {
-        std::printf("набор: %s\n", tilesR.error().message.c_str());
-        return false;
-    }
-    br::Tileset newTiles = std::move(*tilesR);
+    const std::string png = "assets/sprites/tiles/w" + digit + "land.png";
 
     auto rectsR =
         br::loadTileRects("assets/data/tile_rects.json", tilesetId);
+    if (!rectsR) {
+        std::printf("набор: %s\n", rectsR.error().message.c_str());
+        return false;
+    }
+    br::TileRects newRects = std::move(*rectsR);
+
     auto framesR =
         br::loadBuildingFrames("assets/data/building_frames.json", tilesetId);
-    br::TileRects newRects;
-    if (rectsR) newRects = std::move(*rectsR);
     br::BuildingFrames newFrames;
     if (framesR) newFrames = std::move(*framesR);
     // В подземном наборе рамки могут отсутствовать; для редактора берём
@@ -289,16 +284,13 @@ bool applyTilesetSwitch(SDL_Renderer* ren, br::TileAtlas& atlas,
     }
 
     atlas.destroy();
-    const bool ok = (rectsR && atlas.buildColor(ren, colorPng, newRects)) ||
-                    atlas.build(ren, newTiles, content.terrain, true);
-    if (!ok) return false;
+    if (!atlas.build(ren, png, newRects)) return false;
 
-    content.tiles = std::move(newTiles);
-    if (rectsR) content.tileRects = std::move(newRects);
+    content.tileRects = std::move(newRects);
     if (framesR) content.buildingFrames = std::move(newFrames);
     content.tilesetId = tilesetId;
-    content.tilesetPath = path;
-    std::printf("набор тайлов: %s (%s)\n", tilesetId.c_str(), path.c_str());
+    content.tilesetPath = png;
+    std::printf("набор тайлов: %s (%s)\n", tilesetId.c_str(), png.c_str());
     return true;
 }
 
@@ -420,7 +412,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     SDL_RenderClear(ren);
 
     const int area = kWidth - kPanel;
-    const float scale = float(cam.zoom) * float(br::Tileset::kTileSide);
+    const float scale = float(cam.zoom) * float(br::kTileSide);
     const float offX = cam.worldToScreenX(0.0f, map) + cam.x;
     const float offY = cam.worldToScreenY(0.0f, map) + cam.y;
 
@@ -439,7 +431,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         for (int cx = SDL_max(0, cx0); cx < cx1; ++cx) {
             const bool underBuilding =
                 buildingMask[std::size_t(cy) * map.width + cx] != 0;
-            if (underBuilding && !atlas.fromPng()) continue;
             const SDL_FRect dst{float(cx) * scale - cam.x + offX,
                                 float(cy) * scale - cam.y + offY, scale, scale};
             const int t = underBuilding ? 1
@@ -510,7 +501,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         }
         const auto& u = map.units[it.index];
         const float uh = scale * float(br::UnitAtlas::kCell) /
-                         float(br::Tileset::kTileSide);
+                         float(br::kTileSide);
         const float px = float(u.x) * scale - cam.x + offX;
         const float py = float(u.y) * scale - cam.y + offY;
         const br::SidePalette& pal = catalog.paletteOf(u.owner);
@@ -768,16 +759,15 @@ int main(int argc, char** argv) {
                         br::formatError(w).c_str());
     }
     br::MapData& map = content.map;
-    br::TerrainData& terrain = content.terrain;
     br::Rules& rules = content.rules;
-    br::Tileset& tiles = content.tiles;
     br::UnitCatalog& catalog = content.catalog;
     mapPath = content.mapPath;
     buildBrushList(content.rules);
     if (outPath == content.mapPath) outPath = mapPath;
+    const int tileCount = int(content.tileRects.byTile.size());
 
     std::printf("редактор: %s, %ux%u, юнитов %zu, тайлов %d\n", mapPath.c_str(),
-                map.width, map.height, map.units.size(), tiles.count);
+                map.width, map.height, map.units.size(), tileCount);
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::printf("SDL: %s\n", SDL_GetError());
@@ -799,11 +789,8 @@ int main(int argc, char** argv) {
     br::noteRendererCreated();
 
     br::TileAtlas atlas;
-    // Сначала пробуем готовый цветной атлас набора; иначе — раскраска
-    // по местности, чтобы по цвету было видно, где трава, а где камень.
-    if (!(!content.tilesetColorPath.empty() &&
-          atlas.buildColor(ren, content.tilesetColorPath, content.tileRects)) &&
-        !atlas.build(ren, tiles, terrain, true)) {
+    // Тайлы — только PNG-лист набора; старые .dat больше не читаются.
+    if (!atlas.build(ren, content.tilesetPath, content.tileRects)) {
         std::printf("атлас: %s\n", SDL_GetError());
         SDL_DestroyRenderer(ren);
         SDL_DestroyWindow(win);
@@ -824,8 +811,8 @@ int main(int argc, char** argv) {
     clampCamera(gCam, map);
 
     // Шрифт интерфейса и разбор секций свойств миссии.
-    if (!gFont.load(ren, "assets/data/wfont.fnt"))
-        std::printf("шрифт: не загружен assets/data/wfont.fnt\n");
+    if (!gFont.load(ren, "assets/data/wfont.png"))
+        std::printf("шрифт: не загружен assets/data/wfont.png\n");
     {
         std::string perr;
         gMetaOk = br::json::parse(map.missionJson, gMission, perr) &&
@@ -893,7 +880,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::printf("биом сменён: %s -> %s (тайлов: %d)\n", cur.c_str(),
-                    kTilesets[next].id, tiles.count);
+                    kTilesets[next].id, int(content.tileRects.byTile.size()));
     }
     if (toggleSide && gMetaOk) {
         const double h = getNumber(gMission, "human", 0);

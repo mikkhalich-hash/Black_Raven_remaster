@@ -116,6 +116,8 @@ json::Value unitToJson(const UnitState& u) {
     put(o, "baseType", jnum(u.baseType));
     put(o, "inside", jbool(u.inside));
     put(o, "buildType", jnum(u.buildType));
+    put(o, "buildSiteX", jnum(u.buildSiteX));
+    put(o, "buildSiteY", jnum(u.buildSiteY));
     put(o, "buildTicks", jnum(u.buildTicksLeft));
     put(o, "buildId", jnum(u.buildId));
     put(o, "repairBuilding", jnum(u.repairBuildingId));

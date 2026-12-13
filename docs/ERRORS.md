@@ -285,7 +285,7 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
   `expected` пробрасывается через `fromErr` с `category = "<подсистема>"`.
 * Для оставшихся primitive loads (`loadTerrain`, `loadRules`,
   `loadTileRoles`, `loadResources`, `loadMap`, `loadTasks`,
-  `loadMission`, `loadTileset`, `loadTileRects`, `loadBuildingFrames`,
+  `loadMission`, `loadTileRects`, `loadBuildingFrames`,
   `loadTech`, `loadSpells`, `loadUnitCatalog`) — строковая ошибка
   оборачивается через `fromStr` в `LoadError{InvalidData, path, {},
   msg, category}`.
@@ -316,7 +316,7 @@ tl::expected<Content, LoadError> loadContent(...);  // позже, послед�
 
 Порядок:
 
-1. `terrain`, `tileset`, `tile_rects` — графика.
+1. `terrain`, `tile_rects` — графика.
 2. `rules`, `resources`, `tech`, `spells` — данные правил.
 3. `tasks`, `mission`, `level_file`, `level` — миссии.
 4. `units` (loadUnitCatalog), `map` — объекты.
@@ -403,13 +403,17 @@ building_frames в `--primitives-parity`.
 `expected`; `path` указывает на units.json или buildings.json.
 Паритет — секция rules (dir-вызовы) в `--primitives-parity`.
 
-## Модуль 18: tileset (primitive, binary)
+## Модуль 18: tileset (primitive, binary) — историческое
 
 `loadTileset` → `tl::expected<Tileset, LoadError>`; обёртка сохранена,
 `loadContent` переключён. Коды: `NotFound` (нет файла), `IoError`
 (не открылся), `ParseError` (пусто / размер не кратен 32). Это первый
 реальный возврат `IoError`. Паритет — секция tileset (фикстуры
 генерируются в `build/`), реальный ассет `assets/data/w1spr.dat`.
+
+> **Удалено 2026-12-13:** модуль и `w?spr.dat` больше не существуют;
+> тайлы читаются только из PNG (`TileAtlas::build`), проверка — ctest
+> `png_assets`. Описание оставлено как историческое.
 
 ## Модуль 19: map (primitive, binary)
 
@@ -487,7 +491,8 @@ LevelFile meta; }`. Вызывающие (`game_content`, `level_tests`,
 rules units/buildings, manifest paths и т.п.), а на синтетике —
 ожидаемые `code`/`field` (`InvalidData/ranges`, `digits`, `tasks`,
 `Unsupported` для версии карты, `ParseError` для обрезанной карты и
-пустого tileset, `NotFound` для отсутствующего terrain).
+пустого tileset (историческое: формат удалён 2026-12-13), `NotFound` для
+отсутствующего terrain).
 Паритет-тесты после удаления обёрток стали status-only; golden —
 основная проверка данных. Попутно `loadMap` размечен по кодам:
 формат/обрезка — `ParseError`, размеры — `InvalidData`.
