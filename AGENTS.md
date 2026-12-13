@@ -301,6 +301,14 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
   выбор миссии — только 32 JSON-уровня с числовой сортировкой и
   `LaunchOptions::restartMapPath`. Регрессии — `guard_reaction`, `debug`,
   `missions`.
+- **Режимы магов A/B/C.** `GameSettings::mageBehavior` (default 1)
+  передаётся в `SimState::mageBehavior`. `mageSkipsAutoScan` применяется
+  только к AI-магам: 0 — не авто-сканировать, 1 — не сканировать при
+  доступной поддержке, 2 — не сканировать стражей (`ClericGuard`/
+  `WizardGuard`). Игрок-маг не ограничивается. `mageSupportAvailable`
+  повторяет условия лечения/пояса/призыва/дождя. Настройка хранится как
+  `mage_behavior`, UI — раздел «Маги» в «Настройках поведения».
+  Регрессии — `mage_behavior`, `settings`, `ai_mage_spell`.
 - **Тайлы и клетки зданий выравниваются по физической сетке вывода.**
   `queryOutputTransform` + `snapRectToOutputGrid` в `render/scene.cpp`
   округляют левый/правый края в физических пикселях; `drawScene` и
@@ -311,8 +319,8 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
   `ai_aggression`, `restart_map_reset`, `mine_depleted_radius`,
   `drop_blocked_loop`, `building_overlap_tiles`, `ai_guard_mine_watch`,
   `combat_chokepoint_queue`, `ai_waves_require_producer`,
-  `attack_building_align`, `ui_building_repair_fixes`, `mine_click_jitter`
-  и `guard_reaction`
+  `attack_building_align`, `ui_building_repair_fixes`, `mine_click_jitter`,
+  `guard_reaction` и `mage_behavior`
   в выводе `ctest -V`; переименование
   тестов требует правки `KEY_MARKERS`. Отдельный ctest `png_assets`
   проверяет PNG-шрифт, PNG-листы тайлов, границы `tile_rects.json` и

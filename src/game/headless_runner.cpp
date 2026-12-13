@@ -181,6 +181,8 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
         return br::runMineClickJitterTests(content, opts.simSeed);
     if (opts.cliTest == "guard-reaction")
         return br::runGuardReactionTests(content, opts.simSeed);
+    if (opts.cliTest == "mage-behavior")
+        return br::runMageBehaviorTests(content, opts.simSeed);
     if (opts.cliTest == "spells")
         return br::runAllTests(content, opts.simSeed) == 0 ? 0 : 1;
     if (opts.cliTest == "save")

@@ -248,6 +248,8 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
     }
     if (const json::Value* v = root.find("peasant_pass_waiting"))
         out.peasantPassWaiting = v->asBool(false);
+    if (const json::Value* v = root.find("mage_behavior"))
+        out.mageBehavior = SDL_clamp(v->asInt(1), 0, 2);
     if (const json::Value* v = root.find("command_keys");
         v && v->isArray() && v->items().size() >= 6) {
         for (int i = 0; i < 6; ++i) {
@@ -330,6 +332,7 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         std::to_string(settings.peasantWaitTicks) +
         ",\n \"peasant_pass_waiting\": " +
         (settings.peasantPassWaiting ? "true" : "false") +
+        ",\n \"mage_behavior\": " + std::to_string(settings.mageBehavior) +
         ",\n \"command_keys\": " + keysArr +
         ",\n \"camera_keys\": " + camArr +
         ",\n \"mouse_select\": \"" + esc(settings.mouseSelect) + "\"" +
@@ -564,8 +567,9 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 
 namespace {
 
-const char* const kPeasantLabels[3] = {
-    "Автопоиск рудника", "Ожидание при заторе", "Пропускать ожидающих"};
+const char* const kPeasantLabels[4] = {
+    "Автопоиск рудника", "Ожидание при заторе", "Пропускать ожидающих",
+    "Маги"};
 
 std::string peasantValue(const GameSettings& s, int row) {
     if (row == 0) {
@@ -579,6 +583,13 @@ std::string peasantValue(const GameSettings& s, int row) {
     if (row == 1) return s.peasantWaitTicks == 30 ? "0.6 с"
                           : s.peasantWaitTicks == 60 ? "1.2 с"
                                                      : "0.3 с";
+    if (row == 3) {
+        switch (s.mageBehavior) {
+            case 0: return "Только поддержка";
+            case 2: return "По ролям";
+            default: return "Поддержка → выстрел";
+        }
+    }
     return s.peasantPassWaiting ? "Разрешать" : "Строго";
 }
 
@@ -592,6 +603,8 @@ void changePeasantValue(GameSettings& s, int row, int delta) {
             if (waits[i] == s.peasantWaitTicks) idx = i;
         idx = SDL_clamp(idx + delta, 0, 2);
         s.peasantWaitTicks = waits[idx];
+    } else if (row == 3) {
+        s.mageBehavior = SDL_clamp(s.mageBehavior + delta, 0, 2);
     } else {
         s.peasantPassWaiting = !s.peasantPassWaiting;
     }
@@ -601,7 +614,7 @@ std::vector<SettingsRowRect> peasantLayout() {
     std::vector<SettingsRowRect> rows;
     const float x0 = (float(kWidth) - kRowW) / 2.0f;
     float y = float(kHeight) * 0.18f;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         SettingsRowRect r;
         r.row = SDL_FRect{x0, y, kRowW, kRowH};
         const float btnY = y + (kRowH - kBtn) / 2.0f;
@@ -624,13 +637,13 @@ void drawPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
                          const GameSettings& settings, int sel) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
-    const std::string title = "ПОВЕДЕНИЕ КРЕСТЬЯН";
+    const std::string title = "ПОВЕДЕНИЕ";
     const int tw = font.textWidth(title, 2);
     font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, kHeight * 0.04f, 2,
               title, SDL_Color{255, 220, 60, 255});
 
-    // Подзаголовок: настройка общая для крестьян людей и пеонов кунгов.
-    const std::string subtitle = "Крестьяне / пеоны";
+    // Подзаголовок: настройки общие для крестьян людей, пеонов кунгов и магов.
+    const std::string subtitle = "Крестьяне / пеоны / маги";
     const int sw = font.textWidth(subtitle, 1);
     font.draw(ren, (float(kWidth) - float(sw)) / 2.0f, kHeight * 0.10f, 1,
               subtitle, SDL_Color{200, 170, 70, 255});
@@ -723,10 +736,10 @@ bool runPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
                     sc == SDL_SCANCODE_BACKSPACE) {
                     running = false;
                 } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
-                    sel = (sel + 2) % 3;
+                    sel = (sel + 3) % 4;
                 } else if (sc == SDL_SCANCODE_DOWN ||
                            sc == SDL_SCANCODE_S) {
-                    sel = (sel + 1) % 3;
+                    sel = (sel + 1) % 4;
                 } else if (sc == SDL_SCANCODE_LEFT ||
                            sc == SDL_SCANCODE_A) {
                     changePeasantValue(settings, sel, -1);

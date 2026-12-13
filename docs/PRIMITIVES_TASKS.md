@@ -1,7 +1,7 @@
 # Задание: раскатка primitive-загрузчиков
 
 > **Выполнено; историческая запись.** Гейт 54/54 на момент задания; сейчас
-> 76/76 (см. [`BETA_STATUS.md`](BETA_STATUS.md)).
+> 77/77 (см. [`BETA_STATUS.md`](BETA_STATUS.md)).
 
 Статус: **выполнено**. Теги: `pre-primitives`, `primitives-migrated`,
 `wrappers-removed`, `werror-all`. Итог: 13 primitive-загрузчиков на

@@ -425,6 +425,9 @@ struct SimState {
     // прежнюю политику: автопоиск рядом (20/40), ожидание 15 тиков, строгая
     // очередь. GameSession обновляет поля из GameSettings перед stepSim.
     int peasantMineSearch = 1;   // 0 off, 1 near(20/40), 2 wide(40/60), 3 known(60/80)
+    // Поведение AI-магов: 0 — только поддержка, 1 — поддержка, иначе
+    // обычный выстрел, 2 — стражи поддерживают, атакующие стреляют.
+    int mageBehavior = 1;
     int peasantWaitTicks = 15;   // база ожидания при заторе
     bool peasantPassWaiting = false;  // пропускать ожидающих союзников
 

@@ -2626,11 +2626,16 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.peasantMineSearch = 2;
     a.peasantWaitTicks = 60;
     a.peasantPassWaiting = true;
+    a.mageBehavior = 2;
     if (!br::saveSettings("build/settings_test.json", a)) return 1;
     br::GameSettings b;
     const std::string err = br::loadSettings("build/settings_test.json", b);
     if (!err.empty()) {
         std::printf("настройки: %s\n", err.c_str());
+        return 1;
+    }
+    if (br::GameSettings{}.mageBehavior != 1) {
+        std::printf("настройки: mageBehavior по умолчанию не 1\n");
         return 1;
     }
     if (b.musicVolume != 30 || b.soundVolume != 70 || b.gameSpeed != 200 ||
@@ -2644,7 +2649,8 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         b.uiScale != a.uiScale ||
         b.peasantMineSearch != a.peasantMineSearch ||
         b.peasantWaitTicks != a.peasantWaitTicks ||
-        b.peasantPassWaiting != a.peasantPassWaiting) {
+        b.peasantPassWaiting != a.peasantPassWaiting ||
+        b.mageBehavior != a.mageBehavior) {
         std::printf("настройки: файл не совпал\n");
         return 1;
     }
@@ -2707,6 +2713,27 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                 br::runPeasantSettings(ren, font, pg);
                 ok = ok && pg.peasantMineSearch == 2 &&
                      pg.peasantWaitTicks == 15;
+            }
+
+            // 2c. Раздел «Маги»: третий пункт переключает режим.
+            {
+                br::GameSettings mg;
+                for (int i = 0; i < 3; ++i) {
+                    SDL_Event down{};
+                    down.type = SDL_EVENT_KEY_DOWN;
+                    down.key.scancode = SDL_SCANCODE_DOWN;
+                    SDL_PushEvent(&down);
+                }
+                SDL_Event right{};
+                right.type = SDL_EVENT_KEY_DOWN;
+                right.key.scancode = SDL_SCANCODE_RIGHT;
+                SDL_PushEvent(&right);
+                SDL_Event esc{};
+                esc.type = SDL_EVENT_KEY_DOWN;
+                esc.key.scancode = SDL_SCANCODE_ESCAPE;
+                SDL_PushEvent(&esc);
+                br::runPeasantSettings(ren, font, mg);
+                ok = ok && mg.mageBehavior == 2;
             }
 
             // 3. Экран выбора мелодии: клики по галочкам и 2-му треку.

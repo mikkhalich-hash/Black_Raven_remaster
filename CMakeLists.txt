@@ -335,12 +335,15 @@ add_test(NAME mine_click_jitter
 add_test(NAME guard_reaction
          COMMAND blackraven --level 2 --campaign human --guard-reaction-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME mage_behavior
+         COMMAND blackraven --level 2 --campaign human --mage-behavior-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(ai ai_hold ai_building ai_target ai_limits ai_mage_retreat
   ai_start_workers ai_mage_spell ai_target_retry ai_small_fixes ai_aggression
   restart_map_reset mine_depleted_radius drop_blocked_loop building_overlap_tiles
   ai_guard_mine_watch combat_chokepoint_queue ai_waves_require_producer
   attack_building_align ui_building_repair_fixes mine_click_jitter
-  guard_reaction
+  guard_reaction mage_behavior
   PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 

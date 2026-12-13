@@ -271,5 +271,7 @@ if (isMageUnit(content, u.type)) continue;
    - игрок-маг не меняет поведение;
    - регрессии `ai_mage_spell`, `ai_mage_retreat`, `guard_reaction`.
 
-Статус: план принят, в код ещё не внесён.
+Статус: реализовано 2026-12-13. `GameSettings::mageBehavior` (default 1)
+передаётся в `SimState`; `mageSkipsAutoScan` применяет A/B/C, UI — раздел
+«Маги» в «Настройках поведения», регрессия `mage_behavior`.
 

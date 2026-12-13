@@ -48,6 +48,9 @@ struct GameSettings {
     int peasantMineSearch = 1;
     int peasantWaitTicks = 15;   // 15/30/60
     bool peasantPassWaiting = false;  // пропускать ожидающих союзников
+    // Поведение магов: 0 — только поддержка, 1 — поддержка, иначе
+    // магический выстрел, 2 — стражи поддерживают, атакующие стреляют.
+    int mageBehavior = 1;
 
     // Клавиши 6 слотов правой панели команд.
     std::array<std::string, 6> commandKeys{"R", "T", "Y", "U", "I", "O"};

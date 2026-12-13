@@ -260,6 +260,119 @@ int impactSpriteFor(const EffectsData& fx, int projectileType) {
     return name ? fx.spriteIndex(name) : -1;
 }
 
+int cellDistance(int ax, int ay, int bx, int by) {
+    return std::max(std::abs(ax - bx), std::abs(ay - by));
+}
+
+bool mageFoeNear(const SimState& state, const UnitState& u, int radius) {
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
+    for (const UnitState& foe : state.units) {
+        if (!foe.alive || foe.inside || foe.owner == u.owner ||
+            foe.owner == 2)
+            continue;
+        if (cellDistance(ux, uy, foe.x / kCellUnits, foe.y / kCellUnits) <=
+            radius)
+            return true;
+    }
+    return false;
+}
+
+// Изучено ли заклинание по ветке (те же пороги, что в orderSpell).
+bool mageSpellResearched(const SimState& state, int side, int spellId) {
+    int need = 0;
+    int have = 0;
+    const SideResearch& rs = state.research[side & 1];
+    if (spellId >= 10 && spellId <= 12) {
+        need = spellId - 9;
+        have = rs.wizard;
+    } else if (spellId >= 13 && spellId <= 15) {
+        need = spellId - 12;
+        have = rs.wizard;
+    } else if (spellId >= 16 && spellId <= 18) {
+        need = spellId - 15;
+        have = rs.cleric;
+    } else if (spellId >= 19 && spellId <= 21) {
+        need = spellId - 18;
+        have = rs.cleric;
+    }
+    return need <= 0 || have >= need;
+}
+
+// Доступно ли AI-магу поддерживающее заклинание. Условия повторяют
+// castAiMageSpell, но без броска 1/16: важно, что поддержка возможна.
+bool mageSupportAvailable(const SimState& state, const Content& content,
+                          const UnitState& u) {
+    const int side = u.owner & 1;
+    const bool limitsOk = content.limits.valid;
+    const SideLimits& lim =
+        content.limits.sides[limitsIndexForSide(side, state.playerSide)];
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
+
+    if (isPriestUnit(content, u.type)) {
+        if ((!limitsOk || lim.maxCleric >= 3) && int(u.aiRole) >= 14 &&
+            u.mana >= 239 && mageSpellResearched(state, side, 18)) {
+            for (const UnitState& ally : state.units) {
+                if (!ally.alive || ally.owner != u.owner || ally.id == u.id ||
+                    ally.auraTicks > 0)
+                    continue;
+                const int r = int(ally.aiRole);
+                if (r != int(AiRole::Attacker) && (r < 12 || r > 17))
+                    continue;
+                if (cellDistance(ux, uy, ally.x / kCellUnits,
+                                 ally.y / kCellUnits) <= 8)
+                    return true;
+            }
+        }
+        if (u.mana >= 60 && mageSpellResearched(state, side, 16)) {
+            for (const UnitState& ally : state.units) {
+                if (!ally.alive || ally.owner != u.owner) continue;
+                const UnitStats* st = content.rules.unit(ally.type);
+                if (!st || ally.hp >= st->health - 15) continue;
+                if (cellDistance(ux, uy, ally.x / kCellUnits,
+                                 ally.y / kCellUnits) <= 8)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    if (isWizardUnit(content, u.type)) {
+        const bool guard = u.aiRole == AiRole::WizardGuard;
+        const bool foeNear = mageFoeNear(state, u, 8);
+        if ((!limitsOk || lim.maxWizard >= 3) &&
+            (guard || int(u.aiRole) >= 17) && u.mana >= 239 &&
+            mageSpellResearched(state, side, u.type == 6 ? 12 : 15))
+            return true;
+        if ((!limitsOk || lim.maxWizard >= 2) &&
+            (guard || int(u.aiRole) >= 16) && foeNear && u.mana >= 120 &&
+            mageSpellResearched(state, side, u.type == 6 ? 11 : 14))
+            return true;
+        if (u.mana >= 60 && (foeNear || u.mana >= 239) &&
+            mageSpellResearched(state, side, u.type == 6 ? 10 : 13))
+            return true;
+    }
+    return false;
+}
+
+// Нужно ли пропустить авто-сканирование мага в updateCombat.
+bool mageSkipsAutoScan(const SimState& state, const Content& content,
+                       const UnitState& u) {
+    if (u.owner == state.playerSide || !isMageUnit(content, u.type))
+        return false;
+    switch (state.mageBehavior) {
+        case 0: return true;       // A: только поддержка
+        case 1:                    // B: поддержка, иначе выстрел
+            return mageSupportAvailable(state, content, u);
+        case 2:                    // C: стражи поддерживают
+            return u.aiRole == AiRole::ClericGuard ||
+                   u.aiRole == AiRole::WizardGuard;
+        default:
+            return mageSupportAvailable(state, content, u);
+    }
+}
+
 }  // namespace
 
 // Общая точка урона для магии (см. sim_internal.h).
@@ -1050,6 +1163,8 @@ void updateCombat(SimState& state, const Content& content) {
         if (u.action != UnitAction::Idle && !aiMoving) continue;
         const UnitStats* st = content.rules.unit(u.type);
         if (!st || (st->attack <= 0 && st->shotDamage <= 0)) continue;
+        // Настройка поведения AI-магов: поддержка/роль/обычный выстрел.
+        if (mageSkipsAutoScan(state, content, u)) continue;
         // Радиус обнаружения: у ИИ — ksSCAN типа цели, у игрока — sSCAN.
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;

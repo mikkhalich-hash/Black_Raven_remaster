@@ -5,7 +5,7 @@
 > шрифт HUD и тайлы читаются только из PNG.
 > **Сборка:** `build/blackraven.exe` (6,4 МБ), `build/braeditor.exe` (3,8 МБ),
 > `build/SDL3.dll`.
-> **Проверки:** `ctest` — **76/76 passed**; `scripts/ci_check.py` — exit 0
+> **Проверки:** `ctest` — **77/77 passed**; `scripts/ci_check.py` — exit 0
 > (UTF-8 184 файлов, сборка, T8, ctest).
 >
 > Это основной документ о текущем состоянии. Если другой документ
@@ -69,7 +69,7 @@ run-editor.cmd
 | UI/PC-слой | HUD, миникарта, группы, очередь найма, настройки, исследования, камера/зум, полный экран; при нецелом `ui_scale` текст рисуется в физических пикселях без «полосок» |
 | Ассеты | шрифт HUD — `assets/data/wfont.png`; тайлы — `sprites/tiles/w?land.png` + `tile_rects.json`; старые `wfont.fnt` и `w?spr.dat` в `_ARCHIVE_2026-12-13/` |
 | Сейвы | JSON v2 + CRC32, старые сейвы читаются, атомарность fog/groups, битые слоты |
-| Сборка/CI | `cmake --build`, `ctest` 76/76, `scripts/ci_check.py` exit 0 |
+| Сборка/CI | `cmake --build`, `ctest` 77/77, `scripts/ci_check.py` exit 0 |
 
 ## 4. Известные ограничения беты
 
@@ -263,11 +263,19 @@ run-editor.cmd
     рисуются по общей сетке вывода, поэтому при 125/150 % и ресайзе окна
     соседние тайлы делят границу без 1-px щелей. Регрессия — `water`
     (проверка стыков при 1.25/1.5).
+31. **Режимы поведения магов — 2026-12-13.** Настройка `mageBehavior`
+    (0 — только поддержка, 1 — поддержка, иначе выстрел, 2 — стражи
+    поддерживают, атакующие стреляют) хранится в `settings.json` как
+    `mage_behavior`; по умолчанию 1. Раздел «Маги» добавлен в «Настройки
+    поведения». `mageSupportAvailable` проверяет лечение/пояс/призыв/дождь,
+    `mageSkipsAutoScan` применяет режим только к AI-магам. Игрок-маг не
+    ограничивается. Регрессия — `mage_behavior`; `settings` проверяет
+    default и запись/чтение.
 
 ## 5. Метрики текущего прогона
 
 ```
-ctest --test-dir build --output-on-failure   -> 76/76 passed, 0 failed
+ctest --test-dir build --output-on-failure   -> 77/77 passed, 0 failed
 python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 184 файлов
 cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 ```
@@ -294,7 +302,7 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 | `docs/PROGRESS.md` | актуализирован; исторические детали помечены |
 | `docs/WORKING_BUILD.md` | актуален: сборка и запуск |
 | `docs/ARCHITECTURE.md`, `docs/SPEC_COMPLIANCE.md` | актуализированы |
-| `docs/AI_FIX_PLAN_STATUS.md` | актуален (76/76, 184 файлов) |
+| `docs/AI_FIX_PLAN_STATUS.md` | актуален (77/77, 184 файлов) |
 | `docs/AI_COMPARISON.md`, `docs/AI_FIX_PLAN.md` | план/сравнение от 2026-12-11; помечены как исторические с указанием, что исправлено |
 | [`docs/PEASANT_ACCESS_PLAN.md`](PEASANT_ACCESS_PLAN.md) | план/реализация 2026-12-13: доступ к клеткам периметра, ожидание/повтор, настройки поведения; выполнен |
 | `docs/ROADMAP.md` | историческая дорожная карта (M0–M9); статус — здесь |

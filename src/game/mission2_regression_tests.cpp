@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "core/fog.h"
@@ -774,6 +775,125 @@ int runGuardReactionTests(Content& content, std::uint32_t simSeed) {
     }
 
     std::printf("итог: %s\n", c.fails == 0 ? "охрана реагирует"
+                                           : "ЕСТЬ ОШИБКИ");
+    return c.fails == 0 ? 0 : 1;
+}
+
+int runMageBehaviorTests(Content& content, std::uint32_t simSeed) {
+    Checker c;
+
+    auto makeWorld = [&](int mode, AiRole role, int type, int mana,
+                         bool woundedAlly) {
+        Content tc = content;
+        tc.limits.valid = false;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        sim.mageBehavior = mode;
+        sim.research[1].cleric = 3;
+        sim.research[1].wizard = 3;
+        UnitState mage = makeUnit(sim.nextUnitId++, type, 1, 10, 10);
+        mage.aiRole = role;
+        mage.mana = mana;
+        const int mageId = mage.id;
+        sim.units.push_back(mage);
+        if (woundedAlly) {
+            UnitState ally = makeUnit(sim.nextUnitId++, 4, 1, 11, 10);
+            ally.aiRole = AiRole::Attacker;
+            ally.hp = 10;
+            sim.units.push_back(ally);
+        }
+        const int foeId = sim.nextUnitId++;
+        sim.units.push_back(makeUnit(foeId, 4, 0, 10, 16));
+        sim.rebuildOccupancy();
+        stepSim(sim, tc);
+        return std::tuple<SimState, int, int, Content>{std::move(sim), mageId,
+                                                       foeId, std::move(tc)};
+    };
+
+    // A: только поддержка, маг не берёт цель авто-сканом.
+    {
+        auto [sim, mageId, foeId, tc] = makeWorld(0, AiRole(12), 5, 60, true);
+        const UnitState* m = sim.findUnit(mageId);
+        c.check("маги A: авто-цель не взята",
+                m && m->targetId != foeId);
+        c.check("маги A: лечение сработало", m && m->mana < 60);
+    }
+
+    // B: поддержка имеет приоритет над выстрелом.
+    {
+        auto [sim, mageId, foeId, tc] = makeWorld(1, AiRole(12), 5, 60, true);
+        const UnitState* m = sim.findUnit(mageId);
+        c.check("маги B: цель не перехвачена", m && m->targetId != foeId);
+        c.check("маги B: лечение вместо выстрела", m && m->mana < 60);
+    }
+
+    // B: волшебник с доступным дождём не перехватывается выстрелом.
+    {
+        auto [sim, mageId, foeId, tc] =
+            makeWorld(1, AiRole(16), 6, 120, false);
+        const UnitState* m = sim.findUnit(mageId);
+        c.check("маги B: волшебник кастует дождь",
+                m && m->mana < 120 && m->targetId != foeId);
+    }
+
+    // B: без поддержки — обычный магический выстрел.
+    {
+        auto [sim, mageId, foeId, tc] =
+            makeWorld(1, AiRole::Guard, 5, 60, false);
+        const UnitState* m = sim.findUnit(mageId);
+        c.check("маги B: без поддержки берёт цель",
+                m && (m->targetId == foeId ||
+                      m->action == UnitAction::Attack));
+    }
+
+    // C: страж поддерживает и не авто-сканирует.
+    {
+        auto [sim, mageId, foeId, tc] =
+            makeWorld(2, AiRole::ClericGuard, 5, 60, true);
+        const UnitState* m = sim.findUnit(mageId);
+        c.check("маги C: страж не авто-сканирует", m && m->targetId != foeId);
+    }
+
+    // C: атакующий маг авто-сканирует.
+    {
+        auto [sim, mageId, foeId, tc] =
+            makeWorld(2, AiRole::Attacker, 5, 60, false);
+        const UnitState* m = sim.findUnit(mageId);
+        c.check("маги C: атакующий берёт цель",
+                m && (m->targetId == foeId ||
+                      m->action == UnitAction::Attack));
+    }
+
+    // Игрок-маг не ограничивается режимом A.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.units.clear();
+        sim.buildings.clear();
+        sim.aiEnabled = 1;
+        sim.playerSide = 0;
+        sim.mageBehavior = 0;
+        sim.research[1].cleric = 3;
+        UnitState mage = makeUnit(sim.nextUnitId++, 5, 0, 10, 10);
+        mage.mana = 60;
+        const int mageId = mage.id;
+        sim.units.push_back(mage);
+        const int foeId = sim.nextUnitId++;
+        sim.units.push_back(makeUnit(foeId, 4, 1, 10, 12));
+        sim.rebuildOccupancy();
+        stepSim(sim, tc);
+        const UnitState* m = sim.findUnit(mageId);
+        c.check("маги: игрок не ограничен настройкой",
+                m && (m->targetId == foeId ||
+                      m->action == UnitAction::Attack));
+    }
+
+    std::printf("итог: %s\n", c.fails == 0 ? "режимы магов работают"
                                            : "ЕСТЬ ОШИБКИ");
     return c.fails == 0 ? 0 : 1;
 }

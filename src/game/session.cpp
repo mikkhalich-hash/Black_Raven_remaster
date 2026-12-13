@@ -324,6 +324,7 @@ void GameSession::update() {
         // Настройки поведения крестьян применяются к симуляции каждый шаг:
         // экран настроек меняет их на лету, без перезапуска миссии.
         sim_.peasantMineSearch = settings_.peasantMineSearch;
+        sim_.mageBehavior = settings_.mageBehavior;
         sim_.peasantWaitTicks = settings_.peasantWaitTicks;
         sim_.peasantPassWaiting = settings_.peasantPassWaiting;
         br::stepSim(sim_, content_, &fog_);

@@ -19,5 +19,6 @@ int runUiBuildingRepairFixesTests(const Content& content,
                                   const std::string& manifestPath);
 int runMineClickJitterTests(Content& content, std::uint32_t simSeed);
 int runGuardReactionTests(Content& content, std::uint32_t simSeed);
+int runMageBehaviorTests(Content& content, std::uint32_t simSeed);
 
 }  // namespace br
