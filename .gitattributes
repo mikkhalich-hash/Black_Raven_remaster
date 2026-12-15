@@ -1,0 +1,6 @@
+# Текстовые файлы — LF в репозитории и рабочем дереве.
+* text=auto eol=lf
+
+# Windows-скрипты остаются с CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -26,3 +26,9 @@ tmp/
 _DOCS_BACKUP_*/
 _DOC_AUDIT_*/
 _ARCHIVE_*/
+
+# Файлы состояния игры и сгенерированные данные
+settings.json
+progress.json
+save_slot*.json
+src/merged_out/
