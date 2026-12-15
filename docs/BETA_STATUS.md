@@ -30,7 +30,7 @@
 > (2026-12-15).
 > **Сборка:** `build/blackraven.exe` (6,8 МБ), `build/braeditor.exe` (3,8 МБ),
 > `build/SDL3.dll`.
-> **Проверки:** `ctest` — **81/81 passed**; `scripts/ci_check.py` — exit 0
+> **Проверки:** `ctest` — **85/85 passed**; `scripts/ci_check.py` — exit 0
 > (UTF-8 184 файлов, сборка, T8, ctest).
 >
 > Это основной документ о текущем состоянии. Если другой документ
@@ -69,6 +69,9 @@ cmake -S . -B build -G "MinGW Makefiles" `
 cmake --build build -j 8
 ```
 
+Если рядом с компилятором есть `ccache`, CMake подключает его автоматически
+(кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`).
+
 Запуск — из корня (ассеты ищутся относительно рабочего каталога):
 
 ```bat
@@ -95,7 +98,7 @@ run-editor.cmd
 | UI/PC-слой | HUD, миникарта, группы (до 48 юнитов), очередь найма, настройки, исследования, камера/зум, полный экран; выделение до 48 юнитов, панель отряда прокручивается колесом мыши; при нецелом `ui_scale` текст рисуется в физических пикселях без «полосок» и с учётом letterbox-полей |
 | Ассеты | шрифт HUD — `assets/data/wfont.png`; тайлы — `sprites/tiles/w?land.png` + `tile_rects.json`; старые `wfont.fnt` и `w?spr.dat` в `tmp/_ARCHIVE_2026-12-13/` |
 | Сейвы | JSON v2 + CRC32, старые сейвы читаются, атомарность fog/groups, битые слоты |
-| Сборка/CI | `cmake --build`, `ctest` 81/81, `scripts/ci_check.py` exit 0 |
+| Сборка/CI | `cmake --build`, `ctest` 85/85, `scripts/ci_check.py` exit 0; «core» разбит на базовый и четыре тяжёлых ctest-теста |
 
 ## 4. Известные ограничения беты
 
@@ -127,13 +130,14 @@ run-editor.cmd
 ## 5. Метрики текущего прогона
 
 ```
-ctest --test-dir build --output-on-failure   -> 81/81 passed, 0 failed
+ctest --test-dir build --output-on-failure   -> 85/85 passed, 0 failed
 python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 184 файлов
 cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 ```
 
 Проверки без окна: `--validate-data`, `--png-assets-test`, `--level-test`,
-`--campaign-smoke`, `--save-test`, `--ai-test`, `--core-test`, `--queue-test`,
+`--campaign-smoke`, `--save-test`, `--ai-test`, `--core-test`,
+`--core-test-shard`, `--queue-test`,
 `--spell-test` и остальные `--*-test` (см. `PROGRESS.md` §6).
 
 ## 6. Что считается «готовым к бете»
@@ -154,7 +158,7 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 | `docs/PROGRESS.md` | актуализирован; исторические детали помечены |
 | `docs/WORKING_BUILD.md` | актуален: сборка и запуск |
 | `docs/ARCHITECTURE.md`, `docs/SPEC_COMPLIANCE.md` | актуализированы |
-| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 81/81, 184 файлов) |
+| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 85/85, 184 файлов) |
 | `docs/INVARIANTS.md` | инварианты поведения (вынесено из `AGENTS.md` §6) |
 | `docs/BETA_HISTORY.md` | исторический журнал исправлений и снятых ограничений (бывший §4) |
 | `docs/original/` | документация исходной игры (02–17), не ТЗ ремастера |

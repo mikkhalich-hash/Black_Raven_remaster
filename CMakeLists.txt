@@ -4,6 +4,25 @@ project(blackraven CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# ccache рядом с компилятором: ускоряет повторные чистые сборки.
+option(BR_USE_CCACHE "Использовать ccache, если найден" ON)
+if(BR_USE_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  get_filename_component(_br_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  find_program(BR_CCACHE NAMES ccache ccache.exe HINTS "${_br_compiler_dir}")
+  if(BR_CCACHE)
+    if(DEFINED ENV{CCACHE_DIR} AND NOT "$ENV{CCACHE_DIR}" STREQUAL "")
+      set(CMAKE_CXX_COMPILER_LAUNCHER "${BR_CCACHE}")
+    else()
+      # Самодостаточный кэш рядом со сборкой, если CCACHE_DIR не задан.
+      file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/ccache")
+      set(CMAKE_CXX_COMPILER_LAUNCHER
+          "${CMAKE_COMMAND}" "-E" "env"
+          "CCACHE_DIR=${CMAKE_BINARY_DIR}/ccache" "${BR_CCACHE}")
+    endif()
+    message(STATUS "ccache: ${BR_CCACHE}")
+  endif()
+endif()
+
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
@@ -262,11 +281,25 @@ add_test(NAME png_assets
 add_test(NAME input
          COMMAND blackraven --input-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-# Аудит ядра, экономики, боя и сценарных миссий.
+# Аудит ядра, экономики, боя и сценарных миссий. Тяжёлые сценарии
+# (строй/контакт в коридоре) вынесены в отдельные ctest-тесты.
 add_test(NAME core
-         COMMAND blackraven --core-test
+         COMMAND blackraven --core-test --core-test-shard 0
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-set_tests_properties(spell validate_data png_assets input core PROPERTIES
+add_test(NAME core_contact4
+         COMMAND blackraven --core-test --core-test-shard 1
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME core_unfreeze4
+         COMMAND blackraven --core-test --core-test-shard 2
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME core_frontloss3
+         COMMAND blackraven --core-test --core-test-shard 3
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME core_frontloss5
+         COMMAND blackraven --core-test --core-test-shard 4
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(spell validate_data png_assets input core
+  core_contact4 core_unfreeze4 core_frontloss3 core_frontloss5 PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # ИИ проверяется на настоящем уровне кампании (JSON), а не на .brmap.
@@ -377,4 +410,6 @@ set_tests_properties(editor_cycle_tileset PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # Медленные тесты: scripts/quick_check.py исключает их по умолчанию.
-set_tests_properties(core campaign_smoke PROPERTIES LABELS "slow")
+set_tests_properties(core campaign_smoke
+  core_contact4 core_unfreeze4 core_frontloss3 core_frontloss5
+  PROPERTIES LABELS "slow")

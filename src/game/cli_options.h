@@ -67,6 +67,7 @@ struct LaunchOptions {
     int warmupTicks = 0;        // --warmup N
     int dbgWater = -1;          // --water-phase N
     int dbgStep = -1;           // --unit-step N
+    int coreTestShard = -1;     // --core-test-shard N: часть core-тестов
     int zoom = 4;               // --zoom N
 
     int orderAllX = -1, orderAllY = -1;   // --order-all X,Y

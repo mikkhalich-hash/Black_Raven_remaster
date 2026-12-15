@@ -199,7 +199,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
     if (opts.cliTest == "input")
         return br::runInputTests(content, opts.simSeed);
     if (opts.cliTest == "core")
-        return br::runCoreTests(content, opts.simSeed);
+        return br::runCoreTests(content, opts.simSeed, opts.coreTestShard);
     if (opts.cliTest == "manifest-parity") return br::runManifestParity();
     if (opts.cliTest == "building-menu-parity")
         return br::runBuildingMenuParity();

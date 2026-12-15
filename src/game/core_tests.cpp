@@ -2566,12 +2566,17 @@ int runManifestParity() {
     return fails == 0 ? 0 : 1;
 }
 
-int runCoreTests(Content& content, std::uint32_t simSeed) {
+int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
     CoreTestRunner r;
-    runCoreDataTests(content, simSeed, r);
-    runCoreEconomyTests(content, simSeed, r);
-    runCoreCombatTests(content, simSeed, r);
-    runCoreMissionTests(content, simSeed, r);
+    // Шарды 1..4 — только тяжёлые боевые сценарии; остальные секции
+    // содержат общие временные файлы и остаются в базовом тесте core.
+    if (shard < 0 || shard == 0) {
+        runCoreDataTests(content, simSeed, r);
+        runCoreEconomyTests(content, simSeed, r);
+    }
+    runCoreCombatTests(content, simSeed, r, shard);
+    if (shard < 0 || shard == 0)
+        runCoreMissionTests(content, simSeed, r);
     std::printf("итог: %s\n",
                 r.fails == 0 ? "аудит ядра пройден" : "ЕСТЬ ОШИБКИ");
     return r.fails == 0 ? 0 : 1;

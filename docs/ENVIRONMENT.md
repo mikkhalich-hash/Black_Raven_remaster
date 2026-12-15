@@ -60,6 +60,10 @@ cmake -S . -B build -G "MinGW Makefiles" `
 cmake --build build -j 8
 ```
 
+Если рядом с компилятором есть `ccache`, CMake подключает его автоматически
+(кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`). При заданном
+`CCACHE_DIR` используется он.
+
 Результат: `build/blackraven.exe`, `build/braeditor.exe`, `build/SDL3.dll`.
 
 ## 4. Переменные окружения
@@ -134,8 +138,9 @@ python scripts/ci_check.py build --no-clean -j 8
 
 `ci_check.py` проверяет UTF-8 исходников, аудит документации, сборку, T8 и
 ctest, а также числа тестов в документах (`scripts/check_test_counts.py`);
-exit 0 — успех. Ожидаемые значения ctest на 2026-12-15: 81/81 тестов,
+exit 0 — успех. Ожидаемые значения ctest на 2026-12-15: 85/85 тестов,
 UTF-8 184 файлов. Обновить числа: `python scripts/check_test_counts.py build --fix`.
 
-Быстрый цикл без медленных тестов (`core`, `campaign_smoke`):
+Быстрый цикл без slow-тестов (метка `slow`: `core`, `core_contact4`,
+`core_unfreeze4`, `core_frontloss3`, `core_frontloss5`, `campaign_smoke`):
 `python scripts/quick_check.py` (сборка + `ctest -LE slow`).

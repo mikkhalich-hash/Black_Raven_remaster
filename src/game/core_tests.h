@@ -14,7 +14,7 @@
 
 namespace br {
 
-int runCoreTests(Content& content, std::uint32_t simSeed);
+int runCoreTests(Content& content, std::uint32_t simSeed, int shard = -1);
 
 // Паритет loadManifest: старая (out& + string) и новая
 // (tl::expected<AssetManifest, LoadError>) сигнатуры дают одинаковый

@@ -15,7 +15,7 @@
 namespace br {
 
 void runCoreCombatTests(Content& content, std::uint32_t simSeed,
-                        CoreTestRunner& runner) {
+                        CoreTestRunner& runner, int shard) {
     // 2. Строй не занимает клетку постороннего союзника.
     {
         SimState sim = initSim(content, simSeed);
@@ -474,6 +474,11 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
     // 39. Каденция ударов воина и наследование бонуса «Клинка» для героев.
     {
         Content cContent = content;
+        // Тест каденции не должен зависеть от карты, которую могли изменить
+        // предыдущие секции аудита: даём ему ровное проходимое поле.
+        cContent.map.width = 32;
+        cContent.map.height = 20;
+        cContent.map.tiles.assign(32 * 20, 1);
         for (UnitStats& us : cContent.rules.units) {
             if (us.id == 4) {
                 us.attack = 3;
@@ -2131,7 +2136,8 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
 
         for (int width = 1; width <= 5; ++width) {
             runMovement(false, width);
-            runContact(false, width, false);
+            if (width != 4 || shard < 0 || shard == 1)
+                runContact(false, width, false);
             runContact(false, width, true);
         }
         runMovement(true, 1);
@@ -2197,7 +2203,10 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                              inBounds && groupOk && unique && idle &&
                              newSquad >= 0 && newSquad != oldSquad);
         };
-        for (int width = 1; width <= 5; ++width) runUnfreeze(false, width);
+        for (int width = 1; width <= 5; ++width) {
+            if (width != 4 || shard < 0 || shard == 2)
+                runUnfreeze(false, width);
+        }
         runUnfreeze(true, 1);
 
         // 71.2. При гибели передних задние подтягиваются к линии фронта.
@@ -2295,8 +2304,11 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                              afterDist < beforeDist - 0.5 &&
                              inBounds && noBeyond && groupOk && unique);
         };
-        for (int width = 1; width <= 5; ++width)
+        for (int width = 1; width <= 5; ++width) {
+            if (width == 3 && shard >= 0 && shard != 3) continue;
+            if (width == 5 && shard >= 0 && shard != 4) continue;
             runFrontLoss(false, width, true, false);
+        }
         runFrontLoss(true, 1, true, false);
         runFrontLoss(false, 1, false, false);
         runFrontLoss(true, 1, false, false);

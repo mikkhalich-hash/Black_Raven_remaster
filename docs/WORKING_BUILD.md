@@ -61,6 +61,9 @@ cmake -S $root -B "$root\build" -G "MinGW Makefiles" `
 cmake --build "$root\build" -j 8
 ```
 
+Если рядом с компилятором есть `ccache`, CMake подключает его автоматически
+(кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`).
+
 Должны появиться:
 
 ```

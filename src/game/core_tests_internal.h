@@ -49,7 +49,7 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
                          CoreTestRunner& r);
 void runCoreCombatTests(Content& content, std::uint32_t simSeed,
-                        CoreTestRunner& r);
+                         CoreTestRunner& r, int shard = -1);
 void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                          CoreTestRunner& r);
 

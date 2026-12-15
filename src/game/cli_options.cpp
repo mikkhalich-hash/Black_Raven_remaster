@@ -107,6 +107,8 @@ LaunchOptions parseArgs(int argc, char** argv) {
         else if (a == "--png-assets-test") o.cliTest = "png-assets";
         else if (a == "--input-test") o.cliTest = "input";
         else if (a == "--core-test") o.cliTest = "core";
+        else if (a == "--core-test-shard" && i + 1 < argc)
+            o.coreTestShard = std::atoi(argv[++i]);
     else if (a == "--manifest-parity") o.cliTest = "manifest-parity";
     else if (a == "--building-menu-parity") o.cliTest = "building-menu-parity";
     else if (a == "--unit-menu-parity") o.cliTest = "unit-menu-parity";

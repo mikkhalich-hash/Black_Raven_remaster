@@ -2,7 +2,7 @@
 
 > **Статус: бета-тестирование** (2026-12-13, HEAD `772a95c` + правки
 > рабочего дерева: бой у края клетки, достижимый склад, район рубки).
-> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 81/81,
+> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 85/85,
 > `scripts/ci_check.py` exit 0. Актуальная сводка — [`docs/BETA_STATUS.md`](docs/BETA_STATUS.md).
 
 Ремастер классической RTS «Чёрный Ворон» (Black Raven, 1997): цветная 2D-графика,
@@ -34,6 +34,9 @@ cmake -S . -B build -G "MinGW Makefiles" `
 cmake --build build -j 8
 ```
 
+Если рядом с компилятором есть `ccache`, CMake подключает его автоматически
+(кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`).
+
 Запуск:
 
 ```bat
@@ -47,7 +50,7 @@ run-game.cmd --map assets/data/maps/w105_s3.brmap  :: старая карта .b
 
 ```powershell
 $env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
-ctest --test-dir build --output-on-failure        # 81/81
+ctest --test-dir build --output-on-failure        # 85/85
 python scripts/ci_check.py build --no-clean -j 8  # exit 0
 ```
 
@@ -135,13 +138,16 @@ UI и клавиши читаются из JSON. Кнопки UI не меняю
 
 ## Проверки
 
-`ctest --test-dir build` запускает **81** сценарий: данные, 32 уровня,
+`ctest --test-dir build` запускает **85** сценариев: данные, 32 уровня,
 детерминизм, движение, бой, площадь, ответный удар, оживление, туман,
 оглядывание, технологии, триггеры, группы, экономика, клавиши, стройка, найм,
 очередь, исследования, стопки, звук, меню, миссии, отладка, лимиты, пни,
 конец миссии, настройки, экран исследований, ИИ, магия, сейвы, музыку,
 кампанию целиком (`campaign_smoke`) и редактор.
 Полный список ключей и проверок — в `docs/PROGRESS.md` §6.
+Тяжёлые сценарии строя вынесены в `core_contact4`, `core_unfreeze4`,
+`core_frontloss3`, `core_frontloss5`; `quick_check.py` пропускает все
+slow-тесты.
 
 Добавлены проверки ИИ (позиция до обнаружения, волна, приоритет целей, удары
 по зданиям) и вода (кадры 113..127). Эталонные дампы старого движка совпадают

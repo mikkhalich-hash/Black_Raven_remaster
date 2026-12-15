@@ -50,7 +50,7 @@
 
 ## Проверки
 
-81 тест `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
+85 тестов `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
 `ai_building`/`ai_limits`/`ai_mage_retreat`/`ai_start_workers`/`ai_mage_spell`/
 `ai_target_retry`/`ai_small_fixes`/`ai_aggression`,
 `ai_waves_require_producer`, `restart_map_reset`,
@@ -62,6 +62,7 @@
 `mage_behavior`, `png_assets` (PNG-шрифт и
 тайлы, отсутствие старых `.fnt`/`.dat`), `campaign_smoke` (32 миссии),
 `editor_cycle_tileset`, `water`, `input`, `queue`, `spells`, `save`, `sim`,
-`core` (лимит авто-преследования, «Охранять», автопомощь крестьян,
-максимумы исследований).
-Полный прогон ~114 с на Release (2026-12-15).
+`core` (база: лимит авто-преследования, «Охранять», автопомощь крестьян,
+максимумы исследований), `core_contact4`, `core_unfreeze4`,
+`core_frontloss3`, `core_frontloss5` (тяжёлые сценарии строя в коридорах).
+Полный прогон ~27 с на Release, 16 потоков (2026-12-15).
