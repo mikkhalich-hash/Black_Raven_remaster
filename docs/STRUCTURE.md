@@ -13,7 +13,7 @@
 | `docs/` | документация: статус, архитектура, главы оригинала, отчёты (52 `.md`) |
 | `tools/` | Python-инструменты экспорта/генерации (62 файла, индекс — `tools/README.md`) |
 | `tests/` | тестовые исходники и `smoke/` — проверка SDL3 |
-| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов (`core`, `core_*`, `campaign_smoke`); `check_test_counts.py` — числа тестов в документах |
+| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов (`core`, `core_*`, `campaign_smoke`); `configure.py`/`toolchain.py` — первичная конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов в документах |
 | `third_party/` | `tl::expected` (header-only) |
 | `toolchain/` | w64devkit + SDL3 3.4.20 (**вне git**, ~800 МБ) |
 | `build/` | текущая сборка: `blackraven.exe`, `braeditor.exe`, `SDL3.dll` (вне git) |

@@ -49,6 +49,11 @@ toolchain/
 Тулчейн не прописывается в систему: добавьте его в `PATH` только на время
 сборки:
 
+Для первичной конфигурации проще использовать `python scripts/configure.py`:
+он сам находит тулчейн и SDL3. Команда ниже делает то же явно. Скрипты
+`ci_check.py`, `quick_check.py`, `check_test_counts.py` находят инструменты
+в `PATH` или в `toolchain/w64devkit/bin` и не требуют ручного `PATH`.
+
 ```powershell
 $env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
 cmake -S . -B build -G "MinGW Makefiles" `

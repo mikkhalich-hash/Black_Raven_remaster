@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Быстрая проверка: инкрементальная сборка + ctest без медленных тестов.
 
-По умолчанию запускает все тесты, кроме помеченных `slow` (сейчас это `core`
+По умолчанию запускает все тесты, кроме помеченных `slow` (`core`, `core_*`
 и `campaign_smoke`). Полный прогон — `python scripts/ci_check.py`.
 
 Запуск:
@@ -14,20 +14,11 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
-
-def find_tool(root: Path, name: str) -> str | None:
-    exe = shutil.which(name)
-    if exe:
-        return exe
-    for suffix in (".exe", ""):
-        candidate = root / "toolchain" / "w64devkit" / "bin" / (name + suffix)
-        if candidate.exists():
-            return str(candidate)
-    return None
+from configure import configure_build
+from toolchain import find_tool, repository_root
 
 
 def main() -> int:
@@ -42,12 +33,17 @@ def main() -> int:
                         help="запустить только тесты с меткой ctest (-L)")
     args = parser.parse_args()
 
-    root = Path(__file__).resolve().parent.parent
+    root = repository_root()
     build_dir = Path(args.build_dir)
     if not build_dir.is_absolute():
         build_dir = (root / build_dir).resolve()
 
     if not args.no_build:
+        if not (build_dir / "CMakeCache.txt").exists():
+            print("== первичная конфигурация ==")
+            code = configure_build(root, build_dir)
+            if code != 0:
+                return code
         cmake = find_tool(root, "cmake")
         if not cmake:
             print("FAIL: cmake не найден (PATH или toolchain/w64devkit/bin)",

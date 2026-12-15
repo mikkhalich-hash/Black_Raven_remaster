@@ -37,6 +37,11 @@ cmake --build build -j 8
 Если рядом с компилятором есть `ccache`, CMake подключает его автоматически
 (кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`).
 
+Первичная конфигурация: `python scripts/configure.py` — находит тулчейн и
+SDL3 автоматически. Скрипты `ci_check.py`, `quick_check.py` и
+`check_test_counts.py` также сами находят инструменты в
+`toolchain/w64devkit/bin`, если их нет в `PATH`.
+
 Запуск:
 
 ```bat

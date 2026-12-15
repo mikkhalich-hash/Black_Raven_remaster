@@ -69,6 +69,9 @@ cmake -S . -B build -G "MinGW Makefiles" `
 cmake --build build -j 8
 ```
 
+Первичная конфигурация: `python scripts/configure.py`. Скрипты проверок сами
+находят `cmake`/`ctest` в `PATH` или в `toolchain/w64devkit/bin`.
+
 Если рядом с компилятором есть `ccache`, CMake подключает его автоматически
 (кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`).
 

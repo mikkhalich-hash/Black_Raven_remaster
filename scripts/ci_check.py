@@ -11,6 +11,9 @@ import re
 import subprocess
 import sys
 
+from configure import configure_build
+from toolchain import find_tool
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -81,10 +84,17 @@ def check_utf8(root: Path) -> bool:
     return True
 
 
-def check_build(build_dir: Path, clean: bool, jobs: int) -> bool:
+def check_configure(root: Path, build_dir: Path) -> bool:
+    if (build_dir / "CMakeCache.txt").exists():
+        return True
+    print("== конфигурация (CMakeCache.txt отсутствует) ==")
+    return configure_build(root, build_dir) == 0
+
+
+def check_build(build_dir: Path, clean: bool, jobs: int, cmake: str) -> bool:
     mode = "чистая пересборка" if clean else "инкрементальная сборка"
     print(f"== {mode} (-j {jobs}) ==")
-    cmd = ["cmake", "--build", str(build_dir), "-j", str(jobs)]
+    cmd = [cmake, "--build", str(build_dir), "-j", str(jobs)]
     if clean:
         cmd.append("--clean-first")
     subprocess.run(cmd, check=True)
@@ -125,11 +135,12 @@ def check_test_counts(root: Path, build_dir: Path) -> bool:
     return True
 
 
-def check_tests_and_t8(root: Path, build_dir: Path, jobs: int) -> bool:
+def check_tests_and_t8(root: Path, build_dir: Path, jobs: int,
+                       ctest: str) -> bool:
     # Сохраняем формат заголовка для совместимости с Select-String -Pattern 'T8'
     print(f"== T8 ({T8_MARKER}) и ctest -V (-j {jobs}) ==")
     proc = subprocess.run(
-        ["ctest", "--test-dir", str(build_dir), "-V", "-j", str(jobs)],
+        [ctest, "--test-dir", str(build_dir), "-V", "-j", str(jobs)],
         capture_output=True,
         check=False,
     )
@@ -202,12 +213,22 @@ def main() -> int:
         print(f"FAIL: {root} не похож на корень git-репозитория", file=sys.stderr)
         return 2
 
+    cmake = find_tool(root, "cmake")
+    ctest = find_tool(root, "ctest")
+    if not cmake or not ctest:
+        print("FAIL: cmake/ctest не найдены (PATH или toolchain/w64devkit/bin)",
+              file=sys.stderr)
+        return 2
+
     checks = [
         ("UTF-8", lambda: check_utf8(root)),
         ("документация", lambda: check_docs(root)),
-        ("сборка", lambda: check_build(build_dir, clean=not args.no_clean, jobs=args.jobs)),
+        ("конфигурация", lambda: check_configure(root, build_dir)),
+        ("сборка", lambda: check_build(build_dir, clean=not args.no_clean,
+                                        jobs=args.jobs, cmake=cmake)),
         ("числа тестов", lambda: check_test_counts(root, build_dir)),
-        ("T8 и ctest", lambda: check_tests_and_t8(root, build_dir, jobs=args.jobs)),
+        ("T8 и ctest", lambda: check_tests_and_t8(root, build_dir,
+                                                   jobs=args.jobs, ctest=ctest)),
     ]
     for name, fn in checks:
         try:

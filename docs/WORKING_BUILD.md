@@ -61,6 +61,10 @@ cmake -S $root -B "$root\build" -G "MinGW Makefiles" `
 cmake --build "$root\build" -j 8
 ```
 
+Первичная конфигурация — `python scripts/configure.py` (сам находит тулчейн
+и SDL3); скрипты проверок также сами находят инструменты в
+`toolchain/w64devkit/bin`.
+
 Если рядом с компилятором есть `ccache`, CMake подключает его автоматически
 (кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`).
 

@@ -14,9 +14,10 @@ import argparse
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
+
+from toolchain import find_tool
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -40,14 +41,8 @@ WORD_RE = re.compile(
 
 
 def find_ctest(root: Path) -> list[str] | None:
-    exe = shutil.which("ctest")
-    if exe:
-        return [exe]
-    for name in ("ctest.exe", "ctest"):
-        candidate = root / "toolchain" / "w64devkit" / "bin" / name
-        if candidate.exists():
-            return [str(candidate)]
-    return None
+    exe = find_tool(root, "ctest")
+    return [exe] if exe else None
 
 
 def total_tests(root: Path, build_dir: Path) -> int:
