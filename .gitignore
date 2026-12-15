@@ -22,3 +22,7 @@ src/all_*.txt
 
 dist/
 _TRIAGE_*/
+tmp/
+_DOCS_BACKUP_*/
+_DOC_AUDIT_*/
+_ARCHIVE_*/
