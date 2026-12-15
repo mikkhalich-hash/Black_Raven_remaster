@@ -4,6 +4,7 @@
 //
 // Зависимости: core, game/keys, game/selection.
 #include "game/cli_tests.h"
+#include "game/test_temp.h"
 
 #include <array>
 #include <algorithm>
@@ -2686,9 +2687,10 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.peasantRepairRadius = 17;
     a.peasantAutoWood = true;
     a.peasantWoodRadius = 23;
-    if (!br::saveSettings("build/settings_test.json", a)) return 1;
+    const std::string settingsPath = br::testTempPath("settings_test.json");
+    if (!br::saveSettings(settingsPath, a)) return 1;
     br::GameSettings b;
-    const std::string err = br::loadSettings("build/settings_test.json", b);
+    const std::string err = br::loadSettings(settingsPath, b);
     if (!err.empty()) {
         std::printf("настройки: %s\n", err.c_str());
         return 1;

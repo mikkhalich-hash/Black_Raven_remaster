@@ -1,4 +1,5 @@
 #include "game/core_tests_internal.h"
+#include "game/test_temp.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -18,15 +19,18 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
                          CoreTestRunner& runner) {
     // 11. Срубленное дерево: тайл 6, клетка снова проходима.
     {
+        // Проверки кромок леса меняют карту; работаем с копией, чтобы не
+        // влиять на последующие секции core.
+        Content localContent = content;
         int fx = -1;
         int fy = -1;
         for (int y = 1; y < content.map.height - 1 && fy < 0; ++y)
             for (int x = 1; x < content.map.width - 1; ++x) {
-                const int v = content.map.tile(std::uint16_t(x),
-                                               std::uint16_t(y));
-                if (v >= 61 && v <= 63 && !content.tileRoles.forest.empty()) {
+                const int v = localContent.map.tile(std::uint16_t(x),
+                                                    std::uint16_t(y));
+                if (v >= 61 && v <= 63 && !localContent.tileRoles.forest.empty()) {
                     bool forest = false;
-                    for (int t : content.tileRoles.forest)
+                    for (int t : localContent.tileRoles.forest)
                         if (t == v) forest = true;
                     if (!forest) continue;
                 } else if (v < 61 || v > 63) {
@@ -39,35 +43,36 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         runner.check("лес: найдена клетка", fx >= 0);
         if (fx >= 0) {
             runner.check("лес: тайл пня есть в атласе",
-                  content.tileRects.byTile.size() > 6 &&
-                      content.tileRects.byTile[6].valid());
-            SimState sim = initSim(content, simSeed);
+                  localContent.tileRects.byTile.size() > 6 &&
+                      localContent.tileRects.byTile[6].valid());
+            SimState sim = initSim(localContent, simSeed);
             sim.felledTrees.push_back(FelledTree{fx, fy});
-            br::applyFelledTrees(sim, content);
+            br::applyFelledTrees(sim, localContent);
             runner.check("лес: тайл заменён пнём",
-                  (content.map.tile(std::uint16_t(fx), std::uint16_t(fy))) == 6);
+                  (localContent.map.tile(std::uint16_t(fx),
+                                         std::uint16_t(fy))) == 6);
             runner.check("лес: клетка разблокирована",
                   sim.grid.free(fx, fy));
         }
 
         // Кромки: вырубка сверху даёт макушку 61, снизу — низ 63.
-        if (content.map.width > 10 && content.map.height > 10) {
-            const int w = int(content.map.width);
-            content.map.tiles[std::size_t(3) * w + 5] = 1;
-            content.map.tiles[std::size_t(4) * w + 5] = 61;
-            content.map.tiles[std::size_t(5) * w + 5] = 62;
-            content.map.tiles[std::size_t(6) * w + 5] = 62;
-            content.map.tiles[std::size_t(7) * w + 5] = 63;
-            content.map.tiles[std::size_t(8) * w + 5] = 1;
+        if (localContent.map.width > 10 && localContent.map.height > 10) {
+            const int w = int(localContent.map.width);
+            localContent.map.tiles[std::size_t(3) * w + 5] = 1;
+            localContent.map.tiles[std::size_t(4) * w + 5] = 61;
+            localContent.map.tiles[std::size_t(5) * w + 5] = 62;
+            localContent.map.tiles[std::size_t(6) * w + 5] = 62;
+            localContent.map.tiles[std::size_t(7) * w + 5] = 63;
+            localContent.map.tiles[std::size_t(8) * w + 5] = 1;
 
-            SimState edgeSim = initSim(content, simSeed);
+            SimState edgeSim = initSim(localContent, simSeed);
             edgeSim.felledTrees.push_back(FelledTree{5, 4});
             edgeSim.felledTrees.push_back(FelledTree{5, 7});
-            br::applyFelledTrees(edgeSim, content);
+            br::applyFelledTrees(edgeSim, localContent);
             runner.check("лес: после вырубки сверху сосед стал макушкой (61)",
-                  (content.map.tile(5, 5)) == 61);
+                  (localContent.map.tile(5, 5)) == 61);
             runner.check("лес: после вырубки снизу сосед стал низом (63)",
-                  (content.map.tile(5, 6)) == 63);
+                  (localContent.map.tile(5, 6)) == 63);
         }
     }
 
@@ -2146,7 +2151,8 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         SimState s = initSim(content, simSeed);
         s.buildHelperFrac.clear();
         s.buildHelperFrac.emplace_back(42, 750);
-        const std::string tmpSave = "test_build_helper_frac_tmp.json";
+        const std::string tmpSave =
+            testTempPath("test_build_helper_frac_tmp.json");
         TempPathGuard guard(tmpSave, false);
         auto saveR = data::saveGame(s, content, tmpSave);
         runner.check("сохранение buildHelperFrac без ошибок",

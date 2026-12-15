@@ -1,6 +1,7 @@
 // game/core_tests — точка входа аудита ядра и тесты миссий, сейвов и UI.
 #include "game/core_tests.h"
 #include "game/core_tests_internal.h"
+#include "game/test_temp.h"
 
 #include <clocale>
 #include <cstdio>
@@ -216,13 +217,13 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
     }
     {
         // T8: битый roles.forest через мод — внятная ошибка, не падение.
+        const std::string modsDir = testTempPath("ctest_roles_mod");
+        const std::string rolesData = modsDir + "/roles_bad/data";
         std::error_code ec;
-        std::filesystem::create_directories(
-            "build/ctest_roles_mod/roles_bad/data", ec);
+        std::filesystem::create_directories(rolesData, ec);
         {
-            std::ofstream bad(
-                "build/ctest_roles_mod/roles_bad/data/tiles_semantics.json",
-                std::ios::binary);
+            std::ofstream bad(rolesData + "/tiles_semantics.json",
+                              std::ios::binary);
             bad << "{\"roles\":{\"forest\":[\"abc\"]}}";
         }
         std::string manifestText;
@@ -233,7 +234,7 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
             manifestText = ss.str();
         }
         const std::string from = "\"mods_dir\": \"mods\"";
-        const std::string to = "\"mods_dir\": \"build/ctest_roles_mod\"";
+        const std::string to = "\"mods_dir\": \"" + modsDir + "\"";
         const std::size_t pos = manifestText.find(from);
         if (pos != std::string::npos)
             manifestText.replace(pos, from.size(), to);
@@ -242,12 +243,13 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         const std::size_t mpos = manifestText.find(modsFrom);
         if (mpos != std::string::npos)
             manifestText.replace(mpos, modsFrom.size(), modsTo);
+        const std::string manifestPath =
+            testTempPath("ctest_roles_manifest.json");
         {
-            std::ofstream out("build/ctest_roles_manifest.json",
-                              std::ios::binary);
+            std::ofstream out(manifestPath, std::ios::binary);
             out << manifestText;
         }
-        auto badR = loadContent("build/ctest_roles_manifest.json", "");
+        auto badR = loadContent(manifestPath, "");
         const std::string err =
             badR ? std::string() : badR.error().message;
         runner.check("контент: roles.forest: не-число — внятная ошибка",
@@ -299,7 +301,7 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         zones.data.assign(broken.begin(), broken.end());
         bad.sections.push_back(zones);
 
-        const std::string tmp = "build/ctest_bad_zones.brmap";
+        const std::string tmp = testTempPath("ctest_bad_zones.brmap");
         const std::string werr = saveMap(bad, tmp);
         auto loadedR = werr.empty() ? loadMap(tmp)
                                     : tl::expected<MapData, LoadError>(
@@ -492,7 +494,8 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
 
     // 16. Руины разрушенного 3×3: оригинальная раскладка 17..25.
     {
-        SimState sim = initSim(content, simSeed);
+        Content localContent = content;
+        SimState sim = initSim(localContent, simSeed);
         BuildingState* razed = nullptr;
         for (BuildingState& b : sim.buildings)
             if (b.alive && b.size >= 3) {
@@ -505,12 +508,12 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
             copy.alive = false;
             razed->alive = false;
             sim.razedBuildings.push_back(copy);
-            br::applyDestroyedBuildings(sim, content);
+            br::applyDestroyedBuildings(sim, localContent);
             const int cx = copy.cx;
             const int cy = copy.cy;
             const auto tileAt = [&](int dx, int dy) {
-                return content.map.tile(std::uint16_t(cx + dx),
-                                        std::uint16_t(cy + dy));
+                return localContent.map.tile(std::uint16_t(cx + dx),
+                                             std::uint16_t(cy + dy));
             };
             runner.check("руины: центр 17", tileAt(0, 0) == 17);
             runner.check("руины: верхний левый 19", tileAt(-1, -1) == 19);
@@ -808,8 +811,8 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         sim.research[0].wizard = 3;
         sim.research[0].development = 4;
 
-        const std::string path = "core_test_research_order.json";
-        TempPathGuard tempGuard1("core_test_research_order.json", false);
+        const std::string path = testTempPath("core_test_research_order.json");
+        TempPathGuard tempGuard1(path, false);
         auto saveR = data::saveGame(sim, content, path);
         runner.check("сейв: сохранение веток исследований", saveR.has_value());
 
@@ -867,8 +870,9 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
             sim.razedBuildings.push_back(razed);
 
             const int unitId = u.id;
-            const std::string path = "core_test_stashed_cargo.json";
-        TempPathGuard tempGuard2("core_test_stashed_cargo.json", false);
+            const std::string path =
+                testTempPath("core_test_stashed_cargo.json");
+            TempPathGuard tempGuard2(path, false);
             auto saveR = data::saveGame(sim, content, path);
             Content copy = content;
             SimState loaded;
@@ -2210,6 +2214,10 @@ int runPrimitivesParity() {
     }
 
     // map (binary)
+    const std::string mapShort = testTempPath("map_short.brmap");
+    const std::string mapBadsig = testTempPath("map_badsig.brmap");
+    const std::string mapVersion = testTempPath("map_version.brmap");
+    const std::string mapMissing = testTempPath("map_missing.brmap");
     {
         auto writeHeader = [](const char* path, const char* sig,
                               std::uint16_t version, std::uint16_t w,
@@ -2227,15 +2235,15 @@ int runPrimitivesParity() {
             f.put(char(2));
             put16(sections);
         };
-        writeHeader("build/map_short.brmap", "BRMP", 4, 8, 8, 0);
+        writeHeader(mapShort.c_str(), "BRMP", 4, 8, 8, 0);
         {
-            std::ofstream f("build/map_short.brmap", std::ios::binary);
+            std::ofstream f(mapShort, std::ios::binary);
             f.write("BRMP", 4);
         }
-        writeHeader("build/map_badsig.brmap", "XXXX", 4, 8, 8, 0);
-        writeHeader("build/map_version.brmap", "BRMP", 99, 8, 8, 0);
+        writeHeader(mapBadsig.c_str(), "XXXX", 4, 8, 8, 0);
+        writeHeader(mapVersion.c_str(), "BRMP", 99, 8, 8, 0);
         std::error_code ec;
-        std::filesystem::remove("build/map_missing.brmap", ec);
+        std::filesystem::remove(mapMissing, ec);
     }
     struct MapCase {
         const char* path;
@@ -2243,10 +2251,10 @@ int runPrimitivesParity() {
     };
     const MapCase mapCases[] = {
         {"assets/data/maps/w101_s4.brmap", true},
-        {"build/map_missing.brmap", false},
-        {"build/map_short.brmap", false},
-        {"build/map_badsig.brmap", false},
-        {"build/map_version.brmap", false},
+        {mapMissing.c_str(), false},
+        {mapShort.c_str(), false},
+        {mapBadsig.c_str(), false},
+        {mapVersion.c_str(), false},
     };
     for (const MapCase& c : mapCases) {
         MapData oldOut;
@@ -2275,6 +2283,10 @@ int runGoldenLoaders() {
         std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
         if (!ok) ++fails;
     };
+    const std::string goldenVersion =
+        testTempPath("golden_map_version.brmap");
+    const std::string goldenShort =
+        testTempPath("golden_map_short.brmap");
 
     // Фикстуры для бинарных проверок создаём сами: golden не должен
     // зависеть от порядка тестов.
@@ -2295,10 +2307,10 @@ int runGoldenLoaders() {
             f.put(char(0));
             f.put(char(0));
         };
-        writeHeader("build/golden_map_version.brmap", 99);
-        writeHeader("build/golden_map_short.brmap", 4);
+        writeHeader(goldenVersion.c_str(), 99);
+        writeHeader(goldenShort.c_str(), 4);
         {
-            std::ofstream f("build/golden_map_short.brmap", std::ios::binary);
+            std::ofstream f(goldenShort, std::ios::binary);
             f.write("BRMP", 4);
         }
     }
@@ -2399,12 +2411,12 @@ int runGoldenLoaders() {
               !r && r.error().code == LoadError::Code::InvalidData);
     }
     {
-        auto r = loadMap("build/golden_map_version.brmap");
+        auto r = loadMap(goldenVersion);
         check("golden: map version 99 → Unsupported",
               !r && r.error().code == LoadError::Code::Unsupported);
     }
     {
-        auto r = loadMap("build/golden_map_short.brmap");
+        auto r = loadMap(goldenShort);
         check("golden: map short → ParseError",
               !r && r.error().code == LoadError::Code::ParseError);
     }
@@ -2446,7 +2458,7 @@ int runGoldenLoaders() {
               !r && r.error().field == "units");
     }
     {
-        auto r = loadMap("build/golden_map_version.brmap");
+        auto r = loadMap(goldenVersion);
         check("golden: map version → field version",
               !r && r.error().field == "version");
     }
@@ -2483,6 +2495,18 @@ int runManifestParity() {
         std::printf("  %-58s %s\n", what, ok ? "ок" : "ОШИБКА");
         if (!ok) ++fails;
     };
+    const std::string okManifest =
+        testTempPath("parity_manifest_ok.json");
+    const std::string missingManifest =
+        testTempPath("parity_manifest_missing.json");
+    const std::string badJsonManifest =
+        testTempPath("parity_manifest_bad_json.json");
+    const std::string badModsManifest =
+        testTempPath("parity_manifest_bad_mods.json");
+    const std::string dupPathsManifest =
+        testTempPath("parity_manifest_dup_paths.json");
+    const std::string unsafeManifest =
+        testTempPath("parity_manifest_unsafe.json");
 
     // Готовим синтетические манифесты рядом с реальным.
     {
@@ -2494,31 +2518,31 @@ int runManifestParity() {
         const std::string to = "\"mods\": null";
         const std::size_t pos = text.find(from);
         if (pos != std::string::npos) text.replace(pos, from.size(), to);
-        std::ofstream out("build/parity_manifest_ok.json", std::ios::binary);
+        std::ofstream out(okManifest, std::ios::binary);
         out << text;
     }
     {
-        std::ofstream out("build/parity_manifest_bad_json.json",
+        std::ofstream out(badJsonManifest,
                           std::ios::binary);
         out << "{";
     }
     {
-        std::ofstream out("build/parity_manifest_bad_mods.json",
+        std::ofstream out(badModsManifest,
                           std::ios::binary);
         out << R"({"root":"assets","paths":{"a":"a.txt"},"mods":"x"})";
     }
     {
-        std::ofstream out("build/parity_manifest_dup_paths.json",
+        std::ofstream out(dupPathsManifest,
                           std::ios::binary);
         out << R"({"root":"assets","paths":{"a":"a.txt","a":"b.txt"}})";
     }
     {
-        std::ofstream out("build/parity_manifest_unsafe.json",
+        std::ofstream out(unsafeManifest,
                           std::ios::binary);
         out << R"({"root":"assets","paths":{"a":"../x.txt"}})";
     }
     std::error_code ec;
-    fs::remove("build/parity_manifest_missing.json", ec);
+    fs::remove(missingManifest, ec);
 
     struct Case {
         const char* path;
@@ -2526,12 +2550,12 @@ int runManifestParity() {
     };
     const Case cases[] = {
         {"assets/manifest.json", true},
-        {"build/parity_manifest_ok.json", true},
-        {"build/parity_manifest_missing.json", false},
-        {"build/parity_manifest_bad_json.json", false},
-        {"build/parity_manifest_bad_mods.json", false},
-        {"build/parity_manifest_dup_paths.json", false},
-        {"build/parity_manifest_unsafe.json", false},
+        {okManifest.c_str(), true},
+        {missingManifest.c_str(), false},
+        {badJsonManifest.c_str(), false},
+        {badModsManifest.c_str(), false},
+        {dupPathsManifest.c_str(), false},
+        {unsafeManifest.c_str(), false},
     };
 
     for (const Case& c : cases) {
@@ -2569,7 +2593,7 @@ int runManifestParity() {
 int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
     CoreTestRunner r;
     // Шарды 1..4 — только тяжёлые боевые сценарии; остальные секции
-    // содержат общие временные файлы и остаются в базовом тесте core.
+    // остаются в базовом тесте core.
     if (shard < 0 || shard == 0) {
         runCoreDataTests(content, simSeed, r);
         runCoreEconomyTests(content, simSeed, r);

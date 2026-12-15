@@ -10,6 +10,7 @@
 #include "core/sim.h"
 #include "data/savegame.h"
 #include "game/core_tests_internal.h"
+#include "game/test_temp.h"
 
 namespace br {
 
@@ -37,6 +38,7 @@ bool writeFile(const std::string& path, const std::string& text) {
 }  // namespace
 
 int runSaveTests(Content& content, std::uint32_t simSeed) {
+    TestTempWorkingDir tempCwd("save");
     int fails = 0;
     auto check = [&](const char* what, bool ok) {
         std::printf("  %-52s %s\n", what, ok ? "ок" : "ОШИБКА");
@@ -447,7 +449,7 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     }
     {
         SimState s = initSim(content, simSeed);
-        auto r = data::saveGame(s, content, "build");
+        auto r = data::saveGame(s, content, ".");
         check("запись в каталог → IoError",
               !r && r.error().code == br::LoadError::Code::IoError);
     }

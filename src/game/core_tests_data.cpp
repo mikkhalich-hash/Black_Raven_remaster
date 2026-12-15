@@ -1,4 +1,5 @@
 #include "game/core_tests_internal.h"
+#include "game/test_temp.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -70,8 +71,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 1г. Файл с кириллицей в имени открывается по UTF-8.
     {
-        const std::string path = "core_test_кириллица.json";
-        TempPathGuard tempGuard1("core_test_кириллица.json", false);
+        const std::string path = testTempPath("core_test_кириллица.json");
+        TempPathGuard tempGuard1(path, false);
         std::FILE* f = openFileUtf8(path, "wb");
         if (f) {
             const std::string text = "{\"ok\":1}";
@@ -113,36 +114,37 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
             std::fclose(f);
             return true;
         };
-        const std::string p1 = "core_test_unit_empty.json";
-        TempPathGuard tempGuard2("core_test_unit_empty.json", false);
+        const std::string p1 = testTempPath("core_test_unit_empty.json");
+        TempPathGuard tempGuard2(p1, false);
         writeFile(p1, "{\"types\":{}}");
         runner.check("unit_menu: пустой types отклонён",
               !loadUnitMenu(p1).has_value());
         std::filesystem::remove(utf8Path(p1));
 
-        const std::string p2 = "core_test_unit_pages.json";
-        TempPathGuard tempGuard3("core_test_unit_pages.json", false);
+        const std::string p2 = testTempPath("core_test_unit_pages.json");
+        TempPathGuard tempGuard3(p2, false);
         writeFile(p2, "{\"types\":{\"0\":{\"pages\":[]}}}");
         runner.check("unit_menu: pages-массив отклонён",
               !loadUnitMenu(p2).has_value());
         std::filesystem::remove(utf8Path(p2));
 
-        const std::string p3 = "core_test_unit_mod.json";
-        TempPathGuard tempGuard4("core_test_unit_mod.json", false);
+        const std::string p3 = testTempPath("core_test_unit_mod.json");
+        TempPathGuard tempGuard4(p3, false);
         writeFile(p3, "{\"types\":{\"63\":{\"main\":[]}}}");
         auto modMenu = loadUnitMenu(p3);
         runner.check("unit_menu: тип 63 доступен модам",
               modMenu && modMenu->byType.count(63) == 1);
         std::filesystem::remove(utf8Path(p3));
 
-        const std::string p4 = "core_test_building_empty.json";        TempPathGuard tempGuard5("core_test_building_empty.json", false);
+        const std::string p4 = testTempPath("core_test_building_empty.json");
+        TempPathGuard tempGuard5(p4, false);
         writeFile(p4, "{\"buildings\":{}}");
         runner.check("building_menu: пустой buildings отклонён",
               !loadBuildingMenus(p4).has_value());
         std::filesystem::remove(utf8Path(p4));
 
-        const std::string p5 = "core_test_building_limit.json";
-        TempPathGuard tempGuard6("core_test_building_limit.json", false);
+        const std::string p5 = testTempPath("core_test_building_limit.json");
+        TempPathGuard tempGuard6(p5, false);
         writeFile(p5,
                   "{\"buildings\":{\"hut\":[null,null,null,null,null,null,"
                   "null]}}");
@@ -153,8 +155,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 1д3. Мод может добавить только файл миссии, не подменяя весь data/.
     {
-        const std::string modsDir = "core_test_mods";
-        TempPathGuard tempGuard7("core_test_mods", true);
+        const std::string modsDir = testTempPath("core_test_mods");
+        TempPathGuard tempGuard7(modsDir, true);
         const std::string missionDir = modsDir + "/testmod/data/missions";
         std::error_code ec;
         std::filesystem::create_directories(
@@ -188,8 +190,9 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
                 }
             }
         }
-        const std::string manifestPath = "core_test_manifest_mod.json";
-        TempPathGuard tempGuard8("core_test_manifest_mod.json", false);
+        const std::string manifestPath =
+            testTempPath("core_test_manifest_mod.json");
+        TempPathGuard tempGuard8(manifestPath, false);
         std::FILE* cf = openFileUtf8(manifestPath, "wb");
         if (cf) {
             const std::string text = json::dump(manifest);
@@ -217,8 +220,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 1е. Манифест не пропускает path traversal.
     {
-        const std::string path = "core_test_manifest.json";
-        TempPathGuard tempGuard9("core_test_manifest.json", false);
+        const std::string path = testTempPath("core_test_manifest.json");
+        TempPathGuard tempGuard9(path, false);
         std::FILE* f = openFileUtf8(path, "wb");
         if (f) {
             const std::string text =
@@ -286,7 +289,7 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
         m.briefing = "строка\nвторая";
         m.zones.push_back(Zone{1, "зона", 2, 3, 4, 5, 0});
         const std::string text = dumpMission(m);
-        const std::string path = "core_test_mission.json";
+        const std::string path = testTempPath("core_test_mission.json");
         TempPathGuard tempGuardMission(path, false);
         std::FILE* f = openFileUtf8(path, "wb");
         if (f) {
@@ -559,8 +562,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 3д. TileRects: null допустим, битые/отрицательные — ошибка.
     {
-        const std::string path = "core_test_rects.json";
-        TempPathGuard tempGuard10("core_test_rects.json", false);
+        const std::string path = testTempPath("core_test_rects.json");
+        TempPathGuard tempGuard10(path, false);
         std::FILE* f = openFileUtf8(path, "wb");
         if (f) {
             const std::string text =
@@ -647,8 +650,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 40. Регрессия: чтение секции panel.queue_badge из ui.json.
     {
-        const std::string path = "core_test_ui_badge.json";
-        TempPathGuard tempGuard11("core_test_ui_badge.json", false);
+        const std::string path = testTempPath("core_test_ui_badge.json");
+        TempPathGuard tempGuard11(path, false);
         std::FILE* f = openFileUtf8(path, "wb");
         if (f) {
             const std::string text =
@@ -677,8 +680,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 40б. Регрессия: секция screens и разрешение путей UiScreens.
     {
-        const std::string path = "core_test_ui_screens.json";
-        TempPathGuard tempGuard12("core_test_ui_screens.json", false);
+        const std::string path = testTempPath("core_test_ui_screens.json");
+        TempPathGuard tempGuard12(path, false);
         std::FILE* f = openFileUtf8(path, "wb");
         if (f) {
             const std::string text =
@@ -744,8 +747,8 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
 
     // 51. Моды через AssetManifest: путь уровня и keys.json.
     {
-        const std::string modsDir = "core_test_manifest_mods";
-        TempPathGuard tempGuard13("core_test_manifest_mods", true);
+        const std::string modsDir = testTempPath("core_test_manifest_mods");
+        TempPathGuard tempGuard13(modsDir, true);
         const std::string modRoot = modsDir + "/mymod";
         const std::string modLevels = modRoot + "/levels";
         const std::string modData = modRoot + "/data";

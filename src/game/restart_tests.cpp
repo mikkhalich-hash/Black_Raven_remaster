@@ -1,5 +1,6 @@
 // game/restart_tests — проверка полного сброса карты при рестарте миссии.
 #include "game/restart_tests.h"
+#include "game/test_temp.h"
 
 #include <cstdio>
 #include <string>
@@ -187,7 +188,8 @@ int runRestartMapResetTests(Content& content, std::uint32_t simSeed) {
 
         // Путь карты должен пережить сохранение/загрузку, иначе «Начать
         // с начала» после загрузки сейва откроет не ту карту.
-        const std::string savePath = "restart_map_reset_test.save";
+        const std::string savePath =
+            testTempPath("restart_map_reset_test.save");
         auto saveR = data::saveGame(restarted, working, savePath);
         check(tag + "сейв записан", bool(saveR));
         if (saveR) {
