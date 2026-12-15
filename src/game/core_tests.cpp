@@ -965,6 +965,89 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         }
     }
 
+    // 40b. Лимиты исследований: максимум ветки и лимит миссии.
+    {
+        Content capContent = content;
+        capContent.limits.valid = true;
+        capContent.limits.sides[0].maxCleric = 0;
+        capContent.limits.sides[0].maxWizard = 1;
+        runner.check("researchCap: лук — 2",
+                     researchCap(capContent.tech, capContent.limits, 0,
+                                 "archer") == 2);
+        runner.check("researchCap: развитие — 3 (по tech.json)",
+                     researchCap(capContent.tech, capContent.limits, 0,
+                                 "development") == 3);
+        runner.check("researchCap: магия при лимите 0 запрещена",
+                     researchCap(capContent.tech, capContent.limits, 0,
+                                 "cleric_spells") == 0);
+        runner.check("researchCap: волшебник при лимите 1",
+                     researchCap(capContent.tech, capContent.limits, 0,
+                                 "wizard_spells") == 1);
+
+        SimState capSim = initSim(capContent, simSeed);
+        capSim.pools[0].add(0, capContent.resources.moneyIndex, 5000);
+        std::string capWhy;
+        runner.check("исследование: маг при лимите 0 не запускается",
+                     !requestResearch(capSim, capContent, 0, 4, &capWhy));
+
+        SimState maxSim = initSim(content, simSeed);
+        maxSim.pools[0].add(0, content.resources.moneyIndex, 5000);
+        maxSim.research[0].archer = 2;
+        int sawmillId = -1;
+        for (const BuildingInfo& bi : content.rules.buildings)
+            if (bi.key == "sawmill") sawmillId = bi.id;
+        if (sawmillId >= 0) {
+            const int bId =
+                debugBuildBuilding(maxSim, content, 0, sawmillId, 18, 18);
+            bool maxButtonDisabled = false;
+            for (const CmdButton& cb :
+                 buildCommands(maxSim, content, {}, bId, 0)) {
+                if (cb.kind == CmdKind::Research && cb.arg == 0) {
+                    maxButtonDisabled =
+                        !cb.enabled &&
+                        cb.disabledReason == "ветка изучена полностью";
+                }
+            }
+            runner.check("панель: лук 2 — кнопка следующего уровня закрыта",
+                         maxButtonDisabled);
+        }
+        std::string maxWhy;
+        runner.check("исследование: лук 2 не запускает уровень 3",
+                     !requestResearch(maxSim, content, 0, 0, &maxWhy));
+
+        maxSim.research[0].blade = 2;
+        std::string bladeWhy;
+        runner.check("исследование: клинок 2 не запускает уровень 3",
+                     !requestResearch(maxSim, content, 0, 1, &bladeWhy));
+        maxSim.research[0].shield = 2;
+        std::string shieldWhy;
+        runner.check("исследование: щит 2 не запускает уровень 3",
+                     !requestResearch(maxSim, content, 0, 2, &shieldWhy));
+        maxSim.research[0].horse = 3;
+        std::string horseWhy;
+        runner.check("исследование: кони 3 не запускают уровень 4",
+                     !requestResearch(maxSim, content, 0, 3, &horseWhy));
+        maxSim.research[0].development = 3;
+        std::string devWhy;
+        runner.check("исследование: развитие 3 не запускает уровень 4",
+                     !requestResearch(maxSim, content, 0, 6, &devWhy));
+
+        Content spellCap = content;
+        spellCap.limits.valid = true;
+        spellCap.limits.sides[0].maxCleric = 1;
+        spellCap.limits.sides[0].maxWizard = 1;
+        SimState spellSim = initSim(spellCap, simSeed);
+        spellSim.pools[0].add(0, spellCap.resources.moneyIndex, 5000);
+        spellSim.research[0].cleric = 1;
+        std::string clericWhy;
+        runner.check("исследование: священник не идёт выше лимита 1",
+                     !requestResearch(spellSim, spellCap, 0, 4, &clericWhy));
+        spellSim.research[0].wizard = 1;
+        std::string wizardWhy;
+        runner.check("исследование: волшебник не идёт выше лимита 1",
+                     !requestResearch(spellSim, spellCap, 0, 5, &wizardWhy));
+    }
+
     // 41. Кликабельные плашки Избы и две строки «Пища / Люди».
     {
         int hutType = -1;

@@ -281,9 +281,22 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
     }
     else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
         if (std::abs(ev.wheel.y) < 0.01f) return;
-        // Колесо над интерфейсом не должно менять зум карты.
         const float mx = ev.wheel.mouse_x;
         const float my = ev.wheel.mouse_y;
+        // Колесо над нижней панелью листает иконки отряда, если они не
+        // помещаются. Зум карты при этом не меняется.
+        if (my >= float(kHeight - gUi.bottom.height)) {
+            const SquadView squad =
+                squadView(sim_, app_.selection, kWidth, app_.squadScroll);
+            if (squad.liveCount > squad.capacity && squad.capacity > 0) {
+                const int dir = ev.wheel.y > 0.0f ? -1 : 1;
+                app_.squadScroll = std::clamp(
+                    squad.scroll + dir * squad.capacity, 0,
+                    squad.liveCount - squad.capacity);
+            }
+            return;
+        }
+        // Колесо над интерфейсом не должно менять зум карты.
         const SDL_FRect resBox = resourcesBarRect(hud_);
         const bool inResBox =
             (resBox.w > 0.0f && mx >= resBox.x && mx <= resBox.x + resBox.w &&
@@ -368,6 +381,7 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
             lastGroupKeyIndex_ = groupIndex;
 
             app_.selection = selectGroup(app_, groupIndex, sim_);
+            app_.squadScroll = 0;
             app_.selectedBuilding = -1;
             app_.cmdPage = 0;
             // Смена выделения снимает незавершённый ввод: иначе, например,
@@ -593,4 +607,3 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         applyZoom(cam_.zoom - 1);
     }
 }
-

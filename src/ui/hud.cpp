@@ -33,6 +33,40 @@ SDL_FRect gameViewportRect(int viewW, int viewH) {
     return SDL_FRect{0.0f, 0.0f, w, h};
 }
 
+namespace {
+
+// Сколько иконок отряда помещается слева от блока здания при данной ширине
+// экрана. Ширина блока здания задана долей buildingX от ui.json.
+int squadIconCapacity(int viewW) {
+    const UiBottom& bottom = gUi.bottom;
+    const float step = float(bottom.squadSize + bottom.squadGap);
+    if (step <= 0.0f) return 1;
+    const float left = float(bottom.squadX);
+    const float right = float(viewW) * bottom.buildingX;
+    return std::max(1, int((right - left) / step));
+}
+
+}  // namespace
+
+SquadView squadView(const br::SimState& sim, const std::vector<int>& selection,
+                    int viewW, int scroll) {
+    SquadView out;
+    out.capacity = squadIconCapacity(viewW);
+    std::vector<int> live;
+    live.reserve(selection.size());
+    for (int id : selection) {
+        const br::UnitState* u = sim.findUnit(id);
+        if (u && u->alive) live.push_back(id);
+    }
+    out.liveCount = int(live.size());
+    const int maxScroll = std::max(0, out.liveCount - out.capacity);
+    out.scroll = std::clamp(scroll, 0, maxScroll);
+    out.visibleCount = std::min(out.capacity, out.liveCount - out.scroll);
+    for (int i = 0; i < out.visibleCount; ++i)
+        out.ids.push_back(live[std::size_t(out.scroll + i)]);
+    return out;
+}
+
 
 
 // Грузит панель (panel.png, вырезан из WBAR) и лист пиктограмм (WHUMBUTT).
@@ -49,6 +83,10 @@ bool loadHudTextures(SDL_Renderer* ren, HudState& hud) {
     if (hud.btnSheet) {
         SDL_DestroyTexture(hud.btnSheet);
         hud.btnSheet = nullptr;
+    }
+    if (hud.btnSheetOrc) {
+        SDL_DestroyTexture(hud.btnSheetOrc);
+        hud.btnSheetOrc = nullptr;
     }
     if (hud.resTilesTex) {
         SDL_DestroyTexture(hud.resTilesTex);
@@ -72,6 +110,14 @@ bool loadHudTextures(SDL_Renderer* ren, HudState& hud) {
         std::printf("кнопки: лист пиктограмм %s\n",
                     hud.btnSheet ? "загружен" : "не загружен");
     }
+    // Кунги используют свой лист пиктограмм (в частности, свой щит).
+    if (SDL_Surface* bo =
+            SDL_LoadPNG("assets/sprites/ui/buttons_orc.png")) {
+        hud.btnSheetOrc = SDL_CreateTextureFromSurface(ren, bo);
+        SDL_DestroySurface(bo);
+        if (hud.btnSheetOrc)
+            SDL_SetTextureScaleMode(hud.btnSheetOrc, SDL_SCALEMODE_NEAREST);
+    }
 
     if (!gUi.panel.resourcesBar.sprite.empty()) {
         if (SDL_Surface* rs =
@@ -88,11 +134,13 @@ bool loadHudTextures(SDL_Renderer* ren, HudState& hud) {
 void destroyHudTextures(HudState& hud) {
     if (hud.panelTex) SDL_DestroyTexture(hud.panelTex);
     if (hud.btnSheet) SDL_DestroyTexture(hud.btnSheet);
+    if (hud.btnSheetOrc) SDL_DestroyTexture(hud.btnSheetOrc);
     if (hud.resTilesTex) SDL_DestroyTexture(hud.resTilesTex);
     br::ui::destroyBriefingTexture();
     destroyMinimapResources();
     hud.panelTex = nullptr;
     hud.btnSheet = nullptr;
+    hud.btnSheetOrc = nullptr;
     hud.resTilesTex = nullptr;
 }
 
@@ -188,8 +236,9 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
 //
 // Логика:
 //   1. Тёмная полоса на всю ширину, высотой 64 px.
-//   2. Слева — до 8 иконок выделенных: кадр спрайта, полоска здоровья,
-//      номер группы.
+//   2. Слева — видимые иконки выделенных (сколько помещается по ширине):
+//      кадр спрайта, полоска здоровья, номер группы. Если отряд шире
+//      панели, колесо мыши листает его страницами (см. squadView).
 //   3. Справа — имя и прочность выбранного здания, очередь производства.
 //
 // Вход: ren; font — шрифт; sim; selection; catalog; rules; units — атлас
@@ -212,14 +261,11 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 
     // Отряд.
+    const SquadView squad = squadView(sim, selection, ctx.viewW, ctx.squadScroll);
     int shown = 0;
-    for (int id : selection) {
-        if (shown >= 8) break;
+    for (int id : squad.ids) {
         const br::UnitState* u = sim.findUnit(id);
-        // Мёртвых не рисуем и слот не занимаем: обработчик клика по портрету
-        // (session_mouse.cpp) считает слоты по тому же правилу, иначе клик
-        // приходится на соседнего юнита.
-        if (!u || !u->alive) continue;
+        if (!u) continue;
         const float step = float(bottom.squadSize + bottom.squadGap);
         const float x0 = float(bottom.squadX) + float(shown) * step;
         const SDL_FRect cell{x0, panelY + float(bottom.squadY),
@@ -257,14 +303,21 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
         }
         ++shown;
     }
-    if (shown == 0)
+    if (squad.ids.empty())
         font.draw(ren, float(bottom.textX), panelY + 24.0f, 1, "отряд не выбран",
                   SDL_Color{150, 150, 150, 255});
-    else
+    else {
+        std::string info =
+            "выбрано " + std::to_string(selection.size());
+        if (squad.liveCount > squad.capacity) {
+            info += " (" + std::to_string(squad.scroll + 1) + "–" +
+                    std::to_string(squad.scroll + squad.visibleCount) + ")";
+        }
         font.draw(ren, float(bottom.textX),
                   panelY + float(bottom.hpY + bottom.hpH) + 3.0f, 1,
-                  "выбрано " + std::to_string(selection.size()),
+                  info,
                   SDL_Color{150, 150, 150, 255});
+    }
 
     // Здание.
     const float bx0 = float(ctx.viewW) * bottom.buildingX;

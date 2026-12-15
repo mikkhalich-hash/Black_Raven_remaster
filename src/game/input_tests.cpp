@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "core/group.h"
 #include "core/sim.h"
 #include "core/units.h"
 #include "game/camera.h"
@@ -123,6 +124,50 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                   sel[1] == w2.id);
     }
 
+    // 3.1. Лимит выделения: не больше kMaxSquadSize (48) юнитов.
+    {
+        SimState lsim = initSim(content, simSeed);
+        lsim.units.clear();
+        const int total = br::kMaxSquadSize + 4;
+        for (int i = 0; i < total; ++i) {
+            UnitState u;
+            u.id = lsim.nextUnitId++;
+            u.type = 0;
+            u.owner = side;
+            u.x = (1 + (i % 10)) * kCellUnits + kCellUnits / 2;
+            u.y = (1 + (i / 10)) * kCellUnits + kCellUnits / 2;
+            u.hp = 50;
+            u.alive = true;
+            lsim.units.push_back(u);
+        }
+
+        Camera lcam;
+        lcam.zoom = 2;
+        syncGameCameraViewport(lcam, kWidth, kHeight);
+        lcam.x = 0.0f;
+        lcam.y = 0.0f;
+
+        AppState boxApp;
+        boxApp.boxX0 = 0.0f;
+        boxApp.boxY0 = 0.0f;
+        boxApp.boxX1 = float(kWidth);
+        boxApp.boxY1 = float(kHeight);
+        const int boxPicked = selectInBox(boxApp, lsim, lcam, content.map, side,
+                                          false, boxApp.selection);
+        check("рамка останавливается на kMaxSquadSize",
+              boxPicked == br::kMaxSquadSize &&
+                  boxApp.selection.size() == std::size_t(br::kMaxSquadSize));
+
+        std::vector<int> sameSel;
+        const int samePicked = selectSameTypeOnScreen(
+            lsim, content, lcam, content.map, side, lsim.units[0].id,
+            float(kWidth), float(kHeight), sameSel);
+        check("двойной клик останавливается на kMaxSquadSize",
+              samePicked == br::kMaxSquadSize &&
+                  sameSel.size() == std::size_t(br::kMaxSquadSize) &&
+                  sameSel.front() == lsim.units[0].id);
+    }
+
     // 4. Сквозной тест двойного клика через очередь событий SDL (clicks = 1 -> clicks = 2).
     if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         SDL_Window* win =
@@ -153,6 +198,14 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             warrior.type = 4;   // мечник (не должен попасть в выделение)
             warrior.x = 11 * kCellUnits + kCellUnits / 2;
             esim.units.push_back(warrior);
+            UnitState thirdSide = w1;
+            thirdSide.id = esim.nextUnitId++;
+            thirdSide.type = 13;
+            thirdSide.owner = 3;
+            thirdSide.x = 15 * kCellUnits + kCellUnits / 2;
+            thirdSide.stance = UnitStance::MoveOnly;
+            const int thirdSideId = thirdSide.id;
+            esim.units.push_back(thirdSide);
 
             Camera ecam;
             ecam.zoom = 4;
@@ -211,6 +264,27 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
             session.appState() = AppState{};
             bool running = true;
+
+            // ПКМ по юниту третьей стороны должен отдавать атаку, как и
+            // курсор/ядро, а не уходить в обычное движение.
+            {
+                session.appState().selection = {warrior.id};
+                const float tx = ecam.worldToScreenX(
+                    float(thirdSide.x) / float(kSubPixel), content.map);
+                const float ty = ecam.worldToScreenY(
+                    float(thirdSide.y) / float(kSubPixel), content.map);
+                SDL_Event rmb{};
+                rmb.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                rmb.button.button = SDL_BUTTON_RIGHT;
+                rmb.button.clicks = 1;
+                rmb.button.x = tx;
+                rmb.button.y = ty;
+                session.handleEvent(rmb, running);
+                const UnitState* attacker = esim.findUnit(warrior.id);
+                check("ПКМ: юнит третьей стороны получает приказ атаки",
+                      attacker && attacker->targetId == thirdSideId);
+                session.appState() = AppState{};
+            }
 
             // Первый клик (clicks = 1): выделяется только w1.
             pushClick(1);
@@ -905,11 +979,95 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             check("screenToCell: левее и выше границы карты даёт (-1, -1)",
                   cxIn == 0 && cyIn == 0 && cxOut == -1 && cyOut == -1);
         }
+
+        // 14. Панель отряда: при большом выделении колесо листает иконки,
+        // клик по видимой иконке выбирает правильного юнита.
+        {
+            std::vector<int> big;
+            big.reserve(br::kMaxSquadSize);
+            for (int i = 0; i < br::kMaxSquadSize; ++i) {
+                br::UnitState u;
+                u.id = esim.nextUnitId++;
+                u.type = 0;
+                u.owner = side;
+                u.x = (20 + (i % 10)) * br::kCellUnits + br::kCellUnits / 2;
+                u.y = (20 + (i / 10)) * br::kCellUnits + br::kCellUnits / 2;
+                u.hp = 50;
+                u.alive = true;
+                esim.units.push_back(u);
+                big.push_back(u.id);
+            }
+            session.appState().selection = big;
+            session.appState().selectedBuilding = -1;
+            session.appState().squadScroll = 0;
+
+            const int zoomBefore = ecam.zoom;
+            SDL_Event wheel{};
+            wheel.type = SDL_EVENT_MOUSE_WHEEL;
+            wheel.wheel.y = -1.0f;
+            wheel.wheel.mouse_x = 100.0f;
+            wheel.wheel.mouse_y = float(kHeight) - 10.0f;
+            session.handleEvent(wheel, running);
+            const SquadView scrolled = squadView(
+                esim, session.appState().selection, kWidth,
+                session.appState().squadScroll);
+            check("панель отряда: колесо листает выделение, не меняя зум",
+                  session.appState().squadScroll > 0 && scrolled.scroll > 0 &&
+                      ecam.zoom == zoomBefore &&
+                      scrolled.liveCount == br::kMaxSquadSize);
+
+            SDL_Event iconClick{};
+            iconClick.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            iconClick.button.button = SDL_BUTTON_LEFT;
+            iconClick.button.clicks = 1;
+            iconClick.button.x =
+                float(gUi.bottom.squadX) + float(gUi.bottom.squadSize) * 0.5f;
+            iconClick.button.y =
+                float(kHeight - gUi.bottom.height + gUi.bottom.squadY) +
+                float(gUi.bottom.squadSize) * 0.5f;
+            session.handleEvent(iconClick, running);
+            const bool clickedRight =
+                !scrolled.ids.empty() &&
+                session.appState().selection.size() == 1 &&
+                session.appState().selection.front() == scrolled.ids.front() &&
+                session.appState().squadScroll == 0;
+            check("панель отряда: клик в прокрученном окне выбирает нужного",
+                  clickedRight);
+        }
         destroyHudTextures(ehud);
         }
         if (ren) SDL_DestroyRenderer(ren);
         if (win) SDL_DestroyWindow(win);
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    }
+
+    // Иконка исследования лука в лесопилке должна расти вместе с уровнем:
+    // у кнопки есть branch, поэтому HUD считает bow + researchLevel.
+    {
+        SimState ms = initSim(content, simSeed);
+        ms.aiEnabled = 0;
+        const char* sawKey = (side == 1) ? "sawmill_kungi" : "sawmill";
+        if (const BuildingInfo* saw = content.rules.buildingByKey(sawKey)) {
+            BuildingState b;
+            b.id = ms.nextBuildingId++;
+            b.type = saw->id;
+            b.owner = side;
+            b.size = saw->size;
+            b.hp = saw->health;
+            b.alive = true;
+            b.cx = 12;
+            b.cy = 12;
+            ms.buildings.push_back(b);
+            ms.research[side].archer = 1;
+            UiContext ctx;
+            const std::vector<CmdButton> btns =
+                buildCommands(ms, content, {}, b.id, side, nullptr, ctx);
+            int bowIcon = -1;
+            for (const CmdButton& cb : btns)
+                if (cb.kind == CmdKind::Research) bowIcon = cb.icon;
+            check("лесопилка: иконка лука обновилась после исследования",
+                  bowIcon == gUi.buttons.bow + 1);
+        }
     }
 
     std::printf("итог: %s\n", fails == 0 ? "ввод и движение работают"

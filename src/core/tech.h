@@ -70,6 +70,9 @@ struct TechTree {
 // Выход: указатель на ветку или nullptr.
 const Research* findResearch(const TechTree& tree, const std::string& id);
 
+// Фактический максимум уровней ветки в tech.json (0 — ветки/уровней нет).
+int techMaxLevel(const TechTree& tree, const std::string& id);
+
 // Номер ветки в дереве (позиция в tech.json).
 //
 // Внимание: порядок веток в tech.json совпадает с полями SideResearch

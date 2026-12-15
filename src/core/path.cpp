@@ -151,6 +151,11 @@ static bool segmentClear(const PathGrid& grid, int x0, int y0, int x1, int y1) {
             return false;
         const int cx = int(roundHalfAway(numX, n));
         const int cy = int(roundHalfAway(numY, n));
+        // Угловые клетки проверяются ниже, но сама клетка на оси отрезка
+        // (например, занятая врагом прямо на прямой) в четыре угла не
+        // попадает. Без этой проверки сглаживание «съедало» обход и
+        // маршрут снова шёл сквозь стоящего врага.
+        if (!grid.free(cx, cy)) return false;
         if (cx != prevX && cy != prevY) {
             if (!grid.free(cx, prevY) || !grid.free(prevX, cy))
                 return false;

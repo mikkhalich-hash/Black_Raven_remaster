@@ -85,6 +85,12 @@ LaunchOptions parseArgs(int argc, char** argv) {
             o.cliTest = "combat-chokepoint-queue";
         else if (a == "--attack-building-align-test")
             o.cliTest = "attack-building-align";
+        else if (a == "--melee-adjacent-edge-test")
+            o.cliTest = "melee-adjacent-edge";
+        else if (a == "--drop-unreachable-fallback-test")
+            o.cliTest = "drop-unreachable-fallback";
+        else if (a == "--forest-origin-stable-test")
+            o.cliTest = "forest-origin-stable";
         else if (a == "--ui-building-repair-fixes-test")
             o.cliTest = "ui-building-repair-fixes";
         else if (a == "--mine-click-jitter-test")
@@ -93,6 +99,8 @@ LaunchOptions parseArgs(int argc, char** argv) {
             o.cliTest = "guard-reaction";
         else if (a == "--mage-behavior-test")
             o.cliTest = "mage-behavior";
+        else if (a == "--squad-corridor-attack-test")
+            o.cliTest = "squad-corridor-attack";
         else if (a == "--spell-test") o.cliTest = "spells";
         else if (a == "--save-test") o.cliTest = "save";
         else if (a == "--water-test") o.cliTest = "water";

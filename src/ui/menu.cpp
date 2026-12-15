@@ -31,6 +31,26 @@ bool inside(const SDL_FRect& r, float x, float y) {
     return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
+// Квадратная кнопка удаления справа от строки.
+SDL_FRect menuDeleteRect(const SDL_FRect& row) {
+    return SDL_FRect{row.x + row.w - 28.0f, row.y + 3.0f, 22.0f,
+                     row.h - 6.0f};
+}
+
+void drawDeleteCross(SDL_Renderer* ren, const SDL_FRect& r, bool enabled) {
+    SDL_SetRenderDrawColor(ren, enabled ? 170 : 80, enabled ? 45 : 80,
+                           enabled ? 45 : 80, 255);
+    SDL_RenderFillRect(ren, &r);
+    SDL_SetRenderDrawColor(ren, enabled ? 255 : 120, enabled ? 230 : 120,
+                           enabled ? 220 : 120, 255);
+    SDL_RenderRect(ren, &r);
+    const float pad = 5.0f;
+    SDL_RenderLine(ren, r.x + pad, r.y + pad, r.x + r.w - pad,
+                   r.y + r.h - pad);
+    SDL_RenderLine(ren, r.x + r.w - pad, r.y + pad, r.x + pad,
+                   r.y + r.h - pad);
+}
+
 }  // namespace
 
 void showSplashScreen(SDL_Renderer* ren, const std::string& imagePath,
@@ -113,13 +133,17 @@ MenuMetrics menuMetrics(const br::FontAtlas& font,
     };
     MenuMetrics m;
     const float limit = std::max(160.0f, float(kWidth) - 16.0f);
+    bool anyDeletable = false;
+    for (const MenuItem& item : items)
+        if (item.deletable) anyDeletable = true;
     m.itemScale = 2;
     float textW = widestAt(m.itemScale);
     if (textW + 24.0f > limit) {
         m.itemScale = 1;
         textW = widestAt(m.itemScale);
     }
-    m.rowW = std::clamp(textW + 24.0f, kRowW, limit);
+    const float pad = anyDeletable ? 56.0f : 24.0f;
+    m.rowW = std::clamp(textW + pad, kRowW, limit);
     return m;
 }
 
@@ -237,6 +261,8 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
             font.draw(ren, row.x + (mm.rowW - float(lw)) / 2.0f,
                       textY, itemScale, label, color);
         }
+        if (items[i].deletable)
+            drawDeleteCross(ren, menuDeleteRect(row), items[i].enabled);
     }
     return rects;
 }
@@ -244,7 +270,8 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
 int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
             const std::string& subtitle, const std::vector<MenuItem>& items,
             bool allowEsc,
-            const std::function<void()>& renderBackground) {
+            const std::function<void()>& renderBackground,
+            int* deleteRequest) {
     if (items.empty()) return -1;
     // Ширина строк — как в drawMenu: клик и наведение должны попадать в
     // фактическую плашку пункта, а не в старую фиксированную ширину.
@@ -289,6 +316,11 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
                         std::printf("меню: выбран пункт %d\n", sel);
                         return sel;
                     }
+                } else if (sc == SDL_SCANCODE_DELETE && deleteRequest &&
+                           items[std::size_t(sel)].enabled &&
+                           items[std::size_t(sel)].deletable) {
+                    *deleteRequest = sel;
+                    return -2;
                 } else if (sc == SDL_SCANCODE_ESCAPE && allowEsc) {
                     return -1;
                 }
@@ -303,12 +335,21 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
                        ev.button.button == SDL_BUTTON_LEFT) {
                 const std::vector<SDL_FRect> rs =
                     menuRectsW(items.size(), mm.rowW);
-                for (std::size_t i = 0; i < rs.size(); ++i)
+                for (std::size_t i = 0; i < rs.size(); ++i) {
+                    if (items[i].deletable && items[i].enabled &&
+                        inside(menuDeleteRect(rs[i]), ev.button.x,
+                               ev.button.y)) {
+                        if (deleteRequest) {
+                            *deleteRequest = int(i);
+                            return -2;
+                        }
+                    }
                     if (items[i].enabled &&
                         inside(rs[i], ev.button.x, ev.button.y)) {
                         std::printf("меню: клик по пункту %zu\n", i);
                         return int(i);
                     }
+                }
             }
         }
 

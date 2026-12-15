@@ -11,7 +11,7 @@
     строит по яркости маску и рисует текст в физических пикселях.
     Высота = 40 * ceil(N / 16), ширина = 640.
 
-Исходный .fnt хранится в архиве `_ARCHIVE_2026-12-13/assets/data/`;
+Исходный .fnt хранится в архиве `tmp/_ARCHIVE_2026-12-13/assets/data/`;
 после миграции игра читает только PNG.
 
 Запуск:
@@ -27,7 +27,7 @@ import sys
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_IN = os.path.join(ROOT, "_ARCHIVE_2026-12-13", "assets", "data",
+DEFAULT_IN = os.path.join(ROOT, "tmp", "_ARCHIVE_2026-12-13", "assets", "data",
                           "wfont.fnt")
 DEFAULT_OUT = os.path.join(ROOT, "assets", "data", "wfont.png")
 

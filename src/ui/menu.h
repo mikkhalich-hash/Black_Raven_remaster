@@ -23,6 +23,7 @@ namespace br {
 struct MenuItem {
     std::string label;
     bool enabled = true;
+    bool deletable = false;   // показать квадратный крестик справа
 };
 
 // Прямоугольники пунктов при текущем числе пунктов (для мыши и отрисовки).
@@ -50,12 +51,16 @@ std::vector<SDL_FRect> drawMenu(SDL_Renderer* ren, br::FontAtlas& font,
 // Запускает цикл меню (главное меню).
 //
 // Вход: ren; font; title; subtitle; items; allowEsc — выход по Esc.
-//   renderBackground — необязательная отрисовка живого фона.
-// Выход: номер выбранного пункта; -1 — Esc или закрытие окна.
+//   renderBackground — необязательная отрисовка живого фона;
+//   deleteRequest — если задан, клик по X/Delete возвращает -2 и номер
+//   строки в *deleteRequest, не закрывая меню.
+// Выход: номер выбранного пункта; -1 — Esc или закрытие окна;
+//   -2 — запрос удаления строки.
 int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
             const std::string& subtitle, const std::vector<MenuItem>& items,
             bool allowEsc,
-            const std::function<void()>& renderBackground = nullptr);
+            const std::function<void()>& renderBackground = nullptr,
+            int* deleteRequest = nullptr);
 
 // Что выбрал игрок в паузе.
 enum class PauseResult {

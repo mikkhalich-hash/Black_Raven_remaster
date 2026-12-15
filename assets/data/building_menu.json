@@ -38,7 +38,8 @@
     "kind": "research",
     "name": "Лошадь",
     "icon": 13,
-    "key": "horse"
+    "key": "horse",
+    "branch": "horse"
    }
   ],
   "sawmill": [
@@ -46,7 +47,8 @@
     "kind": "research",
     "name": "Лук",
     "icon": 10,
-    "key": "archer"
+    "key": "archer",
+    "branch": "archer"
    }
   ],
   "tower": [
@@ -116,13 +118,15 @@
     "kind": "research",
     "name": "Меч",
     "icon": 7,
-    "key": "blade"
+    "key": "blade",
+    "branch": "blade"
    },
    {
     "kind": "research",
     "name": "Щит",
     "icon": 4,
-    "key": "shield"
+    "key": "shield",
+    "branch": "shield"
    }
   ],
   "hut": [
@@ -227,7 +231,8 @@
     "kind": "research",
     "name": "Лук",
     "icon": 10,
-    "key": "archer"
+    "key": "archer",
+    "branch": "archer"
    }
   ],
   "shrine": [
@@ -266,13 +271,15 @@
     "kind": "research",
     "name": "Меч",
     "icon": 7,
-    "key": "blade"
+    "key": "blade",
+    "branch": "blade"
    },
    {
     "kind": "research",
     "name": "Щит",
     "icon": 4,
-    "key": "shield"
+    "key": "shield",
+    "branch": "shield"
    }
   ],
   "pen": [
@@ -280,7 +287,8 @@
     "kind": "research",
     "name": "Лошадь",
     "icon": 13,
-    "key": "horse"
+    "key": "horse",
+    "branch": "horse"
    }
   ],
   "tower_kungi": [

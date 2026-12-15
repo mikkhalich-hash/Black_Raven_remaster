@@ -3,6 +3,7 @@
 
 #include <cstdio>
 
+#include "game/mission2_regression_tests.h"
 #include "game/spell_tests.h"
 
 namespace br {
@@ -12,6 +13,9 @@ int runAllTests(Content& content, std::uint32_t simSeed) {
 
     std::printf("=== spell_tests ===\n");
     fails += runSpellTests(content, simSeed);
+
+    std::printf("=== squad_corridor_attack_tests ===\n");
+    fails += runSquadCorridorAttackTests(content, simSeed);
 
     // Новые наборы добавляются сюда по мере появления:
     // std::printf("=== camera_tests ===\n");

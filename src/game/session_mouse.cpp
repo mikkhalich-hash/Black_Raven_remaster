@@ -69,11 +69,10 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             const float step = float(bottom.squadSize + bottom.squadGap);
             const float sz = float(bottom.squadSize);
             const float y0 = bottomY + float(bottom.squadY);
+            const SquadView squad =
+                squadView(sim_, app_.selection, kWidth, app_.squadScroll);
             int shown = 0;
-            for (int id : app_.selection) {
-                if (shown >= 8) break;
-                const br::UnitState* u = sim_.findUnit(id);
-                if (!u || !u->alive) continue;
+            for (int id : squad.ids) {
                 const float x0 = float(bottom.squadX) + float(shown) * step;
                 if (ev.button.x >= x0 && ev.button.x <= x0 + sz &&
                     ev.button.y >= y0 && ev.button.y <= y0 + sz) {
@@ -86,6 +85,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                             app_.selection.end());
                     } else {
                         app_.selection = {id};
+                        app_.squadScroll = 0;
                     }
                     releaseUnselectedMoveOnly();
                     return;
@@ -133,7 +133,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             if (app_.selection.size() == 1) {
                 given = br::orderMove(sim_, app_.selection.front(), mcx, mcy) ? 1 : 0;
             } else {
-                given = br::orderGroupMove(sim_, app_.selection, mcx, mcy);
+                given = br::orderGroupMove(sim_, content_, app_.selection, mcx,
+                                           mcy);
             }
             std::printf("миникарта: приказ %d юнит(ам) в (%d,%d)\n", given, mcx,
                         mcy);
@@ -198,9 +199,12 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             if (!hitBtn || ci >= hud_.commands.size()) continue;
             const CmdButton& cb = hud_.commands[ci];
             if (!cb.enabled) {
-                if (!cb.disabledReason.empty())
+                if (!cb.disabledReason.empty()) {
+                    showStatusBanner("Недоступно: " + cb.disabledReason,
+                                     SDL_Color{255, 140, 140, 255}, 2200);
                     std::printf("команда: нельзя: %s\n",
                                 cb.disabledReason.c_str());
+                }
                 app_.commandClick = true;
                 return;
             }
@@ -286,26 +290,38 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 if (app_.selection.size() == 1)
                     br::orderMove(sim_, app_.selection.front(), cx, cy);
                 else
-                    br::orderGroupMove(sim_, app_.selection, cx, cy);
+                    br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
                 return;
             }
             if (mode == 2) {
                 // Принудительная атака: можно указать и своего юнита.
                 if (hit.unitId >= 0) {
-                    for (int id : app_.selection)
-                        if (id != hit.unitId)
-                            br::orderAttack(sim_, id, hit.unitId, true);
+                    if (app_.selection.size() > 1)
+                        br::orderGroupAttack(sim_, content_, app_.selection,
+                                             hit.unitId, true);
+                    else
+                        for (int id : app_.selection)
+                            if (id != hit.unitId)
+                                br::orderAttack(sim_, id, hit.unitId, true);
                     return;
                 }
                 if (hit.buildingId >= 0 && !hit.isMine) {
+                    if (app_.selection.size() > 1)
+                        br::orderGroupAttackBuilding(sim_, content_,
+                                                     app_.selection,
+                                                     hit.buildingId);
+                    else
+                        for (int id : app_.selection)
+                            br::orderAttackBuilding(sim_, id, hit.buildingId);
                     for (int id : app_.selection)
-                        br::orderAttackBuilding(sim_, id, hit.buildingId);
+                        if (br::UnitState* u = sim_.findUnit(id))
+                            u->siegeForced = true;
                     return;
                 }
                 // Катапульты могут стрелять по пустой клетке/частоколу.
                 int catapults = 0;
                 for (int id : app_.selection)
-                    if (br::orderAttackArea(sim_, content_, id, cx, cy))
+                    if (br::orderAttackArea(sim_, content_, id, cx, cy, true))
                         ++catapults;
                 if (catapults > 0) {
                     std::printf("катапульта: огонь по площади (%d,%d)\n", cx,
@@ -315,7 +331,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 if (app_.selection.size() == 1)
                     br::orderMove(sim_, app_.selection.front(), cx, cy);
                 else
-                    br::orderGroupMove(sim_, app_.selection, cx, cy);
+                    br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
                 return;
             }
             if (mode == 3) {
@@ -425,7 +441,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             }
             int cast = 0;
             for (int id : app_.selection)
-                if (br::orderRaise(sim_, id, corpseId)) ++cast;
+                if (br::orderRaise(sim_, content_, id, corpseId)) ++cast;
             if (cast > 0) {
                 std::printf("магия: %s (%d маг.)\n",
                             sd->name.c_str(), cast);
@@ -503,9 +519,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         const bool ctrlOrder = (mods & SDL_KMOD_CTRL) != 0;
         const bool shiftOrder = (mods & SDL_KMOD_SHIFT) != 0;
         if (ctrlOrder) {
-            std::vector<int> places = br::formationCells(
-                sim_, cx, cy, playerSide_, int(app_.selection.size()) * 2,
-                &app_.selection);
+            const std::vector<int> places = br::planGroupSlots(
+                sim_, &content_, app_.selection, cx, cy);
             for (std::size_t idx = 0; idx < app_.selection.size(); ++idx) {
                 br::UnitState* u = sim_.findUnit(app_.selection[idx]);
                 if (!u || !u->alive || u->owner != playerSide_) continue;
@@ -513,22 +528,39 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     u->stance = br::UnitStance::MoveOnly;
                     u->revertMoveOnlyOnArrive = false;
                 }
-                const int gx = (idx < places.size())
+                const int gx = (idx < places.size() && places[idx] >= 0)
                                    ? sim_.grid.unpackX(places[idx])
                                    : cx;
-                const int gy = (idx < places.size())
+                const int gy = (idx < places.size() && places[idx] >= 0)
                                    ? sim_.grid.unpackY(places[idx])
                                    : cy;
                 if (u->action != br::UnitAction::Move &&
                     u->waypoints.empty()) {
                     br::orderMove(sim_, u->id, gx, gy);
+                    if (br::UnitState* now = sim_.findUnit(u->id)) {
+                        now->groupMove = true;
+                        now->targetId = -1;
+                        now->autoTarget = false;
+                    }
                 } else {
                     u->waypoints.emplace_back(gx, gy);
+                    u->groupMove = true;
                 }
             }
             return;
         }
         if (shiftOrder) {
+            if (app_.selection.size() > 1) {
+                for (int id : app_.selection) {
+                    br::UnitState* u = sim_.findUnit(id);
+                    if (!u || !u->alive || u->owner != playerSide_) continue;
+                    u->stance = br::UnitStance::MoveOnly;
+                    u->revertMoveOnlyOnArrive = false;
+                    br::cancelRaise(sim_, id);
+                }
+                br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
+                return;
+            }
             for (int id : app_.selection) {
                 br::UnitState* u = sim_.findUnit(id);
                 if (!u || !u->alive || u->owner != playerSide_) continue;
@@ -558,7 +590,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 br::orderMove(sim_, app_.selection.front(), cx, cy);
             } else {
                 for (int id : app_.selection) br::cancelRaise(sim_, id);
-                br::orderGroupMove(sim_, app_.selection, cx, cy);
+                br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
             }
             return;
         }
@@ -630,12 +662,15 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 }
                 // Своё здание не атакуем — переходим к обычному движению.
             } else {
+                for (int id : app_.selection) br::cancelRaise(sim_, id);
                 int attackers = 0;
-                for (int id : app_.selection) {
-                    br::cancelRaise(sim_, id);
-                    if (br::orderAttackBuilding(sim_, id, hit.buildingId))
-                        ++attackers;
-                }
+                if (app_.selection.size() > 1)
+                    attackers = br::orderGroupAttackBuilding(
+                        sim_, content_, app_.selection, hit.buildingId);
+                else
+                    for (int id : app_.selection)
+                        if (br::orderAttackBuilding(sim_, id, hit.buildingId))
+                            ++attackers;
                 if (attackers > 0) {
                     std::printf("приказ: %d юнит(ов) атакуют здание %d\n",
                                 attackers, hit.buildingId);
@@ -656,29 +691,35 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             }
         }
 
-        // Вражеский юнит.
-        if (hit.unitId >= 0 && hit.owner == enemySide_) {
+        // Вражеский юнит: любая сторона, кроме своей и нейтральной (2),
+        // как в updateCursor и автоцели ядра.
+        if (hit.unitId >= 0 && hit.owner != playerSide_ &&
+            hit.owner != 2) {
             int ok = 0;
-            for (int id : app_.selection)
-                if (br::orderAttack(sim_, id, hit.unitId)) ++ok;
+            if (app_.selection.size() > 1)
+                ok = br::orderGroupAttack(sim_, content_, app_.selection,
+                                          hit.unitId);
+            else
+                for (int id : app_.selection)
+                    if (br::orderAttack(sim_, id, hit.unitId)) ++ok;
             if (ok > 0) {
                 std::printf("приказ: %d юнит(ов) атакуют %d\n", ok, hit.unitId);
             }
             return;
         }
 
-        // Труп — отправляем магов оживлять.
+        // Труп — отправляем магов оживлять. Если в выделении нет никого,
+        // кто умеет оживлять, клик должен работать как обычный приказ
+        // движения: труп не занимает клетку и не должен блокировать ход.
         if (hit.corpseId >= 0) {
             int ok = 0;
             for (int id : app_.selection)
-                if (br::orderRaise(sim_, id, hit.corpseId)) ++ok;
+                if (br::orderRaise(sim_, content_, id, hit.corpseId)) ++ok;
             if (ok > 0) {
                 std::printf("приказ: %d маг(ов) оживляют труп %d\n", ok,
                             hit.corpseId);
-            } else {
-                std::printf("приказ: некому оживлять\n");
+                return;
             }
-            return;
         }
 
         if (app_.selection.size() == 1) {
@@ -699,7 +740,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             }
         } else {
             for (int id : app_.selection) br::cancelRaise(sim_, id);
-            const int given = br::orderGroupMove(sim_, app_.selection, cx, cy);
+            const int given =
+                br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
             std::printf("приказ: %d юнит(ов) идут строем в (%d,%d)\n", given, cx, cy);
         }
 
@@ -730,6 +772,7 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
         const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
         const int count = selectInBox(app_, sim_, cam_, map_, playerSide_, shift,
                                       app_.selection);
+        if (!shift) app_.squadScroll = 0;
         std::printf("рамка: выделено %d\n", count);
         lastClickUnitId_ = -1;
         app_.boxActive = false;
@@ -798,6 +841,7 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
                     const int picked = selectSameTypeOnScreen(
                         sim_, content_, cam_, map_, playerSide_, hit.unitId,
                         viewRight, viewBottom, app_.selection);
+                    app_.squadScroll = 0;
                     std::printf("двойной клик: выделено %d юнит(ов)\n", picked);
                     // Сбрасываем счётчик, чтобы тройной клик не срабатывал повторно.
                     lastClickUnitId_ = -1;
@@ -817,11 +861,12 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
                                             app_.selection.end(), hit.unitId);
                         if (it != app_.selection.end())
                             app_.selection.erase(it);
-                        else if (app_.selection.size() < 12)
+                        else if (int(app_.selection.size()) < br::kMaxSquadSize)
                             app_.selection.push_back(hit.unitId);
                     } else {
                         app_.selection.clear();
                         app_.selection.push_back(hit.unitId);
+                        app_.squadScroll = 0;
                     }
                     std::printf("выделен юнит %d (всего %zu)\n", hit.unitId,
                                 app_.selection.size());
@@ -832,6 +877,7 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
                 // Выделение чужого или нейтрального юнита для просмотра.
                 app_.selectedBuilding = -1;
                 app_.selection.clear();
+                app_.squadScroll = 0;
                 app_.pendingOrder = 0;
                 app_.pendingPath = false;
                 app_.pendingWall = false;
@@ -844,6 +890,7 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
             lastClickUnitId_ = -1;
             app_.selectedBuilding = hit.buildingId;
             app_.selection.clear();
+            app_.squadScroll = 0;
             app_.pendingOrder = 0;
             app_.pendingPath = false;
             app_.pendingWall = false;
@@ -856,6 +903,7 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
             if (!shift) {
                 app_.selectedBuilding = -1;
                 app_.selection.clear();
+                app_.squadScroll = 0;
                 app_.pendingOrder = 0;
                 app_.pendingPath = false;
                 app_.pendingWall = false;
@@ -868,4 +916,3 @@ void GameSession::handleMouseUp(const SDL_Event& ev) {
     app_.boxActive = false;
     app_.boxDragging = false;
 }
-

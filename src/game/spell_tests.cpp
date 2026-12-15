@@ -241,7 +241,18 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
         const int corpseId = corpse.id;
         rsim.units.push_back(corpse);
         check("orderRaise по трупу отдаёт приказ",
-              raiserId >= 0 && orderRaise(rsim, raiserId, corpseId));
+              raiserId >= 0 &&
+                  orderRaise(rsim, content, raiserId, corpseId));
+        int nonRaiserId = -1;
+        for (UnitState& u : rsim.units) {
+            if (!u.alive || u.owner != 0 || u.id == raiserId) continue;
+            u.type = 4;   // мечник: raise_dead нет
+            nonRaiserId = u.id;
+            break;
+        }
+        check("orderRaise не-магом отклонён",
+              nonRaiserId >= 0 &&
+                  !orderRaise(rsim, content, nonRaiserId, corpseId));
     }
 
     // 6. Обычный выстрел мага тратит 3 маны.

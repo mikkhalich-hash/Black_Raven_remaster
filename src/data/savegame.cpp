@@ -10,6 +10,7 @@
 #include "core/assets.h"
 #include "core/building_frames.h"
 #include "core/file_io.h"
+#include "core/group.h"
 #include "core/json.h"
 #include "core/load_util.h"
 #include "core/map.h"
@@ -131,6 +132,14 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
         put(payload, (p + "TargetUnit").c_str(), jnum(a.targetUnitId));
         put(payload, (p + "TargetBuilding").c_str(),
             jnum(a.targetBuildingId));
+        put(payload, (p + "HarvestPercent").c_str(), jnum(a.harvestPercent));
+        put(payload, (p + "AggressionPercent").c_str(),
+            jnum(a.aggressionPercent));
+        put(payload, (p + "StarvedTicks").c_str(), jnum(a.starvedTicks));
+        put(payload, (p + "LastPurchaseTick").c_str(),
+            jnum(a.lastPurchaseTick));
+        put(payload, (p + "LastPurchaseType").c_str(),
+            jnum(a.lastPurchaseType));
     }
     put(payload, "enemiesAtStart", jnum(state.enemiesAtStart));
     put(payload, "endCondition", jnum(int(state.endCondition)));
@@ -153,6 +162,21 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
         put(lvl, "music", jnum(content.levelFile.music));
         put(lvl, "endCondition", jstr(content.levelFile.endCondition));
         put(payload, "level", std::move(lvl));
+    }
+
+    // Задание миссии. Без этого после загрузки сейва другой карты
+    // F2/брифинг показывал бы briefingLines предыдущей миссии.
+    {
+        json::Value mission = jobj();
+        put(mission, "id", jstr(content.mission.id));
+        put(mission, "name", jstr(content.mission.name));
+        put(mission, "human", jnum(content.mission.human));
+        put(mission, "briefing", jstr(content.mission.briefing));
+        json::Value lines = jarr();
+        for (const std::string& line : content.mission.briefingLines)
+            lines.arr.push_back(jstr(line));
+        put(mission, "briefingLines", std::move(lines));
+        put(payload, "mission", std::move(mission));
     }
 
     // Лимиты миссии пишем целиком: восстановление не должно зависеть от
@@ -465,7 +489,13 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
         meta && meta->isObject()) {
         if (const json::Value* mp = field(*meta, "mapPath")) {
             const std::string savedPath = mp->asString();
-            if (!savedPath.empty()) content.mapPath = savedPath;
+            if (!savedPath.empty()) {
+                content.mapPath = savedPath;
+                // levelFile.path не перезаписывается loadGame: без синхронизации
+                // «Начать с начала» после загрузки сейва брал бы путь
+                // предыдущей карты (см. main.cpp, needReload).
+                content.levelFile.path = savedPath;
+            }
         }
     }
 
@@ -691,6 +721,16 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             a.targetUnitId = aiInt(s, "TargetUnit", "aiTargetUnit", -1);
             a.targetBuildingId =
                 aiInt(s, "TargetBuilding", "aiTargetBuilding", -1);
+            a.harvestPercent =
+                aiInt(s, "HarvestPercent", "aiHarvestPercent", 100);
+            a.aggressionPercent =
+                aiInt(s, "AggressionPercent", "aiAggressionPercent", 100);
+            a.starvedTicks =
+                aiInt(s, "StarvedTicks", "aiStarvedTicks", 0);
+            a.lastPurchaseTick =
+                aiInt(s, "LastPurchaseTick", "aiLastPurchaseTick", -1);
+            a.lastPurchaseType =
+                aiInt(s, "LastPurchaseType", "aiLastPurchaseType", -1);
         }
     }
     state.enemiesAtStart = getInt(*payload, "enemiesAtStart");
@@ -710,6 +750,18 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
         const json::Value* v = field(o, key);
         return v ? v->asString() : std::string();
     };
+    if (const json::Value* mission = field(*payload, "mission");
+        mission && mission->isObject()) {
+        content.mission.id = strField(*mission, "id");
+        content.mission.name = strField(*mission, "name");
+        content.mission.human =
+            getInt(*mission, "human", content.mission.human);
+        content.mission.briefing = strField(*mission, "briefing");
+        content.mission.briefingLines.clear();
+        if (const json::Value* lines = field(*mission, "briefingLines"))
+            for (const json::Value& line : lines->items())
+                content.mission.briefingLines.push_back(line.asString());
+    }
     if (const json::Value* zones = field(*payload, "zones");
         zones && !zones->items().empty()) {
         state.zones.clear();
@@ -761,9 +813,29 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.stance = UnitStance(getInt(o, "stance", 0));
             u.revertMoveOnlyOnArrive =
                 getBool(o, "revert_move_only", false);
+            u.groupMove = getBool(o, "groupMove", false);
+            u.squadId = getInt(o, "squadId", -1);
+            u.formationHold = getBool(o, "formationHold", false);
+            u.formationAnchorX = getInt(o, "formationAnchorX", -1);
+            u.formationAnchorY = getInt(o, "formationAnchorY", -1);
+    u.formationSlotX = getInt(o, "formationSlotX", -1);
+    u.formationSlotY = getInt(o, "formationSlotY", -1);
+    u.formationTargetId = getInt(o, "formationTargetId", -1);
+    u.siegeForced = getBool(o, "siegeForced", false);
             u.timer = getInt(o, "timer");
             u.targetId = getInt(o, "target", -1);
             u.targetBuildingId = getInt(o, "targetBuilding", -1);
+            u.autoTarget = getBool(o, "autoTarget", false);
+            u.autoIgnoreTargetId =
+                getInt(o, "autoIgnoreTarget", -1);
+            u.autoIgnoreTicks = getInt(o, "autoIgnoreTicks", 0);
+            u.autoBlockedRetries =
+                getInt(o, "autoBlockedRetries", 0);
+            u.guardX = getInt(o, "guardX", -1);
+            u.guardY = getInt(o, "guardY", -1);
+            u.guardReturnTries =
+                getInt(o, "guardReturnTries", 0);
+            u.guardWaitTicks = getInt(o, "guardWaitTicks", 0);
             u.attackCellX = getInt(o, "attackCellX", -1);
             u.attackCellY = getInt(o, "attackCellY", -1);
             u.attackPhase = getInt(o, "phase");
@@ -1064,6 +1136,7 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                 if (!slots[std::size_t(g)].isArray()) continue;
                 for (const json::Value& item :
                      slots[std::size_t(g)].items()) {
+                    if (int(stagedGroups[g].size()) >= kMaxSquadSize) break;
                     const int id = item.asInt(-1);
                     const UnitState* u = state.findUnit(id);
                     if (u && u->alive) stagedGroups[g].push_back(id);
@@ -1253,6 +1326,23 @@ std::vector<SaveSlotInfo> listSaveSlots() {
         out.push_back(std::move(info));
     }
     return out;
+}
+
+bool deleteSaveSlot(const std::string& path, const std::string& screenshot) {
+    if (path.empty()) return false;
+    bool known = false;
+    for (int i = 0; i < kMainSaveSlots; ++i)
+        if (path == mainSavePath(i)) known = true;
+    for (int i = 0; i < kQuickSaveSlots; ++i)
+        if (path == quickSavePath(i)) known = true;
+    if (!known) return false;
+    if (std::remove(path.c_str()) != 0) return false;
+    // Скриншот не критичен: файл сейва уже удалён.
+    if (!screenshot.empty() &&
+        (screenshot.rfind("saves/", 0) == 0 ||
+         screenshot.rfind("screenshots/", 0) == 0))
+        (void)std::remove(screenshot.c_str());
+    return true;
 }
 
 }  // namespace data

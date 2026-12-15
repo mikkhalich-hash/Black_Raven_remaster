@@ -337,6 +337,57 @@ int runPngAssetsTests(const Content& content, const std::string& fontPath) {
         SDL_DestroySurface(font);
     }
 
+    // 1б. Текст на дробном letterbox-масштабе. Раньше offX/offY считались
+    // по output size без полей письма, и буквы горячих клавиш/номера групп
+    // уезжали относительно своих тёмных плашек.
+    {
+        SDL_Surface* target =
+            SDL_CreateSurface(1180, 552, SDL_PIXELFORMAT_RGBA32);
+        SDL_Renderer* r =
+            target ? SDL_CreateSoftwareRenderer(target) : nullptr;
+        bool aligned = false;
+        if (r) {
+            SDL_SetRenderLogicalPresentation(
+                r, 944, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+            SDL_FRect presentation{};
+            const bool haveRect = SDL_GetRenderLogicalPresentationRect(
+                r, &presentation);
+            FontAtlas atlas;
+            if (haveRect && atlas.load(r, fontPath)) {
+                SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+                SDL_RenderClear(r);
+                atlas.draw(r, 100.0f, 100.0f, 1, "R",
+                           SDL_Color{255, 255, 255, 255});
+                SDL_Surface* shot = SDL_RenderReadPixels(r, nullptr);
+                if (shot) {
+                    int minX = 1 << 30;
+                    int minY = 1 << 30;
+                    for (int y = 0; y < shot->h; ++y) {
+                        for (int x = 0; x < shot->w; ++x) {
+                            const Rgba c = pixelAt(shot, x, y);
+                            if (c.r > 100 && c.g > 100 && c.b > 100) {
+                                minX = std::min(minX, x);
+                                minY = std::min(minY, y);
+                            }
+                        }
+                    }
+                    const float expectX =
+                        100.0f * presentation.w / 944.0f;
+                    const float expectY =
+                        100.0f * presentation.h / 480.0f;
+                    aligned = minX < (1 << 30) &&
+                              std::fabs(float(minX) - expectX) <= 3.0f &&
+                              std::fabs(float(minY) - expectY) <= 3.0f;
+                    SDL_DestroySurface(shot);
+                }
+            }
+        }
+        check("шрифт: letterbox не смещает текст относительно плашек",
+              aligned);
+        if (r) SDL_DestroyRenderer(r);
+        if (target) SDL_DestroySurface(target);
+    }
+
     // 2. Старые файлы должны быть в архиве, а не в assets/.
     for (const char* old : {"assets/data/wfont.fnt", "assets/data/w1spr.dat",
                             "assets/data/w2spr.dat", "assets/data/w3spr.dat",

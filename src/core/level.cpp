@@ -3,6 +3,8 @@
 // Подробное описание — в core/level.h.
 #include "core/level.h"
 
+#include <algorithm>
+
 #include "core/json.h"
 
 namespace br {
@@ -153,6 +155,30 @@ int researchLimit(const LevelLimits& limits, int side,
     }
     if (branchId == "development") return kMaxDevelopmentLevel;
     return 0;
+}
+
+int researchCap(const TechTree& tech, const LevelLimits& limits, int side,
+                const std::string& branchId) {
+    if (side < 0 || side > 1) return 0;
+    const int techMax = techMaxLevel(tech, branchId);
+    if (techMax <= 0) return 0;
+    int cap = techMax;
+    if (branchId == "archer")
+        cap = std::min(cap, kMaxArcherLevel);
+    else if (branchId == "blade")
+        cap = std::min(cap, kMaxBladeLevel);
+    else if (branchId == "shield")
+        cap = std::min(cap, kMaxShieldLevel);
+    else if (branchId == "horse")
+        cap = std::min(cap, kMaxHorseLevel);
+    else if (branchId == "cleric_spells") {
+        if (limits.valid) cap = std::min(cap, limits.sides[side].maxCleric);
+    } else if (branchId == "wizard_spells") {
+        if (limits.valid) cap = std::min(cap, limits.sides[side].maxWizard);
+    } else if (branchId == "development") {
+        cap = std::min(cap, kMaxDevelopmentLevel);
+    }
+    return std::max(0, cap);
 }
 
 bool isUnitAllowedByFortCap(const LevelLimits& limits, int limitsIndex,

@@ -89,5 +89,10 @@ std::string mainSavePath(int index);
 
 std::vector<SaveSlotInfo> listSaveSlots();
 
+// Удаляет файл сохранения (и связанный screenshot, если он есть).
+// path должен быть получен из listSaveSlots; произвольные пути не удаляются.
+bool deleteSaveSlot(const std::string& path,
+                    const std::string& screenshot = std::string());
+
 }  // namespace data
 }  // namespace br

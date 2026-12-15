@@ -16,7 +16,9 @@
 #endif
 #include <cstdlib>
 #include <algorithm>
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "core/json.h"
 #include "core/assets.h"
@@ -64,6 +66,48 @@
 #include "render/units.h"
 
 namespace {
+
+// Меню загрузки с крестиком удаления. Возвращает false, если игрок ушёл
+// назад или сохранений не осталось.
+bool chooseSaveSlot(SDL_Renderer* ren, br::FontAtlas& font,
+                    const std::function<void()>& background,
+                    std::string& selectedPath) {
+    for (;;) {
+        const std::vector<br::data::SaveSlotInfo> slots =
+            br::data::listSaveSlots();
+        std::vector<br::MenuItem> items;
+        std::vector<br::data::SaveSlotInfo> found;
+        for (const auto& s : slots) {
+            if (!s.exists) continue;
+            items.push_back({s.title, !s.broken, true});
+            found.push_back(s);
+        }
+        if (items.empty()) return false;
+        items.push_back({"Назад", true, false});
+
+        int deleteIndex = -1;
+        const int choice =
+            br::runMenu(ren, font, "ЗАГРУЗИТЬ ИГРУ", "X — удалить", items,
+                        true, background, &deleteIndex);
+        if (choice == -2 && deleteIndex >= 0 &&
+            std::size_t(deleteIndex) < found.size()) {
+            const br::data::SaveSlotInfo& s =
+                found[std::size_t(deleteIndex)];
+            const std::vector<br::MenuItem> confirm = {{"Да", true, false},
+                                                       {"Нет", true, false}};
+            const int yes = br::runMenu(
+                ren, font, "УДАЛИТЬ СОХРАНЕНИЕ?", s.title, confirm, true,
+                background);
+            if (yes == 0)
+                br::data::deleteSaveSlot(s.path, s.screenshot);
+            continue;
+        }
+        if (choice < 0 || std::size_t(choice) >= found.size())
+            return false;
+        selectedPath = found[std::size_t(choice)].path;
+        return true;
+    }
+}
 
 }  // namespace
 
@@ -777,29 +821,18 @@ int main(int argc, char** argv) {
             }
             if (choice == idx + 1) {
                 // Загрузка сохранения из главного меню.
-                std::vector<br::MenuItem> loadItems;
-                std::vector<std::string> foundPaths;
-                for (const auto& s : allSlots) {
-                    if (!s.exists) continue;
-                    loadItems.push_back({s.title, !s.broken});
-                    foundPaths.push_back(s.path);
-                }
-                if (loadItems.empty()) continue;
-                loadItems.push_back({"Назад", true});
-
-                const int lChoice = br::runMenu(
-                    ren, hudFont, "ЗАГРУЗИТЬ ИГРУ", "", loadItems, true,
-                    bgBattle.valid() ? std::function<void()>(drawMenuBg)
-                                : nullptr);
-                if (lChoice < 0 ||
-                    std::size_t(lChoice) >= foundPaths.size())
+                std::string loadPath;
+                if (!chooseSaveSlot(
+                        ren, hudFont,
+                        bgBattle.valid() ? std::function<void()>(drawMenuBg)
+                                         : nullptr,
+                        loadPath))
                     continue;
 
                 app = AppState{};
                 buildPreview = BuildPreview{};
                 auto loadR = br::data::loadGame(
-                    sim, content, foundPaths[std::size_t(lChoice)], &fog,
-                    app.groups);
+                    sim, content, loadPath, &fog, app.groups);
                 if (!loadR) {
                     std::printf("загрузка: %s\n",
                                 br::formatError(loadR.error()).c_str());
@@ -926,14 +959,17 @@ int main(int argc, char** argv) {
         skipMenu = false;
 
         if (needReload) {
+            // Текущая карта важнее «уровня по номеру»: после загрузки сейва
+            // другой миссии content.levelFile.path мог остаться от прежней
+            // карты, а content.mapPath обновлён loadGame.
             const std::string restartPath =
                 !o.restartMapPath.empty()
                     ? o.restartMapPath
-                    : ((content.levelFile.fromJson &&
-                        !content.levelFile.path.empty())
-                           ? content.levelFile.path
-                           : (!o.mapPath.empty() ? o.mapPath
-                                                 : content.mapPath));
+                    : (!content.mapPath.empty()
+                           ? content.mapPath
+                           : (!content.levelFile.path.empty()
+                                  ? content.levelFile.path
+                                  : o.mapPath));
             if (!reloadForMap(restartPath)) return 1;
             o.restartMapPath.clear();
             invalidateMinimapCache();

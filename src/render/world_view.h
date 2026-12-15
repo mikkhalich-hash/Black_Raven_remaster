@@ -105,4 +105,5 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                int selectedBuilding = -1,
                bool showUnitStanceBadges = true,
                bool showUnselectedStanceBadges = true,
+               bool showUnitHealth = true,
                int hoveredUnitId = -1, int hoveredBuildingId = -1);

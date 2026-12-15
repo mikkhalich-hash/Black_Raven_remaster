@@ -806,6 +806,35 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
                   kc.stop.matches(SDL_SCANCODE_K));
         std::filesystem::remove_all(utf8Path(modsDir), ec);
     }
+
+    // «Охранять» вместо щита у боевых, щит первого уровня у созданий.
+    {
+        auto hasKind = [&](int type, const std::string& kind) {
+            const auto it = content.unitMenu.byType.find(type);
+            if (it == content.unitMenu.byType.end()) return false;
+            for (const MenuAction& a : it->second.main)
+                if (a.kind == kind) return true;
+            return false;
+        };
+        auto guardAction = [&](int type) -> const MenuAction* {
+            const auto it = content.unitMenu.byType.find(type);
+            if (it == content.unitMenu.byType.end()) return nullptr;
+            for (const MenuAction& a : it->second.main)
+                if (a.kind == "guard") return &a;
+            return nullptr;
+        };
+        const MenuAction* humanGuard = guardAction(3);
+        const MenuAction* creatureGuard = guardAction(18);
+        runner.check("меню: у лучника охрана со щитом по уровню",
+                     humanGuard && humanGuard->iconBase == 4 &&
+                         humanGuard->branch == "shield" &&
+                         !hasKind(3, "shield"));
+        runner.check("меню: у мага нет охраны",
+                     hasKind(5, "hold") && !hasKind(5, "guard"));
+        runner.check("меню: у создания охрана со щитом первого уровня",
+                     creatureGuard && creatureGuard->icon == 4 &&
+                         !hasKind(18, "shield"));
+    }
 }
 
 }  // namespace br

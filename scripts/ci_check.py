@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ci-check: UTF-8 исходников, чистая пересборка, T8 реально выполнился."""
+"""ci-check: UTF-8, документация, сборка, тесты, числа в документах, T8."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -16,58 +17,37 @@ if hasattr(sys.stdout, "reconfigure"):
 
 SOURCE_EXTS = (".cpp", ".h", ".hpp", ".cxx", ".cc")
 T8_MARKER = "roles.forest"
-KEY_MARKERS = (
+OUTPUT_MARKERS = (
     "паритет primitives пройден",
     "golden-проверки пройдены",
     "паритет loadContent пройден",
     "сейвы работают",
-    # Регрессия осцилляции рабочих у склада (level_human_02.json).
-    # Если тест выпал из списка (забыли add_test, устаревшая сборка) —
-    # ci_check.py должен падать, а не молча говорить «ок».
-    "narrow-harvest",
-    # Критичные регрессии ИИ: техпрофиль из k*-блока, сохранение отхода магов,
-    # сброс «грузового» типа стартовых рабочих, таблица заклинаний, кулдаун
-    # повтора приказа, мелкие правки и балансировка агрессивности.
-    "ai_limits",
-    "ai_mage_retreat",
-    "ai_start_workers",
-    "ai_mage_spell",
-    "ai_target_retry",
-    "ai_small_fixes",
-    "ai_aggression",
-    # Рестарт миссии должен перезагружать content с диска.
-    "restart_map_reset",
-    # Автопоиск рудника ограничен радиусом 20 и разведанностью.
-    "mine_depleted_radius",
-    # Четыре регрессии по миссии 2.
-    "drop_blocked_loop",
-    "building_overlap_tiles",
-    "ai_guard_mine_watch",
-    "combat_chokepoint_queue",
-    # Волны ИИ только при наличии здания с непустым produces.
-    "ai_waves_require_producer",
-    # Атака здания вплотную: выравнивание без ухода вдоль стены.
-    "attack_building_align",
-    # UI/брифинг/путевая точка/ремонт.
-    "ui_building_repair_fixes",
-    # Клик по руднику: стабильный вход, без дёрганья.
-    "mine_click_jitter",
-    # Реакция охраны ИИ на проходящего рабочего.
-    "guard_reaction",
-    # Три режима поведения магов (A/B/C).
-    "mage_behavior",
-    # Прогон всех миссий кампании (--campaign-smoke): битый уровень или
-    # нарушение инвариантов на любой карте должен валить CI, а не только
-    # всплывать при ручном запуске.
     "кампания-смоук",
-    # PNG-ассеты: шрифт и тайлы читаются только из PNG, старые .fnt/.dat
-    # не должны вернуться в assets/ (отдельный ctest png_assets).
     "PNG-ассеты в порядке",
 )
 
 
 def script_root() -> Path:
     return Path(__file__).resolve().parent.parent
+
+
+def cmake_test_names(root: Path) -> list[str]:
+    """Имена тестов из CMakeLists: единый источник вместо ручных списков."""
+    text = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+    block = re.search(r"set\(BR_HEADLESS_FLAGS\s+(.*?)\)", text, re.S)
+    if not block:
+        raise RuntimeError("в CMakeLists.txt не найден BR_HEADLESS_FLAGS")
+    names: list[str] = []
+    for flag in re.findall(r"--[A-Za-z0-9-]+", block.group(1)):
+        name = flag[2:]
+        if name.endswith("-test"):
+            name = name[:-5]
+        names.append(name)
+    for match in re.finditer(r"add_test\(\s*NAME\s+([^\s)]+)", text):
+        name = match.group(1)
+        if "${" not in name:
+            names.append(name)
+    return names
 
 
 def _validate_file_utf8(path: Path) -> tuple[Path, UnicodeDecodeError | None]:
@@ -111,7 +91,41 @@ def check_build(build_dir: Path, clean: bool, jobs: int) -> bool:
     return True
 
 
-def check_tests_and_t8(build_dir: Path, jobs: int) -> bool:
+def check_docs(root: Path) -> bool:
+    print("== документация (tools/doc_audit.py) ==")
+    proc = subprocess.run(
+        [sys.executable, str(root / "tools" / "doc_audit.py")],
+        capture_output=True,
+        check=False,
+    )
+    output = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
+    if output.strip():
+        print(output.rstrip())
+    if proc.returncode != 0:
+        print("FAIL: doc_audit.py")
+        return False
+    print("  ок")
+    return True
+
+
+def check_test_counts(root: Path, build_dir: Path) -> bool:
+    print("== числа тестов в документах ==")
+    proc = subprocess.run(
+        [sys.executable, str(root / "scripts" / "check_test_counts.py"),
+         str(build_dir)],
+        capture_output=True,
+        check=False,
+    )
+    output = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
+    if output.strip():
+        print(output.rstrip())
+    if proc.returncode != 0:
+        print("FAIL: check_test_counts.py")
+        return False
+    return True
+
+
+def check_tests_and_t8(root: Path, build_dir: Path, jobs: int) -> bool:
     # Сохраняем формат заголовка для совместимости с Select-String -Pattern 'T8'
     print(f"== T8 ({T8_MARKER}) и ctest -V (-j {jobs}) ==")
     proc = subprocess.run(
@@ -126,11 +140,27 @@ def check_tests_and_t8(build_dir: Path, jobs: int) -> bool:
         _print_tail(output)
         return False
 
-    for marker in KEY_MARKERS:
+    for marker in OUTPUT_MARKERS:
         if marker not in output:
             print(f"FAIL: вывод «{marker}» не найден в ctest -V")
             _print_tail(output)
             return False
+
+    expected = cmake_test_names(root)
+    started = re.findall(r"(?m)^\s*Start\s+\d+:\s+(\S+)\s*$", output)
+    missing = sorted(set(expected) - set(started))
+    extra = sorted(set(started) - set(expected))
+    if len(expected) != len(set(expected)):
+        print("FAIL: в CMakeLists.txt дублируются имена тестов")
+        return False
+    if missing:
+        print("FAIL: тесты не стартовали: " + ", ".join(missing))
+        _print_tail(output)
+        return False
+    if extra:
+        print("FAIL: лишние тесты в сборке: " + ", ".join(extra))
+        _print_tail(output)
+        return False
 
     # Печатаем итоговую строку ctest (содержит 'tests passed' или 'tests failed')
     for line in output.splitlines():
@@ -174,8 +204,10 @@ def main() -> int:
 
     checks = [
         ("UTF-8", lambda: check_utf8(root)),
+        ("документация", lambda: check_docs(root)),
         ("сборка", lambda: check_build(build_dir, clean=not args.no_clean, jobs=args.jobs)),
-        ("T8 и ctest", lambda: check_tests_and_t8(build_dir, jobs=args.jobs)),
+        ("числа тестов", lambda: check_test_counts(root, build_dir)),
+        ("T8 и ctest", lambda: check_tests_and_t8(root, build_dir, jobs=args.jobs)),
     ]
     for name, fn in checks:
         try:

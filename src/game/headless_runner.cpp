@@ -174,6 +174,12 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
         return br::runCombatChokepointQueueTest(content, opts.simSeed);
     if (opts.cliTest == "attack-building-align")
         return br::runAttackBuildingAlignTests(content, opts.simSeed);
+    if (opts.cliTest == "melee-adjacent-edge")
+        return br::runMeleeAdjacentEdgeTest(content, opts.simSeed);
+    if (opts.cliTest == "drop-unreachable-fallback")
+        return br::runDropUnreachableFallbackTest(content, opts.simSeed);
+    if (opts.cliTest == "forest-origin-stable")
+        return br::runForestOriginStableTest(content, opts.simSeed);
     if (opts.cliTest == "ui-building-repair-fixes")
         return br::runUiBuildingRepairFixesTests(content,
                                                  "assets/manifest.json");
@@ -183,6 +189,8 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
         return br::runGuardReactionTests(content, opts.simSeed);
     if (opts.cliTest == "mage-behavior")
         return br::runMageBehaviorTests(content, opts.simSeed);
+    if (opts.cliTest == "squad-corridor-attack")
+        return br::runSquadCorridorAttackTests(content, opts.simSeed);
     if (opts.cliTest == "spells")
         return br::runAllTests(content, opts.simSeed) == 0 ? 0 : 1;
     if (opts.cliTest == "save")

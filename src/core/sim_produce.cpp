@@ -124,6 +124,11 @@ bool startProduction(SimState& state, const Content& content, BuildingState& b,
 
 }  // namespace
 
+bool startAiProduction(SimState& state, const Content& content,
+                       BuildingState& b, int unitType, std::string* reason) {
+    return startProduction(state, content, b, unitType, reason);
+}
+
 bool hasReadyBuildingKey(const SimState& state, const Content& content,
                          int side, const std::string& key) {
     for (const BuildingState& b : state.buildings) {
@@ -184,12 +189,13 @@ bool requestResearch(SimState& state, const Content& content, int side,
 
     // techLevelFor принимает ЦЕЛЕВОЙ уровень (1..N): следующий после текущего.
     const int level = researchLevel(state, side, branch);
-    const int maxAllowed =
-        researchLimit(content.limits, side, kBranchIds[branch]);
-    if (maxAllowed > 0 && level >= maxAllowed)
-        return fail("ветка изучена полностью");
-    const TechStep step = techLevelFor(content.tech, kBranchIds[branch], level + 1);
-    if (step.level <= level || step.time <= 0)
+    const int cap =
+        researchCap(content.tech, content.limits, side, kBranchIds[branch]);
+    if (cap <= 0) return fail("ветка недоступна в этой миссии");
+    if (level >= cap) return fail("ветка изучена полностью");
+    const TechStep step =
+        techLevelFor(content.tech, kBranchIds[branch], level + 1);
+    if (step.level != level + 1 || step.time <= 0)
         return fail("ветка изучена полностью");
 
     const int moneyIdx = content.resources.moneyIndex;

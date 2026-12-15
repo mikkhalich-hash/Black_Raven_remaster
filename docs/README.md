@@ -1,25 +1,19 @@
 # Документация проекта
 
-Актуально на **2026-12-13**, стадия — **бета-тестирование**.
+Актуально на **2026-12-15**, стадия — **бета-тестирование**.
 Главный документ о состоянии проекта — [BETA_STATUS.md](BETA_STATUS.md).
 Правила ведения документации — [../AGENTS.md](../AGENTS.md).
-Индекс описывает только существующие в репозитории документы; старые
-отчёты помечены как исторические.
+Индекс описывает только существующие в репозитории документы.
 
 ## Статус и планы
 
 | Документ | О чём |
 |---|---|
 | [BETA_STATUS.md](BETA_STATUS.md) | **актуальный статус**: что работает, метрики, известные ограничения, карта документации |
+| [INVARIANTS.md](INVARIANTS.md) | инварианты поведения и регрессии, которые нельзя ломать (вынесено из `AGENTS.md` §6) |
 | [PROGRESS.md](PROGRESS.md) | обзор выполненных работ (обновлён под текущие пути) |
 | [SPEC_COMPLIANCE.md](SPEC_COMPLIANCE.md) | соответствие `DEVELOPMENT_SPEC-v4` |
 | [AI_FIX_PLAN_STATUS.md](AI_FIX_PLAN_STATUS.md) | статус правок ИИ: P1.2–P5, P1.2a (профиль ИИ из `k*`), P2.4 (кулдаун повтора приказа), P2.5 (приоритет зданий и лимит `levTYP=2`), P3.1a/P3.3a/P4.2b (REpeon/ZAMENA/OUTme), P3.4a (отход магов), P4.2a (стартовые рабочие) и P3.4b (заклинания магов) сделаны, P1.1/P4.1/P5.1/P5.2 — нет |
-| [AI_FIX_PLAN.md](AI_FIX_PLAN.md) | план правок ИИ (исторический план 2026-12-11) |
-| [AI_COMPARISON.md](AI_COMPARISON.md) | сравнение с оригиналом (2026-12-11; часть разделов устарела после P1.2–P5) |
-| [PEASANT_ACCESS_PLAN.md](PEASANT_ACCESS_PLAN.md) | план/реализация: доступ крестьян к клеткам периметра зданий, ожидание/повтор при заторе, отдельный пункт «Настройки поведения» |
-| [BUGFIX_PLAN_2026-12-13.md](BUGFIX_PLAN_2026-12-13.md) | выполненный план: debug-меню, выбор миссии, реакция охраны, полосы тайлов на зуме 3x |
-| [AI_RANGED_MAGE_AUDIT_2026-12-13.md](AI_RANGED_MAGE_AUDIT_2026-12-13.md) | аудит дальнобойных юнитов и приоритета заклинаний у магов |
-| [ROADMAP.md](ROADMAP.md) | историческая дорожная карта M0–M10 (статус — в BETA_STATUS) |
 
 ## Запуск, сборка, окружение
 
@@ -58,7 +52,6 @@
 | [UI_PANEL.md](UI_PANEL.md) | правая панель и таблица `LEVEL` |
 | [UI_BUTTONS.md](UI_BUTTONS.md) | иконки кнопок |
 | [TECH_MAP.md](TECH_MAP.md) | дерево технологий и иконки |
-| [MUSIC_WAV.md](MUSIC_WAV.md) | как получены WAV/OGG музыки (историческая запись) |
 | [ORIGINAL_VS_NEDOOS.md](ORIGINAL_VS_NEDOOS.md) | отличия версии NedoOS от оригинала |
 | [EDITOR.md](EDITOR.md) | редактор карт `.brmap` |
 
@@ -76,23 +69,23 @@
 | [chapters/07_МАГИЯ.md](chapters/07_МАГИЯ.md) | магия и призыв |
 | [chapters/08_ИИ.md](chapters/08_ИИ.md) | ИИ оригинала: роли, волны, тайминги |
 | [chapters/09_ИНТЕРФЕЙС_И_PC.md](chapters/09_ИНТЕРФЕЙС_И_PC.md) | интерфейс и PC-слой |
-| [BlackRaven_Master_Bible.md](BlackRaven_Master_Bible.md) | историческая сборка v1.0 (главы 02–13) |
-| [DEVELOPMENT_SPEC-v4.md](DEVELOPMENT_SPEC-v4.md) | техническое задание ремастера |
+| [chapters/10_АССЕТЫ.md](chapters/10_АССЕТЫ.md) | Asset Manifest: кадр, `XPUT`, юниты, тайлы, эффекты, шрифты |
+| [chapters/11_ЗВУК_И_МУЗЫКА.md](chapters/11_ЗВУК_И_МУЗЫКА.md) | звук и музыка: `pSOUND`, SFX, треки, плеер |
+| [chapters/12_СОХРАНЕНИЕ.md](chapters/12_СОХРАНЕНИЕ.md) | сохранение оригинала: снимок, шифрование, JSON-схема |
+| [chapters/13_БАГИ_И_ЧЕКЛИСТ.md](chapters/13_БАГИ_И_ЧЕКЛИСТ.md) | реестр багов, чек-лист аутентичности, глоссарий |
+| [../DEVELOPMENT_SPEC-v4.md](../DEVELOPMENT_SPEC-v4.md) | техническое задание ремастера (корень репозитория) |
 | [rts_architecture_rules.md](rts_architecture_rules.md) | правила архитектуры RTS |
 | [rts_code_reuse_guide.md](rts_code_reuse_guide.md) | правила переиспользования кода |
 
-## Архив и выполненные задания
+## Архив
 
 | Документ | О чём |
 |---|---|
-| [AUDIT.md](AUDIT.md) | исторический аудит репозитория (port-эпоха) |
-| [AUDIT_FIXES.md](AUDIT_FIXES.md) | исторический ответ на аудит модулей ядра |
-| [OPTIMIZATION.md](OPTIMIZATION.md) | исторический отчёт об оптимизации |
-| [NEXT_STAGE_TASKS.md](NEXT_STAGE_TASKS.md) | выполненное stage-задание 2 |
-| [PRIMITIVES_TASKS.md](PRIMITIVES_TASKS.md) | выполненное задание primitive-загрузчиков |
-| [SAVEGAME_TASKS.md](SAVEGAME_TASKS.md) | выполненное stage-задание 3 |
-| [STAGE4_TASKS.md](STAGE4_TASKS.md) | выполненное stage-задание 4 |
-| [UNIT_MENU_TASKS.md](UNIT_MENU_TASKS.md) | меню юнитов и зданий |
+| [BETA_HISTORY.md](BETA_HISTORY.md) | исторический журнал исправлений и снятых ограничений (бывший §4 `BETA_STATUS.md`) |
+
+Исторические планы, отчёты и выполненные stage-задания 2026-12-11…14
+перенесены 2026-12-15 в локальный `tmp/docs/` (вне git). Туда же после
+выноса глав 10–13 перенесена историческая сборка `BlackRaven_Master_Bible.md`.
 
 > Скриншоты `docs/screenshots/*.png` отсутствуют в рабочем дереве
 > (tracked-файлы удалены до 2026-12-12). Восстановление:

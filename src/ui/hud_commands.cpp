@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,7 @@ CmdKind commandKind(const std::string& kind) {
     if (kind == "stop") return CmdKind::Stop;
     if (kind == "shield") return CmdKind::Shield;
     if (kind == "hold") return CmdKind::Hold;
+    if (kind == "guard") return CmdKind::Guard;
     if (kind == "spell") return CmdKind::Spell;
     if (kind == "info") return CmdKind::Info;
     if (kind == "page") return CmdKind::Page;
@@ -56,6 +58,7 @@ std::string defaultCommandLabel(const CmdButton& b) {
         case CmdKind::Wall: return "Частокол";
         case CmdKind::Shield: return "Защита";
         case CmdKind::Hold: return "Держать";
+        case CmdKind::Guard: return "Охранять";
         case CmdKind::Deliver: return "Нести на склад";
         case CmdKind::DropCargo: return "Бросить груз";
         case CmdKind::Info:
@@ -149,6 +152,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         b.name = a.name;
         b.icon = a.icon;
         b.arg = a.arg;
+        b.owner = side;
 
         int branch = -1;
         int branchLevel = 0;
@@ -300,6 +304,8 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             }
             const int current = br::researchLevel(sim, side, branch);
             const int target = a.level > 0 ? a.level : current + 1;
+            const int cap = br::researchCap(content.tech, content.limits,
+                                            side, a.key);
             if (a.key == "development" &&
                 !developmentHasEffect(sim, content, side, branch)) {
                 b.arg = branch;
@@ -315,16 +321,32 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             b.arg = branch;
             b.researchLevel = target;
             b.money = step.cost;
-            if (!techOk || step.time <= 0 || target != current + 1) {
-                b.enabled = false;
-                b.disabledReason = (current >= target) ? "изучено" : "не изучено";
+            const bool levelExists =
+                target >= 1 && target <= cap && step.level == target &&
+                step.time > 0;
+            b.enabled = reqOk && techOk && levelExists &&
+                        target == current + 1;
+            if (!b.enabled) {
+                if (!techOk) {
+                    b.disabledReason = "не изучено";
+                } else if (current >= cap) {
+                    b.disabledReason = "ветка изучена полностью";
+                } else if (target > cap) {
+                    b.disabledReason = "недоступно в этой миссии";
+                } else if (!levelExists) {
+                    b.disabledReason = "ветка изучена полностью";
+                } else if (current >= target) {
+                    b.disabledReason = "изучено";
+                } else if (target != current + 1) {
+                    b.disabledReason = "сначала предыдущий уровень";
+                }
             }
             // Сторона вне 0..1 (наблюдатель, значение из миссии или сейва)
             // не должна читать таймеры чужой стороны — раньше (side & 1)
             // молча подменял сторону.
             if (side == 0 || side == 1) {
                 const std::size_t rIdx = std::size_t(side * 7 + branch);
-                if (rIdx < sim.researchTicks.size() &&
+                if (b.enabled && rIdx < sim.researchTicks.size() &&
                     sim.researchTicks[rIdx] > 0 && target == current + 1 &&
                     step.time > 0) {
                     b.enabled = false;
@@ -629,15 +651,18 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
 
     bool anyMoveOnly = false;
     bool anyHold = false;
+    bool anyGuard = false;
     for (int id : selection) {
         const br::UnitState* u = sim.findUnit(id);
         if (!u || !u->alive || u->owner != side) continue;
         if (u->stance == br::UnitStance::MoveOnly) anyMoveOnly = true;
         if (u->stance == br::UnitStance::Hold) anyHold = true;
+        if (u->stance == br::UnitStance::Guard) anyGuard = true;
     }
     for (CmdButton& cb : out) {
         if (cb.kind == CmdKind::Move && anyMoveOnly) cb.active = true;
         if (cb.kind == CmdKind::Hold && anyHold) cb.active = true;
+        if (cb.kind == CmdKind::Guard && anyGuard) cb.active = true;
     }
     return out;
 }
@@ -818,16 +843,43 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
             modB = 210;
         }
 
-        if (hud.btnSheet && buttons[i].icon >= 0) {
-            // Пиктограмма из листа: индекс = row * columns + col.
+        if (buttons[i].kind == CmdKind::Guard && buttons[i].icon < 0) {
+            // «Охранять»: кольцо с точкой в центре. Рисуем процедурно,
+            // чтобы не заводить отдельный кадр в PNG-листе.
+            SDL_SetRenderDrawColor(ren, modR, modG, modB, 255);
+            const float cx = iconRect.x + iconRect.w * 0.5f;
+            const float cy = iconRect.y + iconRect.h * 0.5f;
+            const float rad = std::min(iconRect.w, iconRect.h) * 0.30f;
+            constexpr int kSegments = 20;
+            for (int s = 0; s < kSegments; ++s) {
+                const float a0 =
+                    6.2831853f * float(s) / float(kSegments);
+                const float a1 =
+                    6.2831853f * float(s + 1) / float(kSegments);
+                SDL_RenderLine(ren, cx + std::cos(a0) * rad,
+                               cy + std::sin(a0) * rad,
+                               cx + std::cos(a1) * rad,
+                               cy + std::sin(a1) * rad);
+            }
+            const SDL_FRect dot{cx - 1.5f, cy - 1.5f, 3.0f, 3.0f};
+            SDL_RenderFillRect(ren, &dot);
+        } else if ((hud.btnSheet || hud.btnSheetOrc) &&
+                   buttons[i].icon >= 0) {
+            // Пиктограмма из листа: индекс = row * columns + col. У кунгов
+            // свой лист (в частности, свой щит).
+            SDL_Texture* sheet =
+                (buttons[i].owner == 1 && hud.btnSheetOrc)
+                    ? hud.btnSheetOrc
+                    : hud.btnSheet;
+            if (!sheet) sheet = hud.btnSheetOrc;
             const int cell = gUi.panel.buttonSprite;
             const int cols = gUi.panel.buttonColumns;
             const SDL_FRect src{float((buttons[i].icon % cols) * cell),
                                 float((buttons[i].icon / cols) * cell),
                                 float(cell), float(cell)};
-            SDL_SetTextureColorMod(hud.btnSheet, modR, modG, modB);
-            SDL_RenderTexture(ren, hud.btnSheet, &src, &iconRect);
-            SDL_SetTextureColorMod(hud.btnSheet, 255, 255, 255);
+            SDL_SetTextureColorMod(sheet, modR, modG, modB);
+            SDL_RenderTexture(ren, sheet, &src, &iconRect);
+            SDL_SetTextureColorMod(sheet, 255, 255, 255);
         } else if (buttons[i].tile > 0 && atlas.texture()) {
             const SDL_FRect src = atlas.srcRect(buttons[i].tile);
             SDL_SetTextureColorMod(atlas.texture(), modR, modG, modB);
@@ -912,11 +964,18 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
         if (buttons[i].queued > 0) {
             const std::string count = std::to_string(buttons[i].queued);
             const UiQueueBadge& qb = gUi.panel.queueBadge;
-            const int textScale = SDL_max(1, qb.scale);
+            // Бейдж задаётся в единицах панели, а не экрана: при s=3
+            // сохраняем прежний размер, при s=2 уменьшаем вместе с кнопкой.
+            // Иначе при смене масштаба интерфейса цифра выглядит
+            // непропорционально большой.
+            const float panelFactor = s / 3.0f;
+            const int textScale = SDL_max(
+                1, int(std::lround(float(SDL_max(1, qb.scale)) *
+                                   panelFactor)));
             const int tw = font.textWidth(count, textScale);
             const int th = br::FontAtlas::textHeight(textScale);
-            const float ox = float(qb.offsetX);
-            const float oy = float(qb.offsetY);
+            const float ox = float(qb.offsetX) * panelFactor;
+            const float oy = float(qb.offsetY) * panelFactor;
 
             const bool right = qb.align.find("right") != std::string::npos;
             const bool top = qb.align.find("top") != std::string::npos;

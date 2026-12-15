@@ -1940,6 +1940,207 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         }
     }
 
+    // 64a. Множитель добычи ИИ: 100% — без бонуса, 150% — +50%,
+    // запас шахты при этом не ускоряется (бонус начисляется при сдаче).
+    {
+        auto deposited = [&](int percent, int amount) -> int {
+            Content tc = content;
+            tc.map.width = 24;
+            tc.map.height = 24;
+            tc.map.tiles.assign(24 * 24, 1);
+            SimState s = initSim(tc, simSeed);
+            s.aiEnabled = 0;
+            s.playerSide = 0;
+            s.units.clear();
+            s.buildings.clear();
+            const BuildingInfo* mainInfo =
+                tc.rules.buildingByKey("main_kungi");
+            if (!mainInfo) return -1;
+            const int bId =
+                debugBuildBuilding(s, tc, 1, mainInfo->id, 10, 10);
+            if (bId < 0) return -1;
+
+            const int moneyIdx = tc.resources.moneyIndex;
+            if (moneyIdx < 0) return -1;
+            const int before = s.pools[1].amount(1, moneyIdx);
+            s.ai[1].harvestPercent = percent;
+
+            UnitState w;
+            w.id = s.nextUnitId++;
+            w.type = 9;
+            w.owner = 1;
+            w.hp = 50;
+            w.alive = true;
+            w.action = UnitAction::Idle;
+            w.x = 15 * kCellUnits + kCellUnits / 2;
+            w.y = 10 * kCellUnits + kCellUnits / 2;
+            w.harvestMine = true;
+            w.harvestPhase = 2;
+            w.carryKind = moneyIdx;
+            w.carryAmount = amount;
+            w.harvestX = -1;
+            w.harvestY = -1;
+            w.aiRole = AiRole::Miner;
+            s.units.push_back(w);
+            s.rebuildOccupancy();
+
+            for (int t = 0; t < 400; ++t) {
+                stepSim(s, tc);
+                if (s.pools[1].amount(1, moneyIdx) > before) break;
+            }
+            return s.pools[1].amount(1, moneyIdx) - before;
+        };
+
+        runner.check("ИИ: добыча 100% зачисляет 100",
+                     deposited(100, 100) == 100);
+        runner.check("ИИ: добыча 150% зачисляет 150",
+                     deposited(150, 100) == 150);
+        runner.check("ИИ: 150% и 25 единиц — округление до 38",
+                     deposited(150, 25) == 38);
+    }
+
+    // 64b. Ремонт ИИ платный: без ресурсов HP не растёт, с ресурсами — растёт.
+    {
+        Content tc = content;
+        tc.map.width = 24;
+        tc.map.height = 24;
+        tc.map.tiles.assign(24 * 24, 1);
+        SimState s = initSim(tc, simSeed);
+        s.aiEnabled = 0;
+        s.playerSide = 0;
+        s.units.clear();
+        s.buildings.clear();
+        const BuildingInfo* mainInfo = tc.rules.buildingByKey("main_kungi");
+        const int moneyIdx = tc.resources.moneyIndex;
+        const int woodIdx = tc.resources.woodIndex;
+        if (mainInfo && moneyIdx >= 0 && woodIdx >= 0) {
+            const int bId =
+                debugBuildBuilding(s, tc, 1, mainInfo->id, 10, 10);
+            BuildingState* bld = s.findBuilding(bId);
+            if (bld) bld->hp = std::max(1, mainInfo->health - 20);
+            const int hpStart = bld ? bld->hp : 0;
+
+            // Обнуляем ресурсы ИИ, чтобы ремонт не мог оплатиться.
+            for (int kind : {moneyIdx, woodIdx}) {
+                const int have = s.pools[1].amount(1, kind);
+                if (have > 0) s.pools[1].add(1, kind, -have);
+            }
+
+            UnitState w;
+            w.id = s.nextUnitId++;
+            w.type = 9;
+            w.owner = 1;
+            w.hp = 50;
+            w.alive = true;
+            w.action = UnitAction::Idle;
+            w.x = 15 * kCellUnits + kCellUnits / 2;
+            w.y = 10 * kCellUnits + kCellUnits / 2;
+            s.units.push_back(w);
+            s.rebuildOccupancy();
+            orderRepair(s, tc, w.id, bId);
+            for (int t = 0; t < 120; ++t) stepSim(s, tc);
+            const UnitState* afterNoMoney = s.findUnit(w.id);
+            const BuildingState* bNoMoney = s.findBuilding(bId);
+            runner.check("ремонт ИИ без ресурсов не тратит HP вверх",
+                         afterNoMoney && bNoMoney &&
+                             bNoMoney->hp == hpStart);
+
+            s.pools[1].add(1, moneyIdx, 2000);
+            s.pools[1].add(1, woodIdx, 2000);
+            orderRepair(s, tc, w.id, bId);
+            for (int t = 0; t < 200; ++t) stepSim(s, tc);
+            const BuildingState* bPaid = s.findBuilding(bId);
+            runner.check("ремонт ИИ с ресурсами поднимает HP",
+                         bPaid && bPaid->hp > hpStart);
+        }
+    }
+
+    // 64c. Автопочинка и автодобыча леса простаивающего крестьянина.
+    {
+        Content tc = content;
+        tc.map.width = 24;
+        tc.map.height = 24;
+        tc.map.tiles.assign(24 * 24, 1);
+        SimState s = initSim(tc, simSeed);
+        s.aiEnabled = 0;
+        s.playerSide = 0;
+        s.units.clear();
+        s.buildings.clear();
+        const int moneyIdx = tc.resources.moneyIndex;
+        const int woodIdx = tc.resources.woodIndex;
+        const BuildingInfo* hut = tc.rules.buildingByKey("hut");
+        if (hut && moneyIdx >= 0 && woodIdx >= 0) {
+            const int bId = debugBuildBuilding(s, tc, 0, hut->id, 12, 12);
+            BuildingState* b = s.findBuilding(bId);
+            if (b) b->hp = std::max(1, hut->health - 20);
+            UnitState w;
+            w.id = s.nextUnitId++;
+            w.type = 0;
+            w.owner = 0;
+            w.hp = 50;
+            w.alive = true;
+            w.action = UnitAction::Idle;
+            w.x = 15 * kCellUnits + kCellUnits / 2;
+            w.y = 12 * kCellUnits + kCellUnits / 2;
+            s.units.push_back(w);
+            s.rebuildOccupancy();
+            const int workerId = w.id;
+            s.tick = (8 - (workerId & 7)) & 7;
+
+            s.peasantAutoRepair = true;
+            s.peasantRepairRadius = 10;
+            // Без резерва автопочинка не должна тратить ресурсы.
+            for (int kind : {moneyIdx, woodIdx}) {
+                const int have = s.pools[0].amount(0, kind);
+                if (have > 0) s.pools[0].add(0, kind, -have);
+            }
+            s.pools[0].add(0, moneyIdx, 100);
+            s.pools[0].add(0, woodIdx, 50);
+            updatePlayerWorkerAuto(s, tc, nullptr);
+            const UnitState* noRes = s.findUnit(workerId);
+            runner.check("автопочинка: без резерва ресурсов не чинит",
+                         noRes && noRes->repairBuildingId < 0);
+
+            s.pools[0].add(0, moneyIdx, 200);
+            s.pools[0].add(0, woodIdx, 200);
+            if (UnitState* uw = s.findUnit(workerId)) uw->timer = 0;
+            updatePlayerWorkerAuto(s, tc, nullptr);
+            const UnitState* repaired = s.findUnit(workerId);
+            runner.check("автопочинка: чинит здание в радиусе",
+                         repaired && repaired->repairBuildingId == bId);
+
+            // Лес: отдельная карта без повреждённых зданий.
+            Content forest = content;
+            forest.map.width = 24;
+            forest.map.height = 24;
+            forest.map.tiles.assign(24 * 24, 1);
+            forest.map.tiles[8 * 24 + 4] = 62;
+            SimState fs = initSim(forest, simSeed);
+            fs.aiEnabled = 0;
+            fs.playerSide = 0;
+            fs.units.clear();
+            fs.buildings.clear();
+            fs.peasantAutoWood = true;
+            fs.peasantWoodRadius = 10;
+            UnitState fw;
+            fw.id = fs.nextUnitId++;
+            fw.type = 0;
+            fw.owner = 0;
+            fw.hp = 50;
+            fw.alive = true;
+            fw.action = UnitAction::Idle;
+            fw.x = 10 * kCellUnits + kCellUnits / 2;
+            fw.y = 8 * kCellUnits + kCellUnits / 2;
+            fs.units.push_back(fw);
+            fs.rebuildOccupancy();
+            fs.tick = (8 - (fw.id & 7)) & 7;
+            updatePlayerWorkerAuto(fs, forest, nullptr);
+            const UnitState* chopping = fs.findUnit(fw.id);
+            runner.check("автодобыча: идёт к лесу в радиусе",
+                         chopping && chopping->harvestX >= 0);
+        }
+    }
+
     // 65. Сериализация дробного прогресса помощников стройки.
     {
         SimState s = initSim(content, simSeed);

@@ -78,6 +78,8 @@ int runAITests(Content& content, std::uint32_t simSeed) {
 
     bool waveEvent = false;
     bool hired = false;
+    int waveCount = 0;
+    int firstWaveTick = -1;
     const std::size_t unitsStart = sim.units.size();
     // Есть ли у ИИ здания, где вообще можно нанимать: на миссии 1 враг
     // без базы, и требовать найм нельзя.
@@ -90,7 +92,11 @@ int runAITests(Content& content, std::uint32_t simSeed) {
     for (int t = 0; t < 3000; ++t) {
         stepSim(sim, content);
         for (const std::string& ev : sim.events) {
-            if (ev.find("ИИ: волна") != std::string::npos) waveEvent = true;
+            if (ev.find("ИИ: волна") != std::string::npos) {
+                waveEvent = true;
+                ++waveCount;
+                if (firstWaveTick < 0) firstWaveTick = sim.tick;
+            }
             if (ev.find("готов юнит") != std::string::npos) hired = true;
         }
     }
@@ -109,6 +115,16 @@ int runAITests(Content& content, std::uint32_t simSeed) {
                         info ? info->key.c_str() : "?", b.produceType,
                         b.queue.size());
         }
+        int aiCombat = 0;
+        for (const UnitState& u : sim.units)
+            if (u.alive && u.owner == side && isMilitaryUnit(content, u))
+                ++aiCombat;
+        std::printf("  метрики: боевых %d, волн %d, первая %d, "
+                    "starved %d, harvest %d%%, aggression %d%%\n",
+                    aiCombat, waveCount, firstWaveTick,
+                    sim.ai[side].starvedTicks,
+                    sim.ai[side].harvestPercent,
+                    sim.ai[side].aggressionPercent);
     }
 
     int moved = 0;
@@ -337,11 +353,94 @@ int runAITargetTests(Content& content, std::uint32_t simSeed) {
     {
         SimState sim = initSim(content, simSeed);
         sim.research[side].blade = 0;
+        sim.research[side].archer = 2;  // чтобы 750 ушли в клинок, а не в лук
+        // Теперь апгрейд платный и требует кузню: даём здание и деньги.
+        const BuildingInfo* smith = content.rules.buildingByKey("smith");
+        if (!smith) smith = content.rules.buildingByKey("smith_kungi");
+        if (smith) {
+            BuildingState b;
+            b.id = sim.nextBuildingId++;
+            b.type = smith->id;
+            b.owner = side;
+            b.size = smith->size;
+            b.hp = smith->health;
+            b.alive = true;
+            sim.buildings.push_back(b);
+        }
+        const int moneyIdx = content.resources.moneyIndex;
+        if (moneyIdx >= 0) sim.pools[side].add(side, moneyIdx, 1000);
         sim.ai[side].upgradeCounter = 52;
         sim.tick = 97;
         stepSim(sim, content);
-        check("UP_TIM: технологии ИИ автоматически растут",
-              sim.research[side].blade == 1);
+        check("UP_TIM: технологии ИИ растут за ресурсы",
+              sim.research[side].blade == 1 && smith != nullptr);
+    }
+
+    // 4. Платная волна: без денег слот не тратится, после оплаты — стартует.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        const int aiSide = sim.aiSide();
+        const int moneyIdx = content.resources.moneyIndex;
+        if (moneyIdx >= 0) {
+            const int have = sim.pools[aiSide].amount(aiSide, moneyIdx);
+            if (have > 0) sim.pools[aiSide].add(aiSide, moneyIdx, -have);
+        }
+        sim.ai[aiSide].waveRemaining = 1;
+        sim.ai[aiSide].waveTimer = 0;
+        sim.ai[aiSide].starvedTicks = 0;
+        sim.tick = 5;
+        updateAI(sim, content);
+        check("платная волна: без денег слот сохранён и есть ожидание",
+              sim.ai[aiSide].waveRemaining == 1 &&
+                  sim.ai[aiSide].starvedTicks > 0);
+
+        if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 2000);
+        sim.ai[aiSide].waveTimer = 0;
+        sim.tick = 13;
+        updateAI(sim, content);
+        check("платная волна: после оплаты юнит запущен",
+              sim.ai[aiSide].waveRemaining == 0);
+    }
+
+    // 5. Лимит волновых бойцов: при перевесе ИИ новая волна не стартует.
+    {
+        SimState sim = initSim(content, simSeed);
+        sim.aiEnabled = 1;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        const int aiSide = sim.aiSide();
+        const int moneyIdx = content.resources.moneyIndex;
+        if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 2000);
+        UnitState player;
+        player.id = sim.nextUnitId++;
+        player.type = 4;
+        player.owner = sim.playerSide;
+        player.hp = 100;
+        player.alive = true;
+        sim.units.push_back(player);
+        for (int i = 0; i < 20; ++i) {
+            UnitState u;
+            u.id = sim.nextUnitId++;
+            u.type = 13;
+            u.owner = aiSide;
+            u.hp = 100;
+            u.alive = true;
+            u.aiRole = AiRole::Attacker;
+            u.x = (20 + (i % 5)) * kCellUnits + kCellUnits / 2;
+            u.y = (20 + (i / 5)) * kCellUnits + kCellUnits / 2;
+            sim.units.push_back(u);
+        }
+        sim.ai[aiSide].waveRemaining = 0;
+        sim.ai[aiSide].waveTimer = 0;
+        sim.tick = 5;
+        sim.rebuildOccupancy();
+        updateAI(sim, content);
+        check("лимит волн: перевес ИИ блокирует новую волну",
+              sim.ai[aiSide].waveRemaining == 0 &&
+                  sim.ai[aiSide].waveTimer == 64);
     }
 
     std::printf("итог: %s\n", fails == 0 ? "цели ИИ корректны" : "ЕСТЬ ОШИБКИ");
@@ -1031,6 +1130,8 @@ int runAISmallFixesTests(Content& content, std::uint32_t simSeed) {
         sim.outcome = MissionOutcome::None;
         sim.units.clear();
         const int aiSide = sim.aiSide();
+        const int moneyIdx = content.resources.moneyIndex;
+        if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 1000);
         const BuildingInfo* mainInfo = content.rules.buildingByKey("main");
         if (!mainInfo) mainInfo = content.rules.buildingByKey("main_kungi");
         check("REpeon: есть шаблон главного здания", mainInfo != nullptr);
@@ -1247,6 +1348,10 @@ int runAIAggressionTests(Content& content, std::uint32_t simSeed) {
             sim.ai[aiSide].rallyY = -1;
             sim.ai[aiSide].waveRemaining = 1;
             sim.ai[aiSide].waveTimer = 0;
+            // Волна теперь платная: без денег она не стартует и засада
+            // levTYP=2 не срабатывает.
+            const int moneyIdx = content.resources.moneyIndex;
+            if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 2000);
             sim.tick = 5;   // окно pntACT: updateAiWaves
             sim.rebuildOccupancy();
 

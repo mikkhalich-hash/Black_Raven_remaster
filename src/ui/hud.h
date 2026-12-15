@@ -40,6 +40,7 @@ struct UiContext {
     bool pendingPath = false;
     bool pendingWall = false;
     int pendingSpell = -1;
+    int squadScroll = 0;
     bool boxActive = false;
     bool boxDragging = false;
     float boxX0 = 0.0f;
@@ -49,6 +50,25 @@ struct UiContext {
     // Индекс контрольной группы (0..9) по id юнита, либо -1.
     const std::vector<int>* unitGroupIndex = nullptr;
 };
+
+// Видимая часть панели отряда в нижней полосе.
+struct SquadView {
+    int capacity = 1;       // сколько живых иконок помещается по ширине
+    int liveCount = 0;      // сколько живых юнитов в выделении
+    int scroll = 0;         // зажатое смещение среди живых юнитов
+    int visibleCount = 0;   // сколько иконок показано
+    std::vector<int> ids;   // id видимых иконок слева направо
+};
+
+// Считает видимое окно панели отряда. Отрисовка (drawUi) и обработка
+// клика (session_mouse) обязаны использовать одну и ту же функцию, иначе
+// клик попадает в соседнюю иконку или в пустое место.
+//
+// Вход: sim; selection; viewW — ширина логического экрана; scroll —
+//   запрошенное смещение среди живых юнитов (зажимается в допустимые
+//   границы). Выход: заполненный SquadView.
+SquadView squadView(const br::SimState& sim, const std::vector<int>& selection,
+                    int viewW, int scroll);
 
 // Экранный прямоугольник индикатора idx (0..5) нижней панели WBAR.
 SDL_FRect wbarLedRect(int idx, int viewW, int viewH);
@@ -92,6 +112,7 @@ enum class CmdKind {
     Deliver = 19,
     DropCargo = 20,
     Hold = 21,     // «Держать»: удерживать позицию (UnitStance::Hold)
+    Guard = 22,    // «Охранять»: атаковать подходящих и возвращаться
 };
 
 // Кнопка панели команд: что делает, иконка, цена.
@@ -128,6 +149,7 @@ bool commandAwaitsTarget(const CmdButton& button,
 struct HudState {
     SDL_Texture* panelTex = nullptr;
     SDL_Texture* btnSheet = nullptr;
+    SDL_Texture* btnSheetOrc = nullptr;
     SDL_Texture* resTilesTex = nullptr;
     std::vector<CmdButton> commands;
     std::vector<SDL_FRect> commandRects;

@@ -1,4 +1,5 @@
-// game/mission2_regression_tests — четыре регрессии по прохождению миссии 2.
+// game/mission2_regression_tests — регрессии по прохождению миссии 2
+// и смежным подсистемам (экономика, бой, охрана, маги).
 #include "game/mission2_regression_tests.h"
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 
 #include "core/fog.h"
 #include "core/file_io.h"
+#include "core/group.h"
 #include "core/map.h"
 #include "core/sim.h"
 #include "data/game_content.h"
@@ -266,6 +268,82 @@ int runAiGuardMineWatchTest(Content& content, std::uint32_t simSeed) {
     c.check("охрана не убегает домой сразу",
             g && g->action == UnitAction::Idle);
 
+    // Автоназначение охраны на ключевой рудник, который использует ИИ.
+    {
+        Content tc2 = content;
+        fillGround(tc2, 24, 24);
+        SimState s = initSim(tc2, simSeed);
+        s.aiEnabled = 1;
+        s.outcome = MissionOutcome::None;
+        s.playerSide = 0;
+        s.units.clear();
+        s.buildings.clear();
+        const int aiSide = s.aiSide();
+        s.ai[aiSide].rallyX = 12;
+        s.ai[aiSide].rallyY = 12;
+
+        const BuildingInfo* mineInfo = tc2.rules.buildingByKey("mine");
+        c.check("рудник: есть шаблон", mineInfo != nullptr);
+        if (mineInfo) {
+            BuildingState mb =
+                makeBuilding(s.nextBuildingId++, *mineInfo, 2, 16, 10);
+            mb.stock = 10;
+            const int mineId = mb.id;
+            s.buildings.push_back(mb);
+
+            UnitState w = makeUnit(s.nextUnitId++, 9, aiSide, 17, 10);
+            w.harvestMine = true;
+            w.harvestX = 16;
+            w.harvestY = 10;
+            w.harvestPhase = 1;
+            w.aiRole = AiRole::Miner;
+            const int workerId = w.id;
+            s.units.push_back(w);
+
+            std::vector<int> guardIds;
+            for (int dx = -1; dx <= 1; ++dx) {
+                UnitState g =
+                    makeUnit(s.nextUnitId++, 13, aiSide, 12 + dx, 12);
+                g.aiRole = AiRole::Guard;
+                g.homeX = 12;
+                g.homeY = 12;
+                guardIds.push_back(g.id);
+                s.units.push_back(g);
+            }
+            s.rebuildOccupancy();
+
+            s.tick = 53;
+            stepSim(s, tc2);
+            int mineGuard = -1;
+            for (int id : guardIds) {
+                const UnitState* g = s.findUnit(id);
+                if (g && g->homeX >= 0 &&
+                    std::max(std::abs(g->homeX - 16),
+                             std::abs(g->homeY - 10)) <= 3)
+                    mineGuard = id;
+            }
+            c.check("охрана: назначен пост у ключевого рудника",
+                    mineGuard >= 0);
+
+            // Рудник выработан/рабочий ушёл — пост возвращается на базу.
+            for (BuildingState& b : s.buildings)
+                if (b.id == mineId) b.stock = 0;
+            if (UnitState* uw = s.findUnit(workerId)) uw->alive = false;
+            s.rebuildOccupancy();
+            s.outcome = MissionOutcome::None;  // без игрока триггеры дают Lose
+            s.tick = 117;
+            stepSim(s, tc2);
+            bool returned = false;
+            if (mineGuard >= 0) {
+                const UnitState* g = s.findUnit(mineGuard);
+                returned = g && g->homeX >= 0 && g->homeY >= 0 &&
+                           std::max(std::abs(g->homeX - 12),
+                                    std::abs(g->homeY - 12)) <= 3;
+            }
+            c.check("охрана: пост снят с выработанного рудника", returned);
+        }
+    }
+
     std::printf("итог: %s\n", c.fails == 0 ? "охрана у рудника реагирует"
                                            : "ЕСТЬ ОШИБКИ");
     return c.fails == 0 ? 0 : 1;
@@ -421,6 +499,173 @@ int runAttackBuildingAlignTests(Content& content, std::uint32_t simSeed) {
     c.check("избе нанесён урон", after && after->hp < 200);
 
     std::printf("итог: %s\n", c.fails == 0 ? "выравнивание у здания ок"
+                                           : "ЕСТЬ ОШИБКИ");
+    return c.fails == 0 ? 0 : 1;
+}
+
+int runMeleeAdjacentEdgeTest(Content& content, std::uint32_t simSeed) {
+    Checker c;
+    Content tc = content;
+    fillGround(tc, 16, 12);
+
+    SimState sim = initSim(tc, simSeed);
+    sim.aiEnabled = 0;
+    sim.outcome = MissionOutcome::None;
+    sim.units.clear();
+    sim.buildings.clear();
+
+    // Стрелок стоит у дальнего края клетки 8: до границы 1536 из 2048
+    // субпикселей. Воин — в центре соседней клетки 7.
+    UnitState archer = makeUnit(sim.nextUnitId++, 3, sim.aiSide(), 8, 5);
+    archer.hp = 5000;
+    archer.action = UnitAction::Attack;
+    archer.x = 8 * kCellUnits + kCellUnits / 2 +
+               (kCellUnits / 2 - 2 * kSubPixel);
+    const int archerId = archer.id;
+
+    UnitState warrior = makeUnit(sim.nextUnitId++, 8, sim.playerSide, 7, 5);
+    warrior.hp = 5000;
+    const int warriorId = warrior.id;
+
+    sim.units.push_back(archer);
+    sim.units.push_back(warrior);
+    sim.rebuildOccupancy();
+    orderAttack(sim, warriorId, archerId);
+    orderAttack(sim, archerId, warriorId);
+
+    const int hp0 = sim.findUnit(archerId)->hp;
+    for (int t = 0; t < 300; ++t) stepSim(sim, tc);
+
+    const UnitState* a = sim.findUnit(archerId);
+    const UnitState* w = sim.findUnit(warriorId);
+    c.check("цель жива и остаётся в соседней клетке",
+            a && w && a->alive &&
+                std::max(std::abs(a->x / kCellUnits - w->x / kCellUnits),
+                         std::abs(a->y / kCellUnits - w->y / kCellUnits)) <= 1);
+    c.check("ближний бой бьёт цель у дальнего края клетки",
+            a && a->hp < hp0);
+
+    std::printf("итог: %s\n", c.fails == 0 ? "удар по соседней клетке проходит"
+                                           : "ЕСТЬ ОШИБКИ");
+    return c.fails == 0 ? 0 : 1;
+}
+
+int runDropUnreachableFallbackTest(Content& content, std::uint32_t simSeed) {
+    Checker c;
+    Content tc = content;
+    fillGround(tc, 32, 32);
+
+    // Главный дом в (10,10) полностью заложен стеной по кольцу 2:
+    // статического подхода к нему нет.
+    for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+            if (std::max(std::abs(dx), std::abs(dy)) != 2) continue;
+            tc.map.tiles[std::size_t(10 + dy) * 32 +
+                         std::size_t(10 + dx)] = 66;
+        }
+
+    SimState sim = initSim(tc, simSeed);
+    sim.aiEnabled = 0;
+    sim.outcome = MissionOutcome::None;
+    sim.units.clear();
+    sim.buildings.clear();
+
+    const BuildingInfo* mainInfo = content.rules.buildingByKey("main");
+    if (!mainInfo) mainInfo = content.rules.buildingByKey("main_kungi");
+    const BuildingInfo* saw = content.rules.buildingByKey("sawmill");
+    if (!saw) {
+        for (const BuildingInfo& bi : content.rules.buildings)
+            if (bi.key.find("saw") != std::string::npos) {
+                saw = &bi;
+                break;
+            }
+    }
+    c.check("есть main и sawmill", mainInfo != nullptr && saw != nullptr);
+    if (!mainInfo || !saw) return c.fails == 0 ? 0 : 1;
+
+    sim.buildings.push_back(
+        makeBuilding(sim.nextBuildingId++, *mainInfo, sim.playerSide, 10, 10));
+    sim.buildings.push_back(
+        makeBuilding(sim.nextBuildingId++, *saw, sim.playerSide, 22, 10));
+
+    UnitState worker = makeUnit(sim.nextUnitId++, 0, sim.playerSide, 13, 10);
+    worker.harvestPhase = 2;
+    worker.carryKind = content.resources.woodIndex;
+    worker.carryAmount = 100;
+    worker.targetX = -1;
+    worker.targetY = -1;
+    const int workerId = worker.id;
+    sim.units.push_back(worker);
+    sim.rebuildOccupancy();
+
+    const int wood0 = sim.pools[std::size_t(sim.playerSide)].amount(
+        sim.playerSide, content.resources.woodIndex);
+    for (int t = 0; t < 600; ++t) stepSim(sim, tc);
+    const UnitState* w = sim.findUnit(workerId);
+    const int wood1 = sim.pools[std::size_t(sim.playerSide)].amount(
+        sim.playerSide, content.resources.woodIndex);
+    c.check("груз сдан на достижимый склад",
+            w && w->carryAmount == 0 && wood1 >= wood0 + 100);
+
+    std::printf("итог: %s\n", c.fails == 0 ? "недостижимый склад пропущен"
+                                           : "ЕСТЬ ОШИБКИ");
+    return c.fails == 0 ? 0 : 1;
+}
+
+int runForestOriginStableTest(Content& content, std::uint32_t simSeed) {
+    Checker c;
+    Content tc = content;
+    fillGround(tc, 48, 24);
+
+    // У клика (10,10) деревья в 7 клетках — за старым радиусом 6.
+    auto setTree = [&](int x, int y) {
+        tc.map.tiles[std::size_t(y) * 48 + std::size_t(x)] = 384;
+    };
+    setTree(10, 17);
+    setTree(17, 10);
+    // Лес у склада.
+    setTree(36, 10);
+    setTree(35, 12);
+
+    SimState sim = initSim(tc, simSeed);
+    sim.aiEnabled = 0;
+    sim.outcome = MissionOutcome::None;
+    sim.units.clear();
+    sim.buildings.clear();
+
+    const BuildingInfo* mainInfo = content.rules.buildingByKey("main");
+    if (!mainInfo) mainInfo = content.rules.buildingByKey("main_kungi");
+    c.check("есть main", mainInfo != nullptr);
+    if (!mainInfo) return c.fails == 0 ? 0 : 1;
+
+    sim.buildings.push_back(
+        makeBuilding(sim.nextBuildingId++, *mainInfo, sim.playerSide, 40, 10));
+
+    UnitState worker = makeUnit(sim.nextUnitId++, 0, sim.playerSide, 38, 10);
+    worker.harvestPhase = 2;
+    worker.carryKind = content.resources.woodIndex;
+    worker.carryAmount = 100;
+    worker.harvestOriginX = 10;
+    worker.harvestOriginY = 10;
+    worker.harvestX = 10;   // срубленное дерево у клика
+    worker.harvestY = 10;
+    worker.targetX = -1;
+    worker.targetY = -1;
+    const int workerId = worker.id;
+    sim.units.push_back(worker);
+    sim.rebuildOccupancy();
+
+    for (int t = 0; t < 60; ++t) stepSim(sim, tc);
+    const UnitState* w = sim.findUnit(workerId);
+    c.check("origin не перезаписан лесом у склада",
+            w && w->harvestOriginX == 10 && w->harvestOriginY == 10);
+    const bool nearClick =
+        w && std::max(std::abs(w->harvestX - 10), std::abs(w->harvestY - 10)) <= 8;
+    c.check("новое дерево выбрано у клика, а не у склада",
+            nearClick && w && !(w->harvestX == 10 && w->harvestY == 10) &&
+                !(w->harvestX == 36 && w->harvestY == 10));
+
+    std::printf("итог: %s\n", c.fails == 0 ? "район рубки удерживается"
                                            : "ЕСТЬ ОШИБКИ");
     return c.fails == 0 ? 0 : 1;
 }
@@ -895,6 +1140,659 @@ int runMageBehaviorTests(Content& content, std::uint32_t simSeed) {
 
     std::printf("итог: %s\n", c.fails == 0 ? "режимы магов работают"
                                            : "ЕСТЬ ОШИБКИ");
+    return c.fails == 0 ? 0 : 1;
+}
+
+int runSquadCorridorAttackTests(Content& content, std::uint32_t simSeed) {
+    Checker c;
+
+    // 1. Коридор шириной 1 клетка: передний боец не заходит на клетку
+    // стоящего впереди союзника, если клетка за ним занята врагом.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        for (int x = 4; x <= 16; ++x) {
+            tc.map.tiles[9 * 24 + x] = 66;
+            tc.map.tiles[11 * 24 + x] = 66;
+        }
+        tc.map.tiles[10 * 24 + 4] = 66;
+        tc.map.tiles[10 * 24 + 16] = 66;
+
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int enemyId = sim.nextUnitId++;
+        UnitState enemy = makeUnit(enemyId, 13, sim.aiSide(), 15, 10);
+        enemy.hp = 5000;
+        enemy.stance = UnitStance::MoveOnly;
+        sim.units.push_back(enemy);
+
+        const int archerId = sim.nextUnitId++;
+        UnitState archer = makeUnit(archerId, 3, sim.playerSide, 14, 10);
+        archer.hp = 5000;
+        archer.stance = UnitStance::Hold;
+        // Другой отряд: проверяем именно yielding, а не проход сквозь
+        // участника своего formation-отряда.
+        archer.squadId = -1;
+        sim.units.push_back(archer);
+
+        const int warriorId = sim.nextUnitId++;
+        UnitState warrior = makeUnit(warriorId, 4, sim.playerSide, 13, 10);
+        warrior.hp = 5000;
+        warrior.groupMove = true;
+        warrior.squadId = 1;
+        warrior.action = UnitAction::Move;
+        warrior.targetX = 15;
+        warrior.targetY = 10;
+        warrior.path = {sim.grid.pack(14, 10), sim.grid.pack(15, 10)};
+        warrior.pathIndex = 0;
+        sim.units.push_back(warrior);
+        sim.rebuildOccupancy();
+
+        for (int t = 0; t < 20; ++t) stepSim(sim, tc);
+        const UnitState* a = sim.findUnit(archerId);
+        const UnitState* w = sim.findUnit(warriorId);
+        const bool overlap =
+            a && w && a->x / kCellUnits == w->x / kCellUnits &&
+            a->y / kCellUnits == w->y / kCellUnits;
+        c.check("коридор: боец не заходит на клетку впереди стоящего союзника",
+                a && w && !overlap && w->x / kCellUnits == 13 &&
+                    w->y / kCellUnits == 10);
+    }
+
+    // 2. Занятый слот: ожидание ограничено, юнит не остаётся в Move навсегда.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int workerId = sim.nextUnitId++;
+        UnitState worker = makeUnit(workerId, 4, sim.playerSide, 10, 10);
+        worker.hp = 5000;
+        worker.groupMove = true;
+        worker.squadId = 2;
+        worker.action = UnitAction::Move;
+        worker.targetX = 11;
+        worker.targetY = 10;
+        worker.path.clear();
+        worker.pathIndex = 0;
+        sim.units.push_back(worker);
+        const int blockerId = sim.nextUnitId++;
+        sim.units.push_back(makeUnit(blockerId, 4, sim.playerSide, 11, 10));
+        sim.rebuildOccupancy();
+
+        for (int t = 0; t < 20; ++t) stepSim(sim, tc);
+        const UnitState* after = sim.findUnit(workerId);
+        c.check("ожидание слота: юнит фиксируется, а не висит в Move",
+                after && after->action == UnitAction::Idle &&
+                    after->formationHold && after->targetX < 0 &&
+                    after->targetY < 0);
+    }
+
+    // 3. Групповая атака: явная цель важнее слотов; движущуюся цель
+    // отряд догоняет, а не стоит на месте.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int foeId = sim.nextUnitId++;
+        UnitState foe = makeUnit(foeId, 13, sim.aiSide(), 14, 10);
+        foe.hp = 500000;
+        foe.stance = UnitStance::MoveOnly;
+        sim.units.push_back(foe);
+        std::vector<int> squad;
+        for (int i = 0; i < 3; ++i) {
+            const int id = sim.nextUnitId++;
+            UnitState w = makeUnit(id, 4, sim.playerSide, 10, 10 + i);
+            w.hp = 5000;
+            sim.units.push_back(w);
+            squad.push_back(id);
+        }
+        sim.rebuildOccupancy();
+
+        const int ordered = orderGroupAttack(sim, tc, squad, foeId);
+        bool targetOk = true;
+        bool noFormation = true;
+        for (int id : squad) {
+            const UnitState* u = sim.findUnit(id);
+            if (!u || u->targetId != foeId) targetOk = false;
+            if (u && (u->groupMove || u->formationHold ||
+                      u->formationSlotX >= 0))
+                noFormation = false;
+        }
+        c.check("атака: отряд получил цель без слотов",
+                ordered == 3 && targetOk && noFormation);
+
+        // Цель уходит: бойцы должны преследовать её, а не стоять в слотах.
+        orderMove(sim, foeId, 20, 10);
+        for (int t = 0; t < 100; ++t) stepSim(sim, tc);
+        bool chasing = true;
+        for (int id : squad) {
+            const UnitState* u = sim.findUnit(id);
+            if (!u || !u->alive || u->targetId != foeId) chasing = false;
+        }
+        c.check("атака: движущаяся цель не сбрасывает преследование",
+                chasing);
+
+        // Останавливаем цель — все три воина должны дойти и ударить.
+        if (UnitState* f = sim.findUnit(foeId)) {
+            const int cx = f->x / kCellUnits;
+            const int cy = f->y / kCellUnits;
+            f->x = cx * kCellUnits + kCellUnits / 2;
+            f->y = cy * kCellUnits + kCellUnits / 2;
+            f->targetId = -1;
+            f->targetX = -1;
+            f->targetY = -1;
+            f->path.clear();
+            f->pathIndex = 0;
+            f->action = UnitAction::Idle;
+        }
+        sim.rebuildOccupancy();
+        const int hpBefore = sim.findUnit(foeId)
+                                 ? sim.findUnit(foeId)->hp
+                                 : 0;
+        for (int t = 0; t < 400; ++t) stepSim(sim, tc);
+        bool allAttack = true;
+        for (int id : squad) {
+            const UnitState* u = sim.findUnit(id);
+            const UnitState* f = sim.findUnit(foeId);
+            if (!u || !f || !u->alive || u->targetId != foeId ||
+                u->action != UnitAction::Attack ||
+                std::max(std::abs(u->x / kCellUnits - f->x / kCellUnits),
+                         std::abs(u->y / kCellUnits - f->y / kCellUnits)) >
+                    1)
+                allAttack = false;
+        }
+        const UnitState* foeAfter = sim.findUnit(foeId);
+        c.check("атака: все воины атакуют указанную цель",
+                allAttack && foeAfter && foeAfter->hp < hpBefore);
+    }
+
+    // 4. Гибель союзника не сбрасывает цель бойца, уже находящегося в бою.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int w1Id = sim.nextUnitId++;
+        UnitState w1 = makeUnit(w1Id, 4, sim.playerSide, 12, 10);
+        w1.hp = 5000;
+        sim.units.push_back(w1);
+        const int w2Id = sim.nextUnitId++;
+        UnitState w2 = makeUnit(w2Id, 3, sim.playerSide, 11, 10);
+        w2.hp = 5000;
+        sim.units.push_back(w2);
+        const int foeId = sim.nextUnitId++;
+        UnitState foe = makeUnit(foeId, 13, 3, 13, 10);
+        foe.hp = 500000;
+        foe.stance = UnitStance::MoveOnly;
+        sim.units.push_back(foe);
+        sim.rebuildOccupancy();
+
+        auto pinFoe = [&]() {
+            UnitState* f = sim.findUnit(foeId);
+            if (!f) return;
+            f->x = 13 * kCellUnits + kCellUnits / 2;
+            f->y = 10 * kCellUnits + kCellUnits / 2;
+            f->targetId = -1;
+            f->targetX = -1;
+            f->targetY = -1;
+            f->path.clear();
+            f->pathIndex = 0;
+            f->action = UnitAction::Idle;
+            sim.rebuildOccupancy();
+        };
+
+        const std::vector<int> squad{w1Id, w2Id};
+        const int ordered = orderGroupAttack(sim, tc, squad, foeId);
+        const UnitState* orderedW1 = sim.findUnit(w1Id);
+        c.check("атака: owner==3 принят, цель назначена",
+                ordered == 2 && orderedW1 &&
+                    orderedW1->targetId == foeId);
+
+        bool contacting = false;
+        for (int t = 0; t < 300; ++t) {
+            stepSim(sim, tc);
+            pinFoe();
+            const UnitState* u = sim.findUnit(w1Id);
+            if (u && u->targetId == foeId &&
+                u->action == UnitAction::Attack &&
+                std::max(std::abs(u->x / kCellUnits - 13),
+                         std::abs(u->y / kCellUnits - 10)) <= 1) {
+                contacting = true;
+                break;
+            }
+        }
+        c.check("атака: боец успел войти в контакт до потери союзника",
+                contacting);
+
+        if (UnitState* dead = sim.findUnit(w2Id)) {
+            dead->alive = false;
+            dead->hp = 0;
+            dead->action = UnitAction::Dead;
+        }
+        sim.rebuildOccupancy();
+        updateFormationSquads(sim, tc);
+        const UnitState* w1After = sim.findUnit(w1Id);
+        c.check("атака: гибель союзника не сбросила цель активному бойцу",
+                w1After && w1After->targetId == foeId);
+    }
+
+    // 5. Явная цель недостижима: боец подходит ближе, затем временно
+    // бьёт другого врага; после боя возвращается к исходной цели,
+    // когда путь открывается.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        // Цель полностью окружена стеной.
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+                if (dx != 0 || dy != 0)
+                    sim.grid.blocked[
+                        std::size_t(10 + dy) * std::size_t(sim.grid.width) +
+                        std::size_t(12 + dx)] = 1;
+
+        const int primaryId = sim.nextUnitId++;
+        UnitState primary = makeUnit(primaryId, 13, sim.aiSide(), 12, 10);
+        primary.hp = 500000;
+        primary.stance = UnitStance::MoveOnly;
+        sim.units.push_back(primary);
+        const int fallbackId = sim.nextUnitId++;
+        UnitState fallback = makeUnit(fallbackId, 13, sim.aiSide(), 10, 11);
+        fallback.hp = 500000;
+        fallback.stance = UnitStance::MoveOnly;
+        sim.units.push_back(fallback);
+        const int warriorId = sim.nextUnitId++;
+        UnitState warrior = makeUnit(warriorId, 4, sim.playerSide, 10, 10);
+        warrior.hp = 5000;
+        sim.units.push_back(warrior);
+        sim.rebuildOccupancy();
+
+        const int ordered = orderGroupAttack(sim, tc, {warriorId}, primaryId);
+        const int fallbackHp = sim.findUnit(fallbackId)
+                                   ? sim.findUnit(fallbackId)->hp
+                                   : 0;
+        for (int t = 0; t < 60; ++t) stepSim(sim, tc);
+        const UnitState* w = sim.findUnit(warriorId);
+        const UnitState* f = sim.findUnit(fallbackId);
+        const UnitState* p = sim.findUnit(primaryId);
+        c.check("атака: недостижимую цель временно заменил доступный враг",
+                ordered == 1 && w && p &&
+                    w->formationTargetId == primaryId &&
+                    w->targetId == fallbackId && f &&
+                    f->hp < fallbackHp &&
+                    p->hp == 500000);
+
+        // Завершаем временный бой и открываем путь к исходной цели.
+        if (UnitState* f = sim.findUnit(fallbackId)) f->hp = 1;
+        sim.grid.blocked[std::size_t(10) *
+                             std::size_t(sim.grid.width) +
+                         std::size_t(11)] = 0;
+        sim.rebuildOccupancy();
+        for (int t = 0; t < 60; ++t) stepSim(sim, tc);
+        w = sim.findUnit(warriorId);
+        c.check("атака: после боя боец вернулся к явной цели",
+                w && w->formationTargetId == primaryId &&
+                    w->targetId == primaryId);
+    }
+
+    // 6. Мечник, уже дерущийся с A, сначала добивает A; повторный
+    // приказ отменяет ожидание и сразу отправляет к новой цели B.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int aId = sim.nextUnitId++;
+        UnitState a = makeUnit(aId, 13, sim.aiSide(), 11, 10);
+        a.hp = 500000;
+        a.stance = UnitStance::MoveOnly;
+        sim.units.push_back(a);
+        const int bId = sim.nextUnitId++;
+        UnitState b = makeUnit(bId, 13, sim.aiSide(), 16, 10);
+        b.hp = 500000;
+        b.stance = UnitStance::MoveOnly;
+        sim.units.push_back(b);
+        const int wId = sim.nextUnitId++;
+        UnitState w = makeUnit(wId, 4, sim.playerSide, 10, 10);
+        w.hp = 5000;
+        sim.units.push_back(w);
+        sim.rebuildOccupancy();
+
+        orderAttack(sim, wId, aId);
+        for (int t = 0; t < 5; ++t) stepSim(sim, tc);
+        const int aHpBefore = sim.findUnit(aId)->hp;
+        const int bHpBefore = sim.findUnit(bId)->hp;
+        const int ordered = orderGroupAttack(sim, tc, {wId}, bId);
+        const UnitState* after = sim.findUnit(wId);
+        c.check("атака: первый приказ не прерывает текущий бой",
+                ordered == 1 && after && after->targetId == aId &&
+                    after->formationTargetId == bId);
+        for (int t = 0; t < 10; ++t) stepSim(sim, tc);
+        after = sim.findUnit(wId);
+        c.check("атака: текущая цель добивается до смерти",
+                after && after->targetId == aId &&
+                    sim.findUnit(aId)->hp < aHpBefore &&
+                    sim.findUnit(bId)->hp == bHpBefore);
+
+        const int orderedAgain = orderGroupAttack(sim, tc, {wId}, bId);
+        after = sim.findUnit(wId);
+        c.check("атака: повторный приказ шлёт к цели сразу",
+                orderedAgain == 1 && after && after->targetId == bId &&
+                    after->formationTargetId == bId);
+        for (int t = 0; t < 40; ++t) stepSim(sim, tc);
+        after = sim.findUnit(wId);
+        c.check("атака: после повторного приказа боец идёт к новой цели",
+                after &&
+                    std::abs(after->x / kCellUnits - 16) +
+                            std::abs(after->y / kCellUnits - 10) <
+                        6);
+    }
+
+    // 7. Мечник не бьёт соседнего врага по пути: сначала доходит до
+    // ближайшей точки к недостижимой цели, затем атакует доступного.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+                if (dx != 0 || dy != 0)
+                    sim.grid.blocked[
+                        std::size_t(10 + dy) * std::size_t(sim.grid.width) +
+                        std::size_t(15 + dx)] = 1;
+
+        const int primaryId = sim.nextUnitId++;
+        UnitState primary = makeUnit(primaryId, 13, sim.aiSide(), 15, 10);
+        primary.hp = 500000;
+        primary.stance = UnitStance::MoveOnly;
+        sim.units.push_back(primary);
+        const int nearStartId = sim.nextUnitId++;
+        UnitState nearStart =
+            makeUnit(nearStartId, 13, sim.aiSide(), 10, 11);
+        nearStart.hp = 500000;
+        nearStart.stance = UnitStance::MoveOnly;
+        sim.units.push_back(nearStart);
+        const int nearPointId = sim.nextUnitId++;
+        UnitState nearPoint =
+            makeUnit(nearPointId, 13, sim.aiSide(), 13, 11);
+        nearPoint.hp = 500000;
+        nearPoint.stance = UnitStance::MoveOnly;
+        sim.units.push_back(nearPoint);
+        const int warriorId = sim.nextUnitId++;
+        UnitState warrior = makeUnit(warriorId, 4, sim.playerSide, 10, 10);
+        warrior.hp = 5000;
+        sim.units.push_back(warrior);
+        sim.rebuildOccupancy();
+
+        const int ordered = orderGroupAttack(sim, tc, {warriorId}, primaryId);
+        const int startHp = sim.findUnit(nearStartId)->hp;
+        const int pointHp = sim.findUnit(nearPointId)->hp;
+        for (int t = 0; t < 3; ++t) stepSim(sim, tc);
+        const UnitState* w = sim.findUnit(warriorId);
+        c.check("атака: по пути соседний враг не выбран",
+                ordered == 1 && w && w->targetId == primaryId &&
+                    sim.findUnit(nearStartId)->hp == startHp);
+        for (int t = 0; t < 80; ++t) stepSim(sim, tc);
+        w = sim.findUnit(warriorId);
+        c.check("атака: сосед атакован только из ближайшей точки",
+                w && w->targetId == nearPointId &&
+                    w->x / kCellUnits == 13 &&
+                    w->y / kCellUnits == 10 &&
+                    sim.findUnit(nearPointId)->hp < pointHp &&
+                    sim.findUnit(nearStartId)->hp == startHp);
+    }
+
+    // 8. Дальний бой: выбирает позицию для приоритетной цели и меняет
+    // текущий бой; если позиции нет — атакует ближайшую цель.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int fallbackId = sim.nextUnitId++;
+        UnitState fallback =
+            makeUnit(fallbackId, 13, sim.aiSide(), 6, 10);
+        fallback.hp = 500000;
+        fallback.stance = UnitStance::MoveOnly;
+        sim.units.push_back(fallback);
+        const int primaryId = sim.nextUnitId++;
+        UnitState primary = makeUnit(primaryId, 13, sim.aiSide(), 11, 10);
+        primary.hp = 500000;
+        primary.stance = UnitStance::MoveOnly;
+        sim.units.push_back(primary);
+        const int archerId = sim.nextUnitId++;
+        UnitState archer = makeUnit(archerId, 3, sim.playerSide, 5, 10);
+        archer.hp = 5000;
+        sim.units.push_back(archer);
+        sim.rebuildOccupancy();
+
+        orderAttack(sim, archerId, fallbackId);
+        for (int t = 0; t < 5; ++t) stepSim(sim, tc);
+        const int fallbackHp = sim.findUnit(fallbackId)->hp;
+        const int primaryHp = sim.findUnit(primaryId)->hp;
+        const int ordered = orderGroupAttack(sim, tc, {archerId}, primaryId);
+        const UnitState* a = sim.findUnit(archerId);
+        c.check("дальний бой: приказ сразу меняет приоритетную цель",
+                ordered == 1 && a && a->targetId == primaryId &&
+                    a->formationTargetId == primaryId);
+        for (int t = 0; t < 120; ++t) stepSim(sim, tc);
+        a = sim.findUnit(archerId);
+        const UnitState* p = sim.findUnit(primaryId);
+        c.check("дальний бой: выбранная позиция даёт атаковать цель",
+                a && p &&
+                    a->targetId == primaryId &&
+                    std::max(std::abs(a->x / kCellUnits - 11),
+                             std::abs(a->y / kCellUnits - 10)) <= 4 &&
+                    p->hp < primaryHp &&
+                    sim.findUnit(fallbackId)->hp == fallbackHp);
+    }
+
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        // Кольцо стены радиуса 5: внутри цели есть клетки в радиусе
+        // стрельбы, но снаружи к ним не добраться.
+        for (int y = 5; y <= 15; ++y)
+            for (int x = 10; x <= 20; ++x)
+                if (x == 10 || x == 20 || y == 5 || y == 15)
+                    sim.grid.blocked[
+                        std::size_t(y) * std::size_t(sim.grid.width) +
+                        std::size_t(x)] = 1;
+
+        const int primaryId = sim.nextUnitId++;
+        UnitState primary = makeUnit(primaryId, 13, sim.aiSide(), 15, 10);
+        primary.hp = 500000;
+        primary.stance = UnitStance::MoveOnly;
+        sim.units.push_back(primary);
+        const int fallbackId = sim.nextUnitId++;
+        UnitState fallback =
+            makeUnit(fallbackId, 13, sim.aiSide(), 4, 10);
+        fallback.hp = 500000;
+        fallback.stance = UnitStance::MoveOnly;
+        sim.units.push_back(fallback);
+        const int archerId = sim.nextUnitId++;
+        UnitState archer = makeUnit(archerId, 3, sim.playerSide, 2, 10);
+        archer.hp = 5000;
+        sim.units.push_back(archer);
+        sim.rebuildOccupancy();
+
+        const int ordered = orderGroupAttack(sim, tc, {archerId}, primaryId);
+        const int primaryHp = sim.findUnit(primaryId)->hp;
+        const int fallbackHp = sim.findUnit(fallbackId)->hp;
+        for (int t = 0; t < 60; ++t) stepSim(sim, tc);
+        c.check("дальний бой: без позиции выбирает ближайшую цель",
+                ordered == 1 && sim.findUnit(archerId) &&
+                    sim.findUnit(archerId)->targetId == fallbackId &&
+                    sim.findUnit(primaryId)->hp == primaryHp &&
+                    sim.findUnit(fallbackId)->hp < fallbackHp);
+
+        // Открываем проход: приоритетная цель снова достижима.
+        sim.grid.blocked[std::size_t(10) *
+                             std::size_t(sim.grid.width) +
+                         std::size_t(10)] = 0;
+        sim.rebuildOccupancy();
+        const int fallbackHp2 = sim.findUnit(fallbackId)->hp;
+        for (int t = 0; t < 300; ++t) stepSim(sim, tc);
+        c.check("дальний бой: снова становится приоритетной целью",
+                sim.findUnit(archerId) &&
+                    sim.findUnit(archerId)->targetId == primaryId &&
+                    sim.findUnit(primaryId)->hp < primaryHp &&
+                    sim.findUnit(fallbackId)->hp == fallbackHp2);
+    }
+
+    // 9. При гибели указанной цели каждый боец выбирает ближайшего врага.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int primaryId = sim.nextUnitId++;
+        UnitState primary = makeUnit(primaryId, 13, sim.aiSide(), 10, 10);
+        primary.hp = 500000;
+        primary.stance = UnitStance::MoveOnly;
+        sim.units.push_back(primary);
+        const int e1Id = sim.nextUnitId++;
+        UnitState e1 = makeUnit(e1Id, 13, sim.aiSide(), 10, 5);
+        e1.hp = 500000;
+        e1.stance = UnitStance::MoveOnly;
+        sim.units.push_back(e1);
+        const int e2Id = sim.nextUnitId++;
+        UnitState e2 = makeUnit(e2Id, 13, sim.aiSide(), 10, 15);
+        e2.hp = 500000;
+        e2.stance = UnitStance::MoveOnly;
+        sim.units.push_back(e2);
+        const int w1Id = sim.nextUnitId++;
+        UnitState w1 = makeUnit(w1Id, 4, sim.playerSide, 5, 5);
+        w1.hp = 5000;
+        sim.units.push_back(w1);
+        const int w2Id = sim.nextUnitId++;
+        UnitState w2 = makeUnit(w2Id, 4, sim.playerSide, 15, 15);
+        w2.hp = 5000;
+        sim.units.push_back(w2);
+        sim.rebuildOccupancy();
+
+        const int ordered =
+            orderGroupAttack(sim, tc, {w1Id, w2Id}, primaryId);
+        if (UnitState* p = sim.findUnit(primaryId)) {
+            p->alive = false;
+            p->hp = 0;
+            p->action = UnitAction::Dead;
+        }
+        sim.rebuildOccupancy();
+        for (int t = 0; t < 2; ++t) stepSim(sim, tc);
+        c.check("атака: после гибели цели бойцы берут ближайших",
+                ordered == 2 && sim.findUnit(w1Id) &&
+                    sim.findUnit(w1Id)->targetId == e1Id &&
+                    sim.findUnit(w2Id) &&
+                    sim.findUnit(w2Id)->targetId == e2Id);
+    }
+
+    // 10. Если указанная цель погибла во время текущего боя, мечник
+    // сначала добивает его, а затем берёт ближайшего противника.
+    {
+        Content tc = content;
+        fillGround(tc, 24, 24);
+        SimState sim = initSim(tc, simSeed);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        const int aId = sim.nextUnitId++;
+        UnitState a = makeUnit(aId, 13, sim.aiSide(), 11, 10);
+        a.hp = 500000;
+        a.stance = UnitStance::MoveOnly;
+        sim.units.push_back(a);
+        const int bId = sim.nextUnitId++;
+        UnitState b = makeUnit(bId, 13, sim.aiSide(), 16, 10);
+        b.hp = 500000;
+        b.stance = UnitStance::MoveOnly;
+        sim.units.push_back(b);
+        const int cId = sim.nextUnitId++;
+        UnitState cUnit = makeUnit(cId, 13, sim.aiSide(), 10, 13);
+        cUnit.hp = 500000;
+        cUnit.stance = UnitStance::MoveOnly;
+        sim.units.push_back(cUnit);
+        const int wId = sim.nextUnitId++;
+        UnitState w = makeUnit(wId, 4, sim.playerSide, 10, 10);
+        w.hp = 5000;
+        sim.units.push_back(w);
+        sim.rebuildOccupancy();
+
+        orderAttack(sim, wId, aId);
+        for (int t = 0; t < 5; ++t) stepSim(sim, tc);
+        orderGroupAttack(sim, tc, {wId}, bId);
+        if (UnitState* p = sim.findUnit(bId)) {
+            p->alive = false;
+            p->hp = 0;
+            p->action = UnitAction::Dead;
+        }
+        sim.rebuildOccupancy();
+        const int aHp = sim.findUnit(aId)->hp;
+        for (int t = 0; t < 5; ++t) stepSim(sim, tc);
+        c.check("атака: гибель цели не прерывает текущий бой",
+                sim.findUnit(wId) && sim.findUnit(wId)->targetId == aId &&
+                    sim.findUnit(aId)->hp < aHp);
+        if (UnitState* p = sim.findUnit(aId)) {
+            p->alive = false;
+            p->hp = 0;
+            p->action = UnitAction::Dead;
+        }
+        sim.rebuildOccupancy();
+        for (int t = 0; t < 5; ++t) stepSim(sim, tc);
+        c.check("атака: после боя берётся ближайший враг",
+                sim.findUnit(wId) && sim.findUnit(wId)->targetId == cId);
+    }
+
+    std::printf("итог: %s\n", c.fails == 0
+                                   ? "отряд в коридоре и атаке ок"
+                                   : "ЕСТЬ ОШИБКИ");
     return c.fails == 0 ? 0 : 1;
 }
 

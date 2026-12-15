@@ -118,6 +118,15 @@ int researchIndex(const TechTree& tree, const std::string& id) {
     return -1;
 }
 
+int techMaxLevel(const TechTree& tree, const std::string& id) {
+    const Research* r = findResearch(tree, id);
+    if (!r) return 0;
+    int maxLevel = 0;
+    for (const TechStep& step : r->levels)
+        if (step.level > maxLevel) maxLevel = step.level;
+    return maxLevel;
+}
+
 TechStep techLevelFor(const TechTree& tree, const std::string& id, int level) {
     TechStep result;
     result.warriorForce = tree.baseWarriorForce;

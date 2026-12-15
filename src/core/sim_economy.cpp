@@ -227,8 +227,8 @@ bool pickMineEntranceCell(SimState& state, int mx, int my, int bsize, int ux,
 }
 
 bool assignReachableForest(SimState& state, const Content& content,
-                           UnitState& u,
-                           const FogState* fog = nullptr) {    std::vector<int> claimed;
+                           UnitState& u, const FogState* fog = nullptr) {
+    std::vector<int> claimed;
     claimed.reserve(state.units.size());
     for (const UnitState& other : state.units) {
         if (!other.alive || other.id == u.id || other.harvestMine) continue;
@@ -236,39 +236,39 @@ bool assignReachableForest(SimState& state, const Content& content,
             claimed.push_back(state.grid.pack(other.harvestX, other.harvestY));
     }
 
-    for (int pass = 0; pass < 2; ++pass) {
-        std::vector<int> skipped = (pass == 0) ? claimed : std::vector<int>{};
-        skipped.reserve(skipped.size() + 32);
-        bool localExhausted = false;
+    // Район рубки — точка клика игрока. Не перезаписываем её найденным
+    // деревом: иначе после временной занятости ближних деревьев рабочий
+    // уходит к лесу у склада и больше не возвращается к клику.
+    if (u.harvestOriginX < 0 || u.harvestOriginY < 0) {
+        u.harvestOriginX = u.x / kCellUnits;
+        u.harvestOriginY = u.y / kCellUnits;
+    }
+    const int originX = u.harvestOriginX;
+    const int originY = u.harvestOriginY;
 
-        for (int attempt = 0; attempt < 32; ++attempt) {
-            int nx = -1;
-            int ny = -1;
-            bool found = false;
-            if (!localExhausted && u.harvestOriginX >= 0 &&
-                u.harvestOriginY >= 0 &&
-                findNearestSource(content, state, u.harvestOriginX,
-                                  u.harvestOriginY, 6, false, &nx, &ny,
-                                  &skipped, fog, u.id)) {
-                found = true;
-            } else {
-                localExhausted = true;
-                const int ux = u.x / kCellUnits;
-                const int uy = u.y / kCellUnits;
-                if (findNearestSource(content, state, ux, uy, 48, false,
-                                      &nx, &ny, &skipped, fog, u.id)) {
-                    u.harvestOriginX = nx;
-                    u.harvestOriginY = ny;
-                    found = true;
-                }
+    // Радиус расширяем постепенно и всегда от клика. Внутри радиуса
+    // сначала не трогаем деревья, занятые другими лесорубами, затем
+    // разрешаем делить их. Только когда весь район пуст — идём дальше.
+    static constexpr int kRadii[] = {8, 16, 48};
+    for (int radius : kRadii) {
+        const int passes = claimed.empty() ? 1 : 2;
+        for (int pass = 0; pass < passes; ++pass) {
+            std::vector<int> skipped =
+                (pass == 0) ? claimed : std::vector<int>{};
+            skipped.reserve(skipped.size() + 32);
+            for (int attempt = 0; attempt < 32; ++attempt) {
+                int nx = -1;
+                int ny = -1;
+                if (!findNearestSource(content, state, originX, originY,
+                                       radius, false, &nx, &ny, &skipped, fog,
+                                       u.id))
+                    break;
+                u.harvestX = nx;
+                u.harvestY = ny;
+                if (moveOrderInternal(state, u.id, nx, ny, true)) return true;
+                skipped.push_back(state.grid.pack(nx, ny));
             }
-            if (!found) break;
-            u.harvestX = nx;
-            u.harvestY = ny;
-            if (moveOrderInternal(state, u.id, nx, ny, true)) return true;
-            skipped.push_back(state.grid.pack(nx, ny));
         }
-        if (claimed.empty()) break;
     }
     return false;
 }
@@ -310,13 +310,39 @@ bool findDropBuilding(const SimState& state, const Content& content, int side,
     return true;
 }
 
+// Есть ли у здания клетка периметра, достижимая по статической карте
+// (юниты не учитываются). Нужно, чтобы отличить «проход занят юнитами»
+// (рабочий ждёт с backoff) от «подхода физически нет» (пробуем другой
+// склад, а не стоим у стены до конца партии).
+bool hasStaticAccess(const SimState& state, const BuildingState& b, int sx,
+                     int sy) {
+    const int need = std::max(1, b.size / 2 + 1);
+    for (int dy = -need; dy <= need; ++dy) {
+        for (int dx = -need; dx <= need; ++dx) {
+            if (std::abs(dx) != need && std::abs(dy) != need) continue;
+            const int cx = b.cx + dx;
+            const int cy = b.cy + dy;
+            if (!state.grid.free(cx, cy)) continue;
+            if (cx == sx && cy == sy) return true;
+            if (!findPath(state.grid, sx, sy, cx, cy).empty()) return true;
+        }
+    }
+    return false;
+}
+
 // Ближайший склад, принимающий ресурс: дерево — main/sawmill,
 // золото — main/fort (включая kungi-варианты).
+//
+// requireAccess — не выбирать склад, к которому нет статического прохода.
+// Если таких складов нет вовсе, возвращается ближайший: рабочий останется
+// ждать у него (поведение «не обходить затор» сохраняется).
 bool findNearestDropoff(const SimState& state, const Content& content, int side,
                         int fromX, int fromY, bool mine, int* outX, int* outY,
-                        int* outSize) {
+                        int* outSize, bool requireAccess = false) {
     int bestDist = 1 << 30;
     const BuildingState* best = nullptr;
+    int fallbackDist = 1 << 30;
+    const BuildingState* fallback = nullptr;
     for (const BuildingState& b : state.buildings) {
         if (!b.alive || b.owner != side || b.buildProgress > 0) continue;
         const BuildingInfo* info = content.rules.building(b.type);
@@ -324,11 +350,17 @@ bool findNearestDropoff(const SimState& state, const Content& content, int side,
         const int dx = b.cx > fromX ? b.cx - fromX : fromX - b.cx;
         const int dy = b.cy > fromY ? b.cy - fromY : fromY - b.cy;
         const int dist = dx > dy ? dx : dy;
+        if (!fallback || dist < fallbackDist) {
+            fallback = &b;
+            fallbackDist = dist;
+        }
+        if (requireAccess && !hasStaticAccess(state, b, fromX, fromY)) continue;
         if (!best || dist < bestDist) {
             best = &b;
             bestDist = dist;
         }
     }
+    if (!best) best = fallback;
     if (!best) return false;
     *outX = best->cx;
     *outY = best->cy;
@@ -859,7 +891,8 @@ bool orderDeliverCargo(SimState& state, const Content& content, int unitId) {
     int by = -1;
     int bsize = 3;
     if (!findNearestDropoff(state, content, u->owner, u->x / kCellUnits,
-                            u->y / kCellUnits, isGold, &bx, &by, &bsize)) {
+                            u->y / kCellUnits, isGold, &bx, &by, &bsize,
+                            /*requireAccess=*/true)) {
         u->action = UnitAction::Idle;
         return true;
     }
@@ -1026,7 +1059,8 @@ void updateHarvest(SimState& state, const Content& content,
                         if (findNearestDropoff(state, content, side,
                                                u.x / kCellUnits,
                                                u.y / kCellUnits, true,
-                                               &bx, &by, &bsize)) {
+                                               &bx, &by, &bsize,
+                                               /*requireAccess=*/true)) {
                             moveOrderInternal(state, u.id, bx, by, false);
                         }
                         continue;
@@ -1172,7 +1206,7 @@ void updateHarvest(SimState& state, const Content& content,
                                     state, content, other.owner,
                                     other.x / kCellUnits,
                                     other.y / kCellUnits, true, &bx, &by,
-                                    &bsize)) {
+                                    &bsize, /*requireAccess=*/true)) {
                                 int dropX = -1;
                                 int dropY = -1;
                                 if (pickDropoffCell(state, bx, by, bsize,
@@ -1223,7 +1257,7 @@ void updateHarvest(SimState& state, const Content& content,
             int bsize = 3;
             const bool found = findNearestDropoff(
                 state, content, u.owner, u.x / kCellUnits, u.y / kCellUnits,
-                u.harvestMine, &bx, &by, &bsize);
+                u.harvestMine, &bx, &by, &bsize, /*requireAccess=*/true);
             if (!found) {
                 // Приёмника нет: стоим с грузом, приказ не теряем.
                 u.harvestTimer = 50;
@@ -1259,9 +1293,14 @@ void updateHarvest(SimState& state, const Content& content,
             const bool cargoIsGold =
                 (u.carryKind == rd.moneyIndex && rd.moneyIndex >= 0) ||
                 u.type == 2 || u.type == 11;
+            // Пока рабочий идёт, не считаем A* на каждом тике: ближайший
+            // склад нужен только для проверки nearCell. Когда он остановился
+            // (Idle/ожидание/сдача), выбираем склад с реальным подходом,
+            // чтобы не сдавать груз через стену и не ждать у недостижимого.
             const bool found = findNearestDropoff(
                 state, content, u.owner, u.x / kCellUnits, u.y / kCellUnits,
-                cargoIsGold, &bx, &by, &bsize);
+                cargoIsGold, &bx, &by, &bsize,
+                /*requireAccess=*/u.action != UnitAction::Move);
             if (!found) {
                 // Склада нет (главное/лесопилка уничтожены): стоим с грузом,
                 // не изображая бесконечную ходьбу на месте.
@@ -1306,7 +1345,16 @@ void updateHarvest(SimState& state, const Content& content,
                             bx, by);
             if (u.carryKind >= 0 && u.carryAmount > 0) {
                 const int side = u.owner & 1;
-                state.pools[std::size_t(side)].add(side, u.carryKind, u.carryAmount);
+                int credited = u.carryAmount;
+                // Множитель добычи ИИ: 100 — без бонуса, 150 — +50%.
+                // Запас шахты уже списан за ходку, поэтому бонус не
+                // ускоряет истощение рудника.
+                if (u.owner != state.playerSide) {
+                    const int pct = state.ai[side].harvestPercent;
+                    if (pct != 100)
+                        credited = std::max(0, (u.carryAmount * pct + 50) / 100);
+                }
+                state.pools[std::size_t(side)].add(side, u.carryKind, credited);
             }
             u.carryKind = -1;
             u.carryAmount = 0;
@@ -1434,6 +1482,89 @@ void updateHarvest(SimState& state, const Content& content,
                 }
                 enterAccessWait(u, state.peasantWaitTicks);
             }
+        }
+    }
+}
+
+// Простой крестьянина игрока: автопочинка и автодобыча леса.
+// Ручные приказы не перебиваются: функция смотрит только Idle-юнитов.
+void updatePlayerWorkerAuto(SimState& state, const Content& content,
+                            const FogState* playerFog) {
+    if (state.playerSide < 0 || state.outcome != MissionOutcome::None)
+        return;
+    const int moneyIdx = content.resources.moneyIndex;
+    const int woodIdx = content.resources.woodIndex;
+    constexpr int kAutoRepairReserveMoney = 100;
+    constexpr int kAutoRepairReserveWood = 50;
+    constexpr int kAutoRetryTicks = 60;
+
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.inside || u.owner != state.playerSide) continue;
+        if (u.action != UnitAction::Idle || u.targetId >= 0 ||
+            u.targetBuildingId >= 0 || u.harvestX >= 0 ||
+            u.repairBuildingId >= 0 || u.stance != UnitStance::Normal)
+            continue;
+        const UnitSprite* sp = content.catalog.byId(u.type);
+        if (!sp || sp->role != "worker") continue;
+        if (isCarryingCargo(u) || u.carryAmount > 0 || u.timer > 0) continue;
+        if (((state.tick + u.id) & 7) != 0) continue;
+
+        const int ux = u.x / kCellUnits;
+        const int uy = u.y / kCellUnits;
+
+        // 1. Автопочинка: ближайшее повреждённое готовое здание.
+        if (state.peasantAutoRepair) {
+            int bestId = -1;
+            int bestD = state.peasantRepairRadius + 1;
+            for (const BuildingState& b : state.buildings) {
+                if (!b.alive || b.owner != state.playerSide ||
+                    b.buildProgress > 0)
+                    continue;
+                const BuildingInfo* info = content.rules.building(b.type);
+                if (!info || info->key == "mine" ||
+                    b.hp >= info->health)
+                    continue;
+                const int d = std::max(std::abs(ux - b.cx),
+                                       std::abs(uy - b.cy));
+                if (d > state.peasantRepairRadius || d >= bestD) continue;
+                bool busy = false;
+                for (const UnitState& other : state.units)
+                    if (other.alive && other.owner == state.playerSide &&
+                        other.repairBuildingId == b.id) {
+                        busy = true;
+                        break;
+                    }
+                if (busy) continue;
+                bestId = b.id;
+                bestD = d;
+            }
+            if (bestId >= 0) {
+                const bool enough =
+                    moneyIdx < 0 || woodIdx < 0 ||
+                    (state.pools[std::size_t(state.playerSide)].amount(
+                         state.playerSide, moneyIdx) >=
+                         kAutoRepairReserveMoney + 2 &&
+                     state.pools[std::size_t(state.playerSide)].amount(
+                         state.playerSide, woodIdx) >=
+                         kAutoRepairReserveWood + 3);
+                if (enough && orderRepair(state, content, u.id, bestId))
+                    continue;
+                u.timer = kAutoRetryTicks;
+                continue;
+            }
+        }
+
+        // 2. Автодобыча леса, если починка не нашла цель.
+        if (state.peasantAutoWood) {
+            int tx = -1;
+            int ty = -1;
+            if (findNearestSource(content, state, ux, uy,
+                                  state.peasantWoodRadius, false, &tx, &ty,
+                                  nullptr, playerFog, u.id) &&
+                orderHarvestAt(state, content, u.id, tx, ty, false,
+                               playerFog))
+                continue;
+            u.timer = kAutoRetryTicks;
         }
     }
 }

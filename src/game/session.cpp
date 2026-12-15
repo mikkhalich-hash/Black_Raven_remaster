@@ -327,6 +327,16 @@ void GameSession::update() {
         sim_.mageBehavior = settings_.mageBehavior;
         sim_.peasantWaitTicks = settings_.peasantWaitTicks;
         sim_.peasantPassWaiting = settings_.peasantPassWaiting;
+        sim_.peasantAutoRepair = settings_.peasantAutoRepair;
+        sim_.peasantRepairRadius = settings_.peasantRepairRadius;
+        sim_.peasantAutoWood = settings_.peasantAutoWood;
+        sim_.peasantWoodRadius = settings_.peasantWoodRadius;
+        sim_.attackerLimitAutoChase = settings_.attackerLimitAutoChase;
+        sim_.attackerAutoChaseLimit = settings_.attackerAutoChaseLimit;
+        sim_.squadSpeedSync = settings_.squadSpeedSync;
+        sim_.squadMaxStretch = settings_.squadMaxStretch;
+        sim_.siegeBehavior = settings_.siegeBehavior;
+        sim_.siegeRepositionLimit = settings_.siegeRepositionLimit;
         br::stepSim(sim_, content_, &fog_);
         for (int sid : sim_.soundEvents) sound_.play(sid);
         br::applyNewBuildings(sim_, content_);
@@ -529,6 +539,7 @@ UiContext GameSession::buildUiContext() const {
     ctx.boxY0 = std::clamp(app_.boxY0, 0.0f, boxMaxY);
     ctx.boxX1 = std::clamp(app_.boxX1, 0.0f, boxMaxX);
     ctx.boxY1 = std::clamp(app_.boxY1, 0.0f, boxMaxY);
+    ctx.squadScroll = app_.squadScroll;
 
     unitGroupIndex_.assign(std::size_t(std::max(0, sim_.nextUnitId)), -1);
     for (int g = 0; g < 10; ++g) {
@@ -559,7 +570,7 @@ void GameSession::render() {
               app_.selectedBuilding,
               settings_.showUnitStanceBadges,
               settings_.showUnselectedStanceBadges,
-              hover.unitId, hover.buildingId);
+              true, hover.unitId, hover.buildingId);
 
     if (app_.selectedBuilding >= 0) {
         if (const br::BuildingState* sb =

@@ -178,6 +178,45 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
         }
         std::printf(anyHold ? "держать: обычный режим\n"
                             : "держать: держать позицию\n");
+    } else if (cb.kind == CmdKind::Guard) {
+        if (!ordersAllowed()) return true;
+        bool anyGuard = false;
+        for (int id : app_.selection) {
+            const br::UnitState* u = sim_.findUnit(id);
+            if (u && u->alive && u->owner == playerSide_ &&
+                u->stance == br::UnitStance::Guard)
+                anyGuard = true;
+        }
+        for (int id : app_.selection) {
+            br::UnitState* u = sim_.findUnit(id);
+            if (!u || !u->alive || u->owner != playerSide_) continue;
+            u->revertMoveOnlyOnArrive = false;
+            if (anyGuard) {
+                u->stance = br::UnitStance::Normal;
+                u->guardX = -1;
+                u->guardY = -1;
+                u->guardReturnTries = 0;
+                u->guardWaitTicks = 0;
+            } else {
+                u->stance = br::UnitStance::Guard;
+                u->guardX = u->x / br::kCellUnits;
+                u->guardY = u->y / br::kCellUnits;
+                u->guardReturnTries = 0;
+                u->guardWaitTicks = 0;
+                u->targetId = -1;
+                u->targetBuildingId = -1;
+                u->autoTarget = false;
+                u->attackPhase = 0;
+                u->attackTicksLeft = 0;
+                u->path.clear();
+                u->pathIndex = 0;
+                u->targetX = -1;
+                u->targetY = -1;
+                u->action = br::UnitAction::Idle;
+            }
+        }
+        std::printf(anyGuard ? "охранять: режим выключен\n"
+                             : "охранять: позиция запомнена\n");
     } else if (cb.kind == CmdKind::Spell) {
         if (!ordersAllowed()) return true;
         app_.pendingSpell = cb.arg;
@@ -238,11 +277,14 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
             }
         }
         std::string why;
-        if (br::requestResearch(sim_, content_, playerSide_, cb.arg, &why))
+        if (br::requestResearch(sim_, content_, playerSide_, cb.arg, &why)) {
             std::printf("команда: исследование %s запущено\n",
                         cb.name.c_str());
-        else
+        } else {
+            showStatusBanner("Исследование: " + why,
+                             SDL_Color{255, 120, 120, 255}, 3000);
             std::printf("команда: нельзя: %s\n", why.c_str());
+        }
     } else if (cb.kind == CmdKind::Hire) {
         if (!ordersAllowed()) {
             std::printf("миссия окончена\n");
@@ -309,6 +351,7 @@ void GameSession::applyLoadedState(const std::string& oldTileset,
     enemySide_ = 1 - playerSide_;
     endShown_ = false;
     app_.selection.clear();
+    app_.squadScroll = 0;
     app_.selectedBuilding = -1;
     app_.cmdPage = 0;
     app_.pendingOrder = 0;
@@ -326,10 +369,21 @@ void GameSession::applyLoadedState(const std::string& oldTileset,
     app_.debugPlace = 0;
     app_.debugPlaceType = -1;
     lastClickUnitId_ = -1;
+    // Загруженный сейв не должен оставлять открытым брифинг старой
+    // миссии; новый текст появится по F2.
+    briefingVisible_ = false;
+    briefingScrollY_ = 0.0f;
+    briefingMaxScroll_ = 0.0f;
+    // Загруженный сейв теперь задаёт текущую карту: старый выбор миссии
+    // не должен перебивать «Начать с начала».
+    opts_.restartMapPath.clear();
     if (content_.levelFile.fromJson && content_.levelFile.number > 0) {
         opts_.mapPath = br::data::levelPath(
             content_.manifest, content_.levelFile.campaign,
             content_.levelFile.number);
+    } else if (!content_.mapPath.empty()) {
+        // Произвольная .brmap: рестарт должен открыть именно её.
+        opts_.mapPath = content_.mapPath;
     }
     buildPreview_ = BuildPreview{};
     syncGameCameraViewport(cam_, kWidth, kHeight);
@@ -350,61 +404,99 @@ void GameSession::applyLoadedState(const std::string& oldTileset,
 
 
 void GameSession::saveToSlotMenu() {
-    const std::vector<br::data::SaveSlotInfo> allSlots =
-        br::data::listSaveSlots();
-    std::vector<br::MenuItem> items;
-    std::vector<std::string> paths;
-    for (const auto& s : allSlots) {
-        if (s.isQuick) continue;
-        items.push_back({s.title, true});
-        paths.push_back(s.path);
-    }
-    items.push_back({"Назад", true});
+    for (;;) {
+        const std::vector<br::data::SaveSlotInfo> allSlots =
+            br::data::listSaveSlots();
+        std::vector<br::MenuItem> items;
+        std::vector<std::string> paths;
+        std::vector<br::data::SaveSlotInfo> slots;
+        for (const auto& s : allSlots) {
+            if (s.isQuick) continue;
+            items.push_back({s.title, true, s.exists});
+            paths.push_back(s.path);
+            slots.push_back(s);
+        }
+        items.push_back({"Назад", true, false});
 
-    const int choice =
-        br::runMenu(ren_, hudFont_, "СОХРАНИТЬ ИГРУ",
-                    "Выберите слот (1..8)", items, true, nullptr);
-    if (choice < 0 || std::size_t(choice) >= paths.size()) return;
+        int deleteIndex = -1;
+        const int choice = br::runMenu(
+            ren_, hudFont_, "СОХРАНИТЬ ИГРУ",
+            "Выберите слот (1..8); X — удалить", items, true, nullptr,
+            &deleteIndex);
+        if (choice == -2 && deleteIndex >= 0 &&
+            std::size_t(deleteIndex) < slots.size()) {
+            const br::data::SaveSlotInfo& s = slots[std::size_t(deleteIndex)];
+            const std::vector<br::MenuItem> confirm = {{"Да", true, false},
+                                                       {"Нет", true, false}};
+            const int yes = br::runMenu(ren_, hudFont_,
+                                        "УДАЛИТЬ СОХРАНЕНИЕ?",
+                                        s.title, confirm, true, nullptr);
+            if (yes == 0)
+                br::data::deleteSaveSlot(s.path, s.screenshot);
+            continue;
+        }
+        if (choice < 0 || std::size_t(choice) >= paths.size()) return;
 
-    const std::string& target = paths[std::size_t(choice)];
-    auto saved =
-        br::data::saveGame(sim_, content_, target, &fog_, app_.groups);
-    if (saved) {
-        showStatusBanner("Сохранено в " + target,
-                         SDL_Color{140, 245, 140, 255}, 2500);
-        std::printf("сохранено: %s\n", target.c_str());
-    } else {
-        showStatusBanner("Ошибка сохранения: " +
-                             br::formatError(saved.error()),
-                         SDL_Color{255, 120, 120, 255}, 3000);
+        const std::string& target = paths[std::size_t(choice)];
+        auto saved =
+            br::data::saveGame(sim_, content_, target, &fog_, app_.groups);
+        if (saved) {
+            showStatusBanner("Сохранено в " + target,
+                             SDL_Color{140, 245, 140, 255}, 2500);
+            std::printf("сохранено: %s\n", target.c_str());
+        } else {
+            showStatusBanner("Ошибка сохранения: " +
+                                 br::formatError(saved.error()),
+                             SDL_Color{255, 120, 120, 255}, 3000);
+        }
+        return;
     }
 }
 
 void GameSession::loadFromSlotMenu() {
-    const std::vector<br::data::SaveSlotInfo> allSlots =
-        br::data::listSaveSlots();
-    std::vector<br::MenuItem> items;
-    std::vector<std::string> paths;
-    for (const auto& s : allSlots) {
-        if (!s.exists) continue;
-        items.push_back({s.title, !s.broken});
-        paths.push_back(s.path);
-    }
-    items.push_back({"Назад", true});
+    for (;;) {
+        const std::vector<br::data::SaveSlotInfo> allSlots =
+            br::data::listSaveSlots();
+        std::vector<br::MenuItem> items;
+        std::vector<std::string> paths;
+        std::vector<br::data::SaveSlotInfo> slots;
+        for (const auto& s : allSlots) {
+            if (!s.exists) continue;
+            items.push_back({s.title, !s.broken, true});
+            paths.push_back(s.path);
+            slots.push_back(s);
+        }
+        items.push_back({"Назад", true, false});
 
-    const int choice = br::runMenu(ren_, hudFont_, "ЗАГРУЗИТЬ ИГРУ", "",
-                                   items, true, nullptr);
-    if (choice < 0 || std::size_t(choice) >= paths.size()) return;
+        int deleteIndex = -1;
+        const int choice = br::runMenu(
+            ren_, hudFont_, "ЗАГРУЗИТЬ ИГРУ", "X — удалить", items, true,
+            nullptr, &deleteIndex);
+        if (choice == -2 && deleteIndex >= 0 &&
+            std::size_t(deleteIndex) < slots.size()) {
+            const br::data::SaveSlotInfo& s = slots[std::size_t(deleteIndex)];
+            const std::vector<br::MenuItem> confirm = {{"Да", true, false},
+                                                       {"Нет", true, false}};
+            const int yes = br::runMenu(ren_, hudFont_,
+                                        "УДАЛИТЬ СОХРАНЕНИЕ?",
+                                        s.title, confirm, true, nullptr);
+            if (yes == 0)
+                br::data::deleteSaveSlot(s.path, s.screenshot);
+            continue;
+        }
+        if (choice < 0 || std::size_t(choice) >= paths.size()) return;
 
-    const std::string& target = paths[std::size_t(choice)];
-    const std::string oldTileset = content_.tilesetId;
-    auto loaded =
-        br::data::loadGame(sim_, content_, target, &fog_, app_.groups);
-    if (loaded) {
-        applyLoadedState(oldTileset, target);
-    } else {
-        showStatusBanner("Ошибка загрузки: " +
-                             br::formatError(loaded.error()),
-                         SDL_Color{255, 120, 120, 255}, 3000);
+        const std::string& target = paths[std::size_t(choice)];
+        const std::string oldTileset = content_.tilesetId;
+        auto loaded =
+            br::data::loadGame(sim_, content_, target, &fog_, app_.groups);
+        if (loaded) {
+            applyLoadedState(oldTileset, target);
+        } else {
+            showStatusBanner("Ошибка загрузки: " +
+                                 br::formatError(loaded.error()),
+                             SDL_Color{255, 120, 120, 255}, 3000);
+        }
+        return;
     }
 }

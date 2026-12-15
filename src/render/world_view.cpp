@@ -260,12 +260,39 @@ void drawUnitStanceBadge(SDL_Renderer* ren, float px, float py, float scale,
                          br::UnitStance stance, float offsetX = 0.0f) {
     if (stance == br::UnitStance::Normal) return;
     const float sz = std::clamp(scale * 0.24f, 7.0f, 12.0f);
-    const float bx = px + 1.0f + offsetX;
+    // Значок режима — в правом нижнем углу спрайта; номер группы остаётся
+    // слева и больше не сдвигает его.
+    const float bx = px + scale - sz - 1.0f - offsetX;
     const float by = py + scale - sz + 1.0f;
     const SDL_FRect bg{bx, by, sz, sz};
 
+    auto fillCircle = [&](float cx, float cy, float r) {
+        const int ir = std::max(1, int(r));
+        for (int dy = -ir; dy <= ir; ++dy) {
+            const float span =
+                std::sqrt(std::max(0.0f, r * r - float(dy) * float(dy)));
+            SDL_RenderLine(ren, cx - span, cy + float(dy), cx + span,
+                           cy + float(dy));
+        }
+    };
+    auto strokeCircle = [&](float cx, float cy, float r) {
+        constexpr int kSegments = 20;
+        for (int i = 0; i < kSegments; ++i) {
+            const float a0 = 6.2831853f * float(i) / float(kSegments);
+            const float a1 = 6.2831853f * float(i + 1) / float(kSegments);
+            SDL_RenderLine(ren, cx + std::cos(a0) * r,
+                           cy + std::sin(a0) * r,
+                           cx + std::cos(a1) * r,
+                           cy + std::sin(a1) * r);
+        }
+    };
+
     SDL_SetRenderDrawColor(ren, 16, 20, 28, 235);
-    SDL_RenderFillRect(ren, &bg);
+    if (stance == br::UnitStance::Guard) {
+        fillCircle(bx + sz * 0.5f, by + sz * 0.5f, sz * 0.5f);
+    } else {
+        SDL_RenderFillRect(ren, &bg);
+    }
 
     if (stance == br::UnitStance::MoveOnly) {
         SDL_SetRenderDrawColor(ren, 70, 210, 255, 255);
@@ -282,6 +309,13 @@ void drawUnitStanceBadge(SDL_Renderer* ren, float px, float py, float scale,
         const SDL_FRect shield{bx + 2.0f, by + 2.0f, sz - 4.0f,
                                sz - 4.0f};
         SDL_RenderFillRect(ren, &shield);
+    } else if (stance == br::UnitStance::Guard) {
+        // Тот же стиль, что «Держать», но круг вместо квадрата.
+        SDL_SetRenderDrawColor(ren, 255, 200, 65, 255);
+        const float cx = bx + sz * 0.5f;
+        const float cy = by + sz * 0.5f;
+        fillCircle(cx, cy, std::max(1.5f, sz * 0.5f - 2.0f));
+        strokeCircle(cx, cy, sz * 0.5f - 0.5f);
     }
 }
 
@@ -374,6 +408,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                int selectedBuilding,
                bool showUnitStanceBadges,
                bool showUnselectedStanceBadges,
+               bool showUnitHealth,
                int hoveredUnitId, int hoveredBuildingId) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
@@ -655,15 +690,19 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         // спрайт замирает на одном кадре.
         int step = 0;
         if (desc && desc->steps > 0) {
-            if (u.action == br::UnitAction::Move) {
+            // Кадры шага только при реальном движении: юнит с пустым
+            // маршрутом или застрявший в заторе не должен «идти на месте».
+            if (u.action == br::UnitAction::Move && u.movedThisTick) {
                 // Кадры шага по таймеру симуляции: при 3-4 px/тик
                 // привязка к координате заставляла ноги залипать.
                 const int period =
                     desc->stepTicks > 0 ? desc->stepTicks : 4;
                 step = (sim.tick / period) % desc->steps;
-            } else if ((u.action == br::UnitAction::Attack ||
-                        u.action == br::UnitAction::Harvest) &&
+            } else if (u.action == br::UnitAction::Harvest &&
                        desc->stepTicks > 0) {
+                // У атаки шаговые кадры не крутятся: иначе стоящий в
+                // Guard/Attack юнит «топчется». Замах/удар показывается
+                // через attackPhase == 1 и unitFrameIndex(attacking).
                 step = (ticks / desc->stepTicks) % desc->steps;
             }
         }
@@ -685,7 +724,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             std::find(selection.begin(), selection.end(), u.id) != selection.end();
         if (const br::UnitStats* st = rules.unit(u.type)) {
             const bool wounded = st->health > 0 && u.hp < st->health;
-            if (wounded || picked) {
+            if (showUnitHealth && (wounded || picked)) {
                 const float ratio = st->health > 0
                                         ? float(u.hp) / float(st->health)
                                         : 0.0f;

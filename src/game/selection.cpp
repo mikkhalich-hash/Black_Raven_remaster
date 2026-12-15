@@ -7,6 +7,8 @@
 
 #include <algorithm>
 
+#include "core/group.h"
+
 namespace {
 
 // Чебышёвское расстояние между двумя точками (для попадания под курсор).
@@ -66,6 +68,8 @@ int assignGroup(AppState& app, int index, const br::SimState& sim,
     if (index < 0 || index >= 10) return 0;
     app.groups[std::size_t(index)].clear();
     for (int id : selection) {
+        if (int(app.groups[std::size_t(index)].size()) >= br::kMaxSquadSize)
+            break;
         if (const br::UnitState* u = sim.findUnit(id); u && u->alive)
             app.groups[std::size_t(index)].push_back(id);
     }
@@ -77,6 +81,7 @@ std::vector<int> selectGroup(AppState& app, int index,
     std::vector<int> out;
     if (index < 0 || index >= 10) return out;
     for (int id : app.groups[std::size_t(index)]) {
+        if (int(out.size()) >= br::kMaxSquadSize) break;
         if (const br::UnitState* u = sim.findUnit(id); u && u->alive)
             out.push_back(id);
     }
@@ -102,7 +107,7 @@ int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
     selection.push_back(anchorId);
 
     for (const br::UnitState& u : sim.units) {
-        if (selection.size() >= 12) break;
+        if (int(selection.size()) >= br::kMaxSquadSize) break;
         if (!u.alive || u.inside || u.owner != side || u.id == anchorId)
             continue;
         const bool sameKind = (u.type == targetType) ||
@@ -209,7 +214,7 @@ int selectInBox(const AppState& app, const br::SimState& sim,
 
     for (const br::UnitState& u : sim.units) {
         if (!u.alive || u.inside || u.owner != side) continue;
-        if (selection.size() >= 12) break;
+        if (int(selection.size()) >= br::kMaxSquadSize) break;
         if (std::find(selection.begin(), selection.end(), u.id) !=
             selection.end())
             continue;

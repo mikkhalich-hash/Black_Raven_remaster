@@ -896,8 +896,21 @@ int run_raise(br::Content& content, std::uint32_t simSeed) {
             }
         }
 
+        int nonMageId = -1;
+        for (br::UnitState& u : sim.units) {
+            if (!u.alive || u.owner != 0 || u.id == mageId) continue;
+            u.type = 4;   // мечник: raise_dead нет
+            nonMageId = u.id;
+            break;
+        }
+        if (nonMageId >= 0 &&
+            br::orderRaise(sim, content, nonMageId, foeId)) {
+            std::printf("  ошибка: не-маг получил приказ оживления\n");
+            return 1;
+        }
+
         std::printf("оживление: некромант %d, труп %d\n", mageId, foeId);
-        if (!br::orderRaise(sim, mageId, foeId)) {
+        if (!br::orderRaise(sim, content, mageId, foeId)) {
             std::printf("  приказ отклонён\n");
             return 1;
         }
@@ -1160,8 +1173,15 @@ int run_approach(br::Content& content, std::uint32_t simSeed) {
         // Приказ в непроходимую клетку: юнит должен подойти к ней.
         br::SimState s3 = br::initSim(content, simSeed);
         int uid = -1;
-        for (const br::UnitState& u : s3.units)
-            if (u.alive && u.owner == 0) { uid = u.id; break; }
+        for (const br::UnitState& u : s3.units) {
+            if (!u.alive || u.owner != 0) continue;
+            // Рабочий может убежать от встреченного врага и не дойти до
+            // цели; для проверки подхода берём боевого юнита.
+            const br::UnitSprite* sp = content.catalog.byId(u.type);
+            if (sp && sp->role == "worker") continue;
+            uid = u.id;
+            break;
+        }
         if (uid < 0) {
             std::printf("подход: нет своего юнита\n");
             return 1;
@@ -1356,6 +1376,35 @@ int run_groups(br::Content& content, std::uint32_t simSeed) {
         app.selection = selectGroup(app, 0, s6);
         check("погибший выпал из группы", app.selection.size() == 1);
         check("в группе остался живой", app.selection.size() == 1 && app.selection[0] == mine[0]);
+
+        // Лимит контрольной группы: не больше kMaxSquadSize (48) юнитов.
+        for (int i = 0; i < br::kMaxSquadSize + 2; ++i) {
+            br::UnitState u;
+            u.id = s6.nextUnitId++;
+            u.type = 0;
+            u.owner = 0;
+            u.x = (1 + i % 10) * br::kCellUnits + br::kCellUnits / 2;
+            u.y = (1 + i / 10) * br::kCellUnits + br::kCellUnits / 2;
+            u.hp = 50;
+            u.alive = true;
+            s6.units.push_back(u);
+        }
+        std::vector<int> big;
+        for (int i = int(s6.units.size()) - (br::kMaxSquadSize + 2);
+             i < int(s6.units.size()); ++i)
+            big.push_back(s6.units[std::size_t(i)].id);
+        check("набор для проверки лимита больше 48",
+              big.size() > std::size_t(br::kMaxSquadSize));
+
+        AppState limitApp;
+        const int bigAssigned = assignGroup(limitApp, 1, s6, big);
+        check("в группу записывается не больше 48",
+              bigAssigned == br::kMaxSquadSize);
+        limitApp.groups[2] = big;
+        const std::vector<int> bigSelected =
+            selectGroup(limitApp, 2, s6);
+        check("группа возвращает не больше 48",
+              bigSelected.size() == std::size_t(br::kMaxSquadSize));
 
         std::printf("итог: %s\n", fails ? "есть ошибки" : "все проверки прошли");
         return fails ? 1 : 0;
@@ -2627,6 +2676,16 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.peasantWaitTicks = 60;
     a.peasantPassWaiting = true;
     a.mageBehavior = 2;
+    a.squadSpeedSync = true;
+    a.squadMaxStretch = 8;
+    a.siegeBehavior = 2;
+    a.siegeRepositionLimit = 4;
+    a.attackerLimitAutoChase = false;
+    a.attackerAutoChaseLimit = 35;
+    a.peasantAutoRepair = true;
+    a.peasantRepairRadius = 17;
+    a.peasantAutoWood = true;
+    a.peasantWoodRadius = 23;
     if (!br::saveSettings("build/settings_test.json", a)) return 1;
     br::GameSettings b;
     const std::string err = br::loadSettings("build/settings_test.json", b);
@@ -2636,6 +2695,12 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     }
     if (br::GameSettings{}.mageBehavior != 1) {
         std::printf("настройки: mageBehavior по умолчанию не 1\n");
+        return 1;
+    }
+    if (br::GameSettings{}.squadSpeedSync ||
+        br::GameSettings{}.siegeBehavior != 0 ||
+        br::GameSettings{}.siegeRepositionLimit != 5) {
+        std::printf("настройки: значения группы/катапульты по умолчанию\n");
         return 1;
     }
     if (b.musicVolume != 30 || b.soundVolume != 70 || b.gameSpeed != 200 ||
@@ -2650,7 +2715,17 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         b.peasantMineSearch != a.peasantMineSearch ||
         b.peasantWaitTicks != a.peasantWaitTicks ||
         b.peasantPassWaiting != a.peasantPassWaiting ||
-        b.mageBehavior != a.mageBehavior) {
+        b.mageBehavior != a.mageBehavior ||
+        b.squadSpeedSync != a.squadSpeedSync ||
+        b.squadMaxStretch != a.squadMaxStretch ||
+        b.siegeBehavior != a.siegeBehavior ||
+        b.siegeRepositionLimit != a.siegeRepositionLimit ||
+        b.attackerLimitAutoChase != a.attackerLimitAutoChase ||
+        b.attackerAutoChaseLimit != a.attackerAutoChaseLimit ||
+        b.peasantAutoRepair != a.peasantAutoRepair ||
+        b.peasantRepairRadius != a.peasantRepairRadius ||
+        b.peasantAutoWood != a.peasantAutoWood ||
+        b.peasantWoodRadius != a.peasantWoodRadius) {
         std::printf("настройки: файл не совпал\n");
         return 1;
     }
@@ -2715,10 +2790,10 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                      pg.peasantWaitTicks == 15;
             }
 
-            // 2c. Раздел «Маги»: третий пункт переключает режим.
+            // 2c. Раздел «Маги»: последний пункт переключает режим.
             {
                 br::GameSettings mg;
-                for (int i = 0; i < 3; ++i) {
+                for (int i = 0; i < 9; ++i) {
                     SDL_Event down{};
                     down.type = SDL_EVENT_KEY_DOWN;
                     down.key.scancode = SDL_SCANCODE_DOWN;

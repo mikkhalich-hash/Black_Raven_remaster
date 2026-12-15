@@ -8,26 +8,27 @@
 
 | Каталог / файл | Что это |
 |---|---|
-| `src/` | C++20: симуляция, данные, рендер, UI, игра, редактор (178 файлов) |
+| `src/` | C++20: симуляция, данные, рендер, UI, игра, редактор (181 файл) |
 | `assets/` | игровые данные и ресурсы: `manifest.json`, `data/`, `levels/`, `sprites/`, `music/`, `sounds/`, `intro/` (≈950 файлов) |
-| `docs/` | документация: статус, архитектура, главы оригинала, отчёты (56 `.md`) |
-| `tools/` | Python-инструменты экспорта/генерации (66 файлов, индекс — `tools/README.md`) |
+| `docs/` | документация: статус, архитектура, главы оригинала, отчёты (48 `.md`) |
+| `tools/` | Python-инструменты экспорта/генерации (62 файла, индекс — `tools/README.md`) |
 | `tests/` | тестовые исходники и `smoke/` — проверка SDL3 |
-| `scripts/` | `ci_check.py` — UTF-8, сборка, T8 и ctest |
+| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без `core`/`campaign_smoke`; `check_test_counts.py` — числа тестов в документах |
 | `third_party/` | `tl::expected` (header-only) |
 | `toolchain/` | w64devkit + SDL3 3.4.20 (**вне git**, ~800 МБ) |
 | `build/` | текущая сборка: `blackraven.exe`, `braeditor.exe`, `SDL3.dll` (вне git) |
 | `build_verify/` | второй сборочный каталог для проверок (вне git, можно удалить) |
 | `dist/` | собранный дистрибутив (вне git) |
-| `Testing/` | артефакты прогонов ctest в корне (вне git) |
-| `_DOCS_BACKUP_2026-12-12/` | копия документации до обновления (59 файлов + манифест) |
-| `_DOC_AUDIT_2026-12-12/` | отчёт аудита документации 2026-12-12 |
-| `_TRIAGE_2026-12-12/` | карантин уборки рабочего каталога 2026-12-12 |
+| `tmp/` | карантин временных и мусорных файлов (вне git, 2026-12-15) |
+| `tmp/_DOCS_BACKUP_2026-12-12/` | копия документации до обновления (59 файлов + манифест) |
+| `tmp/_DOC_AUDIT_2026-12-12/` | отчёт аудита документации 2026-12-12 |
+| `tmp/_TRIAGE_2026-12-12/` | карантин уборки рабочего каталога 2026-12-12 |
+| `tmp/_ARCHIVE_2026-12-13/` | архив старых ассетов (`.fnt`, `w?spr.dat`) |
 | `CMakeLists.txt`, `*.cmake` | сборка (C++20, SDL3, MinGW Makefiles) |
-| `README.md`, `DEVELOPMENT_SPEC-v4.md`, `rts_*.md` | входные документы проекта |
+| `README.md`, `DEVELOPMENT_SPEC-v4.md` | входные документы проекта (правила RTS — в `docs/rts_*.md`) |
 | `run-game.cmd`, `run-editor.cmd` | запуск игры/редактора |
 | `settings.example.json` | шаблон настроек; `settings.json`, `progress.json`, `save_slot1.json` — данные игрока |
-| `merge_split.{bat,ps1,sh}` | служебный бандлер исходников (в сборке не участвует) |
+| `merge_split.{bat,ps1,sh}` | служебный бандлер исходников (в сборке не участвует; `bat` вызывает `ps1` с `-MaxChunkBytes 319000`, результат — `part_NNN.txt`) |
 
 ## `src/`
 
@@ -59,10 +60,12 @@
 | Что | Где |
 |---|---|
 | Актуальный статус | `docs/BETA_STATUS.md` |
+| Инварианты | `docs/INVARIANTS.md` |
+| История исправлений BETA | `docs/BETA_HISTORY.md` |
 | Планы/статусы | `docs/PROGRESS.md`, `AI_FIX_PLAN_STATUS.md`, `SPEC_COMPLIANCE.md` |
-| Спецификация оригинала | `docs/chapters/`, `docs/BlackRaven_Master_Bible.md` (историческая сборка) |
+| Спецификация оригинала | `docs/chapters/` (главы 02–13) |
 | Форматы и механики | `docs/MECHANICS*.md`, `RESOURCES.md`, `ASSETS.md`, `SPRITES_*.md` |
-| Архив | `docs/AUDIT*.md`, `OPTIMIZATION.md`, `*_TASKS.md` |
+| Архив | `tmp/docs/` — исторические планы и отчёты (вне git) |
 
 Индекс — `docs/README.md`.
 
@@ -70,7 +73,7 @@
 
 - `assets/` — только то, что читает игра/редактор или генераторы.
 - `toolchain/`, `build*/`, `dist/` — вне git; `build/` не коммитится.
-- `_DOCS_BACKUP_*`, `_DOC_AUDIT_*`, `_TRIAGE_*` — служебные каталоги, не входят
-  в поставку; удаляются вручную после разбора.
+- `tmp/_DOCS_BACKUP_*`, `tmp/_DOC_AUDIT_*`, `tmp/_TRIAGE_*`, `tmp/_ARCHIVE_*` —
+  замороженные служебные архивы (вне git), не входят в поставку.
 - Новые главы спецификации — в `docs/` или `docs/chapters/`, служебные
   артефакты — не в `docs/`.

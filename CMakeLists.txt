@@ -326,6 +326,15 @@ add_test(NAME combat_chokepoint_queue
 add_test(NAME attack_building_align
          COMMAND blackraven --level 2 --campaign human --attack-building-align-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME melee_adjacent_edge
+         COMMAND blackraven --level 2 --campaign human --melee-adjacent-edge-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME drop_unreachable_fallback
+         COMMAND blackraven --level 2 --campaign human --drop-unreachable-fallback-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME forest_origin_stable
+         COMMAND blackraven --level 2 --campaign human --forest-origin-stable-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME ui_building_repair_fixes
          COMMAND blackraven --level 2 --campaign human --ui-building-repair-fixes-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
@@ -338,12 +347,16 @@ add_test(NAME guard_reaction
 add_test(NAME mage_behavior
          COMMAND blackraven --level 2 --campaign human --mage-behavior-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME squad_corridor_attack
+         COMMAND blackraven --level 2 --campaign human --squad-corridor-attack-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(ai ai_hold ai_building ai_target ai_limits ai_mage_retreat
   ai_start_workers ai_mage_spell ai_target_retry ai_small_fixes ai_aggression
   restart_map_reset mine_depleted_radius drop_blocked_loop building_overlap_tiles
   ai_guard_mine_watch combat_chokepoint_queue ai_waves_require_producer
   attack_building_align ui_building_repair_fixes mine_click_jitter
-  guard_reaction mage_behavior
+  guard_reaction mage_behavior melee_adjacent_edge drop_unreachable_fallback
+  forest_origin_stable squad_corridor_attack
   PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
@@ -362,3 +375,6 @@ add_test(NAME editor_cycle_tileset
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(editor_cycle_tileset PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+
+# Медленные тесты: scripts/quick_check.py исключает их по умолчанию.
+set_tests_properties(core campaign_smoke PROPERTIES LABELS "slow")

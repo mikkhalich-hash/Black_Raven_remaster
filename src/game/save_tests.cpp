@@ -6,6 +6,7 @@
 #include <string>
 
 #include "core/file_io.h"
+#include "core/group.h"
 #include "core/sim.h"
 #include "data/savegame.h"
 #include "game/core_tests_internal.h"
@@ -99,6 +100,14 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         sim.units.front().stashedHarvestOriginX = 16;
         sim.units.front().stashedHarvestOriginY = 17;
         sim.units.front().stashedHarvestMine = false;
+        sim.units.front().groupMove = true;
+        sim.units.front().squadId = 5;
+        sim.units.front().formationHold = true;
+        sim.units.front().formationAnchorX = 8;
+        sim.units.front().formationAnchorY = 9;
+        sim.units.front().formationSlotX = 10;
+        sim.units.front().formationSlotY = 11;
+        sim.units.front().formationTargetId = 33;
     }
     // Разрушенное здание, ещё не применённое к карте.
     {
@@ -126,6 +135,11 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     sim.caveHeroSeen = true;
     sim.aiDifficult = 1;
     sim.ai[sim.aiSide()].upgradeCounter = 41;
+    sim.ai[sim.aiSide()].harvestPercent = 150;
+    sim.ai[sim.aiSide()].aggressionPercent = 75;
+    sim.ai[sim.aiSide()].starvedTicks = 12;
+    sim.ai[sim.aiSide()].lastPurchaseTick = 34;
+    sim.ai[sim.aiSide()].lastPurchaseType = 13;
     {
         SpellField f;
         f.spell = 14;
@@ -187,6 +201,11 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     content.limits.sides[1].maxB1 = 3;
     content.limits.sides[1].maxB2 = 4;
     content.limits.sides[1].tower = 2;
+    // Задание миссии должно пережить save/load: иначе после загрузки
+    // сейва другой карты F2 показывал бы старый брифинг.
+    content.mission.name = "mission-save-test";
+    content.mission.id = "save-test";
+    content.mission.briefingLines = {"строка задания 1", "строка задания 2"};
     auto saveR = data::saveGame(sim, content, path, &fog, groups);
     std::string err = saveR ? std::string() : formatError(saveR.error());
     check("сохранение", err.empty());
@@ -218,6 +237,8 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     // Заведомо другие лимиты: если loadGame не восстановит их из сейва,
     // проверка ниже это заметит.
     copy.limits = LevelLimits{};
+    copy.mission.name = "WRONG-MISSION";
+    copy.mission.briefingLines.clear();
     SimState loaded;
     FogState loadedFog;
     std::vector<int> loadedGroups[10];
@@ -238,6 +259,9 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               (aliveId2 < 0 ||
                (loadedGroups[9].size() == 1 &&
                 loadedGroups[9][0] == aliveId2)));
+    check("задание миссии восстановлено",
+          copy.mission.name == content.mission.name &&
+              copy.mission.briefingLines == content.mission.briefingLines);
     check("tick совпал", loaded.tick == sim.tick);
     check("rng совпал", loaded.rng == sim.rng);
     check("юниты совпали", loaded.units.size() == sim.units.size());
@@ -276,6 +300,15 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
                   loaded.units.front().stashedHarvestOriginX == 16 &&
                   loaded.units.front().stashedHarvestOriginY == 17 &&
                   !loaded.units.front().stashedHarvestMine);
+        check("признак группового движения сохранён",
+              loaded.units.front().groupMove &&
+                  loaded.units.front().squadId == 5 &&
+                  loaded.units.front().formationHold &&
+                  loaded.units.front().formationAnchorX == 8 &&
+                  loaded.units.front().formationAnchorY == 9 &&
+                  loaded.units.front().formationSlotX == 10 &&
+                  loaded.units.front().formationSlotY == 11 &&
+                  loaded.units.front().formationTargetId == 33);
     }
     check("очередь разрушенных зданий сохранена",
           loaded.razedBuildings.size() == 1 &&
@@ -318,6 +351,12 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     check("сложность и счётчик апгрейдов ИИ сохранены",
           loaded.aiDifficult == 1 &&
               loaded.ai[loaded.aiSide()].upgradeCounter == 41);
+    check("баланс ИИ сохранён",
+          loaded.ai[loaded.aiSide()].harvestPercent == 150 &&
+              loaded.ai[loaded.aiSide()].aggressionPercent == 75 &&
+              loaded.ai[loaded.aiSide()].starvedTicks == 12 &&
+              loaded.ai[loaded.aiSide()].lastPurchaseTick == 34 &&
+              loaded.ai[loaded.aiSide()].lastPurchaseType == 13);
     check("смерч сохранён",
           loaded.spellFields.size() == 1 &&
               loaded.spellFields[0].drops == 6 &&
@@ -472,6 +511,51 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               slots.size() == 10 &&
                   data::mainSavePath(0) == "save_slot1.json" &&
                   data::mainSavePath(7) == "save_slot8.json");
+    }
+
+    // Контрольные группы до 48: размер сохраняется, лишние при загрузке
+    // отбрасываются (инвариант тот же, что у выделения).
+    {
+        SimState gs = initSim(content, simSeed);
+        gs.units.clear();
+        std::vector<int> ids;
+        for (int i = 0; i < br::kMaxSquadSize + 1; ++i) {
+            UnitState u;
+            u.id = i;
+            u.type = 0;
+            u.owner = 0;
+            u.x = (2 + i % 10) * kCellUnits + kCellUnits / 2;
+            u.y = (2 + i / 10) * kCellUnits + kCellUnits / 2;
+            u.hp = 50;
+            u.alive = true;
+            gs.units.push_back(u);
+            ids.push_back(i);
+        }
+        gs.nextUnitId = int(ids.size());
+        std::vector<int> g48(ids.begin(),
+                             ids.begin() + br::kMaxSquadSize);
+        std::vector<int> groups[10];
+        groups[0] = g48;
+        groups[1] = ids;
+        const std::string gpath = "core_test_groups_48.json";
+        TempPathGuard gGuard(gpath);
+        auto gsR = data::saveGame(gs, content, gpath, nullptr, groups);
+        check("сохранение группы 48/49", gsR.has_value());
+        if (gsR) {
+            SimState gl;
+            Content gc = content;
+            std::vector<int> loadedG[10];
+            auto glR = data::loadGame(gl, gc, gpath, nullptr, loadedG);
+            check("загрузка группы 48/49", glR.has_value());
+            if (glR) {
+                check("группа из 48 сохранена",
+                      loadedG[0].size() ==
+                          std::size_t(br::kMaxSquadSize));
+                check("лишние члены группы отброшены при загрузке",
+                      loadedG[1].size() ==
+                          std::size_t(br::kMaxSquadSize));
+            }
+        }
     }
 
     std::printf("итог: %s\n", fails == 0 ? "сейвы работают" : "ЕСТЬ ОШИБКИ");

@@ -174,29 +174,24 @@ void FontAtlas::draw(SDL_Renderer* ren, float x, float y, int scale,
 
     float sx = 1.0f;
     float sy = 1.0f;
+    float offX = 0.0f;
+    float offY = 0.0f;
     int lw = 0;
     int lh = 0;
     SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
     SDL_GetRenderLogicalPresentation(ren, &lw, &lh, &mode);
-    int outW = 0;
-    int outH = 0;
-    SDL_GetCurrentRenderOutputSize(ren, &outW, &outH);
-    // SDL_GetRenderScale() под logical presentation возвращает 1: реальный
-    // коэффициент считается из размера вывода и логического экрана.
+    // Точный прямоугольник, который SDL использует для logical presentation.
+    // Раньше здесь считался offX/offY по текущему output size; при letterbox
+    // (нестандартное окно или дробный ui_scale) output size уже не включает
+    // чёрные поля, из-за чего текст уезжал относительно плашек и рамок.
+    SDL_FRect presentation{};
     if (mode != SDL_LOGICAL_PRESENTATION_DISABLED && lw > 0 && lh > 0 &&
-        outW > 0 && outH > 0) {
-        const float fitX = float(outW) / float(lw);
-        const float fitY = float(outH) / float(lh);
-        if (mode == SDL_LOGICAL_PRESENTATION_STRETCH) {
-            sx = fitX;
-            sy = fitY;
-        } else if (mode == SDL_LOGICAL_PRESENTATION_OVERSCAN) {
-            sx = sy = std::max(fitX, fitY);
-        } else if (mode == SDL_LOGICAL_PRESENTATION_INTEGER_SCALE) {
-            sx = sy = std::floor(std::min(fitX, fitY));
-        } else {  // LETTERBOX
-            sx = sy = std::min(fitX, fitY);
-        }
+        SDL_GetRenderLogicalPresentationRect(ren, &presentation) &&
+        presentation.w > 0.0f && presentation.h > 0.0f) {
+        sx = presentation.w / float(lw);
+        sy = presentation.h / float(lh);
+        offX = presentation.x;
+        offY = presentation.y;
     }
     const auto nearInt = [](float v) {
         return std::fabs(v - std::round(v)) < 0.01f;
@@ -217,14 +212,6 @@ void FontAtlas::draw(SDL_Renderer* ren, float x, float y, int scale,
         SDL_Rect clip{};
         const bool clipOn = SDL_RenderClipEnabled(ren);
         if (clipOn) SDL_GetRenderClipRect(ren, &clip);
-
-        int outW = 0;
-        int outH = 0;
-        SDL_GetCurrentRenderOutputSize(ren, &outW, &outH);
-        // Центровка логического экрана в выводе (letterbox/integer) или
-        // отрицательный отступ для overscan; для stretch — 0.
-        const float offX = (float(outW) - float(lw) * sx) * 0.5f;
-        const float offY = (float(outH) - float(lh) * sy) * 0.5f;
 
         SDL_SetRenderLogicalPresentation(ren, 0, 0,
                                          SDL_LOGICAL_PRESENTATION_DISABLED);

@@ -52,6 +52,25 @@ struct GameSettings {
     // магический выстрел, 2 — стражи поддерживают, атакующие стреляют.
     int mageBehavior = 1;
 
+    // Групповое движение: синхронизация темпа по самому медленному юниту.
+    bool squadSpeedSync = false;
+    int squadMaxStretch = 6;
+    // Поведение катапульты: 0 — безопасная позиция/стрельба рядом,
+    // 1 — разрешить стрельбу по своим, 2 — не стрелять при своих в 3x3.
+    int siegeBehavior = 0;
+    int siegeRepositionLimit = 5;
+
+    // Авто-преследование боевых юнитов игрока: если цель вне радиуса
+    // оружия, а путь до позиции атаки длиннее лимита — не преследовать.
+    bool attackerLimitAutoChase = true;
+    int attackerAutoChaseLimit = 20;   // клетки, 5..60
+
+    // Автоповедение простаивающих крестьян игрока.
+    bool peasantAutoRepair = false;
+    int peasantRepairRadius = 10;      // клетки, 3..30
+    bool peasantAutoWood = false;
+    int peasantWoodRadius = 10;        // клетки, 3..30
+
     // Клавиши 6 слотов правой панели команд.
     std::array<std::string, 6> commandKeys{"R", "T", "Y", "U", "I", "O"};
 

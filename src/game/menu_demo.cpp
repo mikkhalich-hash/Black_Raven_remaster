@@ -22,6 +22,8 @@ void configureDemoSim(br::SimState& sim, const br::Content& content) {
     sim.ai[0].alert = 1;
     sim.ai[1].alert = 1;
     sim.playerSide = -1;
+    // В фоновой битве Idle-юниты не должны крутиться на месте.
+    sim.idleLookEnabled = false;
     sim.research[0] = sim.research[1];
     sim.research[0].horse = 0;
     sim.research[1].horse = 0;
@@ -38,6 +40,39 @@ void configureDemoSim(br::SimState& sim, const br::Content& content) {
         filteredUnits.push_back(u);
     }
     sim.units = std::move(filteredUnits);
+    // Люди в фоновой битве: на 9 клеток ниже и левее, бессмертны и в
+    // режиме охраны. После боя возвращаются на свою клетку.
+    const int mapW = content.map.width;
+    const int mapH = content.map.height;
+    for (br::UnitState& u : sim.units) {
+        if (u.owner != 0) continue;
+        const int cx = std::clamp(u.x / br::kCellUnits - 9, 1,
+                                  std::max(1, mapW - 2));
+        const int cy = std::clamp(u.y / br::kCellUnits + 9, 1,
+                                  std::max(1, mapH - 2));
+        u.x = cx * br::kCellUnits + br::kCellUnits / 2;
+        u.y = cy * br::kCellUnits + br::kCellUnits / 2;
+        u.homeX = cx;
+        u.homeY = cy;
+        u.invulnTicks = 1000000000;   // демо: люди не умирают
+        u.aiRole = br::AiRole::Guard; // не уходят в атаку волной
+        u.stance = br::UnitStance::Guard;
+        u.guardX = cx;
+        u.guardY = cy;
+        u.guardReturnTries = 0;
+        u.guardWaitTicks = 0;
+        u.action = br::UnitAction::Idle;
+        u.targetId = -1;
+        u.targetBuildingId = -1;
+        u.path.clear();
+        u.pathIndex = 0;
+        u.targetX = -1;
+        u.targetY = -1;
+        u.timer = 0;
+        u.stuckTicks = 0;
+        u.attackPhase = 0;
+        u.attackTicksLeft = 0;
+    }
     sim.rebuildOccupancy();
 }
 
@@ -83,7 +118,7 @@ void applyDebugOptions(LaunchOptions& o, AppState& app, br::SimState& sim,
                     u.corpseTicks = 40;
                 }
             }
-            br::orderRaise(sim, mageId, foeId);
+            br::orderRaise(sim, content, mageId, foeId);
             std::printf("демо: некромант %d, труп %d\n", mageId, foeId);
         }
     }
@@ -322,6 +357,13 @@ void MenuDemoBattle::init(SDL_Renderer* ren, const std::string& manifestPath,
                            float(cam_.zoom) - float(kHeight));
     cam_.x = SDL_clamp(cam_.x, 0.0f, maxCamX);
     cam_.y = SDL_clamp(cam_.y, 0.0f, maxCamY);
+    // Кадр главного меню сдвинут вправо на 13 клеток и вверх на 2:
+    // люди после смещения остаются в кадре, а фон показывает другой
+    // участок карты.
+    cam_.x = SDL_clamp(cam_.x + 13.0f * 16.0f * float(cam_.zoom),
+                       0.0f, maxCamX);
+    cam_.y = SDL_clamp(cam_.y - 2.0f * 16.0f * float(cam_.zoom),
+                       0.0f, maxCamY);
 
     if (!br::initFog(fog_, content_.map.width, content_.map.height)) {
         std::printf("демо: размер карты вне 0..%d\n", br::kMaxMapDim);
@@ -368,5 +410,5 @@ void MenuDemoBattle::updateAndDraw(SDL_Renderer* ren,
               false, content_.buildings, content_.buildingMask,
               content_.buildingFrames, nullptr,
               effects, &content_.effects,
-              nullptr, -1);
+              nullptr, -1, true, true, false);
 }

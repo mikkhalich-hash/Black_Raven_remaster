@@ -1233,9 +1233,9 @@ void updateRepair(SimState& state, const Content& content) {
         constexpr int kRepairPeriod = 10;
         if ((state.tick % kRepairPeriod) != 0) continue;
 
-        // Починка: +1 HP за шаг; игрок платит 2 золота и 3 леса,
-        // ИИ ремонтирует бесплатно.
-        if (u.owner == state.playerSide) {
+        // Починка: +1 HP за шаг; платят обе стороны — 2 золота и 3 леса.
+        // ИИ больше не ремонтирует бесплатно (AI_DIFFICULTY_PLAN, фаза 3).
+        {
             const int side = u.owner & 1;
             if (content.resources.moneyIndex < 0 ||
                 content.resources.woodIndex < 0) {
@@ -1249,7 +1249,8 @@ void updateRepair(SimState& state, const Content& content) {
                 {content.resources.woodIndex, 3}};
             if (state.pools[std::size_t(side)].spend(side, costs) !=
                 SpendResult::Ok) {
-                state.events.push_back("не хватает ресурсов для ремонта");
+                if (u.owner == state.playerSide)
+                    state.events.push_back("не хватает ресурсов для ремонта");
                 u.repairBuildingId = -1;
                 u.action = UnitAction::Idle;
                 u.attackPhase = 0;

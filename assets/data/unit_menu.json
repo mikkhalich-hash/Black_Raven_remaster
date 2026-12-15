@@ -200,7 +200,7 @@
     "name": "Держать",
     "icon": 3
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null,
    null
   ],
@@ -222,7 +222,7 @@
     "name": "Держать",
     "icon": 3
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null,
    null
   ],
@@ -321,7 +321,7 @@
     "name": "Кулак",
     "icon": 71
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null
   ],
   "8": [
@@ -342,7 +342,7 @@
     "name": "Держать",
     "icon": 3
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null,
    null
   ],
@@ -544,7 +544,7 @@
     "name": "Держать",
     "icon": 3
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null,
    null
   ],
@@ -566,7 +566,7 @@
     "name": "Держать",
     "icon": 3
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null,
    null
   ],
@@ -665,7 +665,7 @@
     "name": "Кулак",
     "icon": 71
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null
   ],
   "17": [
@@ -686,7 +686,7 @@
     "name": "Держать",
     "icon": 3
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null,
    null
   ],
@@ -706,7 +706,11 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   {
+    "kind": "guard",
+    "name": "Охранять",
+    "icon": 4
+   },
    null,
    null
   ],
@@ -726,7 +730,11 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   {
+    "kind": "guard",
+    "name": "Охранять",
+    "icon": 4
+   },
    null,
    null
   ],
@@ -746,7 +754,11 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   {
+    "kind": "guard",
+    "name": "Охранять",
+    "icon": 4
+   },
    null,
    null
   ],
@@ -766,7 +778,11 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   {
+    "kind": "guard",
+    "name": "Охранять",
+    "icon": 4
+   },
    null,
    null
   ],
@@ -786,7 +802,11 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   {
+    "kind": "guard",
+    "name": "Охранять",
+    "icon": 4
+   },
    null,
    null
   ],
@@ -806,7 +826,11 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   {
+    "kind": "guard",
+    "name": "Охранять",
+    "icon": 4
+   },
    null,
    null
   ],
@@ -826,7 +850,11 @@
     "name": "Держать",
     "icon": 3
    },
-   null,
+   {
+    "kind": "guard",
+    "name": "Охранять",
+    "icon": 4
+   },
    null,
    null
   ],
@@ -848,7 +876,7 @@
     "name": "Держать",
     "icon": 3
    },
-   { "kind": "shield", "branch": "shield" },
+   { "kind": "guard", "name": "Охранять", "icon": 4, "icon_base": 4, "branch": "shield" },
    null,
    null
   ]

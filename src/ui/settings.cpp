@@ -250,6 +250,27 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         out.peasantPassWaiting = v->asBool(false);
     if (const json::Value* v = root.find("mage_behavior"))
         out.mageBehavior = SDL_clamp(v->asInt(1), 0, 2);
+    if (const json::Value* v = root.find("squad_speed_sync"))
+        out.squadSpeedSync = v->asBool(false);
+    if (const json::Value* v = root.find("squad_max_stretch"))
+        out.squadMaxStretch = SDL_clamp(v->asInt(6), 2, 20);
+    if (const json::Value* v = root.find("siege_behavior"))
+        out.siegeBehavior = SDL_clamp(v->asInt(0), 0, 2);
+    if (const json::Value* v = root.find("siege_reposition_limit"))
+        out.siegeRepositionLimit = SDL_clamp(v->asInt(5), 0, 12);
+    if (const json::Value* v = root.find("attacker_limit_auto_chase"))
+        out.attackerLimitAutoChase = v->asBool(true);
+    if (const json::Value* v = root.find("attacker_auto_chase_limit"))
+        out.attackerAutoChaseLimit =
+            SDL_clamp(v->asInt(20), 5, 60);
+    if (const json::Value* v = root.find("peasant_auto_repair"))
+        out.peasantAutoRepair = v->asBool(false);
+    if (const json::Value* v = root.find("peasant_repair_radius"))
+        out.peasantRepairRadius = SDL_clamp(v->asInt(10), 3, 30);
+    if (const json::Value* v = root.find("peasant_auto_wood"))
+        out.peasantAutoWood = v->asBool(false);
+    if (const json::Value* v = root.find("peasant_wood_radius"))
+        out.peasantWoodRadius = SDL_clamp(v->asInt(10), 3, 30);
     if (const json::Value* v = root.find("command_keys");
         v && v->isArray() && v->items().size() >= 6) {
         for (int i = 0; i < 6; ++i) {
@@ -333,6 +354,26 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         ",\n \"peasant_pass_waiting\": " +
         (settings.peasantPassWaiting ? "true" : "false") +
         ",\n \"mage_behavior\": " + std::to_string(settings.mageBehavior) +
+        ",\n \"squad_speed_sync\": " +
+        (settings.squadSpeedSync ? "true" : "false") +
+        ",\n \"squad_max_stretch\": " +
+        std::to_string(settings.squadMaxStretch) +
+        ",\n \"siege_behavior\": " +
+        std::to_string(settings.siegeBehavior) +
+        ",\n \"siege_reposition_limit\": " +
+        std::to_string(settings.siegeRepositionLimit) +
+        ",\n \"attacker_limit_auto_chase\": " +
+        (settings.attackerLimitAutoChase ? "true" : "false") +
+        ",\n \"attacker_auto_chase_limit\": " +
+        std::to_string(settings.attackerAutoChaseLimit) +
+        ",\n \"peasant_auto_repair\": " +
+        (settings.peasantAutoRepair ? "true" : "false") +
+        ",\n \"peasant_repair_radius\": " +
+        std::to_string(settings.peasantRepairRadius) +
+        ",\n \"peasant_auto_wood\": " +
+        (settings.peasantAutoWood ? "true" : "false") +
+        ",\n \"peasant_wood_radius\": " +
+        std::to_string(settings.peasantWoodRadius) +
         ",\n \"command_keys\": " + keysArr +
         ",\n \"camera_keys\": " + camArr +
         ",\n \"mouse_select\": \"" + esc(settings.mouseSelect) + "\"" +
@@ -567,11 +608,36 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 
 namespace {
 
-const char* const kPeasantLabels[4] = {
-    "Автопоиск рудника", "Ожидание при заторе", "Пропускать ожидающих",
-    "Маги"};
+constexpr int kBehaviorRows = 14;
+constexpr float kBehaviorColGap = 60.0f;
+constexpr float kBehaviorHeaderH = 20.0f;
+constexpr float kBehaviorRowStep = 30.0f;
 
-std::string peasantValue(const GameSettings& s, int row) {
+float behaviorColW() {
+    return std::max(260.0f,
+                    (float(kWidth) - 80.0f - kBehaviorColGap) / 2.0f);
+}
+float behaviorLeftX() {
+    return (float(kWidth) - (2.0f * behaviorColW() + kBehaviorColGap)) /
+           2.0f;
+}
+float behaviorRightX() {
+    return behaviorLeftX() + behaviorColW() + kBehaviorColGap;
+}
+float behaviorY0() { return float(kHeight) * 0.17f; }
+
+const char* behaviorLabel(int row) {
+    static const char* const labels[kBehaviorRows] = {
+        "Автопоиск рудника", "Ожидание при заторе",
+        "Пропускать ожидающих", "Чинить в простое",
+        "Радиус починки", "Добывать лес в простое",
+        "Радиус добычи леса", "Ограничивать преследование",
+        "Предел обхода", "Маги", "Синхронизация скорости",
+        "Максимальный разрыв", "Режим катапульты", "Лимит позиции"};
+    return (row >= 0 && row < kBehaviorRows) ? labels[row] : "";
+}
+
+std::string behaviorValue(const GameSettings& s, int row) {
     if (row == 0) {
         switch (s.peasantMineSearch) {
             case 0: return "Выкл";
@@ -583,17 +649,34 @@ std::string peasantValue(const GameSettings& s, int row) {
     if (row == 1) return s.peasantWaitTicks == 30 ? "0.6 с"
                           : s.peasantWaitTicks == 60 ? "1.2 с"
                                                      : "0.3 с";
-    if (row == 3) {
+    if (row == 2) return s.peasantPassWaiting ? "Разрешать" : "Строго";
+    if (row == 3) return s.peasantAutoRepair ? "Вкл" : "Выкл";
+    if (row == 4) return std::to_string(s.peasantRepairRadius) + " кл.";
+    if (row == 5) return s.peasantAutoWood ? "Вкл" : "Выкл";
+    if (row == 6) return std::to_string(s.peasantWoodRadius) + " кл.";
+    if (row == 7) return s.attackerLimitAutoChase ? "Вкл" : "Выкл";
+    if (row == 8) return std::to_string(s.attackerAutoChaseLimit) + " кл.";
+    if (row == 9) {
         switch (s.mageBehavior) {
             case 0: return "Только поддержка";
             case 2: return "По ролям";
             default: return "Поддержка → выстрел";
         }
     }
-    return s.peasantPassWaiting ? "Разрешать" : "Строго";
+    if (row == 10) return s.squadSpeedSync ? "Вкл" : "Выкл";
+    if (row == 11) return std::to_string(s.squadMaxStretch) + " кл.";
+    if (row == 12) {
+        switch (s.siegeBehavior) {
+            case 1: return "По своим";
+            case 2: return "Не стрелять";
+            default: return "Рядом";
+        }
+    }
+    if (row == 13) return std::to_string(s.siegeRepositionLimit) + " кл.";
+    return {};
 }
 
-void changePeasantValue(GameSettings& s, int row, int delta) {
+void changeBehaviorValue(GameSettings& s, int row, int delta) {
     if (row == 0) {
         s.peasantMineSearch = SDL_clamp(s.peasantMineSearch + delta, 0, 3);
     } else if (row == 1) {
@@ -603,27 +686,59 @@ void changePeasantValue(GameSettings& s, int row, int delta) {
             if (waits[i] == s.peasantWaitTicks) idx = i;
         idx = SDL_clamp(idx + delta, 0, 2);
         s.peasantWaitTicks = waits[idx];
-    } else if (row == 3) {
-        s.mageBehavior = SDL_clamp(s.mageBehavior + delta, 0, 2);
-    } else {
+    } else if (row == 2) {
         s.peasantPassWaiting = !s.peasantPassWaiting;
+    } else if (row == 3) {
+        s.peasantAutoRepair = !s.peasantAutoRepair;
+    } else if (row == 4) {
+        s.peasantRepairRadius =
+            SDL_clamp(s.peasantRepairRadius + delta, 3, 30);
+    } else if (row == 5) {
+        s.peasantAutoWood = !s.peasantAutoWood;
+    } else if (row == 6) {
+        s.peasantWoodRadius =
+            SDL_clamp(s.peasantWoodRadius + delta, 3, 30);
+    } else if (row == 7) {
+        s.attackerLimitAutoChase = !s.attackerLimitAutoChase;
+    } else if (row == 8) {
+        s.attackerAutoChaseLimit =
+            SDL_clamp(s.attackerAutoChaseLimit + delta, 5, 60);
+    } else if (row == 9) {
+        s.mageBehavior = SDL_clamp(s.mageBehavior + delta, 0, 2);
+    } else if (row == 10) {
+        s.squadSpeedSync = !s.squadSpeedSync;
+    } else if (row == 11) {
+        s.squadMaxStretch = SDL_clamp(s.squadMaxStretch + delta, 2, 20);
+    } else if (row == 12) {
+        s.siegeBehavior = SDL_clamp(s.siegeBehavior + delta, 0, 2);
+    } else if (row == 13) {
+        s.siegeRepositionLimit =
+            SDL_clamp(s.siegeRepositionLimit + delta, 0, 12);
     }
 }
 
-std::vector<SettingsRowRect> peasantLayout() {
+std::vector<SettingsRowRect> behaviorLayout() {
     std::vector<SettingsRowRect> rows;
-    const float x0 = (float(kWidth) - kRowW) / 2.0f;
-    float y = float(kHeight) * 0.18f;
-    for (int i = 0; i < 4; ++i) {
+    const float leftX = behaviorLeftX();
+    const float rightX = behaviorRightX();
+    const float width = behaviorColW();
+    const float y0 = behaviorY0();
+    for (int i = 0; i < kBehaviorRows; ++i) {
+        const bool right = i >= 7;
+        const int idx = right ? (i - 7) : i;
+        const float x = right ? rightX : leftX;
+        float y = y0 + float(idx) * kBehaviorRowStep;
+        if (i == 9) y += kBehaviorHeaderH + 8.0f;
+        if (i >= 10) y += kBehaviorHeaderH + 8.0f;
+        if (i >= 12) y += kBehaviorHeaderH + 8.0f;
         SettingsRowRect r;
-        r.row = SDL_FRect{x0, y, kRowW, kRowH};
+        r.row = SDL_FRect{x, y, width, kRowH};
         const float btnY = y + (kRowH - kBtn) / 2.0f;
-        r.minus = SDL_FRect{x0 + kRowW - 2.0f * kBtn - 8.0f, btnY, kBtn,
+        r.minus = SDL_FRect{x + width - 2.0f * kBtn - 8.0f, btnY, kBtn,
                             kBtn};
-        r.plus = SDL_FRect{x0 + kRowW - kBtn - 4.0f, btnY, kBtn, kBtn};
+        r.plus = SDL_FRect{x + width - kBtn - 4.0f, btnY, kBtn, kBtn};
         r.slider = SDL_FRect{};
         rows.push_back(r);
-        y += kRowH + 10.0f;
     }
     return rows;
 }
@@ -641,14 +756,27 @@ void drawPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
     const int tw = font.textWidth(title, 2);
     font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, kHeight * 0.04f, 2,
               title, SDL_Color{255, 220, 60, 255});
+    const std::string hintTop =
+        "Настройки применяются сразу и сохраняются";
+    font.draw(ren, (float(kWidth) - float(font.textWidth(hintTop, 1))) / 2.0f,
+              kHeight * 0.10f, 1, hintTop,
+              SDL_Color{190, 190, 190, 255});
 
-    // Подзаголовок: настройки общие для крестьян людей, пеонов кунгов и магов.
-    const std::string subtitle = "Крестьяне / пеоны / маги";
-    const int sw = font.textWidth(subtitle, 1);
-    font.draw(ren, (float(kWidth) - float(sw)) / 2.0f, kHeight * 0.10f, 1,
-              subtitle, SDL_Color{200, 170, 70, 255});
+    const float y0 = behaviorY0();
+    const SDL_Color headColor{255, 220, 60, 255};
+    font.draw(ren, behaviorLeftX(), y0 - 24.0f, 1, "КРЕСТЬЯНЕ", headColor);
+    font.draw(ren, behaviorRightX(), y0 - 24.0f, 1, "АТАКУЮЩИЕ",
+              headColor);
+    font.draw(ren, behaviorRightX(),
+              y0 + 2.0f * kBehaviorRowStep + 2.0f, 1, "МАГИ", headColor);
+    font.draw(ren, behaviorRightX(),
+              y0 + 3.0f * kBehaviorRowStep + kBehaviorHeaderH + 2.0f, 1,
+              "ГРУППЫ ЮНИТОВ", headColor);
+    font.draw(ren, behaviorRightX(),
+              y0 + 6.0f * kBehaviorRowStep + 2.0f * kBehaviorHeaderH + 2.0f,
+              1, "КАТАПУЛЬТЫ", headColor);
 
-    const std::vector<SettingsRowRect> rows = peasantLayout();
+    const std::vector<SettingsRowRect> rows = behaviorLayout();
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const SettingsRowRect& r = rows[i];
         const bool cur = int(i) == sel;
@@ -659,8 +787,8 @@ void drawPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
         const SDL_Color c = cur ? SDL_Color{0, 0, 0, 255}
                                 : SDL_Color{230, 230, 230, 255};
         font.draw(ren, r.row.x + 10.0f, r.row.y + 6.0f, 1,
-                  kPeasantLabels[i], c);
-        const std::string val = peasantValue(settings, int(i));
+                  behaviorLabel(int(i)), c);
+        const std::string val = behaviorValue(settings, int(i));
         const int vw = font.textWidth(val, 1);
         font.draw(ren, r.minus.x - 12.0f - float(vw), r.row.y + 6.0f, 1, val,
                   c);
@@ -700,7 +828,7 @@ bool runPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
     bool changed = false;
     bool running = true;
     while (running) {
-        const std::vector<SettingsRowRect> rows = peasantLayout();
+        const std::vector<SettingsRowRect> rows = behaviorLayout();
         SDL_Event ev;
         while (running && SDL_PollEvent(&ev)) {
             SDL_ConvertEventToRenderCoordinates(ren, &ev);
@@ -718,12 +846,12 @@ bool runPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
                 for (std::size_t i = 0; i < rows.size(); ++i) {
                     if (inside(rows[i].minus, ev.button.x, ev.button.y)) {
                         sel = int(i);
-                        changePeasantValue(settings, int(i), -1);
+                        changeBehaviorValue(settings, int(i), -1);
                         changed = true;
                     } else if (inside(rows[i].plus, ev.button.x,
                                       ev.button.y)) {
                         sel = int(i);
-                        changePeasantValue(settings, int(i), +1);
+                        changeBehaviorValue(settings, int(i), +1);
                         changed = true;
                     } else if (inside(rows[i].row, ev.button.x,
                                       ev.button.y)) {
@@ -736,17 +864,17 @@ bool runPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
                     sc == SDL_SCANCODE_BACKSPACE) {
                     running = false;
                 } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
-                    sel = (sel + 3) % 4;
+                    sel = (sel + kBehaviorRows - 1) % kBehaviorRows;
                 } else if (sc == SDL_SCANCODE_DOWN ||
                            sc == SDL_SCANCODE_S) {
-                    sel = (sel + 1) % 4;
+                    sel = (sel + 1) % kBehaviorRows;
                 } else if (sc == SDL_SCANCODE_LEFT ||
                            sc == SDL_SCANCODE_A) {
-                    changePeasantValue(settings, sel, -1);
+                    changeBehaviorValue(settings, sel, -1);
                     changed = true;
                 } else if (sc == SDL_SCANCODE_RIGHT ||
                            sc == SDL_SCANCODE_D) {
-                    changePeasantValue(settings, sel, +1);
+                    changeBehaviorValue(settings, sel, +1);
                     changed = true;
                 }
             }

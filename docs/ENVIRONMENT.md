@@ -132,5 +132,10 @@ ctest --test-dir build --output-on-failure
 python scripts/ci_check.py build --no-clean -j 8
 ```
 
-`ci_check.py` проверяет UTF-8 исходников, сборку, T8 и ctest; exit 0 —
-успех. Ожидаемые значения на 2026-12-13: 77/77 тестов, UTF-8 184 файлов.
+`ci_check.py` проверяет UTF-8 исходников, аудит документации, сборку, T8 и
+ctest, а также числа тестов в документах (`scripts/check_test_counts.py`);
+exit 0 — успех. Ожидаемые значения ctest на 2026-12-15: 81/81 тестов,
+UTF-8 184 файлов. Обновить числа: `python scripts/check_test_counts.py build --fix`.
+
+Быстрый цикл без медленных тестов (`core`, `campaign_smoke`):
+`python scripts/quick_check.py` (сборка + `ctest -LE slow`).

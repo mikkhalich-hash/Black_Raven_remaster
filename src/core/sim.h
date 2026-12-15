@@ -61,6 +61,7 @@ enum class UnitStance : std::uint8_t {
     Normal = 0,
     MoveOnly = 1,
     Hold = 2,
+    Guard = 3,   // охранять свою клетку и возвращаться на неё
 };
 
 // Изученные улучшения стороны (сколько уровней).
@@ -118,6 +119,8 @@ struct UnitState {
     int defense = 0;         // защита 0..4 (DEFENC): шанс смягчить удар
     int mana = 0;            // магия
     UnitAction action = UnitAction::Idle;
+    // Был ли реальный сдвиг в этом тике (для анимации: не «идти на месте»).
+    bool movedThisTick = false;
     UnitStance stance = UnitStance::Normal;
     bool revertMoveOnlyOnArrive = false;
     int timer = 0;           // тиков до следующего события действия
@@ -126,6 +129,17 @@ struct UnitState {
     // загрузки ожидание начинается заново.
     int accessRetry = 0;
     int targetId = -1;       // цель атаки, -1 — нет
+    // Автоцель: выставлена updateCombat, а не ручным приказом. Для неё
+    // действует лимит длины обхода до позиции атаки.
+    bool autoTarget = false;
+    int autoIgnoreTargetId = -1;   // цель, которую не перехватывать после стопа
+    int autoIgnoreTicks = 0;
+    int autoBlockedRetries = 0;    // временная блокировка позиции атаки
+    // «Охранять»: своя клетка, попытки возврата и пауза перед повтором.
+    int guardX = -1;
+    int guardY = -1;
+    int guardReturnTries = 0;
+    int guardWaitTicks = 0;
 
     // Фаза атаки: 0 — не бьёт, 1 — замах (timer = strike_ticks),
     // 2 — восстановление (timer = after_strike_ticks).
@@ -164,11 +178,52 @@ struct UnitState {
     // Приказ движения: цель в клетках, -1 — приказа нет.
     int targetX = -1;
     int targetY = -1;
+    // Приказ движения выдан в составе отряда: при заторе своими ждать и
+    // уплотняться, а не искать обход вокруг стены. Сбрасывается новым
+    // одиночным приказом движения/атаки; у formation-отряда сохраняется
+    // после прибытия до нового одиночного приказа.
+    bool groupMove = false;
+    // Общий номер formation-отряда; -1 — юнит вне строя.
+    int squadId = -1;
+    // Строй зафиксирован (после прибытия или контакта): юнит не ищет
+    // самостоятельный обход/подход к цели вне радиуса оружия.
+    bool formationHold = false;
+    // Последняя точка движения/контакта formation-отряда и назначенный слот
+    // юнита в этом строю (клетки; -1 — не задано).
+    int formationAnchorX = -1;
+    int formationAnchorY = -1;
+    int formationSlotX = -1;
+    int formationSlotY = -1;
+    // Общая цель formation-отряда. targetId юнита может временно отличаться:
+    // заблокированный участник бьёт другую доступную цель.
+    int formationTargetId = -1;
+    // Кэш проверки достижимости общей цели для этого участника.
+    // 0 — не проверено, 1 — достижима, 2 — временно перекрыта союзниками,
+    // 3 — недостижима. Поля не сохраняются: после загрузки пересчитываются.
+    int targetReachTargetId = -1;
+    int targetReachX = -1;
+    int targetReachY = -1;
+    int targetReachTick = -1000000;
+    unsigned char targetReachState = 0;
+    // Групповой приказ атаки по юниту (транзиентное состояние, не в сейв):
+    // приоритетная цель хранится в formationTargetId. Пока боец идёт к
+    // точке/позиции, он не переключается на соседних врагов; после
+    // достижения groupAttackAtPoint=true можно бить доступного соседа.
+    bool groupAttackActive = false;
+    bool groupAttackAtPoint = false;
+    int groupAttackMoveX = -1;
+    int groupAttackMoveY = -1;
+    int groupAttackMoveTargetId = -1;
+    int groupAttackMoveTargetX = -1;
+    int groupAttackMoveTargetY = -1;
+    int groupAttackMoveTick = -1000000;
     // Приказ атаковать здание (AI и игрок): id здания или -1.
     int targetBuildingId = -1;
     // Приказ катапульте бить по площади в клетку; -1 — нет цели.
     int attackCellX = -1;
     int attackCellY = -1;
+    // Ручной приказ «Атака» по катапульте: игнорирует режим безопасности.
+    bool siegeForced = false;
 
     // Маршрут: упакованные клетки от текущей до цели. Считается один раз
     // при приказе и запоминается — у нас памяти хватает, в отличие от
@@ -332,6 +387,14 @@ struct SpellField {
 // поэтому две стороны AI конфликтовали. Теперь у каждой стороны свой набор;
 // кампания по-прежнему ведёт только одну сторону, но архитектура готова к
 // двум.
+struct AiMineMark {
+    int cx = -1;             // центр рудника (клетка)
+    int cy = -1;
+    int workers = 0;         // сколько AI-рабочих им пользуется
+    int lastUsedTick = 0;    // когда видели добычу
+    int priority = 0;        // приоритет охраны
+};
+
 struct AiState {
     int waveTimer = 0;       // тиков до следующей волны (pntDEL)
     int waveSize = 0;        // размер последней волны (отладка)
@@ -343,6 +406,21 @@ struct AiState {
     int targetBuildingId = -1;  // общая цель-здание (pntTAR, 0x80|B_IX)
     int alert = 0;           // 1 — враг обнаружен, можно наступать
     int upgradeCounter = 0;  // TIC_UP для UP_TIM
+
+    // Баланс ИИ (AI_DIFFICULTY_PLAN.md). Все значения — проценты, 100 —
+    // поведение без множителя; старые сейвы получают 100.
+    int harvestPercent = 100;    // сколько ресурсов зачисляется за ходку
+    int aggressionPercent = 100; // темп/размер волн и радиусы реакции
+
+    // Диагностика платной экономики: сколько тиков ИИ не мог купить юнита
+    // и когда/что покупал последний раз. В сейв пишется для отладки.
+    int starvedTicks = 0;
+    int lastPurchaseTick = -1;
+    int lastPurchaseType = -1;
+
+    // Runtime-пометки рудников, которые реально использует ИИ. Не входят
+    // в сейв: после загрузки восстанавливаются сканированием рабочих.
+    std::vector<AiMineMark> mineMarks;
 };
 
 struct SimState {
@@ -420,6 +498,8 @@ struct SimState {
     int aiLevTyp = 0;            // levTYP: 1 — HELPme поднимает охрану в атаку
     int playerSide = 0;
     bool godMode = false;        // отладка: неуязвимость игрока
+    // Оглядывание Idle-юнитов; в фоновой битве меню выключено.
+    bool idleLookEnabled = true;
 
     // Поведение крестьян (из настроек). Значения по умолчанию сохраняют
     // прежнюю политику: автопоиск рядом (20/40), ожидание 15 тиков, строгая
@@ -430,6 +510,19 @@ struct SimState {
     int mageBehavior = 1;
     int peasantWaitTicks = 15;   // база ожидания при заторе
     bool peasantPassWaiting = false;  // пропускать ожидающих союзников
+    // Автоповедение простаивающих крестьян игрока (из GameSettings).
+    bool peasantAutoRepair = false;
+    int peasantRepairRadius = 10;
+    bool peasantAutoWood = false;
+    int peasantWoodRadius = 10;
+    // Авто-преследование боевых юнитов игрока.
+    bool attackerLimitAutoChase = true;
+    int attackerAutoChaseLimit = 20;
+    // Настройки группы/осады из GameSettings.
+    bool squadSpeedSync = false;
+    int squadMaxStretch = 6;
+    int siegeBehavior = 0;
+    int siegeRepositionLimit = 5;
 
     // Стратегическое состояние каждой стороны (P5). Для кампании активно
     // только ai[aiSide()], но демо-битва и будущий «ИИ против ИИ» используют
@@ -559,7 +652,8 @@ private:
     // Переиспользуемый буфер сетки для moveOrderInternal.
     mutable PathGrid moveScratchGrid_;
     friend bool moveOrderInternal(SimState& state, int unitId, int x, int y,
-                                  bool keepHarvest, bool clearWaypoints);
+                                  bool keepHarvest, bool clearWaypoints,
+                                  const std::vector<int>* passableIds);
 
     void rebuildUnitIndex() const {
         int maxId = -1;
@@ -615,10 +709,13 @@ bool orderMove(SimState& state, int unitId, int x, int y);
 // клетки. Дистанция ближнего боя — 1 клетка (включая диагональ), у
 // стрелков и осадных — из данных (attack_type).
 //
-// Вход: state; attackerId; targetId.
+// Вход: state; attackerId; targetId; force — разрешить свою цель;
+// automatic — цель выбрана автосканом (для неё действует лимит обхода);
+// keepFormation — не снимать formation-признаки (групповая атака/ответ строя).
 // Выход: true, если оба юнита найдены и живы.
 bool orderAttack(SimState& state, int attackerId, int targetId,
-                 bool force = false);
+                 bool force = false, bool automatic = false,
+                 bool keepFormation = false);
 
 // Приказ атаковать здание (дом, казарму, шахту).
 //
@@ -626,16 +723,19 @@ bool orderAttack(SimState& state, int attackerId, int targetId,
 // каждые attack_ticks. Урон по зданию — (FORCE + (R & 7)) >> 3, как в
 // оригинале (Глава 05). По уничтожении здание попадает в razedBuildings,
 // и игра убирает его тайлы с карты.
-bool orderAttackBuilding(SimState& state, int attackerId, int buildingId);
+bool orderAttackBuilding(SimState& state, int attackerId, int buildingId,
+                         bool keepFormation = false);
 
 // Приказ оживить труп (WLIH.A80, ZZ19).
 //
 // Логика: маг должен уметь оживлять (raise_dead в данных), иметь ману
 // на заклинание, а цель — быть трупом с видом < 8 (люди и кунги).
 //
-// Вход: state; casterId — маг; corpseId — труп.
-// Выход: true, если приказ принят.
-bool orderRaise(SimState& state, int casterId, int corpseId);
+// Вход: state; content; casterId — маг; corpseId — труп.
+// Выход: true, если приказ принят. Юнит, не умеющий оживлять (raise_dead),
+// приказ не получает.
+bool orderRaise(SimState& state, const Content& content, int casterId,
+                int corpseId);
 
 // Приказ магу применить заклинание.
 //
@@ -838,7 +938,7 @@ bool orderBuildWall(SimState& state, const Content& content, int side,
 
 // Приказ катапульте (7, 16) вести огонь по площади в клетку.
 bool orderAttackArea(SimState& state, const Content& content, int attackerId,
-                     int cx, int cy);
+                     int cx, int cy, bool force = false);
 
 bool orderBuild(SimState& state, const Content& content, int unitId,
                 int buildType, int cx, int cy, std::string* reason = nullptr);

@@ -18,8 +18,12 @@ import re
 import subprocess
 import sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROOT = os.path.dirname(WS)
+ROOT = WS
 DOCS = os.path.join(ROOT, "docs")
 SRC = os.path.join(WS, "src")
 TOOLS = os.path.join(WS, "tools")
@@ -36,7 +40,8 @@ def markdown_files():
     out = [
         os.path.join(ROOT, "README.md"),
         os.path.join(ROOT, "CONTRIBUTING.md"),
-        os.path.join(WS, "README.md"),
+        os.path.join(ROOT, "AGENTS.md"),
+        os.path.join(ROOT, "DEVELOPMENT_SPEC-v4.md"),
         os.path.join(TOOLS, "README.md"),
     ]
     for base in (DOCS, os.path.join(WS, "assets"), os.path.join(WS, "mods")):
@@ -47,11 +52,26 @@ def markdown_files():
     return [p for p in out if os.path.exists(p)]
 
 
+def strip_code(text):
+    """Убирает блоки ```...``` и инлайн-код, сохраняя нумерацию строк."""
+    out = []
+    in_fence = False
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            out.append("\n" if line.endswith("\n") else "")
+        elif in_fence:
+            out.append("\n" if line.endswith("\n") else "")
+        else:
+            out.append(re.sub(r"`[^`]*`", "", line))
+    return "".join(out)
+
+
 def check_links():
     """Проверяет относительные ссылки вида [текст](путь)."""
     problems = []
     for path in markdown_files():
-        text = read(path)
+        text = strip_code(read(path))
         base = os.path.dirname(path)
         for m in re.finditer(r"\]\(([^)#]+?)(?:#[^)]*)?\)", text):
             target = m.group(1).strip()

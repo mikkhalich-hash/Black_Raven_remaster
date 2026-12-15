@@ -33,6 +33,7 @@
 
 #include "core/error.h"
 #include "core/expected.h"
+#include "core/tech.h"
 
 namespace br {
 
@@ -109,6 +110,11 @@ int limitsIndexForSide(int side, int playerSide);
 // Выход: максимальный уровень ветки; для неизвестной ветки — 0.
 int researchLimit(const LevelLimits& limits, int side,
                   const std::string& branchId);
+
+// Итоговый максимум исследования: фактические уровни tech.json + лимит
+// миссии. Для магов лимит 0 означает «нельзя», а не «без ограничения».
+int researchCap(const TechTree& tech, const LevelLimits& limits, int side,
+                const std::string& branchId);
 
 // Доступен ли тип юнита при ограничении крепости (hTOWER/kTOWER).
 //

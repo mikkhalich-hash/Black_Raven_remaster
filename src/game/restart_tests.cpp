@@ -197,6 +197,8 @@ int runRestartMapResetTests(Content& content, std::uint32_t simSeed) {
             check(tag + "сейв прочитан", bool(loadR));
             check(tag + "путь карты сохраняется в сейве",
                   bool(loadR) && loaded.mapPath == path);
+            check(tag + "путь для «Начать с начала» синхронизирован",
+                  bool(loadR) && loaded.levelFile.path == path);
             check(tag + "тайлы после сейва совпадают с исходными",
                   bool(loadR) && sameTiles(loaded, original));
             std::remove(savePath.c_str());

@@ -44,7 +44,7 @@ int assignGroup(AppState& app, int index, const br::SimState& sim,
 std::vector<int> selectGroup(AppState& app, int index, const br::SimState& sim);
 
 // Выделяет всех живых юнитов стороны того же типа (или роли рабочего),
-// видимых в игровой области экрана (до 12 штук, anchorId — первый).
+// видимых в игровой области экрана (до br::kMaxSquadSize, anchorId — первый).
 int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
                            const Camera& cam, const br::MapData& map, int side,
                            int anchorId, float viewRight, float viewBottom,

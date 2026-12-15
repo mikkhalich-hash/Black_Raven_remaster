@@ -5,6 +5,7 @@
 // Зависимости: core/content.h, core/map.h, core/path.h, core/rules.h.
 #include "core/sim.h"
 
+#include "core/group.h"
 #include "core/sim_internal.h"
 #include "core/sim_ai.h"
 
@@ -128,6 +129,10 @@ SimState initSim(const Content& content, std::uint32_t seed) {
     sim.aiEnabled = content.levelFile.fromJson ? 1 : 0;
     sim.aiDifficult = content.levelFile.difficult > 0 ? 1 : 0;
     sim.aiLevTyp = content.limits.valid ? content.limits.levTyp : 0;
+    // Глобальная агрессия ИИ: норма — 100%, сложная — 125%. Значения
+    // уровня (levMAX/levDEL/lev1ST) при этом не меняются.
+    for (int s = 0; s < 2; ++s)
+        sim.ai[s].aggressionPercent = sim.aiDifficult ? 125 : 100;
     sim.playerSide = content.mission.human;
     int firstWave = (content.limits.valid && content.limits.lev1st > 0)
                         ? content.limits.lev1st
@@ -392,12 +397,32 @@ void orderStop(SimState& state, int unitId) {
     u->waypoints.clear();
     u->targetX = -1;
     u->targetY = -1;
+    u->groupMove = false;
+    u->squadId = -1;
+    u->formationHold = false;
+    u->formationAnchorX = -1;
+    u->formationAnchorY = -1;
+    u->formationSlotX = -1;
+    u->formationSlotY = -1;
+    u->formationTargetId = -1;
+    clearGroupAttackOrder(*u);
+    u->targetReachTargetId = -1;
+    u->targetReachState = 0;
     u->targetId = -1;
     u->targetBuildingId = -1;
     u->attackCellX = -1;
     u->attackCellY = -1;
     u->repairBuildingId = -1;
     u->retaliateId = -1;
+    u->autoTarget = false;
+    u->autoIgnoreTargetId = -1;
+    u->autoIgnoreTicks = 0;
+    u->autoBlockedRetries = 0;
+    u->guardX = -1;
+    u->guardY = -1;
+    u->guardReturnTries = 0;
+    u->guardWaitTicks = 0;
+    if (u->stance == UnitStance::Guard) u->stance = UnitStance::Normal;
     u->attackPhase = 0;
     u->attackTicksLeft = 0;
     u->stuckTicks = 0;
@@ -479,6 +504,8 @@ void stepSim(SimState& state, const Content& content,
     for (UnitState& u : state.units) {
         if (!u.alive) continue;
         if (u.timer > 0) --u.timer;
+        if (u.autoIgnoreTicks > 0) --u.autoIgnoreTicks;
+        if (u.autoIgnoreTicks <= 0) u.autoIgnoreTargetId = -1;
     }
 
     // 1.5. Оглядывание: стоящий юнит медленно поворачивается.
@@ -493,6 +520,8 @@ void stepSim(SimState& state, const Content& content,
 
     // 4. Бой.
     updateCombat(state, content);
+    // 4.1. «Охранять»: после боя вернуться на свою клетку.
+    updateGuardReturn(state);
 
     // 4.2. Удары по зданиям: подход и разрушение (ИИ и игрок).
     updateBuildingAttacks(state, content);
@@ -501,10 +530,14 @@ void stepSim(SimState& state, const Content& content,
 
     // 4.5. Магия: площадные поля, ауры, бессмертие, TTL призывов.
     updateSpells(state, content);
+    // 4.6. Formation-отряды: после потерь пересобрать слоты и подтянуть
+    // задних к новой передней линии.
+    updateFormationSquads(state, content);
 
     // 5. Экономика: добыча рабочими и стройка.
     updateHarvest(state, content, playerFog);
     updateBuild(state, content);
+    updatePlayerWorkerAuto(state, content, playerFog);
     updateRepair(state, content);
     updateProduce(state, content);
     updateResearch(state);

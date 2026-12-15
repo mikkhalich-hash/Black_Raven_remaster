@@ -345,13 +345,16 @@ def main():
         hp = word & 0xFF
         mana = (word >> 8) & 0xFF
         prev = existing.get(t, {})
+        # У рабочих сила удара и тип атаки — ручная правка баланса
+        # (в оригинале FORCE=0, но по явному приказу они должны бить).
+        worker = ROLES[t] == "worker"
         units.append({
             "id": t,
             "name": NAMES[t],
             "role": ROLES[t],
             "health": hp,
             "mana": mana,
-            "attack": FORCE[t],
+            "attack": prev.get("attack", FORCE[t]) if worker else FORCE[t],
             "defense": DEFENC[t],
             "sight": SRANGE[t],
             "scan": SSCAN[t],
@@ -367,7 +370,8 @@ def main():
                                         (4 if ATTACK[t][0] == "siege" else None)),
                 "impact": IMPACT_SHOTS.get(t),
             },
-            "attack_type": ATTACK[t][0],
+            "attack_type": (prev.get("attack_type", ATTACK[t][0])
+                            if worker else ATTACK[t][0]),
             "attack_projectile": ATTACK[t][1],
             "shot_damage": SHOT_FORCE.get(ATTACK[t][1]),
             "attack_reload": ATTACK[t][2],
