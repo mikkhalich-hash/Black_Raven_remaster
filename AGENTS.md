@@ -55,7 +55,7 @@
 | 4 | `docs/AI_FIX_PLAN_STATUS.md` | статус правок ИИ и регрессий |
 | 5 | `docs/SPEC_COMPLIANCE.md` | соответствие `DEVELOPMENT_SPEC-v4.md` |
 | 6 | `docs/ARCHITECTURE.md`, `docs/SIM.md`, `docs/STRUCTURE.md` | устройство кода и дерева |
-| 7 | `docs/chapters/` | описание оригинала (исследование, главы 02–13) |
+| 7 | `docs/chapters/` | описание оригинала (исследование, главы 02–17) |
 | 8 | `tmp/docs/`, `docs/BETA_HISTORY.md` | исторические планы и отчёты; не источник истины |
 
 При конфликте: код + свежий прогон → `BETA_STATUS.md` → профильный

@@ -63,7 +63,7 @@
 | Инварианты | `docs/INVARIANTS.md` |
 | История исправлений BETA | `docs/BETA_HISTORY.md` |
 | Планы/статусы | `docs/PROGRESS.md`, `AI_FIX_PLAN_STATUS.md`, `SPEC_COMPLIANCE.md` |
-| Спецификация оригинала | `docs/chapters/` (главы 02–13) |
+| Спецификация оригинала | `docs/chapters/` (главы 02–17) |
 | Форматы и механики | `docs/MECHANICS*.md`, `RESOURCES.md`, `ASSETS.md`, `SPRITES_*.md` |
 | Архив | `tmp/docs/` — исторические планы и отчёты (вне git) |
 
