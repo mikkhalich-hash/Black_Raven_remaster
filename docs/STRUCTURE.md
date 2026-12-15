@@ -63,7 +63,7 @@
 | Инварианты | `docs/INVARIANTS.md` |
 | История исправлений BETA | `docs/BETA_HISTORY.md` |
 | Планы/статусы | `docs/PROGRESS.md`, `AI_FIX_PLAN_STATUS.md`, `SPEC_COMPLIANCE.md` |
-| Спецификация оригинала | `docs/chapters/` (главы 02–17) |
+| Спецификация оригинала | `docs/original/` (главы 02–17) |
 | Форматы и механики | `docs/MECHANICS*.md`, `RESOURCES.md`, `ASSETS.md`, `SPRITES_*.md` |
 | Архив | `tmp/docs/` — исторические планы и отчёты (вне git) |
 
@@ -75,5 +75,5 @@
 - `toolchain/`, `build*/`, `dist/` — вне git; `build/` не коммитится.
 - `tmp/_DOCS_BACKUP_*`, `tmp/_DOC_AUDIT_*`, `tmp/_TRIAGE_*`, `tmp/_ARCHIVE_*` —
   замороженные служебные архивы (вне git), не входят в поставку.
-- Новые главы спецификации — в `docs/` или `docs/chapters/`, служебные
+- Новые главы спецификации — в `docs/` или `docs/original/`, служебные
   артефакты — не в `docs/`.

@@ -55,7 +55,7 @@
 | 4 | `docs/AI_FIX_PLAN_STATUS.md` | статус правок ИИ и регрессий |
 | 5 | `docs/SPEC_COMPLIANCE.md` | соответствие `DEVELOPMENT_SPEC-v4.md` |
 | 6 | `docs/ARCHITECTURE.md`, `docs/SIM.md`, `docs/STRUCTURE.md` | устройство кода и дерева |
-| 7 | `docs/chapters/` | описание оригинала (исследование, главы 02–17) |
+| 7 | `docs/original/` | документация исходной игры (реверс-инжиниринг, главы 02–17); не ТЗ ремастера |
 | 8 | `tmp/docs/`, `docs/BETA_HISTORY.md` | исторические планы и отчёты; не источник истины |
 
 При конфликте: код + свежий прогон → `BETA_STATUS.md` → профильный
@@ -70,7 +70,7 @@
 | Исправление бага, особенно ИИ | `docs/BETA_HISTORY.md` (помеченный «исправлено <дата>»), `docs/AI_FIX_PLAN_STATUS.md`, `docs/PROGRESS.md` §5; `docs/BETA_STATUS.md` §4 — если меняется список ограничений |
 | Новый модуль / переименование файла | `docs/ARCHITECTURE.md`, `docs/STRUCTURE.md`, `docs/SPEC_COMPLIANCE.md` |
 | Сборка, тулчейн, версии SDL | `README.md`, `docs/WORKING_BUILD.md`, `docs/ENVIRONMENT.md`, `docs/BETA_STATUS.md` §2 |
-| Данные уровней, баланс, правила | `docs/chapters/*`, `docs/TECH_MAP.md`, `docs/BETA_STATUS.md` §1/§3 |
+| Данные уровней, баланс, правила | `docs/original/*`, `docs/TECH_MAP.md`, `docs/BETA_STATUS.md` §1/§3 |
 | UI/HUD, кнопки, раскладка | `docs/UI_PANEL.md`, `docs/UI_BUTTONS.md`, `docs/SIM.md` |
 | Сейвы/загрузка | `docs/BETA_STATUS.md` §3 |
 | Новый `--*-test` | `docs/PROGRESS.md` §6 (таблица ключей) + число тестов |

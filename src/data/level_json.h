@@ -1,4 +1,4 @@
-// data/level_json — загрузка уровней из JSON (см. docs/chapters/03).
+// data/level_json — загрузка уровней из JSON (см. docs/original/03).
 //
 // Модуль относится к слою данных: он не зависит от SDL и не играет,
 // а только превращает level_*.json в MapData (для ядра) и LevelFile

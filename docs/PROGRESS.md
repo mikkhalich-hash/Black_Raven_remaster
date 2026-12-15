@@ -6,7 +6,7 @@
 
 Сводка по состоянию проекта: что сделано, что проверено, что осталось.
 Подробности — в [MECHANICS.md](MECHANICS.md),
-[ASSETS.md](ASSETS.md), [RENDERING.md](RENDERING.md) и `chapters/`.
+[ASSETS.md](ASSETS.md), [RENDERING.md](RENDERING.md) и `original/`.
 
 ## 1. Коротко
 
@@ -50,13 +50,13 @@
 
 | Формат | Где описано |
 |---|---|
-| `.brmap` версий 2 и 3 | `chapters/03_УРОВНИ_И_МИССИИ.md` |
-| Параметры уровня `LEVDAT` | `chapters/03_УРОВНИ_И_МИССИИ.md` |
-| Задания `.tsk` | `chapters/03_УРОВНИ_И_МИССИИ.md` |
-| Спрайты юнитов | `SPRITES_COLOR.md`, `chapters/10_АССЕТЫ.md` |
-| Снаряды и эффекты | `SPRITES_WMISC.md`, `chapters/05_БОЙ.md` |
-| Звуки | `chapters/11_ЗВУК_И_МУЗЫКА.md` |
-| Правила: юниты, здания, технологии | `chapters/04_ЭКОНОМИКА.md`, `TECH_MAP.md` |
+| `.brmap` версий 2 и 3 | `original/03_УРОВНИ_И_МИССИИ.md` |
+| Параметры уровня `LEVDAT` | `original/03_УРОВНИ_И_МИССИИ.md` |
+| Задания `.tsk` | `original/03_УРОВНИ_И_МИССИИ.md` |
+| Спрайты юнитов | `SPRITES_COLOR.md`, `original/10_АССЕТЫ.md` |
+| Снаряды и эффекты | `SPRITES_WMISC.md`, `original/05_БОЙ.md` |
+| Звуки | `original/11_ЗВУК_И_МУЗЫКА.md` |
+| Правила: юниты, здания, технологии | `original/04_ЭКОНОМИКА.md`, `TECH_MAP.md` |
 
 ### 2.3. Движок
 

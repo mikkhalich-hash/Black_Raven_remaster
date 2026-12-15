@@ -1,6 +1,6 @@
 // data/level_json — загрузчик уровней из JSON реверс-инжиниринга.
 //
-// Формат: out/levels/level_<campaign>_<NN>.json (см. docs/chapters/03).
+// Формат: out/levels/level_<campaign>_<NN>.json (см. docs/original/03).
 // В JSON уже лежат карта (tiles), стартовые юниты (units), параметры миссии
 // (params), задание (task) и условие конца (logic). Загрузчик собирает из
 // этого MapData для ядра и LevelFile для игры.
