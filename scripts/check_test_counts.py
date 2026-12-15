@@ -33,7 +33,9 @@ FILES = (
 )
 FRACTION_RE = re.compile(r"(?<![\d/])(\d+)/(\d+)(?![\d/])")
 WORD_RE = re.compile(
-    r"\b(\d+)(\s+(?:тест(?:ов|а)?|сценари(?:ев|я|й)))", re.IGNORECASE
+    r"(?P<open>\*\*|__|\*|_)?\b(?P<num>\d+)\b(?P<close>\*\*|__|\*|_)?"
+    r"(?P<tail>\s+(?:тест(?:ов|а)?|сценари(?:ев|я|й)))",
+    re.IGNORECASE,
 )
 
 
@@ -83,10 +85,12 @@ def check_line(line: str, total: int) -> tuple[str, list[str]]:
         return match.group(0)
 
     def fix_word(match: re.Match[str]) -> str:
-        value = int(match.group(1))
+        value = int(match.group("num"))
         if value != total:
-            problems.append(f"указано {value}{match.group(2)}, фактически {total}{match.group(2)}")
-            return f"{total}{match.group(2)}"
+            tail = match.group("tail")
+            problems.append(f"указано {match.group(0).strip()}, фактически {total}{tail}")
+            return (f"{match.group('open') or ''}{total}"
+                    f"{match.group('close') or ''}{tail}")
         return match.group(0)
 
     line = FRACTION_RE.sub(fix_fraction, line)
