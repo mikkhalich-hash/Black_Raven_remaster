@@ -51,7 +51,7 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
 void runCoreProductionTests(Content& content, std::uint32_t simSeed,
                             CoreTestRunner& r);
 void runCoreCombatTests(Content& content, std::uint32_t simSeed,
-                         CoreTestRunner& r, int shard = -1);
+                         CoreTestRunner& r);
 void runCoreSquadTests(Content& content, std::uint32_t simSeed,
                        CoreTestRunner& r, int shard = -1);
 void runCoreMissionTests(Content& content, std::uint32_t simSeed,

@@ -15,7 +15,7 @@
 namespace br {
 
 void runCoreCombatTests(Content& content, std::uint32_t simSeed,
-                        CoreTestRunner& runner, int shard) {
+                        CoreTestRunner& runner) {
     // 2. Строй не занимает клетку постороннего союзника.
     {
         SimState sim = initSim(content, simSeed);
@@ -1919,8 +1919,6 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                          enemyAfterTarget->targetId == frontMan);
     }
 
-    // 71. Строй/контакт/коридор — отдельный файл core_tests_squad.cpp.
-    runCoreSquadTests(content, simSeed, runner, shard);
 }
 
 }  // namespace br

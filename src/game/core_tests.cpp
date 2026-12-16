@@ -1410,8 +1410,9 @@ int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
     if (shard < 0 || shard == 0) {
         runCoreDataTests(content, simSeed, r);
         runCoreEconomyTests(content, simSeed, r);
+        runCoreCombatTests(content, simSeed, r);
     }
-    runCoreCombatTests(content, simSeed, r, shard);
+    runCoreSquadTests(content, simSeed, r, shard);
     if (shard < 0 || shard == 0)
         runCoreMissionTests(content, simSeed, r);
     std::printf("итог: %s\n",

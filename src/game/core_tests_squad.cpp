@@ -232,14 +232,21 @@ void runCoreSquadTests(Content& content, std::uint32_t simSeed,
         };
 
         for (int width = 1; width <= 5; ++width) {
-            runMovement(false, width);
-            if (width != 4 || shard < 0 || shard == 1)
+            if (shard < 0 || shard == 0) runMovement(false, width);
+            if (width == 4) {
+                if (shard < 0 || shard == 1)
+                    runContact(false, width, false);
+            } else if (shard < 0 || shard == 0) {
                 runContact(false, width, false);
-            runContact(false, width, true);
+            }
+            if (shard < 0 || shard == 0)
+                runContact(false, width, true);
         }
-        runMovement(true, 1);
-        runContact(true, 1, false);
-        runContact(true, 1, true);
+        if (shard < 0 || shard == 0) {
+            runMovement(true, 1);
+            runContact(true, 1, false);
+            runContact(true, 1, true);
+        }
 
         // 71.1. После контакта первый же новый приказ снова двигает строй.
         auto runUnfreeze = [&](bool open, int width) {
@@ -301,10 +308,14 @@ void runCoreSquadTests(Content& content, std::uint32_t simSeed,
                              newSquad >= 0 && newSquad != oldSquad);
         };
         for (int width = 1; width <= 5; ++width) {
-            if (width != 4 || shard < 0 || shard == 2)
+            if (width == 4) {
+                if (shard < 0 || shard == 2)
+                    runUnfreeze(false, width);
+            } else if (shard < 0 || shard == 0) {
                 runUnfreeze(false, width);
+            }
         }
-        runUnfreeze(true, 1);
+        if (shard < 0 || shard == 0) runUnfreeze(true, 1);
 
         // 71.2. При гибели передних задние подтягиваются к линии фронта.
         auto runFrontLoss = [&](bool open, int width, bool allFront,
@@ -402,13 +413,22 @@ void runCoreSquadTests(Content& content, std::uint32_t simSeed,
                              inBounds && noBeyond && groupOk && unique);
         };
         for (int width = 1; width <= 5; ++width) {
-            if (width == 3 && shard >= 0 && shard != 3) continue;
-            if (width == 5 && shard >= 0 && shard != 4) continue;
-            runFrontLoss(false, width, true, false);
+            if (width == 3) {
+                if (shard < 0 || shard == 3)
+                    runFrontLoss(false, width, true, false);
+            } else if (width == 5) {
+                if (shard < 0 || shard == 4)
+                    runFrontLoss(false, width, true, false);
+            } else if (shard < 0 || shard == 0) {
+                runFrontLoss(false, width, true, false);
+            }
         }
-        runFrontLoss(true, 1, true, false);
-        runFrontLoss(false, 1, false, false);
-        runFrontLoss(true, 1, false, false);
+        if (shard < 0 || shard == 0) {
+            runFrontLoss(true, 1, true, false);
+            runFrontLoss(false, 1, false, false);
+            runFrontLoss(true, 1, false, false);
+        }
+        if (shard > 0) return;
 
         // 71.3. Препятствие на карте: строй обходит стену и доходит до
         // точки, а не встаёт перед ней; недостижимая цель даёт fallback.

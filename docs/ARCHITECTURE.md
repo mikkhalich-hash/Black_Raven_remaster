@@ -156,6 +156,9 @@ UI, ИИ, CLI-тесты и горячие клавиши вызывают од�
   `core_tests_squad`, `core_tests_economy` / `core_tests_production`,
   `core_tests` / `core_tests_parity`, `cli_tests` / `cli_tests_ui` /
   `cli_tests_debug`.
+* Тяжёлые core-шарды (`core_contact4`, `core_unfreeze4`,
+  `core_frontloss3`, `core_frontloss5`) выполняют только свой сценарий;
+  базовый `core` — остальные боевые проверки.
 
 ## 7. Правила добавления кода
 

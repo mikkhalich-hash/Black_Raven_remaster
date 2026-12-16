@@ -302,7 +302,7 @@ python "$root\scripts\ci_check.py" build --no-clean -j 8
 
 - сборка `blackraven.exe` и `braeditor.exe` — без предупреждений (`-Werror`);
 - **ctest: 85/85 passed**;
-- `ci_check.py`: UTF-8 185 файлов, сборка, T8 и ctest — `ok`.
+- `ci_check.py`: UTF-8 191 файлов, сборка, T8 и ctest — `ok`.
 - охрана (§2.16) проверена расширенным блоком в `core`; шаг на месте и
   сдвиг на 2 px от центра не воспроизводятся.
 
