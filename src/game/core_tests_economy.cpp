@@ -24,8 +24,8 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         Content localContent = content;
         int fx = -1;
         int fy = -1;
-        for (int y = 1; y < content.map.height - 1 && fy < 0; ++y)
-            for (int x = 1; x < content.map.width - 1; ++x) {
+        for (int y = 1; y < localContent.map.height - 1 && fy < 0; ++y)
+            for (int x = 1; x < localContent.map.width - 1; ++x) {
                 const int v = localContent.map.tile(std::uint16_t(x),
                                                     std::uint16_t(y));
                 if (v >= 61 && v <= 63 && !localContent.tileRoles.forest.empty()) {
