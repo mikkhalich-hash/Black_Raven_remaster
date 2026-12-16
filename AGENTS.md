@@ -98,6 +98,9 @@
 Числа в этих документах сверяет `python scripts/check_test_counts.py build`
 (с `--fix` обновляет найденные `N/N` и `N тест/сценариев`).
 
+После изменения состава тестов: `python scripts/check_test_counts.py build --fix`,
+затем `python tools/doc_audit.py`; правки должны попасть в тот же коммит.
+
 ### 3.2 Как получить числа
 
 PowerShell из корня репозитория (тулчейн лежит в `toolchain/`):
@@ -108,6 +111,10 @@ $tc = "$PWD\toolchain\w64devkit\bin"
 & "$tc\ctest.exe" --test-dir build --output-on-failure
 python scripts/ci_check.py build --no-clean -j 8
 ```
+
+Первичная конфигурация: `python scripts/configure.py`. Скрипты
+`ci_check.py`, `quick_check.py`, `check_test_counts.py` сами находят
+тулчейн; ручной `PATH` нужен только для прямых вызовов `cmake`/`ctest`.
 
 Быстрый цикл без медленных тестов: `python scripts/quick_check.py`.
 
