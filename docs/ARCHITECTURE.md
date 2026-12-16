@@ -152,6 +152,10 @@ UI, ИИ, CLI-тесты и горячие клавиши вызывают од�
 * Core-тесты не меняют общий `Content`: economy и тесты руин работают с
   локальными копиями. Временные файлы тестов создаются в
   `build/ctest_tmp/<pid>_<stamp>/` (`src/game/test_temp.h`).
+* Крупные тестовые файлы разнесены по темам: `core_tests_combat` /
+  `core_tests_squad`, `core_tests_economy` / `core_tests_production`,
+  `core_tests` / `core_tests_parity`, `cli_tests` / `cli_tests_ui` /
+  `cli_tests_debug`.
 
 ## 7. Правила добавления кода
 

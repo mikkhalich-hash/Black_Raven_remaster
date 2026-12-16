@@ -126,7 +126,9 @@ add_executable(blackraven src/game/main.cpp
     src/game/keys.cpp
   src/game/camera.cpp
     src/game/selection.cpp
-    src/game/cli_tests.cpp
+  src/game/cli_tests.cpp
+  src/game/cli_tests_ui.cpp
+  src/game/cli_tests_debug.cpp
     src/game/cli_options.cpp
     src/game/headless_runner.cpp
     src/game/level_tests.cpp
@@ -140,10 +142,13 @@ add_executable(blackraven src/game/main.cpp
     src/game/save_tests.cpp
     src/game/render_tests.cpp
     src/game/input_tests.cpp
-    src/game/core_tests.cpp
-    src/game/core_tests_data.cpp
-    src/game/core_tests_economy.cpp
-    src/game/core_tests_combat.cpp
+  src/game/core_tests.cpp
+  src/game/core_tests_data.cpp
+  src/game/core_tests_economy.cpp
+  src/game/core_tests_production.cpp
+  src/game/core_tests_combat.cpp
+  src/game/core_tests_squad.cpp
+  src/game/core_tests_parity.cpp
     src/game/session.cpp
     src/game/session_commands.cpp
     src/game/session_mouse.cpp

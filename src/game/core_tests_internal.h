@@ -48,8 +48,12 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
                       CoreTestRunner& r);
 void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
                          CoreTestRunner& r);
+void runCoreProductionTests(Content& content, std::uint32_t simSeed,
+                            CoreTestRunner& r);
 void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                          CoreTestRunner& r, int shard = -1);
+void runCoreSquadTests(Content& content, std::uint32_t simSeed,
+                       CoreTestRunner& r, int shard = -1);
 void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                          CoreTestRunner& r);
 
