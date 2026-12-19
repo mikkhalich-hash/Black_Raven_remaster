@@ -119,64 +119,34 @@ Set-Location $root
 
 ---
 
-## 4. Сборка рабочего каталога
+## 4. Сборка каталога поставки
 
-Целевой каталог:
-
-```
-D:\src\DeepSeek\BlackRaven_src2\dist\BlackRaven
-```
-
-Положить туда:
-
-```
-BlackRaven\
-  blackraven.exe
-  braeditor.exe
-  SDL3.dll
-  assets\            <- вся папка целиком
-  settings.example.json
-  HOWTO_PLAY.md      <- необязательно
-```
-
-Команды:
+Исторический `dist\BlackRaven` — замороженный архив, его не изменять.
+Актуальная поставка собирается скриптом:
 
 ```powershell
-$root = (Get-Location).Path
-$dist = Join-Path $root "dist\BlackRaven"
-
-# Удаляем только точный целевой каталог
-if (Test-Path $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
-New-Item -ItemType Directory -Path $dist | Out-Null
-
-Copy-Item "$root\build\blackraven.exe" $dist
-Copy-Item "$root\build\braeditor.exe" $dist
-Copy-Item "$root\build\SDL3.dll"       $dist
-Copy-Item "$root\settings.example.json" $dist
-Copy-Item "$root\docs\HOWTO_PLAY.md"  $dist -ErrorAction SilentlyContinue
-
-# assets обязательны целиком: manifest, data, sprites, levels, music,
-# sounds, intro, art. Не копируем только служебные merge_split.*.
-robocopy "$root\assets" "$dist\assets" /E /XF merge_split.bat merge_split.ps1 | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "robocopy assets failed: $LASTEXITCODE" }
-# Код 1 у robocopy — норма: файлы скопированы.
+python scripts/package_release.py --force
 ```
 
-Проверить размер и наличие ключевых файлов:
+Каталог по умолчанию — `release\BlackRaven` (другой можно указать
+аргументом). Скрипт отказывается писать в `dist\`, берёт из `build\`
+`blackraven.exe`, `braeditor.exe`, `SDL3.dll`, из корня —
+`settings.example.json` и `docs\HOWTO_PLAY.md`, копирует `assets\` целиком
+и пишет `SHA256SUMS.txt`. Перед сборкой `build\` должен быть собран.
+
+Проверить:
 
 ```powershell
-Get-ChildItem $dist | Select-Object Name,Length
-Test-Path "$dist\assets\manifest.json"
-Test-Path "$dist\assets\data\maps\w101_s4.brmap"
-Test-Path "$dist\assets\sprites\cursors\default.png"
-Test-Path "$dist\assets\music"
+Get-ChildItem release\BlackRaven | Select-Object Name,Length
+Test-Path release\BlackRaven\assets\manifest.json
+Test-Path release\BlackRaven\SHA256SUMS.txt
 ```
 
-Не копировать в `dist`:
+В поставку не попадают:
 
 - `settings.json` — пользовательские настройки;
 - `progress.json` — прогресс кампании;
-- `quicksave_*.json`, `save_*.json` — сейвы;
+- `saves/` — каталог сейвов (основные и быстрые слоты, метаданные);
 - `_*.bmp`, `_*.png` — временные скриншоты;
 - `merge_split.*`, `merged_out/` — служебный мусор.
 
@@ -184,10 +154,10 @@ Test-Path "$dist\assets\music"
 
 ## 5. Проверка рабочего каталога
 
-Запускать **из каталога dist**, иначе ассеты не найдутся:
+Запускать **из каталога поставки**, иначе ассеты не найдутся:
 
 ```powershell
-Set-Location "$root\dist\BlackRaven"
+Set-Location "$root\release\BlackRaven"
 .\blackraven.exe
 ```
 
@@ -203,7 +173,7 @@ Set-Location "$root\dist\BlackRaven"
 Редактор:
 
 ```powershell
-Set-Location "$root\dist\BlackRaven"
+Set-Location "$root\release\BlackRaven"
 .\braeditor.exe --map assets\data\maps\w101_s4.brmap
 ```
 
@@ -228,15 +198,12 @@ cmake --build "$root\build" -j 8
 ctest --test-dir "$root\build" --output-on-failure -j 4
 ```
 
-Затем повторить только копирование exe/DLL в `dist\BlackRaven`:
+Затем пересобрать поставку (скрипт проверит обязательные файлы и обновит
+контрольные суммы):
 
 ```powershell
-Copy-Item "$root\build\blackraven.exe" "$root\dist\BlackRaven" -Force
-Copy-Item "$root\build\braeditor.exe" "$root\dist\BlackRaven" -Force
-Copy-Item "$root\build\SDL3.dll"       "$root\dist\BlackRaven" -Force
+python scripts/package_release.py --force
 ```
-
-Ассеты копировать заново только если менялись `assets/`.
 
 ---
 
@@ -244,11 +211,11 @@ Copy-Item "$root\build\SDL3.dll"       "$root\dist\BlackRaven" -Force
 
 | Симптом | Причина | Действие |
 |---|---|---|
-| Чёрный экран, меню без графики | запуск не из каталога с `assets/` | `cd dist\BlackRaven` |
+| Чёрный экран, меню без графики | запуск не из каталога с `assets/` | `cd release\BlackRaven` |
 | «SDL3.dll не найден» | DLL не скопирована | скопировать из toolchain `bin` |
 | `No rule to make target` | сборка запущена не из `build` | `cmake --build build` |
 | Новый `.cpp` не собирается | CMake не переконфигурирован | повторить шаг 1 |
-| Редактор не видит карту | неверный `--map` или cwd | запускать из `dist\BlackRaven` |
+| Редактор не видит карту | неверный `--map` или cwd | запускать из `release\BlackRaven` |
 | Курсоры — системная стрелка | PNG не скопированы/не найдены | проверить `assets\sprites\cursors\*.png` |
 | Тест завис | запущен интерактивный режим | использовать только `--*-test`/`ctest` |
 
@@ -262,7 +229,8 @@ Copy-Item "$root\build\SDL3.dll"       "$root\dist\BlackRaven" -Force
 - [ ] `ctest` — 100%;
 - [ ] `--core-test`, `--settings-test`, `--validate-data` — код 0;
 - [ ] `braeditor --shot` создал BMP;
-- [ ] `dist\BlackRaven` содержит оба exe, `SDL3.dll`, `assets/manifest.json`;
-- [ ] игра запускается из `dist\BlackRaven`, видит карту, звук и курсоры;
-- [ ] редактор запускается из `dist\BlackRaven` и открывает `w101_s4.brmap`;
-- [ ] в `dist` нет `settings.json`, `progress.json` и сейвов.
+- [ ] `release\BlackRaven` содержит оба exe, `SDL3.dll`, `assets/manifest.json`;
+- [ ] `SHA256SUMS.txt` проверяет все файлы поставки без расхождений;
+- [ ] игра запускается из `release\BlackRaven`, видит карту, звук и курсоры;
+- [ ] редактор запускается из `release\BlackRaven` и открывает `w101_s4.brmap`;
+- [ ] в поставке нет `settings.json`, `progress.json` и сейвов.

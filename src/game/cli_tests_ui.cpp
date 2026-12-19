@@ -21,7 +21,9 @@
 #include "core/fog.h"
 #include "core/resources.h"
 #include "core/sim.h"
+#include "core/assets.h"
 #include "data/game_content.h"
+#include "game/menu_demo.h"
 #include "render/sound.h"
 #include "ui/menu.h"
 #include "ui/settings.h"
@@ -57,7 +59,6 @@ int run_sound(br::Content& content, std::uint32_t simSeed) {
 //
 // События подкладываются в очередь SDL, поэтому проверка не требует окна.
 int run_menu(br::Content& content, std::uint32_t simSeed) {
-    (void)content;
     (void)simSeed;
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         std::printf("меню: нет видео — пропуск\n");
@@ -219,6 +220,32 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
                 if (pm.handleEvent(enterKey) == br::PauseResult::Restart)
                     ++ok;
             }
+
+            // 7. Фоновая битва меню стартует на W0_S1 с одиннадцатью людьми.
+            {
+                br::Content w0;
+                const std::string w0Path = br::resolveRelativeAsset(
+                    content.manifest, kMenuDemoMapRelPath);
+                const std::string loadError = br::data::loadGameContent(
+                    "assets/manifest.json", w0Path, w0, {});
+                ++total;
+                if (loadError.empty() && w0.mapPath.find("w0_s1.brmap") !=
+                                             std::string::npos &&
+                    w0.map.units.size() == 11)
+                    ++ok;
+                else
+                    std::printf("меню: W0_S1 не загружен (%s)\n",
+                                loadError.c_str());
+
+                MenuDemoBattle demo;
+                LaunchOptions opts;
+                demo.init(ren, "assets/manifest.json", content, opts);
+                ++total;
+                if (demo.valid())
+                    ++ok;
+                else
+                    std::printf("меню: фоновая битва W0_S1 не инициализирована\n");
+            }
         }
     }
     SDL_DestroyRenderer(ren);
@@ -256,12 +283,14 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.peasantWaitTicks = 60;
     a.peasantPassWaiting = true;
     a.mageBehavior = 2;
-    a.squadSpeedSync = true;
-    a.squadMaxStretch = 8;
+    a.groupAllowDetour = false;
+    a.groupMaxDetour = 7;
+    a.groupWaitTicks = 200;
     a.siegeBehavior = 2;
     a.siegeRepositionLimit = 4;
     a.attackerLimitAutoChase = false;
     a.attackerAutoChaseLimit = 35;
+    a.autoAttackBuildings = false;
     a.peasantAutoRepair = true;
     a.peasantRepairRadius = 17;
     a.peasantAutoWood = true;
@@ -278,7 +307,10 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         std::printf("настройки: mageBehavior по умолчанию не 1\n");
         return 1;
     }
-    if (br::GameSettings{}.squadSpeedSync ||
+    if (!br::GameSettings{}.groupAllowDetour ||
+        br::GameSettings{}.groupMaxDetour != 12 ||
+        br::GameSettings{}.groupWaitTicks != 150 ||
+        !br::GameSettings{}.autoAttackBuildings ||
         br::GameSettings{}.siegeBehavior != 0 ||
         br::GameSettings{}.siegeRepositionLimit != 5) {
         std::printf("настройки: значения группы/катапульты по умолчанию\n");
@@ -297,12 +329,14 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         b.peasantWaitTicks != a.peasantWaitTicks ||
         b.peasantPassWaiting != a.peasantPassWaiting ||
         b.mageBehavior != a.mageBehavior ||
-        b.squadSpeedSync != a.squadSpeedSync ||
-        b.squadMaxStretch != a.squadMaxStretch ||
+        b.groupAllowDetour != a.groupAllowDetour ||
+        b.groupMaxDetour != a.groupMaxDetour ||
+        b.groupWaitTicks != a.groupWaitTicks ||
         b.siegeBehavior != a.siegeBehavior ||
         b.siegeRepositionLimit != a.siegeRepositionLimit ||
         b.attackerLimitAutoChase != a.attackerLimitAutoChase ||
         b.attackerAutoChaseLimit != a.attackerAutoChaseLimit ||
+        b.autoAttackBuildings != a.autoAttackBuildings ||
         b.peasantAutoRepair != a.peasantAutoRepair ||
         b.peasantRepairRadius != a.peasantRepairRadius ||
         b.peasantAutoWood != a.peasantAutoWood ||
@@ -374,7 +408,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             // 2c. Раздел «Маги»: последний пункт переключает режим.
             {
                 br::GameSettings mg;
-                for (int i = 0; i < 9; ++i) {
+                for (int i = 0; i < 10; ++i) {
                     SDL_Event down{};
                     down.type = SDL_EVENT_KEY_DOWN;
                     down.key.scancode = SDL_SCANCODE_DOWN;
@@ -390,6 +424,28 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                 SDL_PushEvent(&esc);
                 br::runPeasantSettings(ren, font, mg);
                 ok = ok && mg.mageBehavior == 2;
+            }
+
+            // 2d. Раздел «Атакующие»: автоатака зданий по умолчанию включена
+            // и переключается RIGHT.
+            {
+                br::GameSettings ag;
+                for (int i = 0; i < 9; ++i) {
+                    SDL_Event down{};
+                    down.type = SDL_EVENT_KEY_DOWN;
+                    down.key.scancode = SDL_SCANCODE_DOWN;
+                    SDL_PushEvent(&down);
+                }
+                SDL_Event right{};
+                right.type = SDL_EVENT_KEY_DOWN;
+                right.key.scancode = SDL_SCANCODE_RIGHT;
+                SDL_PushEvent(&right);
+                SDL_Event esc{};
+                esc.type = SDL_EVENT_KEY_DOWN;
+                esc.key.scancode = SDL_SCANCODE_ESCAPE;
+                SDL_PushEvent(&esc);
+                br::runPeasantSettings(ren, font, ag);
+                ok = ok && !ag.autoAttackBuildings;
             }
 
             // 3. Экран выбора мелодии: клики по галочкам и 2-му треку.

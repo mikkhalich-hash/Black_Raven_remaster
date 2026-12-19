@@ -574,8 +574,20 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             }
             slideIdx = std::clamp(slideIdx, 0, 35);
             const auto& lines = slides[std::size_t(slideIdx)];
-            const int textScale = (scale >= 3.5f) ? 2 : 1;
-            const float lineStep = textRect.h / 16.5f;
+            // Крупный шрифт по всей высоте текстовой рамки: 13 символов
+            // в строке и 16 строк. На 1280×720 это 4× (32 px), на
+            // 1920×1080 — 6× (48 px). Межстрочный шаг равен высоте глифа,
+            // поэтому строки не «висят» в пустоте.
+            constexpr float kTopInset = 6.0f;
+            const int maxByWidth = std::max(
+                1, int(textRect.w /
+                       float(font.textWidth("0000000000000", 1))));
+            const int maxByHeight = std::max(
+                1, int((textRect.h - kTopInset) /
+                       float(16 * br::FontAtlas::kGlyph)));
+            const int textScale = std::min(maxByWidth, maxByHeight);
+            const float lineStep =
+                float(br::FontAtlas::kGlyph * textScale);
             const SDL_Color ink = flickFrame ? SDL_Color{20, 20, 30, 255}
                                              : SDL_Color{235, 240, 255, 255};
             const float blockW =
@@ -585,7 +597,8 @@ void runIntro(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             for (int r = 0; r < 16; ++r) {
                 const std::string& ln = lines[std::size_t(r)];
                 if (ln.empty()) continue;
-                const float ly = textRect.y + 6.0f + float(r) * lineStep;
+                const float ly =
+                    textRect.y + kTopInset + float(r) * lineStep;
                 font.draw(ren, blockX, ly, textScale, ln, ink);
             }
             SDL_SetRenderClipRect(ren, nullptr);

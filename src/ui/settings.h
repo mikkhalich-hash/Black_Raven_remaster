@@ -52,9 +52,12 @@ struct GameSettings {
     // магический выстрел, 2 — стражи поддерживают, атакующие стреляют.
     int mageBehavior = 1;
 
-    // Групповое движение: синхронизация темпа по самому медленному юниту.
-    bool squadSpeedSync = false;
-    int squadMaxStretch = 6;
+    // Групповые приказы игрока: разрешать обход стоящих союзников своей
+    // группы, предельная длина обходного маршрута (клетки) и сколько
+    // тиков ждать освобождения прохода до снятия приказа.
+    bool groupAllowDetour = true;
+    int groupMaxDetour = 12;
+    int groupWaitTicks = 150;   // 100..250, шаг 25 (2..5 с при 50 Гц)
     // Поведение катапульты: 0 — безопасная позиция/стрельба рядом,
     // 1 — разрешить стрельбу по своим, 2 — не стрелять при своих в 3x3.
     int siegeBehavior = 0;
@@ -64,6 +67,9 @@ struct GameSettings {
     // оружия, а путь до позиции атаки длиннее лимита — не преследовать.
     bool attackerLimitAutoChase = true;
     int attackerAutoChaseLimit = 20;   // клетки, 5..60
+    // Простаивающие боевые юниты игрока сами атакуют ближайшее вражеское
+    // здание в радиусе скана, если рядом нет вражеских юнитов.
+    bool autoAttackBuildings = true;
 
     // Автоповедение простаивающих крестьян игрока.
     bool peasantAutoRepair = false;
@@ -163,7 +169,7 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                  const std::vector<MusicTrackInfo>& tracks = {},
                  int levelMusicId = -1);
 
-// Отдельный экран «Настройки поведения» (крестьяне). Возвращает true,
+// Отдельный экран «Настройки поведения» (юниты, группы, катапульты). Возвращает true,
 // если значения менялись; сохранение settings.json — на вызывающем.
 bool runPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
                         GameSettings& settings);

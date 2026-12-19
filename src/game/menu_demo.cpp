@@ -7,17 +7,17 @@
 #include <utility>
 #include <vector>
 
+#include "core/assets.h"
 #include "core/corpses.h"
 #include "core/map.h"
 #include "data/game_content.h"
-#include "data/level_json.h"
 #include "game/selection.h"
 #include "game/state.h"
 #include "render/world_view.h"
 
 namespace {
 
-void configureDemoSim(br::SimState& sim, const br::Content& content) {
+void configureDemoSim(br::SimState& sim) {
     sim.aiEnabled = 1;
     sim.ai[0].alert = 1;
     sim.ai[1].alert = 1;
@@ -28,30 +28,13 @@ void configureDemoSim(br::SimState& sim, const br::Content& content) {
     sim.research[0].horse = 0;
     sim.research[1].horse = 0;
 
-    int keepHum = 0;
-    int keepKung = 0;
-    std::vector<br::UnitState> filteredUnits;
-    for (const br::UnitState& u : sim.units) {
-        const br::UnitSprite* sp = content.catalog.byId(u.type);
-        if (!sp || sp->role == "worker" || sp->role == "siege") continue;
-        if (u.type == 17 || u.type == 24 || u.type == 25) continue;
-        if (u.owner == 0 && keepHum++ >= 10) continue;
-        if (u.owner == 1 && keepKung++ >= 10) continue;
-        filteredUnits.push_back(u);
-    }
-    sim.units = std::move(filteredUnits);
-    // Люди в фоновой битве: на 9 клеток ниже и левее, бессмертны и в
-    // режиме охраны. После боя возвращаются на свою клетку.
-    const int mapW = content.map.width;
-    const int mapH = content.map.height;
+    // W0_S1: все стартовые люди остаются на своих клетках, бессмертны и
+    // держат позиции. Демо-штурм на W0_S1 поднимают кунги вокруг замка
+    // (updateDemoBattle в core/sim_ai.cpp).
     for (br::UnitState& u : sim.units) {
         if (u.owner != 0) continue;
-        const int cx = std::clamp(u.x / br::kCellUnits - 9, 1,
-                                  std::max(1, mapW - 2));
-        const int cy = std::clamp(u.y / br::kCellUnits + 9, 1,
-                                  std::max(1, mapH - 2));
-        u.x = cx * br::kCellUnits + br::kCellUnits / 2;
-        u.y = cy * br::kCellUnits + br::kCellUnits / 2;
+        const int cx = u.x / br::kCellUnits;
+        const int cy = u.y / br::kCellUnits;
         u.homeX = cx;
         u.homeY = cy;
         u.invulnTicks = 1000000000;   // демо: люди не умирают
@@ -307,8 +290,8 @@ void MenuDemoBattle::init(SDL_Renderer* ren, const std::string& manifestPath,
                           const LaunchOptions& opts) {
     valid_ = false;
     content_ = baseContent;
-    const std::string bgPath =
-        br::data::levelPath(baseContent.manifest, "human", 13);
+    const std::string bgPath = br::resolveRelativeAsset(
+        baseContent.manifest, kMenuDemoMapRelPath);
     if (!br::data::loadGameContent(manifestPath, bgPath, content_,
                                    opts.modsList)
              .empty()) {
@@ -318,37 +301,16 @@ void MenuDemoBattle::init(SDL_Renderer* ren, const std::string& manifestPath,
 
     unitAtlas_.build(ren, content_.catalog, "assets/sprites/units");
     sim_ = br::initSim(content_, 1997u);
-    configureDemoSim(sim_, content_);
+    configureDemoSim(sim_);
     cam_.zoom = 3;
     cam_.viewW = float(kWidth);
     cam_.viewH = float(kHeight);
 
-    float focusPxX = float(content_.map.width) * 16.0f * 0.5f;
-    float focusPxY = float(content_.map.height) * 16.0f * 0.5f;
-    bool foundCamp = false;
-    for (const br::BuildingState& b : sim_.buildings) {
-        if (!b.alive || b.owner != 0) continue;
-        const br::BuildingInfo* bi = content_.rules.building(b.type);
-        if (bi && (bi->key == "fort" || bi->key == "main")) {
-            focusPxX = (float(b.cx) + 0.5f) * 16.0f;
-            focusPxY = (float(b.cy) + 0.5f) * 16.0f;
-            foundCamp = true;
-            if (bi->key == "fort") break;
-        }
-    }
-    if (!foundCamp) {
-        for (const br::UnitState& u : sim_.units) {
-            if (u.alive && u.owner == 0) {
-                focusPxX = float(u.x) / float(br::kSubPixel);
-                focusPxY = float(u.y) / float(br::kSubPixel);
-                break;
-            }
-        }
-    }
-
-    cam_.x = focusPxX * float(cam_.zoom) - float(kWidth) * 0.5f;
-    cam_.y = focusPxY * float(cam_.zoom) - float(kHeight) * 0.5f +
-             1.0f * 16.0f * float(cam_.zoom);
+    // Фон меню — городской фрагмент W0_S1 (X≈18..29, Y≈20..29 на снимке).
+    // Центр кадра — клетка (24, 25): в него попадают замок, стартовые люди
+    // и подступы, откуда идут штурмующие.
+    cam_.x = 24.0f * 16.0f * float(cam_.zoom) - float(kWidth) * 0.5f;
+    cam_.y = 25.0f * 16.0f * float(cam_.zoom) - float(kHeight) * 0.5f;
     const float maxCamX =
         std::max(0.0f, float(content_.map.width) * 16.0f *
                            float(cam_.zoom) - float(kWidth));
@@ -357,13 +319,6 @@ void MenuDemoBattle::init(SDL_Renderer* ren, const std::string& manifestPath,
                            float(cam_.zoom) - float(kHeight));
     cam_.x = SDL_clamp(cam_.x, 0.0f, maxCamX);
     cam_.y = SDL_clamp(cam_.y, 0.0f, maxCamY);
-    // Кадр главного меню сдвинут вправо на 13 клеток и вверх на 2:
-    // люди после смещения остаются в кадре, а фон показывает другой
-    // участок карты.
-    cam_.x = SDL_clamp(cam_.x + 13.0f * 16.0f * float(cam_.zoom),
-                       0.0f, maxCamX);
-    cam_.y = SDL_clamp(cam_.y - 2.0f * 16.0f * float(cam_.zoom),
-                       0.0f, maxCamY);
 
     if (!br::initFog(fog_, content_.map.width, content_.map.height)) {
         std::printf("демо: размер карты вне 0..%d\n", br::kMaxMapDim);
@@ -400,7 +355,7 @@ void MenuDemoBattle::updateAndDraw(SDL_Renderer* ren,
         br::applyRazedWalls(sim_, content_);
         if (sim_.outcome != br::MissionOutcome::None) {
             sim_ = br::initSim(content_, sim_.rng + 1u);
-            configureDemoSim(sim_, content_);
+            configureDemoSim(sim_);
         }
     }
     const int waterPhase = (sim_.tick / 12) % br::kWaterPhases;
@@ -410,5 +365,6 @@ void MenuDemoBattle::updateAndDraw(SDL_Renderer* ren,
               false, content_.buildings, content_.buildingMask,
               content_.buildingFrames, nullptr,
               effects, &content_.effects,
-              nullptr, -1, true, true, false);
+              nullptr, -1, true, true, false, -1, -1,
+              content_.spells.maxMana);
 }

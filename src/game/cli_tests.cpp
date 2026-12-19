@@ -438,8 +438,8 @@ bool testNarrowPassageHarvestNoLoop() {
 
 int run_group(br::Content& content, std::uint32_t simSeed) {
 
-        // Групповой приказ: несколько юнитов должны встать строем, а не
-        // друг на друга.
+        // Групповой приказ: несколько юнитов идут в одну точку и не
+        // встают друг на друга.
         br::SimState sim = br::initSim(content, simSeed);
         std::vector<int> ids;
         for (const br::UnitState& u : sim.units) {
@@ -803,8 +803,8 @@ int run_edge(br::Content& content, std::uint32_t simSeed) {
         if (blockX < 0)
             std::printf("  нет непроходимых клеток — проверка 1 пропущена\n");
         else
-            check("приказ в непроходимую клетку отклонён",
-                  !br::orderMove(sim, mine, blockX, blockY));
+            check("приказ в непроходимую клетку ведёт к ближайшей достижимой",
+                  br::orderMove(sim, mine, blockX, blockY));
 
         // 2. Атака своего — отказ.
         if (mine2 >= 0) {
@@ -2383,7 +2383,7 @@ int run_resources(br::Content& content, std::uint32_t simSeed) {
 int run_stack(br::Content& content, std::uint32_t simSeed) {
 
         // Регрессия: двое своих на одной клетке должны суметь разойтись по
-        // приказу строем. Раньше они блокировали друг другу точку отправления,
+        // приказу группой. Раньше они блокировали друг другу точку отправления,
         // orderGroupMove возвращал 0, и отряд замирал на месте.
         br::SimState s = br::initSim(content, simSeed);
         int fails = 0;
@@ -2422,12 +2422,11 @@ int run_stack(br::Content& content, std::uint32_t simSeed) {
                     u.harvestX = -1;
                 }
 
-        // Оба получают приказ строем к клетке второго (достижимой); строй
-        // разводит их по разным клеткам, поэтому столкновения нет.
+        // Оба получают общий групповой приказ к клетке второго (достижимой).
         const int given = br::orderGroupMove(s, ids, bx, by);
         std::printf("  строй: %d из 2, старт (%d,%d) -> цель (%d,%d)\n",
                     given, ax, ay, bx, by);
-        check("оба приняли приказ строем", given == 2);
+        check("оба приняли групповой приказ", given == 2);
 
         for (int t = 0; t < 3000; ++t) br::stepSim(s, content);
         int onStart = 0;

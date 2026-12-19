@@ -151,11 +151,21 @@ void destroyHudTextures(HudState& hud) {
 //
 // Вход: ren; font — шрифт игры; sim — состояние; selectedId; catalog, rules.
 
+std::string hudHealthManaText(const br::UnitState& u,
+                              const br::UnitStats* stats, int maxMana) {
+    const int maxHp = (stats && stats->health > 0) ? stats->health : 0;
+    const bool hasMana = stats && stats->mana > 0;
+    const int manaMax = hasMana ? std::max(0, maxMana) : 0;
+    const int mana = hasMana ? u.mana : 0;
+    return "здоровье " + std::to_string(u.hp) + "/" +
+           std::to_string(maxHp) + ", мана " + std::to_string(mana) +
+           "/" + std::to_string(manaMax);
+}
+
 void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
              const std::vector<int>& selection, const br::UnitCatalog& catalog,
              const br::Rules& rules, int groupIndex, int playerSide,
-             const std::string& hoverText) {
-    (void)rules;
+             const std::string& hoverText, int maxMana) {
     (void)playerSide;
     // Сначала собираем строки, потом рисуем подложку: карта бывает и
     // светлой, и цветной, поэтому текст кладём на полупрозрачное тёмное
@@ -187,7 +197,9 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
             default: action = "мёртв"; break;
         }
 
-        info = name + ", здоровье " + std::to_string(u->hp) + ", " + action;
+        const br::UnitStats* stats = rules.unit(u->type);
+        info = name + ", " + hudHealthManaText(*u, stats, maxMana) + ", " +
+               action;
         if (selection.size() > 1)
             info += ", выделено " + std::to_string(selection.size());
         if (groupIndex >= 0)

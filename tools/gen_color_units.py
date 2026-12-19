@@ -149,9 +149,10 @@ NOTES = {
         "Раньше рисовался спрайтом демона; теперь источник найден.",
 }
 
-# Дополнительные 9 кадров (атака) в блоках высоких существ: в .dat их нет.
-EXTRA_TALL = "В блоке 16x24 цветного листа 24 спрайта: 15 кадров ходьбы (10+5) "
-EXTRA_TALL += "и 9 кадров атаки (6+3), которые .dat не использует."
+# В блоке высоких существ 24 спрайта: 15 используемых (10 ходьбы по 5
+# направлениям x 2 шага + 5 удара) и 9 дополнительных, которых нет в .dat.
+EXTRA_TALL = "В блоке 16x24 цветного листа 24 спрайта: 15 используемых "\
+             "(10 ходьбы по 5 направлениям x 2 + 5 удара) и 9 дополнительных."
 
 
 def frame_rects(kind: str, base: int, w: int, h: int) -> list[tuple[int, int, int, int]]:
@@ -240,12 +241,24 @@ def build_strip(t: int, images: dict[str, Image.Image],
         bodies.append(crop_rgba(img, rects[i], body))
 
     if mirror_fill and t in (24, 25, 26):
-        # Кадр 15 (направление 7, шаг 1) не хранится — отражение кадра 3,
-        # как в атласе (mirror_map[7] = 1).
-        strip = Image.new("RGBA", (w * (frames + 1), h), (0, 0, 0, 0))
-        for i, piece in enumerate(bodies):
-            strip.paste(piece, (i * w, 0))
-        strip.paste(bodies[3].transpose(Image.FLIP_LEFT_RIGHT), (frames * w, 0))
+        # Оригинальный XPUT для раскладки 3x2 (WLIB2X3.A80): только 5
+        # направлений (0..4), направления 5..7 — их зеркала (8-dir).
+        # Из 15 кадров .dat первые 10 — ходьба (5 dir x 2 шага), 10..14 —
+        # удары. Собираем привычную движку раскладку: 16 кадров ходьбы
+        # (8 направлений x 2) + 8 кадров удара (по направлению).
+        strip = Image.new("RGBA", (w * 24, h), (0, 0, 0, 0))
+        for direction in range(8):
+            canonical = direction if direction < 5 else 8 - direction
+            mirrored = direction >= 5
+            for step in range(2):
+                piece = bodies[canonical * 2 + step]
+                if mirrored:
+                    piece = piece.transpose(Image.FLIP_LEFT_RIGHT)
+                strip.paste(piece, ((direction * 2 + step) * w, 0))
+            attack = bodies[10 + canonical]
+            if mirrored:
+                attack = attack.transpose(Image.FLIP_LEFT_RIGHT)
+            strip.paste(attack, ((16 + direction) * w, 0))
         return strip
     strip = Image.new("RGBA", (w * frames, h), (0, 0, 0, 0))
     for i, piece in enumerate(bodies):
@@ -428,7 +441,7 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true",
                     help="разрешить запись в assets/sprites/units")
     ap.add_argument("--mirror-fill", action="store_true",
-                    help="добавить 16-й кадр отражением для типов 24..26")
+                    help="собрать для типов 24..26 8 направлений (зеркала) и 8 ударов")
     args = ap.parse_args()
 
     catalog = load_catalog()

@@ -615,7 +615,8 @@ int runAILimitProfileTests(Content& content, std::uint32_t simSeed) {
 // Сценарий: маг ИИ уже идёт в точку отхода (дом охраны или точку сбора),
 // враг в радиусе < 10. Раньше на следующем тике срабатывал бросок 7/8 и
 // orderStop сбрасывал приказ — маг топтался на месте. Теперь начатый отход
-// не прерывается, а «замирание» для неотступающих магов сохраняется.
+// не прерывается, а неотступающий маг с шансом 1/2 останавливается и
+// удерживает позицию (см. §2.23 плана ИИ).
 int runAIMageRetreatTests(Content& content, std::uint32_t simSeed) {
     int fails = 0;
     auto check = [&](const char* what, bool ok) {
@@ -759,7 +760,7 @@ int runAIMageRetreatTests(Content& content, std::uint32_t simSeed) {
     check("маг не прерывает отход к точке сбора (16 зёрен)",
           rallyKept == kSeeds);
 
-    // C. Контроль: маг идёт НЕ в точку отхода — «замирание» 7/8 сохранено.
+    // C. Контроль: маг идёт НЕ в точку отхода — с шансом 1/2 он остановится.
     int frozen = 0;
     for (int i = 0; i < kSeeds; ++i) {
         const Scenario s = runScenario(
@@ -767,7 +768,7 @@ int runAIMageRetreatTests(Content& content, std::uint32_t simSeed) {
             /*targetIsRetreat=*/false, /*enemyNear=*/true, /*ticks=*/1);
         if (s.ready && s.action == int(UnitAction::Idle)) ++frozen;
     }
-    check("неотступающий маг по-прежнему замирает", frozen > 0);
+    check("неотступающий маг может остановиться", frozen > 0);
 
     std::printf("итог: %s\n", fails == 0 ? "отход магов работает"
                                          : "ЕСТЬ ОШИБКИ");
@@ -851,8 +852,8 @@ int runAIStartWorkerTests(Content& content, std::uint32_t simSeed) {
 // Заклинания магов ИИ: таблица ролей 10..17 (WWIZARD.A80).
 //
 // Проверяются ключевые отличия от прежнего кода:
-//  * некромант (14) лечит 16 и накладывает пояс 18, а не поднимает
-//    скелетов/кастует сферу;
+//  * некромант (14) НЕ лечит 16 и НЕ накладывает пояс 18: это заклинания
+//    священника (5); некромант владеет только 19..21/подъёмом скелетов;
 //  * WizardGuard (11) при maxWizard>=2 кастует дождь/смерч;
 //  * призыв ур. 3 доступен охраннику и роли 17+.
 int runAIMageSpellTests(Content& content, std::uint32_t simSeed) {
@@ -904,7 +905,8 @@ int runAIMageSpellTests(Content& content, std::uint32_t simSeed) {
         return false;
     };
 
-    // A. Некромант лечит раненого союзника заклинанием 16.
+    // A. Некромант не может лечить раненого союзника заклинанием 16;
+    //    это по-прежнему делает священник (5).
     {
         World w = makeWorld(3, 3);
         const int mageId =
@@ -912,29 +914,45 @@ int runAIMageSpellTests(Content& content, std::uint32_t simSeed) {
         const int allyId = addUnit(w.sim, 1, 4, 22, 20, AiRole::Attacker, 0);
         w.sim.findUnit(allyId)->hp = 10;
         w.sim.rebuildOccupancy();
+        const bool necroHeal =
+            orderSpell(w.sim, w.c, mageId, 16, allyId, 0, 0);
         updateAI(w.sim, w.c);
         const UnitState* mage = w.sim.findUnit(mageId);
         const UnitState* ally = w.sim.findUnit(allyId);
-        check("некромант лечит союзника (16)",
-              mage && ally && ally->hp > 10 && mage->mana < 60 &&
-                  hasEvent(w.sim, "лечение"));
+        check("некромант не лечит союзника (16)",
+              !necroHeal && mage && ally && ally->hp == 10 &&
+                  mage->mana == 60 && !hasEvent(w.sim, "лечение"));
+
+        World pw = makeWorld(3, 3);
+        const int priestId =
+            addUnit(pw.sim, 1, 5, 20, 20, AiRole::ClericAttack, 60);
+        const int patientId =
+            addUnit(pw.sim, 1, 4, 22, 20, AiRole::Attacker, 0);
+        pw.sim.findUnit(patientId)->hp = 10;
+        updateAI(pw.sim, pw.c);
+        const UnitState* priest = pw.sim.findUnit(priestId);
+        const UnitState* patient = pw.sim.findUnit(patientId);
+        check("священник лечит союзника (16)",
+              priest && patient && patient->hp > 10 &&
+                  priest->mana < 60 && hasEvent(pw.sim, "лечение"));
     }
 
-    // B. Некромант роль 14+ и maxCleric>=3: пояс 18, а не скелеты/сфера.
+    // B. Некромант роль 14+ и maxCleric>=3 не получает пояс 18:
+    //    пояс принадлежит священнику (5), а не некроманту.
     {
         World w = makeWorld(3, 3);
         const int mageId =
             addUnit(w.sim, 1, 14, 20, 20, AiRole(14), 239);
         const int allyId = addUnit(w.sim, 1, 4, 22, 20, AiRole::Attacker, 0);
         w.sim.rebuildOccupancy();
+        const bool necroBelt =
+            orderSpell(w.sim, w.c, mageId, 18, allyId, 0, 0);
         updateAI(w.sim, w.c);
         const UnitState* mage = w.sim.findUnit(mageId);
         const UnitState* ally = w.sim.findUnit(allyId);
-        check("некромант накладывает пояс 18 на бойца",
-              mage && ally && ally->auraTicks > 0 && mage->mana == 0 &&
-                  hasEvent(w.sim, "огненный пояс"));
-        check("пояс не подменяется поднятием скелетов",
-              !hasEvent(w.sim, "поднято скелетов"));
+        check("некромант не накладывает пояс (18)",
+              !necroBelt && mage && ally && ally->auraTicks == 0 &&
+                  mage->mana == 239 && !hasEvent(w.sim, "огненный пояс"));
     }
 
     // C. WizardGuard при maxWizard>=2 кастует смерч/дождь (14),

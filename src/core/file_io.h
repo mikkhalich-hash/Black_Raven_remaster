@@ -16,6 +16,17 @@ namespace br {
 // Возвращает nullptr, если файл не открыт.
 std::FILE* openFileUtf8(const std::string& path, const char* mode);
 
+// Атомарно записывает данные в файл по UTF-8 пути.
+//
+// Логика: данные пишутся во временный файл в том же каталоге, сбрасываются
+// на диск и только после успешной записи заменяют целевой файл. При любой
+// ошибке целевой файл остаётся прежним, временный удаляется.
+//
+// Выход: true при успешной замене; false — error (если задан) содержит
+// причину.
+bool writeFileAtomicallyUtf8(const std::string& path, const std::string& data,
+                             std::string* error = nullptr);
+
 // Проверяет существование файла по UTF-8 пути.
 bool fileExistsUtf8(const std::string& path);
 

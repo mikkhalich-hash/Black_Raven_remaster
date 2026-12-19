@@ -319,6 +319,44 @@ void drawUnitStanceBadge(SDL_Renderer* ren, float px, float py, float scale,
     }
 }
 
+// Значок включённой автоподдержки: сердце у священника, череп у
+// некроманта. Рисуем в правом нижнем углу тем же размером, что и стойку.
+void drawSupportModeBadge(SDL_Renderer* ren, float px, float py,
+                          float scale, int unitType) {
+    if (unitType != 5 && unitType != 14) return;
+    const float sz = std::clamp(scale * 0.24f, 7.0f, 12.0f);
+    const float bx = px + scale - sz - 1.0f;
+    const float by = py + scale - sz + 1.0f;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 16, 20, 28, 235);
+    const SDL_FRect bg{bx, by, sz, sz};
+    SDL_RenderFillRect(ren, &bg);
+    if (unitType == 5)
+        SDL_SetRenderDrawColor(ren, 210, 45, 60, 255);
+    else
+        SDL_SetRenderDrawColor(ren, 215, 210, 220, 255);
+    static const char* const heart[6] = {
+        "0110110", "1111111", "1111111",
+        "0111110", "0011100", "0001000"};
+    static const char* const skull[7] = {
+        "0111110", "1111111", "1101011", "1101011",
+        "1111111", "0111110", "0101010"};
+    const char* const* shape = unitType == 5 ? heart : skull;
+    const int rows = unitType == 5 ? 6 : 7;
+    const float cw = (sz - 2.0f) / 7.0f;
+    const float ch = (sz - 2.0f) / float(rows);
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < 7; ++c) {
+            if (shape[r][c] != '1') continue;
+            const SDL_FRect q{bx + 1.0f + float(c) * cw,
+                              by + 1.0f + float(r) * ch, cw + 0.35f,
+                              ch + 0.35f};
+            SDL_RenderFillRect(ren, &q);
+        }
+    }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
 void drawHoverOutline(SDL_Renderer* ren, const Camera& cam,                      const br::MapData& map, int cx, int cy, int size,
                       SDL_Color color) {
     const float scale = float(cam.zoom) * float(br::kTileSide);
@@ -392,6 +430,11 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
     }
 }
 
+float unitManaFraction(int mana, const br::UnitStats* stats, int maxMana) {
+    if (!stats || stats->mana <= 0 || maxMana <= 0) return 0.0f;
+    return std::clamp(float(mana) / float(maxMana), 0.0f, 1.0f);
+}
+
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,
@@ -409,7 +452,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                bool showUnitStanceBadges,
                bool showUnselectedStanceBadges,
                bool showUnitHealth,
-               int hoveredUnitId, int hoveredBuildingId) {
+               int hoveredUnitId, int hoveredBuildingId, int maxMana) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
@@ -743,8 +786,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                 SDL_RenderFillRect(ren, &fill);
 
                 if (st->mana > 0) {
-                    const float mR = SDL_clamp(
-                        float(u.mana) / float(st->mana), 0.0f, 1.0f);
+                    const float mR = unitManaFraction(u.mana, st, maxMana);
                     const SDL_FRect mBack{barX, barY - 4.0f, barW, 3.0f};
                     SDL_SetRenderDrawColor(ren, 10, 16, 32, 230);
                     SDL_RenderFillRect(ren, &mBack);
@@ -799,8 +841,14 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
 
         if (showUnitStanceBadges && u.owner == sim.playerSide &&
             (selected || showUnselectedStanceBadges)) {
+            float supportShift = 0.0f;
+            if (u.autoSupport && (u.type == 5 || u.type == 14)) {
+                drawSupportModeBadge(ren, px, py, scale, u.type);
+                supportShift =
+                    std::clamp(scale * 0.24f, 7.0f, 12.0f) + 2.0f;
+            }
             drawUnitStanceBadge(ren, px, py, scale, u.stance,
-                                stanceOffsetX);
+                                stanceOffsetX + supportShift);
         }
 
         if (gDebugCells) {
@@ -1014,5 +1062,3 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
     }
 }
-
-

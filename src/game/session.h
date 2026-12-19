@@ -195,6 +195,9 @@ private:
     // Двойное нажатие цифры группы (1..9, 0) для центрирования камеры.
     std::uint64_t lastGroupKeyTimeMs_ = 0;
     int lastGroupKeyIndex_ = -1;
+    // Двойное нажатие клавиши слота команды заклинания (автоподдержка).
+    std::uint64_t lastCommandKeyTimeMs_ = 0;
+    int lastCommandKeyIndex_ = -1;
 
     // Номер контрольной группы по id юнита (0 — не в группе). Считается
     // перед отрисовкой, чтобы слой render не зависел от game/selection.

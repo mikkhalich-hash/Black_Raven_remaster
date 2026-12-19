@@ -18,11 +18,15 @@ namespace br {
 
 namespace {
 
-// Кто может применять заклинание (по роли юнита).
+// Кто может применять заклинание. Школы людей и кунгов не смешиваются:
+// 10..12 — волшебник (6), 13..15 — варлок (15), 16..18 — священник (5),
+// 19..21 — некромант (14) (docs/original/07_МАГИЯ.md:60-62).
 bool casterAllows(const Content& content, int casterType, int spellId) {
-    const std::string role = unitRole(content, casterType);
-    if (spellId >= 16 && spellId <= 21) return role == "priest";
-    if (spellId >= 10 && spellId <= 15) return role == "wizard";
+    (void)content;
+    if (spellId >= 10 && spellId <= 12) return casterType == 6;
+    if (spellId >= 13 && spellId <= 15) return casterType == 15;
+    if (spellId >= 16 && spellId <= 18) return casterType == 5;
+    if (spellId >= 19 && spellId <= 21) return casterType == 14;
     return false;
 }
 
@@ -94,6 +98,7 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
     }
     if (need > 0 && have < need) return fail("заклинание не изучено");
 
+    caster->queuedMove = false;
     const int cx = caster->x / kCellUnits;
     const int cy = caster->y / kCellUnits;
 
@@ -213,6 +218,17 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             target->hp += heal;
             caster->mana -= heal * spell->healCostPerHp;
             state.events.push_back("лечение: +" + std::to_string(heal) + " HP");
+            const int starSprite = content.effects.spriteIndex("stars");
+            if (starSprite >= 0) {
+                ShotEffect stars;
+                stars.sprite = starSprite;
+                stars.x0 = stars.x1 = target->x;
+                stars.y0 = stars.y1 = target->y;
+                stars.duration = 12;
+                stars.isImpact = true;
+                state.effects.push_back(stars);
+            }
+            state.soundEvents.push_back(5);
             return true;
         }
 
@@ -279,6 +295,68 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
         default:
             return fail("заклинание не реализовано");
     }
+}
+
+bool tryPlayerAutoSupport(SimState& state, const Content& content,
+                          UnitState& u) {
+    if (!u.alive || u.owner != state.playerSide || !u.autoSupport) return false;
+    // Ручной приказ движения не перебиваем: режим работает на месте/в бою.
+    if (u.action == UnitAction::Move) return false;
+
+    if (u.type == 5) {
+        const SpellDef* spell = content.spells.find(16);
+        if (!spell || u.mana < spell->minMana) return false;
+        int bestId = -1;
+        int bestMissing = 0;
+        int bestDist = 1 << 30;
+        for (const UnitState& ally : state.units) {
+            if (!ally.alive || ally.inside || ally.owner != u.owner) continue;
+            const UnitStats* st = content.rules.unit(ally.type);
+            if (!st) continue;
+            const int missing = st->health - ally.hp;
+            if (missing <= 0) continue;
+            const int d = distCells(
+                u, ally.x / kCellUnits, ally.y / kCellUnits);
+            if (d > spell->range) continue;
+            if (missing > bestMissing ||
+                (missing == bestMissing && d < bestDist)) {
+                bestMissing = missing;
+                bestDist = d;
+                bestId = ally.id;
+            }
+        }
+        return bestId >= 0 &&
+               orderSpell(state, content, u.id, 16, bestId, 0, 0);
+    }
+
+    if (u.type == 14) {
+        const SpellDef* spell = content.spells.find(19);
+        if (!spell || u.mana < spell->minMana) return false;
+        std::vector<std::pair<int, int>> coords;
+        for (const UnitState& corpse : state.units) {
+            if (corpse.alive || corpse.inside || corpse.corpseView < 0 ||
+                corpse.corpseView > 7)
+                continue;
+            const int cx = corpse.x / kCellUnits;
+            const int cy = corpse.y / kCellUnits;
+            if (distCells(u, cx, cy) > spell->range) continue;
+            coords.emplace_back(cx, cy);
+        }
+        std::sort(coords.begin(), coords.end(),
+                  [&](const std::pair<int, int>& a,
+                      const std::pair<int, int>& b) {
+                      const int da = distCells(u, a.first, a.second);
+                      const int db = distCells(u, b.first, b.second);
+                      if (da != db) return da < db;
+                      return a < b;
+                  });
+        coords.erase(std::unique(coords.begin(), coords.end()), coords.end());
+        for (const auto& p : coords)
+            if (orderSpell(state, content, u.id, 19, -1, p.first, p.second))
+                return true;
+        return false;
+    }
+    return false;
 }
 
 void updateSpells(SimState& state, const Content& content) {

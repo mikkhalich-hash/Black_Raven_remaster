@@ -739,13 +739,13 @@ void runCoreProductionTests(Content& content, std::uint32_t simSeed,
                         s.grid.blocked[std::size_t(by) *
                                            std::size_t(s.grid.width) +
                                        std::size_t(bx)] = 1;
-                }
+            }
             const bool accepted = orderMove(s, workerId, 20, 20);
             const UnitState* u = s.findUnit(workerId);
-            runner.check("отказ orderMove в заблокированную зону", !accepted);
-            runner.check("очередь waypoints сохранена при отказе",
-                         u && u->waypoints.size() == 2 &&
-                             u->waypoints[0] == std::make_pair(5, 4));
+            runner.check("orderMove в заблокированную зону идёт к ближайшей клетке",
+                         accepted);
+            runner.check("новая достижимая цель сбрасывает старую очередь waypoints",
+                         u && u->waypoints.empty());
         }
     }
 

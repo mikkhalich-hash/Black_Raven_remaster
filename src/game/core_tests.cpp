@@ -159,6 +159,10 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                          lfR->campaign == "human" &&
                          lfR->master == Side::Human &&
                          lfR->biome == Biome::Winter);
+        auto lf05 = loadLevelFile("assets/levels/level_human_05.json");
+        runner.check("level_file: start.known_spells миссии 5",
+                     lf05 && lf05->knownCleric == 1 &&
+                         lf05->knownWizard == 0);
     }
     {
         auto directR = loadLevelFile("assets/levels/level_human_01.json");
@@ -315,6 +319,30 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                      werr.empty() && loadFailed &&
                          lerr.find("ZONES") != std::string::npos);
     }
+    {
+        MapData badMap;
+        badMap.width = 8;
+        badMap.height = 8;
+        badMap.tiles.assign(8 * 8, 1);
+        UnitRecord badUnit;
+        badUnit.owner = 0;
+        badUnit.type = 0;
+        badUnit.x = 250;
+        badUnit.y = 250;
+        badMap.units.push_back(badUnit);
+        const std::string tmp = testTempPath("ctest_bad_units.brmap");
+        const std::string werr = saveMap(badMap, tmp);
+        auto loadedR = werr.empty() ? loadMap(tmp)
+                                    : tl::expected<MapData, LoadError>(
+                                          tl::unexpected(LoadError{
+                                              LoadError::Code::InvalidData,
+                                              tmp, {}, werr}));
+        const std::string lerr =
+            loadedR ? std::string() : loadedR.error().message;
+        runner.check("карта: юнит вне карты даёт ошибку загрузки",
+                     werr.empty() && !loadedR.has_value() &&
+                         lerr.find("UNITS") != std::string::npos);
+    }
 
     // 5. Занятое здание: активны только кнопка текущего заказа и «Отмена».
     {
@@ -438,7 +466,13 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         sim.research[1].development = 2;
         sim.research[1].cleric = 3;
         sim.research[1].wizard = 3;
+        sim.research[0].cleric = 3;
+        sim.research[0].wizard = 3;
         kContent.limits.valid = true;
+        kContent.limits.sides[0].maxCleric = 3;
+        kContent.limits.sides[0].maxWizard = 3;
+        kContent.limits.sides[1].maxCleric = 3;
+        kContent.limits.sides[1].maxWizard = 3;
         kContent.limits.sides[1].maxB1 = 2;
         kContent.limits.sides[1].maxB2 = 4;
 
@@ -841,6 +875,47 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         std::filesystem::remove(utf8Path(path));
     }
 
+    // 35в. Сейв подземелья W3: загрузка поверх поверхностного контента
+    // должна синхронизировать map.tilesetJson, иначе resolveTile примет
+    // дверь 61 за одиночный лес и вернёт 384 (нет тайла — чёрный проём).
+    {
+        Content w3 = content;
+        w3.levelFile.biome = Biome::Desert;
+        w3.levelFile.mapType = MapType::Underground;
+        w3.map.tilesetJson = "{\"id\":\"w3land\"}";
+        const int w = w3.map.width;
+        const int doorX = 3;
+        const int doorY = 3;
+        for (int y = doorY - 1; y <= doorY + 1; ++y)
+            for (int x = doorX - 1; x <= doorX + 1; ++x)
+                w3.map.tiles[std::size_t(y) * std::size_t(w) +
+                            std::size_t(x)] = 1;
+        w3.map.tiles[std::size_t(doorY) * std::size_t(w) +
+                     std::size_t(doorX)] = 61;
+
+        SimState sim = initSim(content, simSeed);
+        const std::string path =
+            testTempPath("core_test_w3_tileset_save.json");
+        TempPathGuard guard(path, false);
+        auto saveR = data::saveGame(sim, w3, path);
+
+        Content overwritten = content;
+        overwritten.tilesetId = "w4land";
+        overwritten.map.tilesetJson = "{\"id\":\"w4land\"}";
+        SimState loaded;
+        auto loadR = data::loadGame(loaded, overwritten, path);
+        const bool ok =
+            saveR && loadR &&
+            overwritten.tilesetId == "w3land" &&
+            overwritten.map.tilesetJson.find("w3land") !=
+                std::string::npos &&
+            resolveTile(overwritten.map, doorX, doorY) == 61;
+        runner.check(
+            "сейв: W3-подземелье сохраняет tilesetJson — дверь 61 не 384",
+            ok);
+        std::filesystem::remove(utf8Path(path));
+    }
+
     // 35б. Сейв: отложенный груз рабочего и очередь руин.
     {
         SimState sim = initSim(content, simSeed);
@@ -936,6 +1011,24 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
                      w4RectsR && w4FramesR &&
                          !w4RectsR->byTile.empty() &&
                          !w4FramesR->byTile.empty());
+        auto w3RectsR = loadTileRects("assets/data/tile_rects.json", "w3land");
+        bool w3RectsOk = false;
+        if (w3RectsR && w3RectsR->byTile.size() >= 385) {
+            const TileRects& r = *w3RectsR;
+            int valid = 0;
+            for (const TileRect& t : r.byTile)
+                if (t.valid()) ++valid;
+            w3RectsOk =
+                valid == 98 && r.byTile[5].y == 176 &&
+                r.byTile[88].x == 64 && r.byTile[88].y == 176 &&
+                r.byTile[89].y == 160 && r.byTile[112].y == 176 &&
+                r.byTile[113].x == 16 && r.byTile[113].y == 80 &&
+                r.byTile[127].y == 144 && !r.byTile[62].valid() &&
+                r.byTile[383].valid() && r.byTile[383].y == 16 &&
+                !r.byTile[384].valid();
+        }
+        runner.check("тайлы W3: оригинальные координаты подземелья",
+                     w3RectsOk);
     }
 
     // 37. Прогресс исследования на кнопке в меню здания.
@@ -1287,6 +1380,33 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         runner.check("демо-битва: классы кунгов из {12,13,14,15,17}, преобладают воины/стрелки",
               kungTotal > 0 && kungTypesValid &&
                   kungMeleeOrBow * 2 >= kungTotal);
+
+        // Спавн и разведение демо-битвы не оставляют двух бойцов в одной
+        // клетке (иначе кунги «ходят кучей»).
+        SimState spawnCheck = initSim(content, simSeed);
+        spawnCheck.aiEnabled = 1;
+        spawnCheck.ai[0].alert = 1;
+        spawnCheck.ai[1].alert = 1;
+        spawnCheck.playerSide = -1;
+        spawnCheck.units.clear();
+        for (int t = 0; t < 6; ++t) stepSim(spawnCheck, content);
+        bool uniqueCells = true;
+        int spawnedAttackers = 0;
+        for (std::size_t i = 0; i < spawnCheck.units.size(); ++i) {
+            const UnitState& a = spawnCheck.units[i];
+            if (!a.alive) continue;
+            if (a.owner == 1) ++spawnedAttackers;
+            const int ax = a.x / kCellUnits;
+            const int ay = a.y / kCellUnits;
+            for (std::size_t j = i + 1; j < spawnCheck.units.size(); ++j) {
+                const UnitState& b = spawnCheck.units[j];
+                if (!b.alive || b.owner != a.owner) continue;
+                if (b.x / kCellUnits == ax && b.y / kCellUnits == ay)
+                    uniqueCells = false;
+            }
+        }
+        runner.check("демо-битва: спавн и разведение не оставляют юнитов в одной клетке",
+              uniqueCells && spawnedAttackers > 0);
     }
 
     // 52. Миссия 1 (BuildSevenHouses): победа строго при 7 достроенных избах.

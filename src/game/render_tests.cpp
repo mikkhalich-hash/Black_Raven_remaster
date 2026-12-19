@@ -444,9 +444,47 @@ int runPngAssetsTests(const Content& content, const std::string& fontPath) {
             if (setId[1] != '3')
                 check(tag + ": все 385 координат", valid == 385);
             else
-                check(tag + ": не меньше 99 координат", valid >= 99);
+                check(tag + ": 98 координат оригинала", valid == 98);
             SDL_DestroySurface(surf);
         }
+    }
+
+    // 4. Высокие существа 24..26: 24 кадра; направления 5..7 — зеркала
+    // 3..1, а кадры удара 16..23 — зеркала пяти исходных кадров удара.
+    for (int typeId : {24, 25, 26}) {
+        const std::string path =
+            "assets/sprites/units/" + std::to_string(typeId) + ".png";
+        SDL_Surface* surf = SDL_LoadPNG(path.c_str());
+        bool ok = surf && surf->w == 24 * 16 && surf->h == 24;
+        if (ok) {
+            for (int dir = 5; dir < 8; ++dir) {
+                const int canonical = 8 - dir;
+                for (int step = 0; step < 2; ++step) {
+                    const int frame = dir * 2 + step;
+                    const int source = canonical * 2 + step;
+                    for (int y = 0; y < 24 && ok; ++y)
+                        for (int x = 0; x < 16; ++x)
+                            if (alphaAt(surf, frame * 16 + x, y) !=
+                                alphaAt(surf, source * 16 + (15 - x), y)) {
+                                ok = false;
+                                break;
+                            }
+                }
+                const int attack = 16 + dir;
+                const int attackSource = 16 + canonical;
+                for (int y = 0; y < 24 && ok; ++y)
+                    for (int x = 0; x < 16; ++x)
+                        if (alphaAt(surf, attack * 16 + x, y) !=
+                            alphaAt(surf, attackSource * 16 + (15 - x), y)) {
+                            ok = false;
+                            break;
+                        }
+            }
+        }
+        check("юнит " + std::to_string(typeId) +
+                  ": 24 кадра, зеркальные направления и удары",
+              ok);
+        if (surf) SDL_DestroySurface(surf);
     }
 
     std::printf("итог: %s\n",

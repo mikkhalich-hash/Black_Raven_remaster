@@ -90,6 +90,10 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
 // waterPhase — кадр анимации воды; ticks — счётчик для шага анимации; rules;
 // corpseAtlas/corpseTable — трупы; fog/fogEnabled — туман; blocks/buildingMask
 // — здания и занятые ими клетки; hudFont — для номера группы.
+// Доля маны для полоски над юнитом: u.mana / maxMana; у типа без маны
+// (UnitStats::mana == 0) — 0.
+float unitManaFraction(int mana, const br::UnitStats* stats, int maxMana);
+
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,
@@ -106,4 +110,5 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                bool showUnitStanceBadges = true,
                bool showUnselectedStanceBadges = true,
                bool showUnitHealth = true,
-               int hoveredUnitId = -1, int hoveredBuildingId = -1);
+               int hoveredUnitId = -1, int hoveredBuildingId = -1,
+               int maxMana = 240);

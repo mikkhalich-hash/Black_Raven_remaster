@@ -138,6 +138,16 @@ tl::expected<LevelFile, LoadError> loadLevelFileFromJson(
     if (mapTypeRaw != 0 && mapTypeRaw != 1)
         return bad(path + ": lev_t должен быть 0 или 1");
     v.mapType = static_cast<MapType>(mapTypeRaw);
+    if (const json::Value* known = field(*start, "known_spells")) {
+        if (!known->isObject())
+            return bad(path + ": start.known_spells должен быть объектом");
+        const int cleric = intField(*known, "cleric", 0);
+        const int wizard = intField(*known, "wizard", 0);
+        if (cleric < 0 || cleric > 3 || wizard < 0 || wizard > 3)
+            return bad(path + ": start.known_spells вне 0..3");
+        v.knownCleric = cleric;
+        v.knownWizard = wizard;
+    }
 
     // 4. Задание и условие конца.
     if (const json::Value* task = field(root, "task")) {

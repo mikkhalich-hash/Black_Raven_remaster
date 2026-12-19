@@ -164,17 +164,7 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
             u->stance = anyHold ? br::UnitStance::Normal
                                 : br::UnitStance::Hold;
             u->revertMoveOnlyOnArrive = false;
-            if (!anyHold) {
-                u->targetId = -1;
-                u->targetBuildingId = -1;
-                u->attackPhase = 0;
-                u->attackTicksLeft = 0;
-                u->path.clear();
-                u->pathIndex = 0;
-                u->targetX = -1;
-                u->targetY = -1;
-                u->action = br::UnitAction::Idle;
-            }
+            if (!anyHold) br::applyHoldStance(*u);
         }
         std::printf(anyHold ? "держать: обычный режим\n"
                             : "держать: держать позицию\n");

@@ -5,6 +5,7 @@
 #include <string>
 
 #ifdef _WIN32
+#include <io.h>
 #include <windows.h>
 #endif
 
@@ -40,6 +41,48 @@ std::FILE* openFileUtf8(const std::string& path, const char* mode) {
 #else
     return std::fopen(path.c_str(), mode);
 #endif
+}
+
+bool writeFileAtomicallyUtf8(const std::string& path, const std::string& data,
+                             std::string* error) {
+    const auto fail = [&](const char* what) {
+        if (error) *error = what;
+        return false;
+    };
+    if (path.empty()) return fail("пустой путь");
+
+    const std::string tempPath = path + ".tmp";
+    std::FILE* f = openFileUtf8(tempPath, "wb");
+    if (!f) return fail("не открыть временный файл");
+    bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (ok) ok = std::fflush(f) == 0;
+#ifdef _WIN32
+    if (ok) ok = _commit(_fileno(f)) == 0;
+#endif
+    if (std::fclose(f) != 0) ok = false;
+
+#ifdef _WIN32
+    const std::wstring wideTemp = widen(tempPath);
+    if (!ok) {
+        DeleteFileW(wideTemp.c_str());
+        return fail("не записать временный файл");
+    }
+    if (!MoveFileExW(wideTemp.c_str(), widen(path).c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(wideTemp.c_str());
+        return fail("не заменить целевой файл");
+    }
+#else
+    if (!ok) {
+        std::remove(tempPath.c_str());
+        return fail("не записать временный файл");
+    }
+    if (std::rename(tempPath.c_str(), path.c_str()) != 0) {
+        std::remove(tempPath.c_str());
+        return fail("не заменить целевой файл");
+    }
+#endif
+    return true;
 }
 
 bool fileExistsUtf8(const std::string& path) {

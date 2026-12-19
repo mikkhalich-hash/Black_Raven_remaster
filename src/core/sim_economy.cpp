@@ -559,6 +559,7 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
     u->harvestTimer = 0;
     u->carryKind = -1;
     u->carryAmount = 0;
+    u->queuedMove = false;
     u->targetId = -1;
 
     if (!mine && !assignReachableForest(state, content, *u, fog)) {
@@ -678,6 +679,7 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
     u->harvestTimer = 0;
     u->carryKind = -1;
     u->carryAmount = 0;
+    u->queuedMove = false;
     u->targetId = -1;
 
     if (mine) {
@@ -873,6 +875,7 @@ bool orderDeliverCargo(SimState& state, const Content& content, int unitId) {
                           u->type == 1 || u->type == 2 ||
                           u->type == 10 || u->type == 11;
     if (!hasCargo) return false;
+    u->queuedMove = false;
 
     const bool isGold = (u->carryKind == content.resources.moneyIndex &&
                          content.resources.moneyIndex >= 0) ||

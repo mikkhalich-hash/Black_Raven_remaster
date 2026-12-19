@@ -184,7 +184,7 @@ if(WIN32)
 endif()
 
 # ---- редактор ----
-add_executable(braeditor src/editor/main.cpp)
+add_executable(braeditor src/editor/main.cpp src/editor/files.cpp)
 target_link_libraries(braeditor PRIVATE brrender brdata)
 
 # ---- предупреждения = ошибки для остальных целей ----
@@ -286,25 +286,12 @@ add_test(NAME png_assets
 add_test(NAME input
          COMMAND blackraven --input-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-# Аудит ядра, экономики, боя и сценарных миссий. Тяжёлые сценарии
-# (строй/контакт в коридоре) вынесены в отдельные ctest-тесты.
+# Аудит ядра, экономики, боя и сценарных миссий.
 add_test(NAME core
          COMMAND blackraven --core-test --core-test-shard 0
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-add_test(NAME core_contact4
-         COMMAND blackraven --core-test --core-test-shard 1
-         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-add_test(NAME core_unfreeze4
-         COMMAND blackraven --core-test --core-test-shard 2
-         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-add_test(NAME core_frontloss3
-         COMMAND blackraven --core-test --core-test-shard 3
-         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-add_test(NAME core_frontloss5
-         COMMAND blackraven --core-test --core-test-shard 4
-         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(spell validate_data png_assets input core
-  core_contact4 core_unfreeze4 core_frontloss3 core_frontloss5 PROPERTIES
+  PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # ИИ проверяется на настоящем уровне кампании (JSON), а не на .brmap.
@@ -414,7 +401,16 @@ add_test(NAME editor_cycle_tileset
 set_tests_properties(editor_cycle_tileset PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
+# Редактор: новая карта (--new) сохраняется и затем читается обратно.
+add_test(NAME editor_new_map
+         COMMAND ${CMAKE_COMMAND}
+                 -DBRAEDITOR=$<TARGET_FILE:braeditor>
+                 -DOUT=${CMAKE_BINARY_DIR}/ctest_new_map.brmap
+                 -DRELOAD=${CMAKE_BINARY_DIR}/ctest_new_map_reload.brmap
+                 -DWORKDIR=${CMAKE_SOURCE_DIR}
+                 -P ${CMAKE_SOURCE_DIR}/tests/editor_new_map.cmake)
+set_tests_properties(editor_new_map PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+
 # Медленные тесты: scripts/quick_check.py исключает их по умолчанию.
-set_tests_properties(core campaign_smoke
-  core_contact4 core_unfreeze4 core_frontloss3 core_frontloss5
-  PROPERTIES LABELS "slow")
+set_tests_properties(core campaign_smoke PROPERTIES LABELS "slow")

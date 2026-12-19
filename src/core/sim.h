@@ -121,9 +121,18 @@ struct UnitState {
     UnitAction action = UnitAction::Idle;
     // Был ли реальный сдвиг в этом тике (для анимации: не «идти на месте»).
     bool movedThisTick = false;
+    // Сколько тиков подряд юнит не перемещался (для бонуса стоящего
+    // стрелка игрока; значение насыщается на kStandingRangeBonusTicks+1).
+    int standTicks = 0;
+    // Автоподдержка игрока: священник (5) сам лечит, некромант (14) сам
+    // поднимает трупы заклинанием 19, пока режим включён.
+    bool autoSupport = false;
     UnitStance stance = UnitStance::Normal;
     bool revertMoveOnlyOnArrive = false;
     int timer = 0;           // тиков до следующего события действия
+    // Трусливый отход ИИ-мага: пока >0, маг удерживает позицию и не
+    // получает новых приказов движения/атаки (лечить и оживлять можно).
+    int aiHoldTicks = 0;
     // Backoff ожидания доступа к зданию: 0 — не ждём, иначе текущая
     // длительность (15 → 30 → 60 → 90). Не сохраняется в сейв: после
     // загрузки ожидание начинается заново.
@@ -178,45 +187,20 @@ struct UnitState {
     // Приказ движения: цель в клетках, -1 — приказа нет.
     int targetX = -1;
     int targetY = -1;
-    // Приказ движения выдан в составе отряда: при заторе своими ждать и
-    // уплотняться, а не искать обход вокруг стены. Сбрасывается новым
-    // одиночным приказом движения/атаки; у formation-отряда сохраняется
-    // после прибытия до нового одиночного приказа.
+    // Групповой приказ игрока: юнит входит в группу, получившую один
+    // приказ (выделение > 1). groupMove — признак участия в группе,
+    // squadId — номер группы (общий для всех выбранных в этом приказе).
+    // Поля сохраняются после прибытия, пока не выдан одиночный приказ.
     bool groupMove = false;
-    // Общий номер formation-отряда; -1 — юнит вне строя.
     int squadId = -1;
-    // Строй зафиксирован (после прибытия или контакта): юнит не ищет
-    // самостоятельный обход/подход к цели вне радиуса оружия.
-    bool formationHold = false;
-    // Последняя точка движения/контакта formation-отряда и назначенный слот
-    // юнита в этом строю (клетки; -1 — не задано).
-    int formationAnchorX = -1;
-    int formationAnchorY = -1;
-    int formationSlotX = -1;
-    int formationSlotY = -1;
-    // Общая цель formation-отряда. targetId юнита может временно отличаться:
-    // заблокированный участник бьёт другую доступную цель.
-    int formationTargetId = -1;
-    // Кэш проверки достижимости общей цели для этого участника.
-    // 0 — не проверено, 1 — достижима, 2 — временно перекрыта союзниками,
-    // 3 — недостижима. Поля не сохраняются: после загрузки пересчитываются.
-    int targetReachTargetId = -1;
-    int targetReachX = -1;
-    int targetReachY = -1;
-    int targetReachTick = -1000000;
-    unsigned char targetReachState = 0;
-    // Групповой приказ атаки по юниту (транзиентное состояние, не в сейв):
-    // приоритетная цель хранится в formationTargetId. Пока боец идёт к
-    // точке/позиции, он не переключается на соседних врагов; после
-    // достижения groupAttackAtPoint=true можно бить доступного соседа.
-    bool groupAttackActive = false;
-    bool groupAttackAtPoint = false;
-    int groupAttackMoveX = -1;
-    int groupAttackMoveY = -1;
-    int groupAttackMoveTargetId = -1;
-    int groupAttackMoveTargetX = -1;
-    int groupAttackMoveTargetY = -1;
-    int groupAttackMoveTick = -1000000;
+    // Ожидание группового приказа из-за стоящего союзника из своей
+    // группы. groupOrderWait — оставшийся бюджет ожидания (тики) на
+    // текущий приказ, groupOrderWaiting — юнит сейчас ждёт. По истечении
+    // бюджета приказ снимается. groupOrderWaitX/Y — точка, куда юнит шёл.
+    int groupOrderWait = 0;
+    int groupOrderWaitX = -1;
+    int groupOrderWaitY = -1;
+    bool groupOrderWaiting = false;
     // Приказ атаковать здание (AI и игрок): id здания или -1.
     int targetBuildingId = -1;
     // Приказ катапульте бить по площади в клетку; -1 — нет цели.
@@ -224,6 +208,10 @@ struct UnitState {
     int attackCellY = -1;
     // Ручной приказ «Атака» по катапульте: игнорирует режим безопасности.
     bool siegeForced = false;
+    // Прямой приказ игрока идти, отложенный до завершения текущего удара:
+    // путь и targetX/Y уже подготовлены moveOrderInternal, action остаётся
+    // Attack, пока замах/выстрел не завершится.
+    bool queuedMove = false;
 
     // Маршрут: упакованные клетки от текущей до цели. Считается один раз
     // при приказе и запоминается — у нас памяти хватает, в отличие от
@@ -518,9 +506,15 @@ struct SimState {
     // Авто-преследование боевых юнитов игрока.
     bool attackerLimitAutoChase = true;
     int attackerAutoChaseLimit = 20;
-    // Настройки группы/осады из GameSettings.
-    bool squadSpeedSync = false;
-    int squadMaxStretch = 6;
+    // Автоатака зданий боевыми юнитами игрока (из GameSettings).
+    bool autoAttackBuildings = true;
+    // Групповые приказы игрока (из GameSettings): разрешён ли обход
+    // стоящих союзников своей группы, его предельная длина в клетках и
+    // сколько тиков ждать освобождения прохода до снятия приказа.
+    bool groupAllowDetour = true;
+    int groupMaxDetour = 12;
+    int groupWaitTicks = 150;
+    // Настройки осады из GameSettings.
     int siegeBehavior = 0;
     int siegeRepositionLimit = 5;
 
@@ -653,7 +647,8 @@ private:
     mutable PathGrid moveScratchGrid_;
     friend bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                                   bool keepHarvest, bool clearWaypoints,
-                                  const std::vector<int>* passableIds);
+                                  const std::vector<int>* passableIds,
+                                  bool keepGroupMembership, bool playerOrder);
 
     void rebuildUnitIndex() const {
         int maxId = -1;
@@ -698,9 +693,12 @@ SimState initSim(const Content& content, std::uint32_t seed = 0);
 // всё равно ставится: юнит подойдёт как можно ближе (обход упрётся и
 // движение остановится).
 //
-// Вход: state — состояние; unitId — номер юнита; x,y — клетка цели.
+// Вход: state — состояние; unitId — номер юнита; x,y — клетка цели;
+//   playerOrder — прямой приказ игрока: снимает цель атаки, а если юнит
+//   в замахе (attackPhase == 1), откладывает движение до конца удара.
 // Выход: true, если юнит найден и жив.
-bool orderMove(SimState& state, int unitId, int x, int y);
+bool orderMove(SimState& state, int unitId, int x, int y,
+               bool playerOrder = false);
 
 // Отдаёт приказ атаковать цель.
 //
@@ -711,11 +709,11 @@ bool orderMove(SimState& state, int unitId, int x, int y);
 //
 // Вход: state; attackerId; targetId; force — разрешить свою цель;
 // automatic — цель выбрана автосканом (для неё действует лимит обхода);
-// keepFormation — не снимать formation-признаки (групповая атака/ответ строя).
+// keepGroup — не снимать признак группового приказа (групповая атака/ответ).
 // Выход: true, если оба юнита найдены и живы.
 bool orderAttack(SimState& state, int attackerId, int targetId,
                  bool force = false, bool automatic = false,
-                 bool keepFormation = false);
+                 bool keepGroup = false);
 
 // Приказ атаковать здание (дом, казарму, шахту).
 //
@@ -724,7 +722,7 @@ bool orderAttack(SimState& state, int attackerId, int targetId,
 // оригинале (Глава 05). По уничтожении здание попадает в razedBuildings,
 // и игра убирает его тайлы с карты.
 bool orderAttackBuilding(SimState& state, int attackerId, int buildingId,
-                         bool keepFormation = false);
+                         bool keepGroup = false);
 
 // Приказ оживить труп (WLIH.A80, ZZ19).
 //
@@ -951,6 +949,15 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
 //
 // Вход: state; unitId. Побочные эффекты: юнит переходит в Idle.
 void orderStop(SimState& state, int unitId);
+
+// Переход в стойку «Держать»: снимает старые приказы, включая отложенный
+// ход, путевые точки, групповое ожидание и ответный удар, и ставит Hold.
+// Не отменяет добычу/стройку/ремонт и не двигает юнита.
+void applyHoldStance(UnitState& u);
+
+// Переключает автоподдержку юнита игрока: spellId 16 — священник (5),
+// 19 — некромант (14). Возвращает true, если режим был переключён.
+bool toggleAutoSupport(SimState& state, int unitId, int spellId);
 
 // Сила удара/снаряда и защита с учётом исследований стороны.
 //

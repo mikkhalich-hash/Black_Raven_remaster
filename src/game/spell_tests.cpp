@@ -538,7 +538,7 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
     }
 
     // 14. «Чёрное зрение» (20): заклинание-разведка по точке.
-    // casterAllows для 16..21 требует роль priest, поэтому кастует священник.
+    // «Чёрное зрение» — школа некроманта (14), не священника (5).
     {
         SimState nsim = initSim(content, simSeed);
         nsim.research[0].cleric = 3;
@@ -546,7 +546,7 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
 
         UnitState priest{};
         priest.id = nsim.nextUnitId++;
-        priest.type = 5;
+        priest.type = 14;
         priest.owner = 0;
         priest.x = 10 * kCellUnits + kCellUnits / 2;
         priest.y = 10 * kCellUnits + kCellUnits / 2;

@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include "core/group.h"
+#include "core/path.h"
 #include "core/sim.h"
 #include "core/units.h"
 #include "game/camera.h"
@@ -283,6 +284,53 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 const UnitState* attacker = esim.findUnit(warrior.id);
                 check("ПКМ: юнит третьей стороны получает приказ атаки",
                       attacker && attacker->targetId == thirdSideId);
+                session.appState() = AppState{};
+            }
+
+            // Мёртвый первый id в выделении не должен блокировать ПКМ:
+            // живой воин из того же выделения обязан получить приказ.
+            {
+                UnitState dead = w1;
+                dead.id = esim.nextUnitId++;
+                dead.x = 8 * kCellUnits + kCellUnits / 2;
+                dead.y = 10 * kCellUnits + kCellUnits / 2;
+                dead.alive = false;
+                const int deadId = dead.id;
+                esim.units.push_back(dead);
+
+                AppState deadSelection;
+                deadSelection.selection = {deadId, warrior.id};
+                const int pruned =
+                    pruneDeadSelection(deadSelection, esim);
+                check("выделение: погибший id удалён, живой остался",
+                      pruned == 1 && deadSelection.selection.size() == 1 &&
+                          deadSelection.selection[0] == warrior.id);
+
+                session.appState() = AppState{};
+                session.appState().selection = {deadId, warrior.id};
+                const int tx = w1.x / kCellUnits + 2;
+                const int ty = w1.y / kCellUnits;
+                const float px = ecam.worldToScreenX(
+                    float(tx * br::kTileSide + br::kTileSide / 2),
+                    content.map);
+                const float py = ecam.worldToScreenY(
+                    float(ty * br::kTileSide + br::kTileSide / 2),
+                    content.map);
+                SDL_Event rmb{};
+                rmb.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                rmb.button.button = SDL_BUTTON_RIGHT;
+                rmb.button.clicks = 1;
+                rmb.button.x = px;
+                rmb.button.y = py;
+                session.handleEvent(rmb, running);
+                const UnitState* moved = esim.findUnit(warrior.id);
+                check("ПКМ: мёртвый первый id не блокирует приказ живому",
+                      moved && moved->action == UnitAction::Move &&
+                          moved->targetX >= 0 && moved->targetY >= 0 &&
+                          session.appState().selection.size() == 1 &&
+                          session.appState().selection[0] == warrior.id);
+
+                esim.units.pop_back();
                 session.appState() = AppState{};
             }
 
@@ -1033,6 +1081,90 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 session.appState().squadScroll == 0;
             check("панель отряда: клик в прокрученном окне выбирает нужного",
                   clickedRight);
+        }
+        // 15. ПКМ-приказ движения во время замаха: атака не срывается,
+        // приказ откладывается до удара.
+        {
+            esim.units.clear();
+            esim.buildings.clear();
+            UnitState me;
+            me.id = esim.nextUnitId++;
+            me.type = 4;
+            me.owner = side;
+            me.x = 10 * kCellUnits + kCellUnits / 2;
+            me.y = 10 * kCellUnits + kCellUnits / 2;
+            me.hp = 500;
+            me.alive = true;
+            me.action = UnitAction::Attack;
+            me.autoTarget = false;
+            me.attackPhase = 1;
+            me.attackTicksLeft = 2;
+            esim.units.push_back(me);
+            UnitState foe = me;
+            foe.id = esim.nextUnitId++;
+            foe.owner = side == 0 ? 1 : 0;
+            foe.x = 11 * kCellUnits + kCellUnits / 2;
+            foe.y = 10 * kCellUnits + kCellUnits / 2;
+            foe.action = UnitAction::Idle;
+            foe.attackPhase = 0;
+            foe.attackTicksLeft = 0;
+            foe.targetId = -1;
+            const int foeId = foe.id;
+            esim.units.push_back(foe);
+            if (UnitState* u = esim.findUnit(me.id)) u->targetId = foeId;
+            esim.rebuildOccupancy();
+
+            int tx = -1;
+            int ty = -1;
+            const int ux = me.x / kCellUnits;
+            const int uy = me.y / kCellUnits;
+            static const int kOff[][2] = {
+                {2, 0}, {-2, 0}, {0, 2}, {0, -2},
+                {1, 1}, {-1, -1}, {2, 2}, {-2, -2}};
+            for (const auto& o : kOff) {
+                const int nx = ux + o[0];
+                const int ny = uy + o[1];
+                if (nx < 0 || ny < 0 || nx >= esim.grid.width ||
+                    ny >= esim.grid.height)
+                    continue;
+                if (!esim.grid.free(nx, ny)) continue;
+                bool busy = false;
+                for (const UnitState& other : esim.units)
+                    if (other.alive && other.x / kCellUnits == nx &&
+                        other.y / kCellUnits == ny) {
+                        busy = true;
+                        break;
+                    }
+                if (busy) continue;
+                if (findPath(esim.grid, ux, uy, nx, ny).empty()) continue;
+                tx = nx;
+                ty = ny;
+                break;
+            }
+
+            centerCameraOnPlayer(ecam, content.map, esim, side);
+            clampCamera(ecam, content.map);
+            syncGameCameraViewport(ecam, kWidth, kHeight);
+            session.appState() = AppState{};
+            session.appState().selection = {me.id};
+            const float px = ecam.worldToScreenX(
+                float(tx * kCellUnits + kCellUnits / 2) / float(kSubPixel),
+                content.map);
+            const float py = ecam.worldToScreenY(
+                float(ty * kCellUnits + kCellUnits / 2) / float(kSubPixel),
+                content.map);
+            SDL_Event rmb{};
+            rmb.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            rmb.button.button = SDL_BUTTON_RIGHT;
+            rmb.button.clicks = 1;
+            rmb.button.x = px;
+            rmb.button.y = py;
+            session.handleEvent(rmb, running);
+            const UnitState* queued = esim.findUnit(me.id);
+            check("ПКМ: приказ движения во время замаха отложен",
+                  tx >= 0 && queued && queued->queuedMove &&
+                      queued->action == UnitAction::Attack &&
+                      queued->targetId == foeId);
         }
         destroyHudTextures(ehud);
         }

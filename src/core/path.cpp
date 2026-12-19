@@ -73,6 +73,30 @@ bool PathGrid::free(int x, int y) const {
     return blocked[std::size_t(y) * std::size_t(width) + std::size_t(x)] == 0;
 }
 
+bool PathGrid::cornerPassable(int x, int y) const {
+    if (x < 0 || y < 0 || x >= width || y >= height) return false;
+    const std::size_t idx = std::size_t(y) * std::size_t(width) +
+                            std::size_t(x);
+    if (idx >= blocked.size()) return false;
+    const std::uint8_t v = blocked[idx];
+    return v == 0 || v == 2;
+}
+
+void PathGrid::blockHard(int x, int y) {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const std::size_t idx = std::size_t(y) * std::size_t(width) +
+                            std::size_t(x);
+    if (idx < blocked.size()) blocked[idx] = 1;
+}
+
+void PathGrid::blockAlly(int x, int y) {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const std::size_t idx = std::size_t(y) * std::size_t(width) +
+                            std::size_t(x);
+    // Жёсткое препятствие сильнее: союзник не должен «открывать» стену.
+    if (idx < blocked.size() && blocked[idx] == 0) blocked[idx] = 2;
+}
+
 int dirDx(int dir) { return kDx[((dir % kDirCount) + kDirCount) % kDirCount]; }
 int dirDy(int dir) { return kDy[((dir % kDirCount) + kDirCount) % kDirCount]; }
 
@@ -216,7 +240,9 @@ std::vector<int> smoothPath(const PathGrid& grid, int sx, int sy,
 
 }  // namespace
 
-std::vector<int> findPath(const PathGrid& grid, int sx, int sy, int tx, int ty) {    std::vector<int> result;
+std::vector<int> findPath(const PathGrid& grid, int sx, int sy, int tx, int ty,
+                          bool smooth) {
+    std::vector<int> result;
     if (grid.width <= 0 || grid.height <= 0) return result;
     if (!grid.free(sx, sy)) return result;
 
@@ -278,7 +304,8 @@ std::vector<int> findPath(const PathGrid& grid, int sx, int sy, int tx, int ty) 
             if (!grid.free(nx, ny)) continue;
             // Р”РёР°РіРѕРЅР°Р»СЊ РЅРµР»СЊР·СЏ, РµСЃР»Рё Р·Р°РЅСЏС‚ Р»СЋР±РѕР№ РёР· РґРІСѓС… СЃРѕСЃРµРґРµР№.
             if (kDx[d] != 0 && kDy[d] != 0) {
-                if (!grid.free(cx + kDx[d], cy) || !grid.free(cx, cy + kDy[d]))
+                if (!grid.cornerPassable(cx + kDx[d], cy) ||
+                    !grid.cornerPassable(cx, cy + kDy[d]))
                     continue;
             }
             const int next = grid.pack(nx, ny);
@@ -303,7 +330,7 @@ std::vector<int> findPath(const PathGrid& grid, int sx, int sy, int tx, int ty) 
         result.push_back(cell);
     }
     std::reverse(result.begin(), result.end());
-    return smoothPath(grid, sx, sy, result);
+    return smooth ? smoothPath(grid, sx, sy, result) : result;
 }
 
 }  // namespace br

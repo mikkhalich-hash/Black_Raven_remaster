@@ -128,11 +128,10 @@ br::Content  ──►  симуляция, рендер, интерфейс, з
 | `health`, `mana` | запас здоровья и маны | сим |
 | `attack`, `defense` | сила удара и защита | бой |
 | `sight`, `scan`, `guard_scan` | обзор, обнаружение, охрана | туман, ИИ |
-| `strike_ticks`, `after_strike_ticks`, `attack_ticks` | тайминги удара | анимация боя |
-| `attack_type` | `melee` / `shot` | бой |
+| `strike_ticks`, `after_strike_ticks` | TimIMP/TimDEL — тайминги удара | бой |
+| `attack_type` | `melee` / `bow` / `siege` / `spell` / `none` | бой |
 | `attack_projectile` | тип снаряда | рендер |
 | `shot_damage` | сила выстрела | бой |
-| `attack_reload` | перезарядка | бой |
 | `attack_range`, `vision` | дальность | бой, туман |
 | `cost` | цена (если задана) | найм |
 | `hire_cost`, `hire_ticks` | цена и время найма | панель, производство |
@@ -140,6 +139,13 @@ br::Content  ──►  симуляция, рендер, интерфейс, з
 | `corpse_view`, `leaves_corpse`, `corpse_rot_ticks` | какой труп и сколько гниёт | сим |
 | `carry_wood`, `carry_money` | вместимость рабочего | добыча |
 | `sounds` | номера эффектов (`sounds.json`) | звук |
+
+`attack_ticks` в `units.json` удалён: полный цикл вычисляется из
+`strike_ticks`/`after_strike_ticks` (`unitAttackCycleTicks`). `attack_reload`
+также удалён — он дублировал `after_strike_ticks` и не читался. Поле
+`attack_ticks` в `units_sprites.json` — отдельная длительность кадра
+анимации. У магов 5/6/14/15 `after_strike_ticks=2` и у рабочих 0–2/9–11
+`attack=1` — намеренные отступления порта (см. MECHANICS.md).
 
 ### 4.2. `units_sprites.json` — спрайты юнитов
 
@@ -388,7 +394,9 @@ logical presentation временно отключается, строка ри�
 прямоугольники были внутри листа, затем создаёт текстуру NEAREST. У
 неизвестного тайла пустой `srcRect` — он не рисуется.
 
-Наборы: у w1/w2/w4 заданы все 385 координат, у w3 — 99 (286 `null`);
+Наборы: у w1/w2/w4 заданы все 385 координат, у w3 — 98 (287 `null`, тайла 384
+нет; координаты из оригинального `W3SPR.DAT`/`L2S1`, без поверхностных
+сдвигов строк — исправлено 2026-12-19);
 `building_frames.json` даёт 3×3/2×2-рамки зданий, `tile_rects` — координаты
 отдельных тайлов. Тест `png_assets` проверяет PNG, границы координат и
 отсутствие старых файлов в `assets/`.

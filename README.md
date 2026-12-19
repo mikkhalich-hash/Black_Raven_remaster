@@ -2,7 +2,7 @@
 
 > **Статус: бета-тестирование** (2026-12-13, HEAD `772a95c` + правки
 > рабочего дерева: бой у края клетки, достижимый склад, район рубки).
-> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 85/85,
+> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 82/82,
 > `scripts/ci_check.py` exit 0. Актуальная сводка — [`docs/BETA_STATUS.md`](docs/BETA_STATUS.md).
 
 Ремастер классической RTS «Чёрный Ворон» (Black Raven, 1997): цветная 2D-графика,
@@ -55,7 +55,7 @@ run-game.cmd --map assets/data/maps/w105_s3.brmap  :: старая карта .b
 
 ```powershell
 $env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
-ctest --test-dir build --output-on-failure        # 85/85
+ctest --test-dir build --output-on-failure        # 82/82
 python scripts/ci_check.py build --no-clean -j 8  # exit 0
 ```
 
@@ -74,7 +74,7 @@ python scripts/ci_check.py build --no-clean -j 8  # exit 0
 | Группы | `Ctrl+1..9` — назначить, `1..9` — выбрать |
 | Очередь найма | ЛКМ по кнопке +1, `Shift+ЛКМ` +5, ПКМ — отменить |
 | Заклинание | выбрать мага → кнопка заклинания → ЛКМ по цели |
-| Быстрое сохранение | `F5` (quicksave.json) |
+| Быстрое сохранение | `F5` (`saves/quicksave_N.json`) |
 | Быстрая загрузка | `F6` |
 | Постройка | `B` — дом, ЛКМ — место, ПКМ — отмена |
 | Исследования | `R` или `Tab` — экран исследований |
@@ -143,7 +143,7 @@ UI и клавиши читаются из JSON. Кнопки UI не меняю
 
 ## Проверки
 
-`ctest --test-dir build` запускает **85** сценариев: данные, 32 уровня,
+`ctest --test-dir build` запускает **82** сценариев: данные, 32 уровня,
 детерминизм, движение, бой, площадь, ответный удар, оживление, туман,
 оглядывание, технологии, триггеры, группы, экономика, клавиши, стройка, найм,
 очередь, исследования, стопки, звук, меню, миссии, отладка, лимиты, пни,

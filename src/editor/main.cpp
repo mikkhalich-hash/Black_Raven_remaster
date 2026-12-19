@@ -10,6 +10,9 @@
 //   колесо мыши        — листать палитру;
 //   стрелки или WASD   — прокрутка, +/− — зум;
 //   Ctrl+S             — сохранить карту;
+//   Ctrl+Shift+S       — сохранить карту как…;
+//   Ctrl+O             — открыть другую карту…;
+//   Ctrl+N             — новая карта;
 //   Ctrl+Z             — отменить последнюю правку;
 //   Esc                — выход.
 //
@@ -42,6 +45,7 @@
 #include "render/scene.h"
 #include "render/screenshot.h"
 #include "render/units.h"
+#include "editor/files.h"
 
 namespace {
 
@@ -101,6 +105,7 @@ struct Editor {
 Camera gCam;
 int gZoomIdx = 2;    // индекс в kZoomSteps
 Editor gEdit;
+std::string gCurrentFile;    // путь текущей карты (пусто — новая)
 int gCursorX = -1;   // клетка под курсором
 int gCursorY = -1;
 bool gOverPalette = false;   // курсор над палитрой
@@ -388,6 +393,7 @@ void saveMapOrReport(const br::MapData& map, const std::string& path) {
     const std::string err = br::saveMap(map, path);
     if (err.empty()) {
         gEdit.dirty = false;
+        gCurrentFile = path;
         gEdit.status = "сохранено: " + path;
         std::printf("сохранено: %s\n", path.c_str());
     } else {
@@ -403,11 +409,12 @@ void saveMapOrReport(const br::MapData& map, const std::string& path) {
 //   2. Сетка при зуме ≥ 2, подсветка клетки под курсором, юниты.
 //   3. Панель: выбранный тайл, палитра, подсказка, состояние.
 //
-// Вход: ren, atlas, units, catalog, map, cam, waterPhase, ticks.
+// Вход: ren, atlas, units, catalog, map, cam, waterPhase, ticks, files.
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                const br::BuildingFrames& frames, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
-               const Camera& cam, int waterPhase, int ticks) {
+               const Camera& cam, int waterPhase, int ticks,
+               const ed::FileOps& files) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
@@ -680,6 +687,10 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         SDL_SetRenderDrawColor(ren, 255, 160, 0, 255);
         SDL_RenderFillRect(ren, &dot);
     }
+
+    // Файловые кнопки, имя файла, строка состояния и окно подтверждения.
+    files.drawPanel(ren, gFont, gEdit.status);
+    files.drawModal(ren, gFont);
 }
 
 }  // namespace
@@ -691,6 +702,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
 //   --shot <путь>  кадр в BMP и выход
 //   --zoom <1|2|3|4|6|8>  начальный зум
 //   --out <путь>   куда сохранять (по умолчанию — в тот же файл)
+//   --new          новая пустая карта 64x64 вместо --map
 //
 // Выход: 0 успех, 1 ошибка загрузки или SDL, 2 не удался скриншот.
 int main(int argc, char** argv) {
@@ -701,7 +713,9 @@ int main(int argc, char** argv) {
     std::string mapPath = "assets/data/maps/w101_s4.brmap";
     std::string shotPath;
     std::string outPath;
+    bool outExplicit = false;    // --out задан явно
     bool runSave = false;        // --save: сохранить после --paint и выйти
+    bool newMap = false;         // --new: создать новую карту
     bool cycleTileset = false;   // --cycle-tileset: сменить набор тайлов
     bool toggleSide = false;     // --toggle-side: сменить сторону игрока
     std::vector<std::string> paintOps;   // --paint X,Y,TILE
@@ -723,8 +737,12 @@ int main(int argc, char** argv) {
             }
         }
         else if (a == "--shot" && i + 1 < argc) shotPath = argv[++i];
-        else if (a == "--out" && i + 1 < argc) outPath = argv[++i];
+        else if (a == "--out" && i + 1 < argc) {
+            outPath = argv[++i];
+            outExplicit = true;
+        }
         else if (a == "--save") runSave = true;
+        else if (a == "--new") newMap = true;
         else if (a == "--cycle-tileset") cycleTileset = true;
         else if (a == "--toggle-side") toggleSide = true;
         else if (a == "--paint" && i + 1 < argc) paintOps.push_back(argv[++i]);
@@ -764,6 +782,18 @@ int main(int argc, char** argv) {
     mapPath = content.mapPath;
     buildBrushList(content.rules);
     if (outPath == content.mapPath) outPath = mapPath;
+    if (newMap) {
+        content.map = ed::makeNewMap(content.map);
+        content.mapPath.clear();
+        mapPath.clear();
+        if (!outExplicit) outPath.clear();
+        gCurrentFile.clear();
+        gEdit.dirty = true;
+        std::printf("новая карта: %ux%u, юнитов %zu\n", map.width, map.height,
+                    map.units.size());
+    } else {
+        gCurrentFile = mapPath;
+    }
     const int tileCount = int(content.tileRects.byTile.size());
 
     std::printf("редактор: %s, %ux%u, юнитов %zu, тайлов %d\n", mapPath.c_str(),
@@ -890,11 +920,21 @@ int main(int argc, char** argv) {
     }
 
     if (runSave) {
+        if (outPath.empty()) {
+            std::printf("ошибка: для --new нужен --out <путь>\n");
+            gFont.destroy();
+            unitAtlas.destroy();
+            atlas.destroy();
+            SDL_DestroyRenderer(ren);
+            SDL_DestroyWindow(win);
+            SDL_Quit();
+            return 1;
+        }
         saveMapOrReport(map, outPath);
         // Без скриншота это разовый прогон: сохранили и вышли.
         if (shotPath.empty() && (paintOps.size() > 0 || unitOps.size() > 0 ||
                                  buildOps.size() > 0 ||
-                                 cycleTileset || toggleSide)) {
+                                 cycleTileset || toggleSide || newMap)) {
             std::printf("готово, файл записан\n");
             gFont.destroy();
             unitAtlas.destroy();
@@ -906,10 +946,64 @@ int main(int argc, char** argv) {
         }
     }
 
+    bool running = true;
+
+    // Заново разбирает секции свойств миссии после загрузки/новой карты.
+    auto reparseMeta = [&]() {
+        std::string perr;
+        gMetaOk = br::json::parse(map.missionJson, gMission, perr) &&
+                  br::json::parse(map.musicJson, gMusic, perr) &&
+                  br::json::parse(map.tilesetJson, gTileset, perr);
+        if (!gMetaOk)
+            std::printf("свойства миссии: %s\n", perr.c_str());
+    };
+
+    // Сбрасывает курсор, отмену, камеру и выбор кистей под новую карту.
+    auto resetEditorState = [&]() {
+        gEdit.undo.clear();
+        gEdit.undoUnits.clear();
+        gEdit.dirty = false;
+        gEdit.paletteFirst = 0;
+        gEdit.mode = 0;
+        gEdit.buildType = 0;
+        gEdit.unitType = 0;
+        gCursorX = -1;
+        gCursorY = -1;
+        gPendingTileset.clear();
+        gZoomIdx = zoomToFit(map);
+        gCam.zoom = zoomValue(gZoomIdx);
+        gCam.x = 0.0f;
+        gCam.y = 0.0f;
+        clampCamera(gCam, map);
+        const int maxTile = std::max(0, atlas.count() - 1);
+        gEdit.brush = SDL_clamp(gEdit.brush, 0, maxTile);
+    };
+
+    // Связка файловых операций с состоянием редактора.
+    ed::FileOpsHost host;
+    host.ren = ren;
+    host.window = win;
+    host.content = &content;
+    host.atlas = &atlas;
+    host.mapPath = &mapPath;
+    host.outPath = &outPath;
+    host.currentFile = &gCurrentFile;
+    host.status = &gEdit.status;
+    host.dirty = &gEdit.dirty;
+    host.running = &running;
+    host.mods = &modsList;
+    host.onMapReplaced = [&]() {
+        buildBrushList(content.rules);
+        reparseMeta();
+        resetEditorState();
+    };
+    ed::FileOps files(host);
+
     if (!shotPath.empty()) {
         gCursorX = 12;
         gCursorY = 6;
-        drawScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map, gCam, 0, 0);
+        drawScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map,
+                  gCam, 0, 0, files);
         const bool ok = br::saveScreenshot(ren, shotPath);
         gFont.destroy();
         unitAtlas.destroy();
@@ -921,7 +1015,6 @@ int main(int argc, char** argv) {
         return ok ? 0 : 2;
     }
 
-    bool running = true;
     std::uint64_t frames = 0;
     bool painting = false;   // левая кнопка удерживается
 
@@ -931,16 +1024,14 @@ int main(int argc, char** argv) {
             SDL_ConvertEventToRenderCoordinates(ren, &ev);
             switch (ev.type) {
                 case SDL_EVENT_QUIT:
-                    running = false;
+                    files.requestQuit();
                     break;
 
                 case SDL_EVENT_KEY_DOWN: {
                     const bool ctrl = (ev.key.mod & SDL_KMOD_CTRL) != 0;
-                    if (ev.key.key == SDLK_ESCAPE) {
-                        running = false;
-                    } else if (ctrl && ev.key.key == SDLK_S) {
-                        saveMapOrReport(map, outPath);
-                    } else if (ctrl && ev.key.key == SDLK_Z) {
+                    const bool shift = (ev.key.mod & SDL_KMOD_SHIFT) != 0;
+                    if (files.handleKey(ev.key.key, ctrl, shift)) break;
+                    if (ctrl && ev.key.key == SDLK_Z) {
                         if (!gEdit.undo.empty() || !gEdit.undoUnits.empty()) {
                             if (!gEdit.undo.empty()) {
                                 map.tiles = gEdit.undo;
@@ -986,6 +1077,8 @@ int main(int argc, char** argv) {
                 }
 
                 case SDL_EVENT_MOUSE_MOTION: {
+                    if (files.modalOpen() || ed::dialogPending())
+                        break;
                     SDL_FRect pal;
                     paletteRect(pal);
                     gOverPalette = ev.motion.x >= pal.x &&
@@ -1005,6 +1098,8 @@ int main(int argc, char** argv) {
                 }
 
                 case SDL_EVENT_MOUSE_WHEEL: {
+                    if (files.modalOpen() || ed::dialogPending())
+                        break;
                     // В SDL3 у события колеса нет поля модификаторов —
                     // состояние Ctrl спрашиваем отдельно.
                     const bool ctrlDown = (SDL_GetModState() & SDL_KMOD_CTRL) != 0;
@@ -1027,6 +1122,24 @@ int main(int argc, char** argv) {
                 }
 
                 case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                    if (files.modalOpen()) {
+                        const int hit = ed::FileOps::hitConfirmButton(
+                            ev.button.x, ev.button.y);
+                        if (hit >= 0) {
+                            files.clickConfirmButton(hit);
+                        }
+                        break;
+                    }
+                    if (ed::dialogPending()) break;
+
+                    // Файловые кнопки: открыть, сохранить как, новый.
+                    const int hitFile = ed::FileOps::hitFileButton(
+                        ev.button.x, ev.button.y);
+                    if (hitFile >= 0) {
+                        files.clickFileButton(hitFile);
+                        break;
+                    }
+
                     SDL_FRect pal;
                     paletteRect(pal);
 
@@ -1141,13 +1254,18 @@ int main(int argc, char** argv) {
             }
         }
 
-        const bool* keys = SDL_GetKeyboardState(nullptr);
-        const float step = 6.0f * float(gCam.zoom);
-        if (keys[SDL_SCANCODE_LEFT] || keys[SDL_SCANCODE_A]) gCam.x -= step;
-        if (keys[SDL_SCANCODE_RIGHT] || keys[SDL_SCANCODE_D]) gCam.x += step;
-        if (keys[SDL_SCANCODE_UP] || keys[SDL_SCANCODE_W]) gCam.y -= step;
-        if (keys[SDL_SCANCODE_DOWN] || keys[SDL_SCANCODE_S]) gCam.y += step;
-        clampCamera(gCam, map);
+        // Результат системного диалога (приходит из callback).
+        files.poll();
+
+        if (!files.modalOpen() && !ed::dialogPending()) {
+            const bool* keys = SDL_GetKeyboardState(nullptr);
+            const float step = 6.0f * float(gCam.zoom);
+            if (keys[SDL_SCANCODE_LEFT] || keys[SDL_SCANCODE_A]) gCam.x -= step;
+            if (keys[SDL_SCANCODE_RIGHT] || keys[SDL_SCANCODE_D]) gCam.x += step;
+            if (keys[SDL_SCANCODE_UP] || keys[SDL_SCANCODE_W]) gCam.y -= step;
+            if (keys[SDL_SCANCODE_DOWN] || keys[SDL_SCANCODE_S]) gCam.y += step;
+            clampCamera(gCam, map);
+        }
 
         // Смена набора тайлов: перечитываем файл и пересобираем атлас.
         if (!gPendingTileset.empty()) {
@@ -1156,13 +1274,12 @@ int main(int argc, char** argv) {
         }
 
         const int waterPhase = int(frames / 12) % br::kWaterPhases;
-        drawScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map, gCam, waterPhase, int(frames));
+        drawScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map,
+                  gCam, waterPhase, int(frames), files);
         SDL_RenderPresent(ren);
         ++frames;
         SDL_Delay(16);
     }
-
-    if (gEdit.dirty) saveMapOrReport(map, outPath);
 
     gFont.destroy();
     unitAtlas.destroy();

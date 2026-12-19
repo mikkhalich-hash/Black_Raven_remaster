@@ -66,6 +66,10 @@ struct LevelFile {
     int music = 0;             // fsMUS: номер трека
     int startMoney = 0;
     int startWood = 0;
+    // start.known_spells: сколько уровней школ уже известно игроку на старте
+    // миссии (0..3, ограничивается пределом hmaxC/hmaxW или k*).
+    int knownCleric = 0;
+    int knownWizard = 0;
     int color = 0;             // COLOR из params
     int difficult = 0;         // DIFFICULT (если задан в JSON-уровне)
     int owner = 0;             // владелец/MASTER из params

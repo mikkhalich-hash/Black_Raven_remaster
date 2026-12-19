@@ -50,7 +50,7 @@
 
 ## Проверки
 
-85 тестов `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
+82 тест `ctest`, включая `level` (32 уровня), `ai`/`ai_hold`/`ai_target`/
 `ai_building`/`ai_limits`/`ai_mage_retreat`/`ai_start_workers`/`ai_mage_spell`/
 `ai_target_retry`/`ai_small_fixes`/`ai_aggression`,
 `ai_waves_require_producer`, `restart_map_reset`,
@@ -61,8 +61,8 @@
 `ui_building_repair_fixes`, `mine_click_jitter`, `guard_reaction`,
 `mage_behavior`, `png_assets` (PNG-шрифт и
 тайлы, отсутствие старых `.fnt`/`.dat`), `campaign_smoke` (32 миссии),
-`editor_cycle_tileset`, `water`, `input`, `queue`, `spells`, `save`, `sim`,
+`editor_cycle_tileset`, `editor_new_map`, `water`, `input`, `queue`, `spells`, `save`, `sim`,
 `core` (база: лимит авто-преследования, «Охранять», автопомощь крестьян,
-максимумы исследований), `core_contact4`, `core_unfreeze4`,
-`core_frontloss3`, `core_frontloss5` (тяжёлые сценарии строя в коридорах).
+максимумы исследований). Групповые приказы и ограниченный обход проверяет
+`squad_corridor_attack`; сценарии строя удалены 2026-12-16.
 Полный прогон ~35 с на Release, 16 потоков (2026-12-16).

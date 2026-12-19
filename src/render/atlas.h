@@ -32,6 +32,11 @@ public:
     TileAtlas(const TileAtlas&) = delete;
     TileAtlas& operator=(const TileAtlas&) = delete;
 
+    // Изменение владельца текстуры без пересборки (нужно редактору при
+    // открытии другой карты: атомарно заменить готовый атлас).
+    TileAtlas(TileAtlas&& other) noexcept;
+    TileAtlas& operator=(TileAtlas&& other) noexcept;
+
     // Собирает атлас из готового PNG-листа (256×576, как W?LAND).
     //
     // Логика:

@@ -17,6 +17,10 @@
 #include "render/units.h"
 #include "ui/settings.h"
 
+// Карта фоновой битвы главного меню (путь относительно assets/).
+inline constexpr const char* kMenuDemoMapRelPath =
+    "data/maps/w0_s1.brmap";
+
 // Собирает TileAtlas из PNG-листа загруженного Content.
 bool buildTileAtlas(SDL_Renderer* ren, br::TileAtlas& atlas,
                     const br::Content& content);

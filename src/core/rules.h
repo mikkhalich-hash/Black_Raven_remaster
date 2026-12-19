@@ -66,6 +66,15 @@ struct UnitStats {
     std::vector<int> soundImpact;
 };
 
+// Каденция обычной атаки по TimIMP/TimDEL (WLIC.A80):
+//   strikeTicks < 0 — фазы замаха нет (луки), цикл afterStrikeTicks + 1;
+//   иначе — strikeTicks + afterStrikeTicks + 2.
+// Все боевые пути (юнит↔юнит, здание, площадь) обязаны использовать эти
+// функции, а не локальные max/min вокруг strikeTicks.
+int unitAttackRecoverTicks(const UnitStats& st);
+int unitAttackWindupTicks(const UnitStats& st);
+int unitAttackCycleTicks(const UnitStats& st);
+
 // Что здание показывает в меню кнопок.
 enum class BuildingMenu {
     None = 0,      // кнопок нет (дворец, хата, шахта)

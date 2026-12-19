@@ -712,10 +712,10 @@
    "width": 16,
    "height": 24,
    "frame_bytes": 96,
-   "frames": 16,
+   "frames": 24,
    "directions": 8,
    "steps": 2,
-   "attack_frames": 0,
+   "attack_frames": 8,
    "step_ticks": 4,
    "attack_ticks": 10,
    "anim_fps": 12.5,
@@ -724,7 +724,7 @@
    "move_ticks_per_px": 8,
    "move_px_per_sec": 6.25,
    "big": true,
-   "note": "костолом: WCREAT2 строки 0..47, в порте wscreat1.dat offset 7168 (16x24, 16 кадров)"
+   "note": "костолом: WCREAT2 строки 0..47, в порте wscreat1.dat offset 7168 (16x24, 24 кадра: 16 ходьбы + 8 удара (5 направлений + зеркала))"
   },
   {
    "id": 25,
@@ -737,10 +737,10 @@
    "width": 16,
    "height": 24,
    "frame_bytes": 96,
-   "frames": 16,
+   "frames": 24,
    "directions": 8,
    "steps": 2,
-   "attack_frames": 0,
+   "attack_frames": 8,
    "step_ticks": 3,
    "attack_ticks": 10,
    "anim_fps": 16.67,
@@ -749,7 +749,7 @@
    "move_ticks_per_px": 5,
    "move_px_per_sec": 9.38,
    "big": true,
-   "note": "демон: WCREAT2 строки 48..95, wscreat2.dat offset 0 (16x24, 16 кадров)"
+   "note": "демон: WCREAT2 строки 48..95, wscreat2.dat offset 0 (16x24, 24 кадра: 16 ходьбы + 8 удара (5 направлений + зеркала))"
   },
   {
    "id": 26,
@@ -762,10 +762,10 @@
    "width": 16,
    "height": 24,
    "frame_bytes": 96,
-   "frames": 16,
+   "frames": 24,
    "directions": 8,
    "steps": 2,
-   "attack_frames": 0,
+   "attack_frames": 8,
    "step_ticks": 3,
    "attack_ticks": 10,
    "anim_fps": 16.67,
@@ -774,7 +774,7 @@
    "move_ticks_per_px": 5,
    "move_px_per_sec": 9.38,
    "big": true,
-   "note": "стеногрыз: WCREAT2 строки 96..143, wscreat2.dat offset 1440 (16x24, 16 кадров)"
+   "note": "стеногрыз: WCREAT2 строки 96..143, wscreat2.dat offset 1440 (16x24, 24 кадра: 16 ходьбы + 8 удара (5 направлений + зеркала))"
   },
   {
    "id": 27,

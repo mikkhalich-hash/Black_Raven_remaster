@@ -198,24 +198,20 @@
 ### Стартовые уровни миссии (секция LEVEL)
 
 core/level.h/.cpp разбирает sides из секции LEVEL в Content.limits.
-Важно: hARC, hBLADE, hSHILD, hHORSE, hmaxC, hmaxW — это
-**стартовые уровни** стороны на миссию (значение из w~level.asm
-«0-2 (0)»), а не предел: initSim переносит их в sim.research[side].
+hARC, hBLADE, hSHILD, hHORSE — стартовые уровни стороны; initSim
+переносит их в `sim.research[side].archer/blade/shield/horse`.
 
-| Поле | Куда идёт |
-|---|---|
-| hARC / kARC | 
-esearch.archer |
-| hBLADE / kBLADE | 
-esearch.blade |
-| hSHILD / kSHILD | 
-esearch.shield |
-| hHORSE / kHORSE | 
-esearch.horse |
-| hmaxC / kmaxC | 
-esearch.cleric |
-| hmaxW / kmaxW | 
-esearch.wizard |
+hmaxC/hmaxW — не стартовые уровни, а предел ветки исследований (число
+кнопок исследования в церкви/башне). `researchCap` ограничивает ветку этим
+значением. У игрока `sim.research[playerSide].cleric/wizard` по умолчанию
+начинаются с 0, заклинания покупаются в церкви/башне. Необязательный
+`start.known_spells: {cleric, wizard}` в JSON миссии (0..3) выдаёт уровни
+школ сразу на старте: `initSim` берёт `min(предел, known_spells)`. Миссии
+людей 05/06/08/09/10/11/12/13/14/15/16 и кунгов
+05/07/08/09/10/11/12/13/14/15/16 используют его для школ без готового
+здания исследований. У ИИ
+`research.cleric/wizard` равны `maxCleric/maxWizard` (ИИ исследование не
+покупает).
 
 hmaxB1, hmaxB2, hWALL, hTOWER пока разобраны, но в правилах ещё не
 используются.

@@ -21,17 +21,23 @@ namespace br {
 // не пересчитывал A* каждый тик и не терял приказ/груз.
 constexpr int kAccessRetryTicks = 15;
 constexpr int kAccessRetryMax = 90;
+// Бонус стоящего стрелка игрока включается после 2 с (100 тиков) без
+// перемещения; на 101-м тике и далее. Действует только на игрока.
+constexpr int kStandingRangeBonusTicks = 100;
 
-// Сброс транзиентного состояния групповой атаки по юниту.
-inline void clearGroupAttackOrder(UnitState& u) {
-    u.groupAttackActive = false;
-    u.groupAttackAtPoint = false;
-    u.groupAttackMoveX = -1;
-    u.groupAttackMoveY = -1;
-    u.groupAttackMoveTargetId = -1;
-    u.groupAttackMoveTargetX = -1;
-    u.groupAttackMoveTargetY = -1;
-    u.groupAttackMoveTick = -1000000;
+// Отложенный прямой приказ движения: текущая атака завершена (или
+// сорвалась), переходим на уже рассчитанный путь и сбрасываем её цель.
+inline void applyQueuedMove(UnitState& u) {
+    u.queuedMove = false;
+    u.targetId = -1;
+    u.targetBuildingId = -1;
+    u.attackCellX = -1;
+    u.attackCellY = -1;
+    u.attackPhase = 0;
+    u.attackTicksLeft = 0;
+    u.autoTarget = false;
+    u.siegeForced = false;
+    u.action = UnitAction::Move;
 }
 
 // Переводит юнита в ожидание с удвоением таймера при повторной неудаче.
@@ -118,6 +124,19 @@ inline void snapToCellCenter(UnitState& u) {
     u.y = cellCenter(u.y / kCellUnits);
 }
 
+// Остановка в текущей клетке: если клетка проходима, ставим юнита ровно
+// в её центр (вызывать при переходе в Idle/остановке движения).
+inline void settleToCellCenter(const SimState& state, UnitState& u) {
+    if (state.grid.width <= 0 || state.grid.height <= 0) return;
+    const int cx = u.x / kCellUnits;
+    const int cy = u.y / kCellUnits;
+    if (cx < 0 || cy < 0 || cx >= state.grid.width ||
+        cy >= state.grid.height)
+        return;
+    if (!state.grid.free(cx, cy)) return;
+    snapToCellCenter(u);
+}
+
 // Проверки ролей юнитов по каталогу/правилам (работают и для модов).
 inline std::string unitRole(const Content& content, int type) {
     if (const UnitSprite* sp = content.catalog.byId(type))
@@ -143,13 +162,32 @@ inline bool isMageUnit(const Content& content, int type) {
     return r == "priest" || r == "wizard";
 }
 
+// Стоящий более 2 с стрелок игрока (кроме катапульт и стеногрыза).
+inline bool hasStandingShooterBonus(const SimState& state,
+                                    const Content& content,
+                                    const UnitState& u) {
+    if (u.owner != state.playerSide) return false;
+    if (u.type == 26 || isSiegeUnit(content, u.type)) return false;
+    const UnitStats* st = content.rules.unit(u.type);
+    return st && st->shotDamage > 0 &&
+           u.standTicks > kStandingRangeBonusTicks;
+}
+
+// Дальность атаки с бонусом стоящего стрелка; для ИИ, не-стрелков и
+// движущихся/недостаточно стоящих — базовая attackRangeCells.
+inline int unitAttackRange(const SimState& state, const Content& content,
+                           const UnitState& u) {
+    int range = attackRangeCells(content, u.type);
+    if (hasStandingShooterBonus(state, content, u)) ++range;
+    return range;
+}
+
 // --- приказ движения, общий для move/economy/production ---
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest, bool clearWaypoints = true,
-                       const std::vector<int>* passableIds = nullptr);
-// Зафиксировать formation-отряд при контакте с врагом.
-void freezeSquadAtContact(SimState& state, const UnitState& contact);
-
+                       const std::vector<int>* passableIds = nullptr,
+                       bool keepGroupMembership = false,
+                       bool playerOrder = false);
 // Запуск производства юнита для ИИ: тот же путь, что у игрока, но с
 // оплатой hireCost/hireWood из пула стороны. Возвращает false, если не
 // хватает ресурсов/нет требований; reason — текст причины.
@@ -160,6 +198,9 @@ bool startAiProduction(SimState& state, const Content& content,
 // --- шаги подсистем; stepSim вызывает их строго в этом порядке ---
 void updateIdleLook(SimState& state);
 void updateMovement(SimState& state, const Content& content);
+// Разводит остановившихся (Idle/Attack) юнитов игрока, оказавшихся в одной
+// клетке: лишние получают приказ отойти в ближайшую свободную клетку.
+void resolveRestingOverlaps(SimState& state);
 void updateRaise(SimState& state, const Content& content);
 void updateCombat(SimState& state, const Content& content);
 void updateGuardReturn(SimState& state);
@@ -179,6 +220,10 @@ void updateEffects(SimState& state, const Content& content);
 void spawnBuildingExplosion(SimState& state, const Content& content,
                             const BuildingState& b);
 void updateSpells(SimState& state, const Content& content);
+// Автоподдержка юнита игрока (autoSupport): священник лечит, некромант
+// кастует «Скелеты» 19. Вызывается в начале updateCombat до автоскана.
+bool tryPlayerAutoSupport(SimState& state, const Content& content,
+                          UnitState& u);
 
 // Наносит урон юниту (общая точка для боя и магии): смерть, труп,
 // ответный удар и проверка «хрустальной сферы» — в одном месте.

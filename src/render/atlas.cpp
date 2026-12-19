@@ -7,10 +7,30 @@
 #include "render/atlas.h"
 
 #include <cstdio>
+#include <utility>
 
 namespace br {
 
 TileAtlas::~TileAtlas() { destroy(); }
+
+TileAtlas::TileAtlas(TileAtlas&& other) noexcept
+    : tex_(other.tex_), count_(other.count_),
+      rects_(std::move(other.rects_)) {
+    other.tex_ = nullptr;
+    other.count_ = 0;
+}
+
+TileAtlas& TileAtlas::operator=(TileAtlas&& other) noexcept {
+    if (this != &other) {
+        destroy();
+        tex_ = other.tex_;
+        count_ = other.count_;
+        rects_ = std::move(other.rects_);
+        other.tex_ = nullptr;
+        other.count_ = 0;
+    }
+    return *this;
+}
 
 void TileAtlas::destroy() {
     if (tex_) {

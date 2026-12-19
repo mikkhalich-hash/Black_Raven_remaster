@@ -46,7 +46,11 @@
   "money": 0,
   "wood": 0,
   "map_type": 1,
-  "lev_t": 1
+  "lev_t": 1,
+  "known_spells": {
+   "cleric": 1,
+   "wizard": 0
+  }
  },
  "task": {
   "lines": [

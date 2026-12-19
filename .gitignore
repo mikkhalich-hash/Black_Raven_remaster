@@ -8,6 +8,8 @@ build_verify/
 
 # Сохранения и снимки
 quicksave.json
+quicksave_*.json
+quicksave_meta.json
 save_test.json
 *.save
 *.bmp
@@ -31,4 +33,6 @@ _ARCHIVE_*/
 settings.json
 progress.json
 save_slot*.json
+saves/
 src/merged_out/
+release/

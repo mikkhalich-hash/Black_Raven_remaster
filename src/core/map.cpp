@@ -274,6 +274,11 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
                     u.y = r[3];
                     u.level = r[4];
                     u.direction = (rec >= 6) ? (r[5] & 7) : 0;
+                    // Координаты из файла не должны выходить за карту:
+                    // иначе индекс сетки sy*width+sx выходит за границу
+                    // вектора blocked.
+                    if (u.x >= out.width || u.y >= out.height)
+                        return badParse("UNITS: координата юнита вне карты");
                     out.units[k] = u;
                 }
                 break;
@@ -600,11 +605,11 @@ std::string saveMap(const MapData& map, const std::string& path) {
         buf.insert(buf.end(), s.data.begin(), s.data.end());
     }
 
-    FILE* f = openFileUtf8(path, "wb");
-    if (!f) return "не открыть файл на запись: " + path;
-    const std::size_t written = std::fwrite(buf.data(), 1, buf.size(), f);
-    std::fclose(f);
-    if (written != buf.size()) return "запись не удалась: " + path;
+    const std::string data(reinterpret_cast<const char*>(buf.data()),
+                           buf.size());
+    std::string writeErr;
+    if (!writeFileAtomicallyUtf8(path, data, &writeErr))
+        return "запись не удалась: " + path;
     return {};
 }
 

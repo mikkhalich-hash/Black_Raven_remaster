@@ -506,6 +506,7 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
             return fail(missing == 1 ? "не хватает леса" : "не хватает денег");
     }
 
+    u->queuedMove = false;
     u->buildType = buildType;
     u->buildSiteX = cx;
     u->buildSiteY = cy;
@@ -1049,6 +1050,7 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
             }
         }
         stashWorkerCargo(*u, content);
+        u->queuedMove = false;
         u->harvestX = -1;
         u->targetId = -1;
         u->targetBuildingId = -1;
@@ -1106,6 +1108,7 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     if (b->hp >= info->health) return fail("здание не повреждено");
 
     if (u->harvestX >= 0) cancelHarvest(state, unitId);
+    u->queuedMove = false;
     u->targetId = -1;
     u->targetBuildingId = -1;
     u->buildType = -1;

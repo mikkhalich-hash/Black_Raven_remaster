@@ -84,8 +84,8 @@ bool findBuildingAccess(const SimState& state, const BuildingState& b,
         const int oy = other.y / kCellUnits;
         if (ox < 0 || oy < 0 || ox >= reach.width || oy >= reach.height)
             continue;
-        reach.blocked[std::size_t(oy) * std::size_t(reach.width) +
-                      std::size_t(ox)] = 1;
+        if (other.owner == self->owner) reach.blockAlly(ox, oy);
+        else reach.blockHard(ox, oy);
     }
     if (sx >= 0 && sy >= 0 && sx < reach.width && sy < reach.height)
         reach.blocked[std::size_t(sy) * std::size_t(reach.width) +

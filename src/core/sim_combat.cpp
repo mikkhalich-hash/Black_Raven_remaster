@@ -66,17 +66,16 @@ AttackPathInfo attackPathToTarget(const SimState& state,
     for (const UnitState& other : state.units) {
         if (!other.alive || other.inside || other.id == unit.id) continue;
         // Идущие союзники не считаются стеной — как в moveOrderInternal.
-        if (other.owner == unit.owner &&
-            other.action == UnitAction::Move)
+        const bool ally = (other.owner == unit.owner);
+        if (ally && other.action == UnitAction::Move)
             continue;
         const int ox = other.x / kCellUnits;
         const int oy = other.y / kCellUnits;
         if (ox < 0 || oy < 0 || ox >= dynamicGrid.width ||
             oy >= dynamicGrid.height)
             continue;
-        dynamicGrid.blocked[std::size_t(oy) *
-                                std::size_t(dynamicGrid.width) +
-                            std::size_t(ox)] = 1;
+        if (ally) dynamicGrid.blockAlly(ox, oy);
+        else dynamicGrid.blockHard(ox, oy);
     }
 
     const int ux = unit.x / kCellUnits;
@@ -151,7 +150,7 @@ AutoChaseCheck checkAutoChase(const SimState& state, const Content& content,
                               const UnitState& unit, const UnitState& target,
                               int maxLen) {
     if (maxLen <= 0) return AutoChaseCheck::Ok;
-    const int range = std::max(1, attackRangeCells(content, unit.type));
+    const int range = std::max(1, unitAttackRange(state, content, unit));
     const int ux = unit.x / kCellUnits;
     const int uy = unit.y / kCellUnits;
     const int tx = target.x / kCellUnits;
@@ -177,68 +176,39 @@ AutoChaseCheck checkAutoChase(const SimState& state, const Content& content,
     return AutoChaseCheck::Stop;
 }
 
-// Formation-подход: маршрут не должен быть обходом вокруг стены/через
-// соседний проход. Сравниваем длину маршрута (сумма шагов между опорными
-// клетками) с Chebyshev-дистанцией до цели; небольшой запас — на обычный
-// объезд союзника в открытом поле.
-bool formationDirectPathOk(SimState& state, const UnitState& u, int gx,
-                           int gy) {
-    const int w = state.grid.width;
-    const int h = state.grid.height;
-    if (w <= 0 || h <= 0) return false;
-    PathGrid grid = state.grid;
-    for (const UnitState& other : state.units) {
-        if (!other.alive || other.inside || other.id == u.id) continue;
-        if (other.owner == u.owner && other.action == UnitAction::Move)
-            continue;   // как moveOrderInternal: идущие союзники проходимы
-        const int ox = other.x / kCellUnits;
-        const int oy = other.y / kCellUnits;
-        if (ox < 0 || oy < 0 || ox >= w || oy >= h) continue;
-        grid.blocked[std::size_t(oy) * std::size_t(w) + std::size_t(ox)] = 1;
-    }
-    const int sx = u.x / kCellUnits;
-    const int sy = u.y / kCellUnits;
-    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return false;
-    grid.blocked[std::size_t(sy) * std::size_t(w) + std::size_t(sx)] = 0;
-    const std::vector<int> path = findPath(grid, sx, sy, gx, gy);
-    if (path.empty()) return false;
-    int route = 0;
-    int px = sx;
-    int py = sy;
-    for (int cell : path) {
-        const int cx = grid.unpackX(cell);
-        const int cy = grid.unpackY(cell);
-        route += std::max(std::abs(cx - px), std::abs(cy - py));
-        px = cx;
-        py = cy;
-    }
-    const int direct = std::max(std::abs(sx - gx), std::abs(sy - gy));
-    return route <= direct + 3;
-}
-
-// Достижим ли назначенный formation-слот. Свои юниты отряда и идущие
-// союзники проходимы; стоящие чужие/враги — нет. Нужна только для случая,
-// когда боец уже в радиусе цели: тогда ожидание недостижимого слота не
-// должно запрещать атаку из текущей клетки.
-bool formationSlotReachable(const SimState& state, const UnitState& u,
-                            int gx, int gy) {
+// Достижима ли клетка для подхода. Идущие союзники и участники той же
+// группы приказов при планировании проходимы; стоящие посторонние и
+// враги — нет.
+bool attackCellReachable(const SimState& state, const UnitState& u,
+                         int gx, int gy) {
     const int w = state.grid.width;
     const int h = state.grid.height;
     if (w <= 0 || h <= 0 || gx < 0 || gy < 0 || gx >= w || gy >= h)
         return false;
     const int sx = u.x / kCellUnits;
     const int sy = u.y / kCellUnits;
+    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return false;
     if (sx == gx && sy == gy) return true;
     PathGrid grid = state.grid;
     for (const UnitState& other : state.units) {
         if (!other.alive || other.inside || other.id == u.id) continue;
-        if (other.owner == u.owner &&
-            (other.squadId == u.squadId || other.action == UnitAction::Move))
+        if (other.owner == u.owner && other.action == UnitAction::Move)
             continue;
+        if (u.groupMove && u.squadId >= 0) {
+            if (other.owner == u.owner && other.groupMove &&
+                other.squadId == u.squadId)
+                continue;
+        } else if (other.owner == u.owner &&
+                   other.squadId == u.squadId) {
+            // Прежнее поведение одиночных приказов и ИИ: свои юниты с тем
+            // же (обычно -1) номером отряда не мешают выбору клетки атаки.
+            continue;
+        }
         const int ox = other.x / kCellUnits;
         const int oy = other.y / kCellUnits;
         if (ox < 0 || oy < 0 || ox >= w || oy >= h) continue;
-        grid.blocked[std::size_t(oy) * std::size_t(w) + std::size_t(ox)] = 1;
+        if (other.owner == u.owner) grid.blockAlly(ox, oy);
+        else grid.blockHard(ox, oy);
     }
     grid.blocked[std::size_t(sy) * std::size_t(w) + std::size_t(sx)] = 0;
     return !findPath(grid, sx, sy, gx, gy).empty();
@@ -714,11 +684,59 @@ bool mageSupportAvailable(const SimState& state, const Content& content,
     return false;
 }
 
+// Есть ли ИИ-магу кого оживить: доступный труп в радиусе поиска и хотя бы
+// одна достижимая клетка в пределах raiseRange от него. Такой маг не
+// должен переключаться автосканом на выстрел до попытки оживления.
+bool aiMageHasRaiseTarget(const SimState& state, const Content& content,
+                          const UnitState& u) {
+    const UnitStats* st = content.rules.unit(u.type);
+    if (!st || !st->canRaise || u.mana < st->raiseMana ||
+        u.owner == state.playerSide)
+        return false;
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
+    PathGrid probe = state.grid;
+    if (ux < 0 || uy < 0 || ux >= probe.width || uy >= probe.height)
+        return false;
+    probe.blocked[std::size_t(uy) * std::size_t(probe.width) +
+                  std::size_t(ux)] = 0;
+    const int reach = std::max(1, st->raiseRange);
+    for (const UnitState& corpse : state.units) {
+        if (corpse.alive || corpse.inside || corpse.corpseView < 0 ||
+            corpse.corpseView >= 8)
+            continue;
+        const int cx = corpse.x / kCellUnits;
+        const int cy = corpse.y / kCellUnits;
+        if (cellDistance(ux, uy, cx, cy) >= 20) continue;
+        bool reserved = false;
+        for (const UnitState& other : state.units) {
+            if (other.alive && other.id != u.id &&
+                other.raiseTargetId == corpse.id) {
+                reserved = true;
+                break;
+            }
+        }
+        if (reserved) continue;
+        for (int dy = -reach; dy <= reach; ++dy) {
+            for (int dx = -reach; dx <= reach; ++dx) {
+                const int nx = cx + dx;
+                const int ny = cy + dy;
+                if (!probe.free(nx, ny)) continue;
+                if (nx == ux && ny == uy) return true;
+                if (!findPath(probe, ux, uy, nx, ny, false).empty())
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Нужно ли пропустить авто-сканирование мага в updateCombat.
 bool mageSkipsAutoScan(const SimState& state, const Content& content,
                        const UnitState& u) {
     if (u.owner == state.playerSide || !isMageUnit(content, u.type))
         return false;
+    if (aiMageHasRaiseTarget(state, content, u)) return true;
     switch (state.mageBehavior) {
         case 0: return true;       // A: только поддержка
         case 1:                    // B: поддержка, иначе выстрел
@@ -773,6 +791,7 @@ bool orderRaise(SimState& state, const Content& content, int casterId,
     const UnitStats* st = content.rules.unit(caster->type);
     if (!st || !st->canRaise) return false;
 
+    caster->queuedMove = false;
     caster->raiseTargetId = corpseId;
     caster->targetId = -1;
     return true;
@@ -825,7 +844,7 @@ int effectiveShot(const SimState& state, const Content& content,
     if (!st) return 0;
     // Миссия 114 (W~114.A80): пока враг жив, огонь варлока-босса бьёт на 200.
     if (state.bossPatched && u.type == 15) return 200;
-    // Штатный огонь варлока — 2 (BFORCE[4]); в данных shot_damage не задан.
+    // Штатный огонь варлока — 2 (BFORCE[4]); страховка для старых данных/модов.
     if (u.type == 15) return 2;
     const SideResearch& rs = state.research[u.owner & 1];
     if (unitRole(content, u.type) == "archer" || st->attackType == "bow") {
@@ -899,26 +918,22 @@ int effectiveDiagSpeed(const SimState& state, const Content& content,
 }
 
 bool orderAttack(SimState& state, int attackerId, int targetId, bool force,
-                 bool automatic, bool keepFormation) {
+                 bool automatic, bool keepGroup) {
     UnitState* attacker = state.findUnit(attackerId);
     UnitState* target = state.findUnit(targetId);
     if (!attacker || !target) return false;
     if (!attacker->alive || !target->alive) return false;
     if (attacker->id == target->id) return false;
     if (!force && attacker->owner == target->owner) return false;
+    attacker->queuedMove = false;
 
-    if (!keepFormation) {
+    if (!keepGroup) {
         attacker->groupMove = false;
         attacker->squadId = -1;
-        attacker->formationHold = false;
-        attacker->formationAnchorX = -1;
-        attacker->formationAnchorY = -1;
-        attacker->formationSlotX = -1;
-        attacker->formationSlotY = -1;
-        attacker->formationTargetId = -1;
-        clearGroupAttackOrder(*attacker);
-        attacker->targetReachTargetId = -1;
-        attacker->targetReachState = 0;
+        attacker->groupOrderWait = 0;
+        attacker->groupOrderWaitX = -1;
+        attacker->groupOrderWaitY = -1;
+        attacker->groupOrderWaiting = false;
     }
     attacker->autoTarget = automatic;
     if (!automatic) {
@@ -952,13 +967,14 @@ bool orderAttack(SimState& state, int attackerId, int targetId, bool force,
 
 // Приказ атаковать здание. Описание — в sim.h.
 bool orderAttackBuilding(SimState& state, int attackerId, int buildingId,
-                         bool keepFormation) {
+                         bool keepGroup) {
     UnitState* attacker = state.findUnit(attackerId);
     BuildingState* target = state.findBuilding(buildingId);
     if (!attacker || !target) return false;
     if (!attacker->alive || !target->alive) return false;
     // Шахту нельзя разрушить; свои здания атаковать разрешено (как в оригинале).
     if (target->type == 255) return false;
+    attacker->queuedMove = false;
 
     // Как и orderAttack: повторный приказ по тому же зданию не сбрасывает
     // фазу удара и перезарядку.
@@ -966,18 +982,13 @@ bool orderAttackBuilding(SimState& state, int attackerId, int buildingId,
         attacker->targetBuildingId == buildingId &&
         attacker->action == UnitAction::Attack;
 
-    if (!keepFormation) {
+    if (!keepGroup) {
         attacker->groupMove = false;
         attacker->squadId = -1;
-        attacker->formationHold = false;
-        attacker->formationAnchorX = -1;
-        attacker->formationAnchorY = -1;
-        attacker->formationSlotX = -1;
-        attacker->formationSlotY = -1;
-        attacker->formationTargetId = -1;
-        clearGroupAttackOrder(*attacker);
-        attacker->targetReachTargetId = -1;
-        attacker->targetReachState = 0;
+        attacker->groupOrderWait = 0;
+        attacker->groupOrderWaitX = -1;
+        attacker->groupOrderWaitY = -1;
+        attacker->groupOrderWaiting = false;
     }
     attacker->targetId = -1;
     attacker->targetBuildingId = buildingId;
@@ -1058,9 +1069,14 @@ void damageBuildingById(SimState& state, const Content& content, int id,
 
 void updateBuildingAttacks(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
-        if (!u.alive || u.targetBuildingId < 0) continue;
+        if (!u.alive || u.targetBuildingId < 0 || u.groupOrderWaiting)
+            continue;
         BuildingState* target = state.findBuilding(u.targetBuildingId);
         if (!target || !target->alive) {
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             u.targetBuildingId = -1;
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
@@ -1071,6 +1087,10 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
         const BuildingInfo* targetInfo = content.rules.building(target->type);
         if (target->type == 255 ||
             (targetInfo && targetInfo->key == "mine")) {
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             u.targetBuildingId = -1;
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
@@ -1079,7 +1099,7 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
         }
 
         const UnitStats* st = content.rules.unit(u.type);
-        const int range = std::max(1, attackRangeCells(content, u.type));
+        const int range = std::max(1, unitAttackRange(state, content, u));
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
         const int x0 = target->cx - 1;
@@ -1092,6 +1112,10 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
 
         // Hold не преследует здание вне радиуса.
         if (u.stance == UnitStance::Hold && dist > range) {
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             u.targetBuildingId = -1;
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
@@ -1101,6 +1125,10 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
 
         // Катапульта не бьёт в мёртвой зоне 0..2.
         if (isSiegeUnit(content, u.type) && dist <= 2) {
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
             if (u.owner != state.playerSide && u.action != UnitAction::Move) {
@@ -1119,51 +1147,34 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
         }
 
         if (dist > range) {
-            u.attackPhase = 0;
-            u.attackTicksLeft = 0;
-            if (u.groupMove && u.formationHold) {
-                if (u.action == UnitAction::Attack)
-                    u.action = UnitAction::Idle;
+            if (u.queuedMove) {
+                applyQueuedMove(u);
                 continue;
             }
+            u.attackPhase = 0;
+            u.attackTicksLeft = 0;
             if (u.action != UnitAction::Move && u.timer <= 0) {
                 const int savedBld = target->id;
-                const bool keepGroup = u.groupMove;
-                const int keepSquad = u.squadId;
-                const bool keepHold = u.formationHold;
-                const int keepAnchorX = u.formationAnchorX;
-                const int keepAnchorY = u.formationAnchorY;
-                const int keepSlotX = u.formationSlotX;
-                const int keepSlotY = u.formationSlotY;
-                const int keepTarget = u.formationTargetId;
-                bool ok = true;
-                if (u.groupMove &&
-                    !formationDirectPathOk(state, u, target->cx, target->cy))
-                    ok = false;
-                if (ok)
-                    ok = moveOrderInternal(state, u.id, target->cx,
-                                           target->cy, false);
-                if (UnitState* self = state.findUnit(u.id)) {
-                    self->groupMove = keepGroup;
-                    self->squadId = keepSquad;
-                    self->formationHold = keepHold;
-                    self->formationAnchorX = keepAnchorX;
-                    self->formationAnchorY = keepAnchorY;
-                    self->formationSlotX = keepSlotX;
-                    self->formationSlotY = keepSlotY;
-                    self->formationTargetId = keepTarget;
-                }
+                const bool ok = moveOrderInternal(
+                    state, u.id, target->cx, target->cy, false, true, nullptr,
+                    u.groupMove);
                 if (!ok) {
                     u.timer = 20;
+                    // ИИ-боец: если здание недостижимо, не остаёмся в
+                    // Attack навсегда. Отпускаем цель, чтобы автоскан/
+                    // роль могли выбрать другую; магам это также открывает
+                    // лечение/оживление.
+                    if (u.owner != state.playerSide) {
+                        u.targetBuildingId = -1;
+                        u.attackPhase = 0;
+                        u.attackTicksLeft = 0;
+                        u.action = UnitAction::Idle;
+                        continue;
+                    }
                 }
                 u.targetBuildingId = savedBld;
             }
             continue;
-        }
-
-        if (u.groupMove && !u.formationHold &&
-            squadRank(content, u.type) == SquadRank::Front) {
-            freezeSquadAtContact(state, u);
         }
 
         // В ближнем бою доводим до центра клетки плавно, без orderMove:
@@ -1201,10 +1212,8 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
         const int by = target->cy * kCellUnits + kCellUnits / 2;
         u.direction = dirBetween(bx - u.x, by - u.y);
 
-        const int strike = (st && st->strikeTicks > 0) ? st->strikeTicks : 1;
-        const int baseRecover =
-            (st && st->afterStrikeTicks > 0) ? st->afterStrikeTicks : 1;
-        const int recover = baseRecover;
+        const int strike = st ? unitAttackWindupTicks(*st) : 0;
+        const int recover = st ? unitAttackRecoverTicks(*st) : 1;
 
         if (u.attackPhase == 0) {
             u.attackPhase = 1;
@@ -1217,58 +1226,86 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
                 continue;
             }
 
+            // Обычный магический выстрел по зданию — такое же применение
+            // магии, как и выстрел по юниту: 3 маны, иначе атака срывается.
+            if (isMageUnit(content, u.type)) {
+                if (u.mana < 3) {
+                    if (u.queuedMove) {
+                        applyQueuedMove(u);
+                        continue;
+                    }
+                    u.attackPhase = 0;
+                    u.attackTicksLeft = 0;
+                    u.targetBuildingId = -1;
+                    u.action = UnitAction::Idle;
+                    continue;
+                }
+                u.mana -= 3;
+            }
+
             int damage = 0;
             bool delayed = false;
-            if (st && st->attackProjectile == 6) {
+            const bool ranged = st && st->attackType != "melee";
+            const int projectile = st ? st->attackProjectile : -1;
+            const EffectProjectile* ep =
+                ranged ? content.effects.projectile(projectile) : nullptr;
+            const int si =
+                ep ? content.effects.spriteIndex(ep->sprite) : -1;
+            if (ranged) {
+                if (st && st->soundShot >= 0)
+                    state.soundEvents.push_back(st->soundShot);
                 const int shot = effectiveShot(state, content, u);
-                damage = ((shot + randomBelow(state, 8)) >> 3) +
-                         ((shot + randomBelow(state, 8)) >> 3);
-                const EffectProjectile* ep = content.effects.projectile(6);
-                const int si = ep ? content.effects.spriteIndex(ep->sprite) : -1;
-                if (si >= 0) {
-                    ShotEffect e;
-                    e.sprite = si;
-                    e.x0 = u.x;
-                    e.y0 = u.y;
-                    e.x1 = bx;
-                    e.y1 = by;
-                    e.duration = 2 * dist + 1;
-                    e.direction = u.direction;
-                    e.directional = true;
-                    e.frame = e.direction & 7;
-                    e.impactSprite = impactSpriteFor(content.effects, 6);
-                    e.impactBuilding = true;
-                    e.impactBuildingId = target->id;
-                    e.impactBuildingDamage = damage;
+                damage = projectile == 6
+                             ? ((shot + randomBelow(state, 8)) >> 3) +
+                                   ((shot + randomBelow(state, 8)) >> 3)
+                             : (shot + randomBelow(state, 8)) >> 3;
+            } else {
+                const int force = effectiveForce(state, content, u);
+                damage = (force + randomBelow(state, 8)) >> 3;
+                const UnitStats* swordSt = content.rules.unit(4);
+                const int swordSnd =
+                    (swordSt && swordSt->soundAttack >= 0)
+                        ? swordSt->soundAttack
+                        : 0;
+                state.soundEvents.push_back(swordSnd);
+            }
+            if (ranged && si >= 0) {
+                // Все стреляющие (луки, магия, стеногрыз, катапульта)
+                // получают видимый снаряд; урон приходит при попадании.
+                ShotEffect e;
+                e.sprite = si;
+                e.x0 = u.x;
+                e.y0 = u.y;
+                e.x1 = bx;
+                e.y1 = by;
+                e.duration = 2 * dist + 1;
+                e.direction = u.direction;
+                e.directional = true;
+                e.frame = e.direction & 7;
+                e.impactSprite =
+                    impactSpriteFor(content.effects, projectile);
+                e.impactBuilding = true;
+                e.impactBuildingId = target->id;
+                e.impactBuildingDamage = damage;
+                e.impactBy = u.id;
+                if (st && !st->soundImpact.empty())
+                    e.impactSound = st->soundImpact.front();
+                if (projectile == 6) {
                     // Катапульта бьёт по площади: задевает соседние клетки.
                     e.impactForce = damage;
                     e.impactOwner = u.owner;
                     e.impactArea = true;
-                    e.impactBy = u.id;
-                    state.effects.push_back(e);
-                    delayed = true;
                 }
-            } else {
-                const bool ranged = st && st->attackType != "melee";
-                const int force = ranged ? effectiveShot(state, content, u)
-                                         : effectiveForce(state, content, u);
-                damage = (force + randomBelow(state, 8)) >> 3;
-                if (ranged) {
-                    if (st && st->soundShot >= 0)
-                        state.soundEvents.push_back(st->soundShot);
-                } else {
-                    const UnitStats* swordSt = content.rules.unit(4);
-                    const int swordSnd =
-                        (swordSt && swordSt->soundAttack >= 0)
-                            ? swordSt->soundAttack
-                            : 0;
-                    state.soundEvents.push_back(swordSnd);
-                }
+                state.effects.push_back(e);
+                delayed = true;
             }
 
             u.attackPhase = 2;
             u.attackTicksLeft = recover;
-            if (damage <= 0 || delayed) continue;
+            if (damage <= 0 || delayed) {
+                if (u.queuedMove) applyQueuedMove(u);
+                continue;
+            }
 
             if (!(state.godMode && target->owner == state.playerSide)) {
                 target->hp -= damage;
@@ -1281,6 +1318,7 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             }
             if (st && st->attackProjectile == 6)
                 state.soundEvents.push_back(2);
+            if (u.queuedMove) applyQueuedMove(u);
             if (target->hp <= 0) {
                 target->hp = 0;
                 target->alive = false;
@@ -1417,6 +1455,7 @@ bool orderAttackArea(SimState& state, const Content& content, int attackerId,
     UnitState* attacker = state.findUnit(attackerId);
     if (!attacker || !attacker->alive) return false;
     if (!isSiegeUnit(content, attacker->type)) return false;
+    attacker->queuedMove = false;
 
     if (attacker->harvestX >= 0) cancelHarvest(state, attackerId);
     attacker->raiseTargetId = -1;
@@ -1459,13 +1498,17 @@ void updateAreaAttacks(SimState& state, const Content& content) {
         }
 
         const UnitStats* st = content.rules.unit(u.type);
-        const int range = attackRangeCells(content, u.type);
+        const int range = unitAttackRange(state, content, u);
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
         const int dist = std::max(std::abs(ux - u.attackCellX),
                                   std::abs(uy - u.attackCellY));
 
         if (dist <= 2) {
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             if (u.action != UnitAction::Move &&
                 u.stance != UnitStance::Hold) {
                 const int dx = (ux >= u.attackCellX) ? 1 : -1;
@@ -1484,6 +1527,10 @@ void updateAreaAttacks(SimState& state, const Content& content) {
         }
 
         if (dist > range || !alignedToCellCenter(u)) {
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             if (u.action != UnitAction::Move) {
                 const int savedX = u.attackCellX;
                 const int savedY = u.attackCellY;
@@ -1507,18 +1554,12 @@ void updateAreaAttacks(SimState& state, const Content& content) {
         const int ty = u.attackCellY * kCellUnits + kCellUnits / 2;
         u.direction = dirBetween(tx - u.x, ty - u.y);
 
-        const int strike = (st && st->strikeTicks > 0) ? st->strikeTicks : 0;
-        const int baseRecover =
-            (st && st->afterStrikeTicks > 0) ? st->afterStrikeTicks : 1;
-        // Ближний бой: не чаще одного удара примерно в 0.3 с.
-        const int recover = (!st || st->attackType == "melee")
-                                ? std::max(baseRecover, 14)
-                                : baseRecover;
+        const int strike = st ? unitAttackWindupTicks(*st) : 0;
+        const int recover = st ? unitAttackRecoverTicks(*st) : 1;
 
         if (u.attackPhase == 0) {
             u.attackPhase = 1;
             u.attackTicksLeft = strike;
-            if (strike > 0) continue;
         }
 
         if (u.attackPhase == 1) {
@@ -1531,6 +1572,10 @@ void updateAreaAttacks(SimState& state, const Content& content) {
             int aimY = u.attackCellY;
             if (!chooseSiegeAim(state, content, u, u.attackCellX,
                                 u.attackCellY, aimX, aimY)) {
+                if (u.queuedMove) {
+                    applyQueuedMove(u);
+                    continue;
+                }
                 u.attackPhase = 0;
                 u.attackTicksLeft = 0;
                 continue;
@@ -1566,14 +1611,20 @@ void updateAreaAttacks(SimState& state, const Content& content) {
                 state.soundEvents.push_back(2);
             }
 
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             u.attackPhase = 2;
             u.attackTicksLeft = recover;
             continue;
         }
 
-        if (u.attackTicksLeft > 0)
-            --u.attackTicksLeft;
-        else {
+        // Как в остальных двух боевых путях: фаза восстановления
+        // заканчивается в тике, где таймер дошёл до нуля. Вариант
+        // «else при нуле» добавлял лишний тик (катапульта 61 вместо 60).
+        if (u.attackTicksLeft > 0) --u.attackTicksLeft;
+        if (u.attackTicksLeft <= 0) {
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
         }
@@ -1581,908 +1632,6 @@ void updateAreaAttacks(SimState& state, const Content& content) {
 }
 
 namespace {
-
-int formationEngagementRadius(const Content& content, const UnitState& u) {
-    const int weapon = std::max(1, attackRangeCells(content, u.type));
-    return std::max(weapon + 2, 6);
-}
-
-std::vector<int> reachBfs(const PathGrid& grid, int sx, int sy) {
-    const int w = grid.width;
-    const int h = grid.height;
-    std::vector<int> dist(std::size_t(w) * std::size_t(h), -1);
-    if (w <= 0 || h <= 0 || sx < 0 || sy < 0 || sx >= w || sy >= h)
-        return dist;
-    const int start = grid.pack(sx, sy);
-    dist[std::size_t(start)] = 0;
-    std::vector<int> queue;
-    queue.push_back(start);
-    std::size_t head = 0;
-    while (head < queue.size()) {
-        const int cur = queue[head++];
-        const int cx = grid.unpackX(cur);
-        const int cy = grid.unpackY(cur);
-        const int d = dist[std::size_t(cur)];
-        for (int dir = 0; dir < kDirCount; ++dir) {
-            const int nx = cx + dirDx(dir);
-            const int ny = cy + dirDy(dir);
-            if (!grid.free(nx, ny)) continue;
-            if (dirDx(dir) != 0 && dirDy(dir) != 0 &&
-                (!grid.free(cx + dirDx(dir), cy) ||
-                 !grid.free(cx, cy + dirDy(dir))))
-                continue;
-            const int next = grid.pack(nx, ny);
-            if (dist[std::size_t(next)] >= 0) continue;
-            dist[std::size_t(next)] = d + 1;
-            queue.push_back(next);
-        }
-    }
-    return dist;
-}
-
-bool attackCellOccupied(const SimState& state, int x, int y, int selfId) {
-    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
-         idx = state.nextUnitInCell(idx)) {
-        const UnitState& other = state.units[std::size_t(idx)];
-        if (!other.alive || other.inside || other.id == selfId) continue;
-        if (other.x / kCellUnits == x && other.y / kCellUnits == y) return true;
-    }
-    return false;
-}
-
-// Достижимость общей цели для каждого участника. Базовая сетка — карта и
-// враги; динамическая дополнительно содержит стоящих посторонних союзников.
-// Постоянные препятствия карты длинный обход не запрещают; ограничение
-// kFormationMaxDetourTiles применяется только к дополнительному обходу
-// временных союзников.
-std::vector<unsigned char> computeSquadReachability(
-    const SimState& state, const Content& content, const UnitState& target,
-    const std::vector<UnitState*>& members) {
-    std::vector<unsigned char> result(members.size(), 3);
-    if (members.empty() || state.grid.width <= 0 || state.grid.height <= 0)
-        return result;
-    const int owner = members.front()->owner;
-    std::vector<char> isMember(
-        state.nextUnitId > 0 ? std::size_t(state.nextUnitId) : 0, 0);
-    for (const UnitState* m : members)
-        if (m->id >= 0 && std::size_t(m->id) < isMember.size())
-            isMember[std::size_t(m->id)] = 1;
-    PathGrid base = state.grid;
-    PathGrid dynamic = state.grid;
-    const int tx = target.x / kCellUnits;
-    const int ty = target.y / kCellUnits;
-    auto block = [](PathGrid& g, int x, int y) {
-        if (x < 0 || y < 0 || x >= g.width || y >= g.height) return;
-        g.blocked[std::size_t(y) * std::size_t(g.width) +
-                  std::size_t(x)] = 1;
-    };
-    block(base, tx, ty);
-    block(dynamic, tx, ty);
-    for (const UnitState& other : state.units) {
-        if (!other.alive || other.inside || other.id == target.id) continue;
-        if (other.id >= 0 && std::size_t(other.id) < isMember.size() &&
-            isMember[std::size_t(other.id)])
-            continue;
-        const int ox = other.x / kCellUnits;
-        const int oy = other.y / kCellUnits;
-        if (other.owner != owner) {
-            block(base, ox, oy);
-            block(dynamic, ox, oy);
-        } else if (other.action != UnitAction::Move) {
-            block(dynamic, ox, oy);
-        }
-    }
-    for (std::size_t i = 0; i < members.size(); ++i) {
-        const UnitState& m = *members[i];
-        const int ux = m.x / kCellUnits;
-        const int uy = m.y / kCellUnits;
-        const std::vector<int> baseDist = reachBfs(base, ux, uy);
-        const std::vector<int> dynamicDist = reachBfs(dynamic, ux, uy);
-        const int range = std::max(1, attackRangeCells(content, m.type));
-        const int minRange = isSiegeUnit(content, m.type) ? 3 : 1;
-        bool anyBase = false;
-        bool reachable = false;
-        for (int dy = -range; dy <= range && !reachable; ++dy) {
-            for (int dx = -range; dx <= range; ++dx) {
-                if (dx == 0 && dy == 0) continue;
-                const int d = std::max(std::abs(dx), std::abs(dy));
-                if (d < minRange || d > range) continue;
-                const int x = tx + dx;
-                const int y = ty + dy;
-                if (x < 0 || y < 0 || x >= base.width || y >= base.height)
-                    continue;
-                if (!state.grid.free(x, y)) continue;
-                if (attackCellOccupied(state, x, y, m.id)) continue;
-                const int idx = y * base.width + x;
-                const int bd = baseDist[std::size_t(idx)];
-                if (bd < 0) continue;
-                anyBase = true;
-                const int dd = dynamicDist[std::size_t(idx)];
-                if (dd >= 0 && dd - bd <= kFormationMaxDetourTiles) {
-                    reachable = true;
-                    break;
-                }
-            }
-        }
-        result[i] = reachable ? 1 : (anyBase ? 2 : 3);
-    }
-    return result;
-}
-
-// Перевыбор ближайшей цели для formation-юнита, который уже держит строй.
-// Не трогаем тех, кто ещё идёт в свой слот, и атакующих здание.
-void updateFormationTargets(SimState& state, const Content& content) {
-    std::vector<int> squads;
-    for (const UnitState& u : state.units) {
-        if (!u.alive || !u.groupMove || !u.formationHold ||
-            u.squadId < 0 || u.action == UnitAction::Move ||
-            u.targetBuildingId >= 0 || u.siegeForced ||
-            u.stance == UnitStance::MoveOnly)
-            continue;
-        if (std::find(squads.begin(), squads.end(), u.squadId) ==
-            squads.end())
-            squads.push_back(u.squadId);
-    }
-    for (int squad : squads) {
-        std::vector<UnitState*> members;
-        int maxRadius = 0;
-        int owner = -1;
-        for (UnitState& u : state.units) {
-            if (!u.alive || !u.groupMove || !u.formationHold ||
-                u.squadId != squad || u.action == UnitAction::Move ||
-                u.targetBuildingId >= 0 || u.siegeForced ||
-                u.stance == UnitStance::MoveOnly)
-                continue;
-            members.push_back(&u);
-            maxRadius = std::max(maxRadius, formationEngagementRadius(content, u));
-            owner = u.owner;
-        }
-        if (members.empty()) continue;
-        auto hostile = [&](const UnitState& foe) {
-            return foe.alive && !foe.inside && foe.owner != owner &&
-                   foe.owner != 2;
-        };
-        auto distanceToSquadFront = [&](const UnitState& foe) {
-            int best = 1 << 30;
-            bool haveFront = false;
-            for (const UnitState* member : members) {
-                if (squadRank(content, member->type) != SquadRank::Front)
-                    continue;
-                haveFront = true;
-                best = std::min(best, cellChebyshev(*member, foe));
-            }
-            if (!haveFront) {
-                for (const UnitState* member : members)
-                    best = std::min(best, cellChebyshev(*member, foe));
-            }
-            return best;
-        };
-        std::vector<const UnitState*> candidates;
-        for (const UnitState& foe : state.units)
-            if (hostile(foe)) candidates.push_back(&foe);
-        std::sort(candidates.begin(), candidates.end(),
-                  [&](const UnitState* a, const UnitState* b) {
-                      const int da = distanceToSquadFront(*a);
-                      const int db = distanceToSquadFront(*b);
-                      if (da != db) return da < db;
-                      return a->id < b->id;
-                  });
-        int preferred = -1;
-        for (const UnitState* member : members)
-            if (member->formationTargetId >= 0) {
-                const UnitState* foe =
-                    state.findUnit(member->formationTargetId);
-                if (foe && hostile(*foe)) preferred = foe->id;
-                break;
-            }
-        if (preferred < 0) {
-            int bestVotes = 0;
-            for (const UnitState* member : members) {
-                if (member->targetId < 0) continue;
-                const UnitState* foe = state.findUnit(member->targetId);
-                if (!foe || !hostile(*foe)) continue;
-                int votes = 0;
-                for (const UnitState* other : members)
-                    if (other->targetId == foe->id) ++votes;
-                if (votes > bestVotes ||
-                    (votes == bestVotes && foe->id < preferred)) {
-                    bestVotes = votes;
-                    preferred = foe->id;
-                }
-            }
-        }
-        auto cacheValid = [&](const UnitState& target) {
-            const int tx = target.x / kCellUnits;
-            const int ty = target.y / kCellUnits;
-            for (const UnitState* member : members) {
-                if (member->targetReachTargetId != target.id ||
-                    member->targetReachX != tx ||
-                    member->targetReachY != ty ||
-                    state.tick - member->targetReachTick >= 15)
-                    return false;
-            }
-            return true;
-        };
-        auto cachedStates = [&]() {
-            std::vector<unsigned char> out;
-            out.reserve(members.size());
-            for (const UnitState* member : members)
-                out.push_back(member->targetReachState);
-            return out;
-        };
-        // Возвращает число участников, которые могут атаковать цель.
-        // -1 — цель уже мертва/не hostile.
-        auto evaluate = [&](int id, std::vector<unsigned char>& out) -> int {
-            const UnitState* target = state.findUnit(id);
-            if (!target || !hostile(*target)) return -1;
-            if (cacheValid(*target)) {
-                out = cachedStates();
-            } else {
-                out = computeSquadReachability(state, content, *target,
-                                               members);
-            }
-            int reachable = 0;
-            for (unsigned char s : out)
-                if (s == 1) ++reachable;
-            return reachable;
-        };
-        int primary = -1;
-        std::vector<unsigned char> primaryStates;
-        // Ближайшая достижимая цель в зоне контакта. Именно её раньше
-        // выбирал пер-юнитный поиск; центроид больше не участвует.
-        int attempted = 0;
-        for (const UnitState* candidate : candidates) {
-            if (distanceToSquadFront(*candidate) > maxRadius) break;
-            std::vector<unsigned char> states;
-            const int count = evaluate(candidate->id, states);
-            ++attempted;
-            if (count > 0) {
-                primary = candidate->id;
-                primaryStates = states;
-                break;
-            }
-            if (attempted >= 8) break;
-        }
-        if (primary < 0 && preferred >= 0) {
-            // Цель пока недостижима для всех: сохраняем её как ориентир для
-            // подхода/ожидания, чтобы отряд не терял приказ.
-            std::vector<unsigned char> states;
-            evaluate(preferred, states);
-            primary = preferred;
-            primaryStates = states;
-        }
-        if (primary < 0) {
-            for (const UnitState* candidate : candidates) {
-                if (distanceToSquadFront(*candidate) > maxRadius) break;
-                std::vector<unsigned char> states;
-                evaluate(candidate->id, states);
-                primary = candidate->id;
-                primaryStates = states;
-                break;
-            }
-        }
-        if (primary >= 0) {
-            const UnitState* target = state.findUnit(primary);
-            if (target) {
-                const int tx = target->x / kCellUnits;
-                const int ty = target->y / kCellUnits;
-                for (std::size_t i = 0; i < members.size(); ++i) {
-                    members[i]->formationTargetId = primary;
-                    members[i]->targetReachTargetId = primary;
-                    members[i]->targetReachX = tx;
-                    members[i]->targetReachY = ty;
-                    members[i]->targetReachTick = state.tick;
-                    members[i]->targetReachState =
-                        i < primaryStates.size() ? primaryStates[i] : 3;
-                }
-            }
-        } else {
-            for (UnitState* member : members) member->formationTargetId = -1;
-        }
-        for (UnitState* member : members) {
-            const UnitState* current =
-                member->targetId >= 0 ? state.findUnit(member->targetId)
-                                      : nullptr;
-            if (primary < 0) {
-                if (current) {
-                    member->targetId = -1;
-                    member->autoTarget = false;
-                    if (member->action == UnitAction::Attack)
-                        member->action = UnitAction::Idle;
-                    member->attackPhase = 0;
-                    member->attackTicksLeft = 0;
-                }
-                continue;
-            }
-            int target = primary;
-            const UnitState* mainTarget = state.findUnit(primary);
-            const std::size_t memberIndex = std::size_t(
-                std::find(members.begin(), members.end(), member) -
-                members.begin());
-            const unsigned char reach =
-                memberIndex < primaryStates.size()
-                    ? primaryStates[memberIndex]
-                    : 3;
-            const int weapon =
-                std::max(1, attackRangeCells(content, member->type));
-            const int minRange = isSiegeUnit(content, member->type) ? 3 : 1;
-            auto canAttackNow = [&](const UnitState& foe) {
-                const int d = cellChebyshev(*member, foe);
-                return d >= minRange && d <= weapon;
-            };
-            if (reach != 1 && mainTarget) {
-                // Заблокированный/дальний юнит временно бьёт доступную
-                // другую цель, не меняя общую цель отряда.
-                int fallback = -1;
-                int fallbackDist = 1 << 30;
-                if (current && hostile(*current) && current->id != primary &&
-                    canAttackNow(*current)) {
-                    fallback = current->id;
-                    fallbackDist = cellChebyshev(*member, *current);
-                }
-                for (const UnitState& foe : state.units) {
-                    if (!hostile(foe) || foe.id == primary) continue;
-                    if (!canAttackNow(foe)) continue;
-                    const int d = cellChebyshev(*member, foe);
-                    if (fallback < 0 || d < fallbackDist ||
-                        (d == fallbackDist && foe.id < fallback)) {
-                        fallback = foe.id;
-                        fallbackDist = d;
-                    }
-                }
-                if (fallback >= 0) target = fallback;
-            }
-            if (target >= 0 && !member->siegeForced &&
-                isSiegeUnit(content, member->type) &&
-                state.siegeBehavior != 1) {
-                const UnitState* aimed = state.findUnit(target);
-                int ax = 0;
-                int ay = 0;
-                if (aimed &&
-                    !chooseSiegeAim(state, content, *member,
-                                    aimed->x / kCellUnits,
-                                    aimed->y / kCellUnits, ax, ay)) {
-                    // Исходную цель нельзя обстрелять без риска для своих:
-                    // ищем любую другую цель, которой можно навредить.
-                    int alt = -1;
-                    int altDist = 1 << 30;
-                    for (const UnitState& foe : state.units) {
-                        if (!hostile(foe) || foe.id == target) continue;
-                        if (!chooseSiegeAim(state, content, *member,
-                                            foe.x / kCellUnits,
-                                            foe.y / kCellUnits, ax, ay))
-                            continue;
-                        const int d = cellChebyshev(*member, foe);
-                        if (alt < 0 || d < altDist ||
-                            (d == altDist && foe.id < alt)) {
-                            alt = foe.id;
-                            altDist = d;
-                        }
-                    }
-                    if (alt >= 0) target = alt;
-                }
-            }
-            if (member->targetId != target) {
-                member->targetId = target;
-                member->autoTarget = true;
-                member->attackPhase = 0;
-                member->attackTicksLeft = 0;
-                if (member->action == UnitAction::Attack)
-                    member->action = UnitAction::Idle;
-            }
-        }
-    }
-}
-
-// Можно ли этим юнитом ударить цель уже из текущей клетки.
-bool manualAttackInRange(const Content& content, const UnitState& u,
-                         const UnitState& foe) {
-    const int range = std::max(1, attackRangeCells(content, u.type));
-    const int minRange = isSiegeUnit(content, u.type) ? 3 : 1;
-    const int d = cellChebyshev(u, foe);
-    return d >= minRange && d <= range;
-}
-
-bool cellFreeForStand(const SimState& state, const UnitState& u, int x,
-                      int y) {
-    if (!state.grid.free(x, y)) return false;
-    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
-         idx = state.nextUnitInCell(idx)) {
-        const UnitState& other = state.units[std::size_t(idx)];
-        if (!other.alive || other.inside || other.id == u.id) continue;
-        return false;
-    }
-    return true;
-}
-
-// Ближайшая к точке цели достижимая клетка для ближнего боя.
-bool findClosestMeleeApproachCell(const SimState& state, const UnitState& u,
-                                  int tx, int ty, int& outX, int& outY) {
-    const int w = state.grid.width;
-    const int h = state.grid.height;
-    if (w <= 0 || h <= 0) return false;
-    const int ux = u.x / kCellUnits;
-    const int uy = u.y / kCellUnits;
-    const int maxR = std::max(w, h);
-    for (int r = 1; r <= maxR; ++r) {
-        int bestMove = 1 << 30;
-        bool found = false;
-        for (int dy = -r; dy <= r; ++dy) {
-            for (int dx = -r; dx <= r; ++dx) {
-                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
-                const int x = tx + dx;
-                const int y = ty + dy;
-                if (!cellFreeForStand(state, u, x, y)) continue;
-                bool reserved = false;
-                for (const UnitState& other : state.units) {
-                    if (!other.alive || other.inside ||
-                        other.id == u.id || !other.groupAttackActive)
-                        continue;
-                    if (other.groupAttackMoveTargetId == u.formationTargetId &&
-                        other.groupAttackMoveX == x &&
-                        other.groupAttackMoveY == y) {
-                        reserved = true;
-                        break;
-                    }
-                }
-                if (reserved) continue;
-                const int moveDist =
-                    std::abs(x - ux) + std::abs(y - uy);
-                if (moveDist >= bestMove) continue;
-                if (!formationSlotReachable(state, u, x, y)) continue;
-                bestMove = moveDist;
-                outX = x;
-                outY = y;
-                found = true;
-            }
-        }
-        if (found) return true;
-    }
-    return false;
-}
-
-// Достижимая клетка в радиусе стрельбы по цели.
-bool findRangedFiringCell(const SimState& state, const Content& content,
-                          const UnitState& u, const UnitState& target,
-                          int& outX, int& outY) {
-    const int range = std::max(1, attackRangeCells(content, u.type));
-    const int minRange = isSiegeUnit(content, u.type) ? 3 : 1;
-    const int tx = target.x / kCellUnits;
-    const int ty = target.y / kCellUnits;
-    const int ux = u.x / kCellUnits;
-    const int uy = u.y / kCellUnits;
-    struct Candidate {
-        int x;
-        int y;
-        int moveDist;
-    };
-    std::vector<Candidate> candidates;
-    for (int dy = -range; dy <= range; ++dy) {
-        for (int dx = -range; dx <= range; ++dx) {
-            const int d = std::max(std::abs(dx), std::abs(dy));
-            if (d < minRange || d > range) continue;
-            const int x = tx + dx;
-            const int y = ty + dy;
-            if (!cellFreeForStand(state, u, x, y)) continue;
-            candidates.push_back(
-                Candidate{x, y, std::abs(x - ux) + std::abs(y - uy)});
-        }
-    }
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) {
-                  if (a.moveDist != b.moveDist)
-                      return a.moveDist < b.moveDist;
-                  if (a.x != b.x) return a.x < b.x;
-                  return a.y < b.y;
-              });
-    for (const Candidate& c : candidates) {
-        bool reserved = false;
-        for (const UnitState& other : state.units) {
-            if (!other.alive || other.inside || other.id == u.id ||
-                !other.groupAttackActive)
-                continue;
-            if (other.groupAttackMoveTargetId == target.id &&
-                other.groupAttackMoveX == c.x &&
-                other.groupAttackMoveY == c.y) {
-                reserved = true;
-                break;
-            }
-        }
-        if (reserved) continue;
-        if (!formationSlotReachable(state, u, c.x, c.y)) continue;
-        outX = c.x;
-        outY = c.y;
-        return true;
-    }
-    return false;
-}
-
-bool ensureRangedPosition(SimState& state, const Content& content,
-                          UnitState& u, const UnitState& target,
-                          int& outX, int& outY) {
-    const int tx = target.x / kCellUnits;
-    const int ty = target.y / kCellUnits;
-    if (u.groupAttackMoveTargetId == target.id &&
-        u.groupAttackMoveTargetX == tx &&
-        u.groupAttackMoveTargetY == ty &&
-        state.tick - u.groupAttackMoveTick < 15) {
-        if (u.groupAttackMoveX >= 0 && u.groupAttackMoveY >= 0 &&
-            cellFreeForStand(state, u, u.groupAttackMoveX,
-                             u.groupAttackMoveY)) {
-            outX = u.groupAttackMoveX;
-            outY = u.groupAttackMoveY;
-            return true;
-        }
-        if (u.groupAttackMoveX < 0) return false;
-    }
-    int x = -1;
-    int y = -1;
-    const bool found =
-        findRangedFiringCell(state, content, u, target, x, y);
-    u.groupAttackMoveTargetId = target.id;
-    u.groupAttackMoveTargetX = tx;
-    u.groupAttackMoveTargetY = ty;
-    u.groupAttackMoveTick = state.tick;
-    u.groupAttackMoveX = found ? x : -1;
-    u.groupAttackMoveY = found ? y : -1;
-    if (found) {
-        outX = x;
-        outY = y;
-    }
-    return found;
-}
-
-int findNearestAttackableEnemy(const SimState& state, const Content& content,
-                               const UnitState& u, int excludeId) {
-    int best = -1;
-    int bestDist = 1 << 30;
-    for (const UnitState& foe : state.units) {
-        if (!foe.alive || foe.inside || foe.id == u.id ||
-            foe.id == excludeId || foe.owner == u.owner ||
-            foe.owner == 2)
-            continue;
-        if (!manualAttackInRange(content, u, foe)) continue;
-        const int d = cellChebyshev(u, foe);
-        if (d < bestDist || (d == bestDist && foe.id < best)) {
-            bestDist = d;
-            best = foe.id;
-        }
-    }
-    return best;
-}
-
-int findNearestHostileUnit(const SimState& state, const UnitState& u) {
-    int best = -1;
-    int bestDist = 1 << 30;
-    for (const UnitState& foe : state.units) {
-        if (!foe.alive || foe.inside || foe.id == u.id ||
-            foe.owner == u.owner || foe.owner == 2)
-            continue;
-        const int d = cellChebyshev(u, foe);
-        if (d < bestDist || (d == bestDist && foe.id < best)) {
-            bestDist = d;
-            best = foe.id;
-        }
-    }
-    return best;
-}
-
-int findNearestRangedFallback(SimState& state, const Content& content,
-                              UnitState& u, int excludeId, int& outX,
-                              int& outY) {
-    struct Candidate {
-        int id;
-        int dist;
-    };
-    std::vector<Candidate> candidates;
-    for (const UnitState& foe : state.units) {
-        if (!foe.alive || foe.inside || foe.id == u.id ||
-            foe.id == excludeId || foe.owner == u.owner ||
-            foe.owner == 2)
-            continue;
-        candidates.push_back(
-            Candidate{foe.id, cellChebyshev(u, foe)});
-    }
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) {
-                  if (a.dist != b.dist) return a.dist < b.dist;
-                  return a.id < b.id;
-              });
-    for (const Candidate& c : candidates) {
-        const UnitState* foe = state.findUnit(c.id);
-        if (!foe) continue;
-        if (findRangedFiringCell(state, content, u, *foe, outX, outY))
-            return c.id;
-    }
-    return -1;
-}
-
-bool moveGroupAttackTo(SimState& state, UnitState& u, int x, int y) {
-    const bool active = u.groupAttackActive;
-    const bool atPoint = u.groupAttackAtPoint;
-    const int primary = u.formationTargetId;
-    const int targetId = u.targetId;
-    const bool autoTarget = u.autoTarget;
-    const int moveX = u.groupAttackMoveX;
-    const int moveY = u.groupAttackMoveY;
-    const int moveTargetId = u.groupAttackMoveTargetId;
-    const int moveTargetX = u.groupAttackMoveTargetX;
-    const int moveTargetY = u.groupAttackMoveTargetY;
-    const int moveTick = u.groupAttackMoveTick;
-    const bool ok = orderMove(state, u.id, x, y);
-    if (UnitState* now = state.findUnit(u.id)) {
-        now->groupAttackActive = active;
-        now->groupAttackAtPoint = atPoint;
-        now->formationTargetId = primary;
-        now->targetId = targetId;
-        now->autoTarget = autoTarget;
-        now->groupAttackMoveX = moveX;
-        now->groupAttackMoveY = moveY;
-        now->groupAttackMoveTargetId = moveTargetId;
-        now->groupAttackMoveTargetX = moveTargetX;
-        now->groupAttackMoveTargetY = moveTargetY;
-        now->groupAttackMoveTick = moveTick;
-    }
-    return ok;
-}
-
-void waitGroupAttackTarget(UnitState& u) {
-    u.action = UnitAction::Idle;
-    u.path.clear();
-    u.pathIndex = 0;
-    u.targetX = -1;
-    u.targetY = -1;
-    u.attackPhase = 0;
-    u.attackTicksLeft = 0;
-    u.timer = 15;
-}
-
-void resetGroupMoveCache(UnitState& u) {
-    u.groupAttackMoveX = -1;
-    u.groupAttackMoveY = -1;
-    u.groupAttackMoveTargetId = -1;
-    u.groupAttackMoveTargetX = -1;
-    u.groupAttackMoveTargetY = -1;
-    u.groupAttackMoveTick = -1000000;
-}
-
-void setManualAttackTarget(UnitState& u, int targetId) {
-    u.targetId = targetId;
-    u.autoTarget = false;
-    u.attackPhase = 0;
-    u.attackTicksLeft = 0;
-    u.action = UnitAction::Idle;
-    u.path.clear();
-    u.pathIndex = 0;
-    u.targetX = -1;
-    u.targetY = -1;
-    u.stuckTicks = 0;
-    u.timer = 0;
-}
-
-// Групповой приказ атаки по юниту. Сначала боец идёт к точке/позиции
-// приоритетной цели. Если цель недостижима, только после подхода бьёт
-// доступного соседа. Уже начатый бой мечник добивает до смерти, если
-// приказ не был повторён.
-void updateManualAttackTargets(SimState& state, const Content& content) {
-    for (UnitState& u : state.units) {
-        if (!u.alive || u.owner != state.playerSide ||
-            !u.groupAttackActive || u.stance == UnitStance::Hold)
-            continue;
-        const UnitState* primary =
-            u.formationTargetId >= 0
-                ? state.findUnit(u.formationTargetId)
-                : nullptr;
-        const bool melee = attackRangeCells(content, u.type) <= 1;
-        if (!primary || !primary->alive) {
-            const UnitState* current =
-                u.targetId >= 0 ? state.findUnit(u.targetId) : nullptr;
-            const bool keepFight =
-                melee && current && current->alive && !current->inside;
-            if (keepFight) {
-                // Цель погибла, но мечник ещё добивает текущий бой.
-                // После его окончания он тоже возьмёт ближайшего врага.
-                u.formationTargetId = -1;
-                u.groupAttackAtPoint = false;
-                resetGroupMoveCache(u);
-                u.autoTarget = false;
-                continue;
-            }
-            // Цель погибла: каждый боец берёт ближайшего противника,
-            // независимо от обычного радиуса автоскана.
-            const int nearest = findNearestHostileUnit(state, u);
-            if (nearest >= 0) {
-                u.action = UnitAction::Idle;
-                u.path.clear();
-                u.pathIndex = 0;
-                u.targetX = -1;
-                u.targetY = -1;
-                u.timer = 0;
-                u.stuckTicks = 0;
-                orderAttack(state, u.id, nearest, false, true, false);
-                continue;
-            }
-            u.groupAttackActive = false;
-            u.groupAttackAtPoint = false;
-            u.formationTargetId = -1;
-            resetGroupMoveCache(u);
-            u.targetId = -1;
-            u.autoTarget = false;
-            u.action = UnitAction::Idle;
-            u.path.clear();
-            u.pathIndex = 0;
-            u.targetX = -1;
-            u.targetY = -1;
-            u.timer = 0;
-            u.attackPhase = 0;
-            u.attackTicksLeft = 0;
-            continue;
-        }
-
-        UnitState* current =
-            u.targetId >= 0 ? state.findUnit(u.targetId) : nullptr;
-        if (!current || !current->alive || current->inside) {
-            setManualAttackTarget(u, primary->id);
-            u.groupAttackAtPoint = false;
-        }
-
-        if (melee) {
-            // Текущий бой (не приоритетная цель) — добиваем до смерти.
-            if (u.targetId != primary->id) continue;
-            if (manualAttackInRange(content, u, *primary)) {
-                u.groupAttackAtPoint = true;
-                u.timer = 0;
-                continue;
-            }
-            const int tx = primary->x / kCellUnits;
-            const int ty = primary->y / kCellUnits;
-            const bool cacheMatches =
-                u.groupAttackMoveTargetId == primary->id &&
-                u.groupAttackMoveTargetX == tx &&
-                u.groupAttackMoveTargetY == ty &&
-                u.groupAttackMoveX >= 0 && u.groupAttackMoveY >= 0 &&
-                cellFreeForStand(state, u, u.groupAttackMoveX,
-                                 u.groupAttackMoveY);
-            if (!cacheMatches) {
-                int ax = -1;
-                int ay = -1;
-                if (!findClosestMeleeApproachCell(state, u, tx, ty, ax,
-                                                 ay)) {
-                    waitGroupAttackTarget(u);
-                    continue;
-                }
-                u.groupAttackMoveX = ax;
-                u.groupAttackMoveY = ay;
-                u.groupAttackMoveTargetId = primary->id;
-                u.groupAttackMoveTargetX = tx;
-                u.groupAttackMoveTargetY = ty;
-                u.groupAttackMoveTick = state.tick;
-                u.groupAttackAtPoint = false;
-            }
-            if (u.action == UnitAction::Move &&
-                u.targetX == u.groupAttackMoveX &&
-                u.targetY == u.groupAttackMoveY)
-                continue;
-            if (u.x / kCellUnits == u.groupAttackMoveX &&
-                u.y / kCellUnits == u.groupAttackMoveY) {
-                u.groupAttackAtPoint = true;
-            } else {
-                if (!moveGroupAttackTo(state, u, u.groupAttackMoveX,
-                                       u.groupAttackMoveY)) {
-                    resetGroupMoveCache(u);
-                    waitGroupAttackTarget(u);
-                    continue;
-                }
-                u.groupAttackAtPoint = false;
-                continue;
-            }
-            // Дошли до ближайшей точки, цель всё ещё недоступна —
-            // бьём любого врага, которого можно достать отсюда.
-            const int fallback =
-                findNearestAttackableEnemy(state, content, u, primary->id);
-            if (fallback >= 0) {
-                setManualAttackTarget(u, fallback);
-                u.groupAttackAtPoint = true;
-            } else {
-                waitGroupAttackTarget(u);
-            }
-            continue;
-        }
-
-        // Дальний бой: текущий бой не защищает цель от смены.
-        if (manualAttackInRange(content, u, *primary)) {
-            if (u.targetId != primary->id)
-                setManualAttackTarget(u, primary->id);
-            u.groupAttackAtPoint = true;
-            u.timer = 0;
-            continue;
-        }
-        int px = -1;
-        int py = -1;
-        if (u.action == UnitAction::Move &&
-            u.groupAttackMoveTargetId == primary->id &&
-            u.groupAttackMoveTargetX == primary->x / kCellUnits &&
-            u.groupAttackMoveTargetY == primary->y / kCellUnits &&
-            u.groupAttackMoveX >= 0 && u.groupAttackMoveY >= 0 &&
-            u.targetX == u.groupAttackMoveX &&
-            u.targetY == u.groupAttackMoveY)
-            continue;
-        const bool primaryPos =
-            ensureRangedPosition(state, content, u, *primary, px, py);
-        if (primaryPos) {
-            if (u.targetId != primary->id) {
-                setManualAttackTarget(u, primary->id);
-                u.groupAttackAtPoint = false;
-            }
-            if (u.action == UnitAction::Move && u.targetX == px &&
-                u.targetY == py)
-                continue;
-            if (u.x / kCellUnits == px && u.y / kCellUnits == py) {
-                u.groupAttackAtPoint = true;
-                u.timer = 0;
-                continue;
-            }
-            if (!moveGroupAttackTo(state, u, px, py)) {
-                resetGroupMoveCache(u);
-                waitGroupAttackTarget(u);
-                continue;
-            }
-            u.groupAttackAtPoint = false;
-            continue;
-        }
-
-        // Позиции для приоритетной цели нет: переходим на ближайшую
-        // цель, для которой позиция для стрельбы существует.
-        if (u.targetId == primary->id) {
-            int fx = -1;
-            int fy = -1;
-            const int fallback = findNearestRangedFallback(
-                state, content, u, primary->id, fx, fy);
-            if (fallback < 0) {
-                waitGroupAttackTarget(u);
-                continue;
-            }
-            setManualAttackTarget(u, fallback);
-            u.groupAttackAtPoint = false;
-            continue;
-        }
-        current = state.findUnit(u.targetId);
-        if (!current || !current->alive || current->inside) continue;
-        if (manualAttackInRange(content, u, *current)) {
-            u.groupAttackAtPoint = true;
-            u.timer = 0;
-            continue;
-        }
-        if (u.action == UnitAction::Move &&
-            u.groupAttackMoveTargetId == current->id &&
-            u.groupAttackMoveTargetX == current->x / kCellUnits &&
-            u.groupAttackMoveTargetY == current->y / kCellUnits &&
-            u.groupAttackMoveX >= 0 && u.groupAttackMoveY >= 0 &&
-            u.targetX == u.groupAttackMoveX &&
-            u.targetY == u.groupAttackMoveY)
-            continue;
-        int fx = -1;
-        int fy = -1;
-        if (!ensureRangedPosition(state, content, u, *current, fx, fy)) {
-            waitGroupAttackTarget(u);
-            continue;
-        }
-        if (u.action == UnitAction::Move && u.targetX == fx &&
-            u.targetY == fy)
-            continue;
-        if (u.x / kCellUnits == fx && u.y / kCellUnits == fy) {
-            u.groupAttackAtPoint = true;
-            u.timer = 0;
-            continue;
-        }
-        if (!moveGroupAttackTo(state, u, fx, fy)) {
-            resetGroupMoveCache(u);
-            waitGroupAttackTarget(u);
-            continue;
-        }
-        u.groupAttackAtPoint = false;
-    }
-}
 
 // Есть ли союзник (кроме самого стрелка) в 3x3 вокруг клетки прицела.
 bool siegeAllyInBlast(const SimState& state, const UnitState& attacker,
@@ -2529,7 +1678,7 @@ int siegeHostilesInBlast(const SimState& state, int owner, int cx, int cy) {
 bool chooseSiegeAim(const SimState& state, const Content& content,
                     const UnitState& attacker, int targetX, int targetY,
                     int& outX, int& outY) {
-    const int range = std::max(1, attackRangeCells(content, attacker.type));
+    const int range = std::max(1, unitAttackRange(state, content, attacker));
     const int ux = attacker.x / kCellUnits;
     const int uy = attacker.y / kCellUnits;
     const int mode = attacker.siegeForced ? 1 : state.siegeBehavior;
@@ -2675,6 +1824,13 @@ bool trySiegeGuardReposition(SimState& state, const Content& content,
 }  // namespace
 
 void updateCombat(SimState& state, const Content& content) {
+    // Автоподдержка игрока: до автоскана и атак — священник лечит,
+    // некромант поднимает трупы заклинанием 19, пока режим включён.
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.owner != state.playerSide || !u.autoSupport) continue;
+        tryPlayerAutoSupport(state, content, u);
+    }
+
     // Паника рабочих: вражеский боец в 5 клетках отменяет текущую работу.
     // Проверяем не каждый тик и не каждого рабочего, чтобы не сканировать
     // всех врагов на большом хозяйстве; прямой удар обрабатывается ниже.
@@ -2688,35 +1844,55 @@ void updateCombat(SimState& state, const Content& content) {
         if (threat >= 0) fleeWorkerFrom(state, content, u, threat);
     }
 
-    updateFormationTargets(state, content);
-    updateManualAttackTargets(state, content);
-
     for (UnitState& u : state.units) {
-        if (!u.alive || u.targetId >= 0) continue;
+        if (!u.alive) continue;
+        // Идущий к трупу маг не переключается на автоатаку: иначе
+        // orderAttack снимет raiseTargetId и оживление не завершится.
+        if (u.raiseTargetId >= 0) continue;
+        // Маг в трусливом ожидании не получает новых приказов атаки.
+        if (u.aiHoldTicks > 0) continue;
+        const bool workerUnit = unitRole(content, u.type) == "worker";
+        // Боевой ИИ, застрявший на маршруте из-за заслона, может
+        // перевыбрать цель: иначе цель-юнит за заслоном держит его на месте.
+        const bool aiStuck =
+            (u.owner != state.playerSide && !workerUnit &&
+             u.action == UnitAction::Move && u.stuckTicks > 0);
+        // Idle с прежней целью-юнитом после неудачного подхода: ИИ-боец
+        // (и авто-цель игрока) должен перевыбрать врага, иначе он стоит,
+        // даже когда рядом есть достижимый противник.
+        const bool staleIdleTarget =
+            (u.owner != state.playerSide || u.autoTarget) && !workerUnit &&
+            u.action == UnitAction::Idle && u.targetId >= 0;
+        if (u.targetId >= 0 && !aiStuck && !staleIdleTarget) continue;
         // Рабочий не ищет цель сам: он убегает (см. панику выше), а бьёт
-        // только по явному приказу игрока (targetId задан).
-        if (unitRole(content, u.type) == "worker") continue;
+        // только по явному приказу игрока (targetId задан). Это намеренное
+        // отступление порта: в оригинале FORCE рабочих = 0, в порте
+        // attack=1 оставлено для ручной атаки (см. MECHANICS.md, INVARIANTS.md).
+        if (workerUnit) continue;
         if (u.owner == 2) continue;   // нейтралы/пленные не атакуют первыми
         if (u.stance == UnitStance::MoveOnly) continue;
         // После остановки/временного ожидания не перехватываем цель
         // каждый тик; timer выставляет авто-преследование.
-        if (u.timer > 0) continue;
+        if (u.timer > 0 && !aiStuck) continue;
         // Юниты игрока при ручном приказе движения (Move) не отвлекаются на врагов
         // по пути, чтобы можно было отступать; боевые юниты ИИ реагируют и на ходу.
+        // Если ИИ идёт к зданию и упёрся в заслон, он тоже берёт ближайшего
+        // врага: иначе резервный маршрут через войска не перешёл бы в бой.
         const bool aiMoving =
             (u.action == UnitAction::Move && u.owner != state.playerSide &&
-             u.targetBuildingId < 0 &&
-             unitRole(content, u.type) != "worker");
+             (u.targetBuildingId < 0 || u.stuckTicks > 0) && !workerUnit);
         if (u.action != UnitAction::Idle && !aiMoving) continue;
         const UnitStats* st = content.rules.unit(u.type);
         if (!st || (st->attack <= 0 && st->shotDamage <= 0)) continue;
         // Настройка поведения AI-магов: поддержка/роль/обычный выстрел.
-        if (mageSkipsAutoScan(state, content, u)) continue;
+        // Застрявший у заслона боевой маг тоже должен взять ближайшего
+        // врага, иначе он заморозит весь отряд (маги не проходят заслон).
+        if (!aiStuck && mageSkipsAutoScan(state, content, u)) continue;
         // Радиус обнаружения: у ИИ — ksSCAN типа цели, у игрока — sSCAN.
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
         const int weaponRange =
-            std::max(1, attackRangeCells(content, u.type));
+            std::max(1, unitAttackRange(state, content, u));
 
         // P4.3 (ARvsKT): на высокой сложности лучник ИИ в 2 клетках от
         // вражеской катапульты выбирает её целью раньше остальных.
@@ -2729,6 +1905,7 @@ void updateCombat(SimState& state, const Content& content) {
                     foe.owner == 2)
                     continue;
                 if (!isSiegeUnit(content, foe.type)) continue;
+                if (aiStuck && foe.id == u.targetId) continue;
                 const int d = std::max(std::abs(ux - foe.x / kCellUnits),
                                        std::abs(uy - foe.y / kCellUnits));
                 if (d <= 2 && d < siegeD) {
@@ -2748,12 +1925,14 @@ void updateCombat(SimState& state, const Content& content) {
             if (!foe.alive || foe.inside || foe.owner == u.owner ||
                 foe.owner == 2)
                 continue;
+            // Застрявший ИИ не должен снова выбирать ту же недостижимую
+            // цель — иначе каждый тик он будет перестраивать к ней маршрут.
+            if (aiStuck && foe.id == u.targetId) continue;
             // У ИИ радиус зависит от роли: охрана — ksSCAN типа цели,
             // атакующие — 9, маги — 11 (P2.3).
             int reach = st->scan > 0 ? st->scan : 2;
+            if (hasStandingShooterBonus(state, content, u)) ++reach;
             if (u.stance == UnitStance::Hold) reach = weaponRange;
-            if (u.groupMove && u.formationHold)
-                reach = formationEngagementRadius(content, u);
             if (u.owner != state.playerSide) {
                 const UnitStats* foeSt = content.rules.unit(foe.type);
                 if (isMageUnit(content, u.type))
@@ -2819,8 +1998,64 @@ void updateCombat(SimState& state, const Content& content) {
                         u.owner == state.playerSide, u.groupMove);
     }
 
+    // Автоатака зданий — только для простаивающих боевых юнитов игрока.
+    // ИИ использует собственный updateAiBuildingScan и эту настройку не
+    // читает.
+    if (state.autoAttackBuildings) {
+        for (UnitState& u : state.units) {
+            if (!u.alive || u.inside || u.owner != state.playerSide) continue;
+            if (u.action != UnitAction::Idle || u.targetId >= 0 ||
+                u.targetBuildingId >= 0 || u.groupOrderWaiting)
+                continue;
+            if (u.stance == UnitStance::MoveOnly || u.timer > 0) continue;
+            if (unitRole(content, u.type) == "worker") continue;
+            const UnitStats* st = content.rules.unit(u.type);
+            if (!st || (st->attack <= 0 && st->shotDamage <= 0)) continue;
+            if (mageSkipsAutoScan(state, content, u)) continue;
+            const int ux = u.x / kCellUnits;
+            const int uy = u.y / kCellUnits;
+            const int weaponRange =
+                std::max(1, unitAttackRange(state, content, u));
+            int reach = st->scan > 0 ? st->scan : 2;
+            if (hasStandingShooterBonus(state, content, u)) ++reach;
+            if (u.stance == UnitStance::Hold) reach = weaponRange;
+            // Если в радиусе есть вражеский юнит, здание не перехватывает
+            // цель: сначала обычный бой.
+            bool enemyNear = false;
+            for (const UnitState& foe : state.units) {
+                if (!foe.alive || foe.inside || foe.owner == u.owner ||
+                    foe.owner == 2)
+                    continue;
+                const int d = std::max(std::abs(ux - foe.x / kCellUnits),
+                                       std::abs(uy - foe.y / kCellUnits));
+                if (d <= reach) {
+                    enemyNear = true;
+                    break;
+                }
+            }
+            if (enemyNear) continue;
+            int bestBuilding = -1;
+            int bestDist = 1 << 30;
+            for (const BuildingState& b : state.buildings) {
+                if (!b.alive || b.owner == u.owner || b.owner == 2) continue;
+                if (b.type == 255) continue;   // шахта не разрушается
+                const int d = std::max(std::abs(ux - b.cx),
+                                       std::abs(uy - b.cy));
+                if (d > reach || d >= bestDist) continue;
+                bestDist = d;
+                bestBuilding = b.id;
+            }
+            if (bestBuilding >= 0)
+                orderAttackBuilding(state, u.id, bestBuilding, u.groupMove);
+        }
+    }
+
     for (UnitState& u : state.units) {
         if (!u.alive || u.retaliateId < 0) continue;
+        if (u.queuedMove) {
+            u.retaliateId = -1;
+            continue;
+        }
         const int foe = u.retaliateId;
         u.retaliateId = -1;
         // Явно указанную игроком цель держим до гибели: ответный удар
@@ -2840,7 +2075,7 @@ void updateCombat(SimState& state, const Content& content) {
         if (u.stance == UnitStance::Hold) {
             const UnitState* f = state.findUnit(foe);
             const int weaponRange =
-                std::max(1, attackRangeCells(content, u.type));
+                std::max(1, unitAttackRange(state, content, u));
             if (!f || !f->alive || cellChebyshev(u, *f) > weaponRange)
                 continue;
         }
@@ -2852,13 +2087,17 @@ void updateCombat(SimState& state, const Content& content) {
     }
 
     for (UnitState& u : state.units) {
-        if (!u.alive || u.targetId < 0) continue;
+        if (!u.alive || u.targetId < 0 || u.groupOrderWaiting) continue;
 
         UnitState* target = state.findUnit(u.targetId);
         // Для ИИ цель, ушедшая в рудник, становится недоступной; игрок
         // сохраняет прежнее поведение (катапульта может бить по клетке).
         if (!target || !target->alive ||
             (target->inside && u.owner != state.playerSide)) {
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             u.targetId = -1;
             if (u.action == UnitAction::Attack) u.action = UnitAction::Idle;
             u.attackPhase = 0;
@@ -2883,13 +2122,27 @@ void updateCombat(SimState& state, const Content& content) {
                 u.targetX = -1;
                 u.targetY = -1;
             }
+            if (u.action == UnitAction::Idle)
+                settleToCellCenter(state, u);
             continue;
+        }
+
+        // Отложенный прямой приказ игрока: текущий замах должен завершиться,
+        // но новую цель/подход/перевыбор не начинаем.
+        const bool pendingMove = u.queuedMove;
+        if (pendingMove) {
+            const int rangeNow =
+                std::max(1, unitAttackRange(state, content, u));
+            if (cellChebyshev(u, *target) > rangeNow) {
+                applyQueuedMove(u);
+                continue;
+            }
         }
 
         // Охрана не уходит далеко от своей клетки: если цель убежала
         // больше чем на 8 клеток, бой прекращается и начинается возврат.
-        if (u.stance == UnitStance::Guard && u.guardX >= 0 &&
-            u.guardY >= 0) {
+        if (!pendingMove && u.stance == UnitStance::Guard &&
+            u.guardX >= 0 && u.guardY >= 0) {
             const int gx = u.guardX;
             const int gy = u.guardY;
             const int tx = target->x / kCellUnits;
@@ -2909,10 +2162,10 @@ void updateCombat(SimState& state, const Content& content) {
             }
         }
 
-        if (u.autoTarget && u.owner == state.playerSide &&
+        if (!pendingMove && u.autoTarget && u.owner == state.playerSide &&
             state.attackerLimitAutoChase) {
             const int rangeNow =
-                std::max(1, attackRangeCells(content, u.type));
+                std::max(1, unitAttackRange(state, content, u));
             const int ux = u.x / kCellUnits;
             const int uy = u.y / kCellUnits;
             const int tx = target->x / kCellUnits;
@@ -2960,7 +2213,7 @@ void updateCombat(SimState& state, const Content& content) {
         }
 
         const UnitStats* st = content.rules.unit(u.type);
-        int range = attackRangeCells(content, u.type);
+        int range = unitAttackRange(state, content, u);
         // KATrng (Глава 08 §7): на высокой сложности дальность катапульты ИИ = 6.
         if (u.owner != state.playerSide && state.aiDifficult &&
             isSiegeUnit(content, u.type) && range > 6) {
@@ -2969,7 +2222,9 @@ void updateCombat(SimState& state, const Content& content) {
         int dist = cellChebyshev(u, *target);
         const int tx = target->x / kCellUnits;
         const int ty = target->y / kCellUnits;
-        if (trySiegeGuardReposition(state, content, u, tx, ty)) continue;
+        if (!pendingMove &&
+            trySiegeGuardReposition(state, content, u, tx, ty))
+            continue;
 
         // Свободная и не зарезервированная союзниками клетка у врага.
         auto pickAttackCell = [&](int enemyCx, int enemyCy, int& outX,
@@ -3002,7 +2257,7 @@ void updateCombat(SimState& state, const Content& content) {
                         }
                     }
                     if (busy) continue;
-                    if (!formationSlotReachable(state, u, nx, ny))
+                    if (!attackCellReachable(state, u, nx, ny))
                         continue;
 
                     const int d = std::abs(nx - ux) + std::abs(ny - uy);
@@ -3065,6 +2320,10 @@ void updateCombat(SimState& state, const Content& content) {
 
         // Катапульта (7, 16): мёртвая зона 0..2 клетки.
         if (isSiegeUnit(content, u.type) && dist <= 2) {
+            if (pendingMove) {
+                applyQueuedMove(u);
+                continue;
+            }
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
             if (u.owner != state.playerSide && u.action != UnitAction::Move) {
@@ -3096,44 +2355,9 @@ void updateCombat(SimState& state, const Content& content) {
             continue;
         }
         if (dist > range) {
-            // Formation-юнит после прибытия/контакта держит строй: не
-            // подходит к цели самостоятельно, но идущий в свой слот не
-            // останавливаем и цель не сбрасываем.
-            if (u.groupMove && u.formationHold) {
-                // Передний formation-боец может сделать короткий дошаг,
-                // если цель отошла на 1–2 клетки и путь к ней прямой.
-                // formationHold при этом не снимаем: отряд остаётся в
-                // строю, а задний не получает свободное преследование.
-                // За идущей целью не гонимся: ждём, пока она остановится
-                // недалеко от якоря.
-                const int targetX = target->x / kCellUnits;
-                const int targetY = target->y / kCellUnits;
-                const bool targetLeftAnchor =
-                    u.formationAnchorX >= 0 &&
-                    u.formationAnchorY >= 0 &&
-                    (u.formationAnchorX != targetX ||
-                     u.formationAnchorY != targetY);
-                const bool anchorNearTarget =
-                    u.formationAnchorX >= 0 &&
-                    u.formationAnchorY >= 0 &&
-                    std::max(std::abs(u.formationAnchorX - targetX),
-                             std::abs(u.formationAnchorY - targetY)) <=
-                        range + 2;
-                const bool frontShortStep =
-                    u.action == UnitAction::Attack &&
-                    target->action != UnitAction::Move &&
-                    targetLeftAnchor && anchorNearTarget &&
-                    u.formationSlotX >= 0 && u.formationSlotY >= 0 &&
-                    u.x / kCellUnits == u.formationSlotX &&
-                    u.y / kCellUnits == u.formationSlotY &&
-                    squadRank(content, u.type) == SquadRank::Front &&
-                    dist <= range + 2 &&
-                    formationDirectPathOk(state, u, targetX, targetY);
-                u.attackPhase = 0;
-                u.attackTicksLeft = 0;
-                if (u.action == UnitAction::Attack)
-                    u.action = UnitAction::Idle;
-                if (!frontShortStep) continue;
+            if (pendingMove) {
+                applyQueuedMove(u);
+                continue;
             }
             // Подход: приказ отдаётся один раз; после застревания в заторе
             // ждём u.timer, чтобы не дёргаться каждые 7 тиков.
@@ -3153,46 +2377,19 @@ void updateCombat(SimState& state, const Content& content) {
                             u.pathIndex = 0;
                             u.targetX = -1;
                             u.targetY = -1;
+                            if (u.owner != state.playerSide || u.autoTarget) {
+                                u.targetId = -1;
+                                u.attackPhase = 0;
+                                u.attackTicksLeft = 0;
+                            }
                             continue;
                         }
                     }
                 }
                 auto orderExact = [&](int gx, int gy) -> bool {
-                    const bool keepGroup = u.groupMove;
-                    const int keepSquad = u.squadId;
-                    const bool keepHold = u.formationHold;
-                    const int keepAnchorX = u.formationAnchorX;
-                    const int keepAnchorY = u.formationAnchorY;
-                    const int keepSlotX = u.formationSlotX;
-                    const int keepSlotY = u.formationSlotY;
-                    const int keepTarget = u.formationTargetId;
-                    const bool keepGroupAttack = u.groupAttackActive;
-                    const bool keepAtPoint = u.groupAttackAtPoint;
-                    const int keepMoveX = u.groupAttackMoveX;
-                    const int keepMoveY = u.groupAttackMoveY;
-                    const int keepMoveTargetId = u.groupAttackMoveTargetId;
-                    const int keepMoveTargetX = u.groupAttackMoveTargetX;
-                    const int keepMoveTargetY = u.groupAttackMoveTargetY;
-                    const int keepMoveTick = u.groupAttackMoveTick;
-                    const bool ok = orderMove(state, u.id, gx, gy);
-                    if (UnitState* self = state.findUnit(u.id)) {
-                        self->groupMove = keepGroup;
-                        self->squadId = keepSquad;
-                        self->formationHold = keepHold;
-                        self->formationAnchorX = keepAnchorX;
-                        self->formationAnchorY = keepAnchorY;
-                        self->formationSlotX = keepSlotX;
-                        self->formationSlotY = keepSlotY;
-                        self->formationTargetId = keepTarget;
-                        self->groupAttackActive = keepGroupAttack;
-                        self->groupAttackAtPoint = keepAtPoint;
-                        self->groupAttackMoveX = keepMoveX;
-                        self->groupAttackMoveY = keepMoveY;
-                        self->groupAttackMoveTargetId = keepMoveTargetId;
-                        self->groupAttackMoveTargetX = keepMoveTargetX;
-                        self->groupAttackMoveTargetY = keepMoveTargetY;
-                        self->groupAttackMoveTick = keepMoveTick;
-                    }
+                    const bool ok = moveOrderInternal(
+                        state, u.id, gx, gy, false, true, nullptr,
+                        u.groupMove);
                     if (!ok) return false;
                     const UnitState* self = state.findUnit(u.id);
                     // orderMove мог подменить свободную цель дальней
@@ -3201,20 +2398,9 @@ void updateCombat(SimState& state, const Content& content) {
                     return self && self->targetX == gx &&
                            self->targetY == gy;
                 };
-                bool moved = false;
-                if (u.groupMove) {
-                    if (formationDirectPathOk(state, u, goalX, goalY)) {
-                        moved = orderExact(goalX, goalY);
-                    } else if (goalX != curTx || goalY != curTy) {
-                        if (formationDirectPathOk(state, u, curTx, curTy))
-                            moved = orderExact(curTx, curTy);
-                    }
-                    if (!moved) u.timer = 15;
-                } else {
-                    moved = orderExact(goalX, goalY);
-                    if (!moved && (goalX != curTx || goalY != curTy)) {
-                        moved = orderExact(curTx, curTy);
-                    }
+                bool moved = orderExact(goalX, goalY);
+                if (!moved && (goalX != curTx || goalY != curTy)) {
+                    moved = orderExact(curTx, curTy);
                 }
                 if (!moved) {
                     u.action = UnitAction::Idle;
@@ -3223,34 +2409,16 @@ void updateCombat(SimState& state, const Content& content) {
                     u.targetX = -1;
                     u.targetY = -1;
                     u.timer = 15;
+                    if (u.owner != state.playerSide || u.autoTarget) {
+                        u.targetId = -1;
+                        u.attackPhase = 0;
+                        u.attackTicksLeft = 0;
+                        continue;
+                    }
                 }
                 u.targetId = target->id;
             }
             continue;
-        }
-
-        // Передний formation-боец вошёл в радиус — отряд Contact: все
-        // остальные фиксируются, дальние перестают искать сближение/обход.
-        if (u.groupMove && !u.formationHold &&
-            squadRank(content, u.type) == SquadRank::Front) {
-            freezeSquadAtContact(state, u);
-        }
-        if (u.groupMove && u.formationHold &&
-            u.action == UnitAction::Move) {
-            const bool slotOk =
-                u.formationSlotX < 0 || u.formationSlotY < 0 ||
-                formationSlotReachable(state, u, u.formationSlotX,
-                                       u.formationSlotY);
-            // Пересборка после потерь ведёт юнита именно в новый слот.
-            // Не останавливаем его на полпути только из-за того, что цель
-            // уже в радиусе: иначе несколько бойцов замирают в проходе
-            // друг на друге.
-            const bool movingToSlot =
-                u.targetX == u.formationSlotX &&
-                u.targetY == u.formationSlotY;
-            if (slotOk || movingToSlot) continue;
-            // Слот недостижим, но цель уже в радиусе — бьём из текущей
-            // клетки, не ожидая недостижимого слота.
         }
 
         // В радиусе: доводим до центра плавно, без orderMove (он мог
@@ -3283,10 +2451,10 @@ void updateCombat(SimState& state, const Content& content) {
         // Направление на цель.
         u.direction = dirBetween(target->x - u.x, target->y - u.y);
 
-        const bool isMelee = (!st || st->attackType == "melee");
-        const int rawStrike = (st && st->strikeTicks > 0) ? st->strikeTicks : 0;
-        const int strike = isMelee ? std::max(2, rawStrike) : rawStrike;
-        const int recover = (st && st->afterStrikeTicks > 0) ? st->afterStrikeTicks : 1;
+        // Один и тот же цикл для всех типов и всех целей: TimIMP+TimDEL+2
+        // (у луков TimIMP=-1 → TimDEL+1). См. unitAttackCycleTicks.
+        const int strike = st ? unitAttackWindupTicks(*st) : 0;
+        const int recover = st ? unitAttackRecoverTicks(*st) : 1;
 
         if (u.attackPhase == 0) {
             // Начало замаха. У стрелков замах нулевой — бьём в этом же тике.
@@ -3309,6 +2477,10 @@ void updateCombat(SimState& state, const Content& content) {
             // цель становилась неуязвимой для ближнего боя.
             const bool outOfRange = (cellChebyshev(u, *target) > range);
             if (outOfRange) {
+                if (u.queuedMove) {
+                    applyQueuedMove(u);
+                    continue;
+                }
                 u.attackPhase = 0;
                 u.attackTicksLeft = 0;
                 u.action = UnitAction::Idle;
@@ -3320,6 +2492,10 @@ void updateCombat(SimState& state, const Content& content) {
             const bool isMagicShot = isMageUnit(content, u.type);
             if (isMagicShot) {
                 if (u.mana < 3) {
+                    if (u.queuedMove) {
+                        applyQueuedMove(u);
+                        continue;
+                    }
                     u.attackPhase = 0;
                     u.attackTicksLeft = 0;
                     u.targetId = -1;
@@ -3334,6 +2510,10 @@ void updateCombat(SimState& state, const Content& content) {
             if (st && st->attackProjectile == 6) {
                 if (!chooseSiegeAim(state, content, u, siegeAimX, siegeAimY,
                                     siegeAimX, siegeAimY)) {
+                    if (u.queuedMove) {
+                        applyQueuedMove(u);
+                        continue;
+                    }
                     u.attackPhase = 0;
                     u.attackTicksLeft = 0;
                     continue;
@@ -3434,6 +2614,10 @@ void updateCombat(SimState& state, const Content& content) {
                 } else {
                     hitUnit(state, *target, forceBonus, u.id, spell);
                 }
+            }
+            if (u.queuedMove) {
+                applyQueuedMove(u);
+                continue;
             }
             u.attackPhase = 2;
             u.attackTicksLeft = recover;
@@ -3563,7 +2747,10 @@ void updateCorpses(SimState& state) {
 void updateEffects(SimState& state, const Content& content) {
     std::vector<ShotEffect> booms;
     for (std::size_t i = 0; i < state.effects.size();) {
-        ShotEffect& e = state.effects[i];
+        // Работаем с локальной копией: попадание может разрушить здание и
+        // добавить взрыв в state.effects, перевыделив вектор. Ссылка на
+        // элемент после push_back стала бы висячей (use-after-free).
+        ShotEffect e = state.effects[i];
         ++e.ticks;
 
         // Самонаведение: пока цель жива и не спряталась, летим к ней.
@@ -3644,7 +2831,8 @@ void updateEffects(SimState& state, const Content& content) {
                             }
                     }
                 }
-                state.soundEvents.push_back(2);
+                if (e.impactSound >= 0)
+                    state.soundEvents.push_back(e.impactSound);
             }
             // Ядро катапульты по юнитам: урон и звук взрыва только по прилёте.
             if (e.impactArea) {
@@ -3676,7 +2864,10 @@ void updateEffects(SimState& state, const Content& content) {
                         }
                     }
                 }
-                state.soundEvents.push_back(2);
+                // У катапульты звук взрыва уже задан impactSound; для
+                // остальных impactArea (старое поведение) — звук 2.
+                if (e.impactSound < 0)
+                    state.soundEvents.push_back(2);
             }
             // На месте попадания — вспышка (если задана), но не цепочкой.
             if (!e.isImpact && e.impactSprite >= 0) {
@@ -3692,6 +2883,7 @@ void updateEffects(SimState& state, const Content& content) {
             }
             state.effects.erase(state.effects.begin() + std::ptrdiff_t(i));
         } else {
+            state.effects[i] = e;
             ++i;
         }
     }

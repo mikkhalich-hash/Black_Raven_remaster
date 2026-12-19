@@ -13,13 +13,15 @@
 | `docs/` | документация: статус, архитектура, главы оригинала, отчёты (52 `.md`) |
 | `tools/` | Python-инструменты экспорта/генерации (62 файла, индекс — `tools/README.md`) |
 | `tests/` | тестовые исходники и `smoke/` — проверка SDL3 |
-| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов (`core`, `core_*`, `campaign_smoke`); `configure.py`/`toolchain.py` — первичная конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов в документах |
+| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов (`core`, `core_*`, `campaign_smoke`); `configure.py`/`toolchain.py` — первичная конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов в документах; `package_release.py` — сборка `release/BlackRaven` и `SHA256SUMS.txt` |
 | `third_party/` | `tl::expected` (header-only) |
 | `toolchain/` | w64devkit + SDL3 3.4.20 (**вне git**, ~800 МБ) |
 | `build/` | текущая сборка: `blackraven.exe`, `braeditor.exe`, `SDL3.dll` (вне git) |
 | `build_verify/` | второй сборочный каталог для проверок (вне git, можно удалить) |
-| `dist/` | собранный дистрибутив (вне git) |
+| `dist/` | замороженный исторический дистрибутив (вне git, не изменять) |
+| `release/` | актуальная поставка, собираемая `scripts/package_release.py` (вне git, игнорируется) |
 | `tmp/` | карантин временных и мусорных файлов (вне git, 2026-12-15) |
+| `saves/` | сейвы игры: основные и быстрые слоты, `quicksave_meta.json` (вне git) |
 | `tmp/_DOCS_BACKUP_2026-12-12/` | копия документации до обновления (59 файлов + манифест) |
 | `tmp/_DOC_AUDIT_2026-12-12/` | отчёт аудита документации 2026-12-12 |
 | `tmp/_TRIAGE_2026-12-12/` | карантин уборки рабочего каталога 2026-12-12 |
@@ -27,7 +29,7 @@
 | `CMakeLists.txt`, `*.cmake` | сборка (C++20, SDL3, MinGW Makefiles) |
 | `README.md`, `DEVELOPMENT_SPEC-v4.md` | входные документы проекта (правила RTS — в `docs/rts_*.md`) |
 | `run-game.cmd`, `run-editor.cmd` | запуск игры/редактора |
-| `settings.example.json` | шаблон настроек; `settings.json`, `progress.json`, `save_slot1.json` — данные игрока |
+| `settings.example.json` | шаблон настроек; `settings.json`, `progress.json` — данные игрока; сейвы — в `saves/` |
 | `merge_split.{bat,ps1,sh}` | служебный бандлер исходников (в сборке не участвует; `bat` вызывает `ps1` с `-MaxChunkBytes 319000`, результат — `part_NNN.txt`) |
 
 ## `src/`
@@ -39,7 +41,7 @@
 | `src/render/` | атласы, сцена, камера, шрифт, звук (SDL3) |
 | `src/ui/` | HUD, миникарта, меню, настройки, исследования, отладочное меню |
 | `src/game/` | сессия (`session*.cpp`), ввод, группы, CLI, автотесты |
-| `src/editor/` | редактор карт `.brmap` |
+| `src/editor/` | редактор карт `.brmap`: `main.cpp` (интерфейс и правка), `files.cpp` (системные диалоги, новая карта) |
 
 ## `assets/`
 

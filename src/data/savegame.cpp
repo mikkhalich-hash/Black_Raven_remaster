@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <ctime>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,16 @@ namespace data {
 using namespace detail;
 
 namespace {
+
+// Верхняя граница id/счётчиков, которую сейв может задать до выделения
+// индексных массивов. Штатные миссии и близко не достигают миллиона id;
+// без границы один неверный nextUnit приводил к vector::assign на ~8 ГиБ.
+constexpr int kMaxSaveEntityId = 1'000'000;
+
+std::filesystem::path utf8Path(const std::string& path) {
+    return std::filesystem::path(std::u8string(
+        reinterpret_cast<const char8_t*>(path.c_str())));
+}
 
 std::uint32_t crc32Of(const std::string& data) {
     std::uint32_t crc = 0xFFFFFFFFu;
@@ -409,20 +420,27 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
     put(root, "crc", jnum(double(crc32Of(body))));
     put(root, "payload", std::move(payload));
 
-    std::FILE* f = br::openFileUtf8(path, "wb");
-    if (!f) {
-        return tl::unexpected(LoadError{LoadError::Code::IoError, path, {},
-                                        "не записать файл сейва"});
+    // Каталог сейвов (saves/) создаётся при первой записи, как и любой
+    // отсутствующий родительский каталог явного --save.
+    {
+        const std::filesystem::path filePath = utf8Path(path);
+        if (filePath.has_parent_path()) {
+            std::error_code ec;
+            std::filesystem::create_directories(filePath.parent_path(), ec);
+            if (ec) {
+                return tl::unexpected(LoadError{
+                    LoadError::Code::IoError, path, {},
+                    "не создать каталог для файла сейва"});
+            }
+        }
     }
+
     const std::string text = json::dump(root);
-    // Ошибку записи stdio сообщает на fwrite/fclose, а не на открытии:
-    // без проверки «полный диск» давал бы обрезанный файл и ложный успех.
-    const bool written =
-        std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    const bool closed = std::fclose(f) == 0;
-    if (!written || !closed) {
+    // Пишем во временный файл и заменяем слот атомарно: ошибка диска или
+    // обрыв процесса не должны уничтожать прежнее хорошее сохранение.
+    if (!writeFileAtomicallyUtf8(path, text)) {
         return tl::unexpected(LoadError{LoadError::Code::IoError, path, {},
-                                        "не записать файл сейва"});
+                                         "не записать файл сейва"});
     }
     return {};
 }
@@ -611,6 +629,15 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             (biomeRaw >= 1 && biomeRaw <= 4) ? biomeRaw : 1;
         const std::string nextTsId =
             "w" + std::to_string(biome) + "land";
+        // resolveTile решает, превращать ли одиночный тайл 61..63 в 384,
+        // по map.tilesetJson. При загрузке сейва в контент другого биома
+        // строка иначе оставалась от старого набора (w4land и т.п.), и
+        // двери подземелья W3 исчезали как «одиночный лес». Синхронизируем
+        // её вместе с tilesetId/tileRects.
+        json::Value ts = jobj();
+        ts.obj.push_back({"id", jstr(nextTsId)});
+        ts.obj.push_back({"file", jstr("tilesets/" + nextTsId + ".png")});
+        content.map.tilesetJson = json::dump(ts);
         if (content.tilesetId != nextTsId) {
             content.tilesetId = nextTsId;
             const std::string tsPath = resolveAsset(
@@ -763,7 +790,7 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                 content.mission.briefingLines.push_back(line.asString());
     }
     if (const json::Value* zones = field(*payload, "zones");
-        zones && !zones->items().empty()) {
+        zones && zones->isArray()) {
         state.zones.clear();
         for (const json::Value& o : zones->items()) {
             Zone z;
@@ -777,8 +804,12 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             state.zones.push_back(z);
         }
     }
+    // Пустой массив — тоже определение состояния: в сейве кампании
+    // триггеров нет, и они не должны достаться от ранее загруженной карты.
+    // Непустой массив bool — старый формат флагов, его обрабатываем ниже.
     if (const json::Value* trig = field(*payload, "triggers");
-        trig && !trig->items().empty() && trig->items()[0].isObject()) {
+        trig && trig->isArray() &&
+        (trig->items().empty() || trig->items()[0].isObject())) {
         state.triggers.clear();
         for (const json::Value& o : trig->items()) {
             Trigger t;
@@ -805,6 +836,9 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.owner = getInt(o, "owner");
             u.x = getInt(o, "x");
             u.y = getInt(o, "y");
+            if (u.x < 0 || u.y < 0 || u.x >= w * kCellUnits ||
+                u.y >= h * kCellUnits)
+                return bad(path + ": координаты юнита вне карты");
             u.direction = getInt(o, "dir");
             u.hp = getInt(o, "hp");
             u.defense = getInt(o, "def");
@@ -815,14 +849,16 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                 getBool(o, "revert_move_only", false);
             u.groupMove = getBool(o, "groupMove", false);
             u.squadId = getInt(o, "squadId", -1);
-            u.formationHold = getBool(o, "formationHold", false);
-            u.formationAnchorX = getInt(o, "formationAnchorX", -1);
-            u.formationAnchorY = getInt(o, "formationAnchorY", -1);
-    u.formationSlotX = getInt(o, "formationSlotX", -1);
-    u.formationSlotY = getInt(o, "formationSlotY", -1);
-    u.formationTargetId = getInt(o, "formationTargetId", -1);
-    u.siegeForced = getBool(o, "siegeForced", false);
+            u.groupOrderWait = getInt(o, "groupOrderWait", 0);
+            u.groupOrderWaitX = getInt(o, "groupOrderWaitX", -1);
+            u.groupOrderWaitY = getInt(o, "groupOrderWaitY", -1);
+            u.groupOrderWaiting = getBool(o, "groupOrderWaiting", false);
+            u.siegeForced = getBool(o, "siegeForced", false);
+            u.queuedMove = getBool(o, "queuedMove", false);
             u.timer = getInt(o, "timer");
+            u.aiHoldTicks = getInt(o, "aiHoldTicks", 0);
+            u.standTicks = getInt(o, "standTicks", 0);
+            u.autoSupport = getBool(o, "autoSupport", false);
             u.targetId = getInt(o, "target", -1);
             u.targetBuildingId = getInt(o, "targetBuilding", -1);
             u.autoTarget = getBool(o, "autoTarget", false);
@@ -902,6 +938,20 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             state.units.push_back(u);
         }
     }
+    if (state.nextUnitId < 0 || state.nextUnitId > kMaxSaveEntityId)
+        return bad(path + ": nextUnit вне допустимого диапазона");
+    {
+        std::vector<char> seen(static_cast<std::size_t>(state.nextUnitId), 0);
+        for (const UnitState& u : state.units) {
+            if (u.id < 0 || u.id >= state.nextUnitId)
+                return bad(path + ": id юнита вне диапазона nextUnit");
+            if (seen[std::size_t(u.id)])
+                return bad(path + ": повторяется id юнита");
+            seen[std::size_t(u.id)] = 1;
+        }
+    }
+    if (state.nextBuildingId < 0 || state.nextBuildingId > kMaxSaveEntityId)
+        return bad(path + ": nextBuilding вне допустимого диапазона");
 
     if (const json::Value* list = field(*payload, "buildings")) {
         for (const json::Value& o : list->items()) {
@@ -931,6 +981,16 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                             pair.items()[0].asInt(),
                             pair.items()[1].asInt());
             state.buildings.push_back(b);
+        }
+    }
+    {
+        std::vector<char> seen(static_cast<std::size_t>(state.nextBuildingId), 0);
+        for (const BuildingState& b : state.buildings) {
+            if (b.id < 0 || b.id >= state.nextBuildingId)
+                return bad(path + ": id здания вне диапазона nextBuilding");
+            if (seen[std::size_t(b.id)])
+                return bad(path + ": повторяется id здания");
+            seen[std::size_t(b.id)] = 1;
         }
     }
 
@@ -1155,10 +1215,10 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
 
 namespace {
 
-constexpr const char* kQuickMetaPath = "quicksave_meta.json";
+constexpr const char* kQuickMetaPath = "saves/quicksave_meta.json";
 
 std::string quickSavePath(int slotIdx) {
-    return "quicksave_" + std::to_string((slotIdx & 1) + 1) + ".json";
+    return "saves/quicksave_" + std::to_string((slotIdx & 1) + 1) + ".json";
 }
 
 int readLastQuickSlot() {
@@ -1188,12 +1248,9 @@ int readLastQuickSlot() {
 }
 
 void writeLastQuickSlot(int slotIdx) {
-    std::FILE* f = openFileUtf8(kQuickMetaPath, "wb");
-    if (!f) return;
     const std::string text =
         "{\n  \"last_slot\": " + std::to_string(slotIdx & 1) + "\n}\n";
-    std::fwrite(text.data(), 1, text.size(), f);
-    std::fclose(f);
+    (void)writeFileAtomicallyUtf8(kQuickMetaPath, text);
 }
 
 void fillSlotSummary(SaveSlotInfo& info, const std::string& prefix) {
@@ -1267,7 +1324,7 @@ void fillSlotSummary(SaveSlotInfo& info, const std::string& prefix) {
 std::string mainSavePath(int index) {
     const int clamped =
         (index < 0) ? 0 : (index >= kMainSaveSlots ? kMainSaveSlots - 1 : index);
-    return "save_slot" + std::to_string(clamped + 1) + ".json";
+    return "saves/save_slot" + std::to_string(clamped + 1) + ".json";
 }
 
 tl::expected<std::string, LoadError> quickSaveRotate(
@@ -1338,7 +1395,9 @@ bool deleteSaveSlot(const std::string& path, const std::string& screenshot) {
     if (!known) return false;
     if (std::remove(path.c_str()) != 0) return false;
     // Скриншот не критичен: файл сейва уже удалён.
-    if (!screenshot.empty() &&
+    // Путь пришёл из файла сейва, поэтому проверяем его так же, как пути
+    // модов: только относительный путь без «..» и диска.
+    if (!screenshot.empty() && isSafeRelativePath(screenshot) &&
         (screenshot.rfind("saves/", 0) == 0 ||
          screenshot.rfind("screenshots/", 0) == 0))
         (void)std::remove(screenshot.c_str());

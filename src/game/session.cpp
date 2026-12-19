@@ -332,9 +332,11 @@ void GameSession::update() {
         sim_.peasantAutoWood = settings_.peasantAutoWood;
         sim_.peasantWoodRadius = settings_.peasantWoodRadius;
         sim_.attackerLimitAutoChase = settings_.attackerLimitAutoChase;
+        sim_.autoAttackBuildings = settings_.autoAttackBuildings;
         sim_.attackerAutoChaseLimit = settings_.attackerAutoChaseLimit;
-        sim_.squadSpeedSync = settings_.squadSpeedSync;
-        sim_.squadMaxStretch = settings_.squadMaxStretch;
+        sim_.groupAllowDetour = settings_.groupAllowDetour;
+        sim_.groupMaxDetour = settings_.groupMaxDetour;
+        sim_.groupWaitTicks = settings_.groupWaitTicks;
         sim_.siegeBehavior = settings_.siegeBehavior;
         sim_.siegeRepositionLimit = settings_.siegeRepositionLimit;
         br::stepSim(sim_, content_, &fog_);
@@ -357,6 +359,10 @@ void GameSession::update() {
     }
     // Туман пересчитываем один раз за кадр, даже если тиков было несколько.
     if (stepped) {
+        // Погибшие юниты не должны оставаться в текущем выделении:
+        // иначе ПКМ-приказы проверяют мёртвый «главный» id и молча
+        // игнорируются, а HUD уже показывает только живых.
+        pruneDeadSelection(app_, sim_);
         br::updateFog(fog_, sim_, content_.rules, playerSide_);
         // Дальнее/чёрное зрение раскрывает область поверх обычного обзора.
         if (sim_.revealTicks > 0 && sim_.revealX >= 0)
@@ -541,7 +547,14 @@ UiContext GameSession::buildUiContext() const {
     ctx.boxY1 = std::clamp(app_.boxY1, 0.0f, boxMaxY);
     ctx.squadScroll = app_.squadScroll;
 
-    unitGroupIndex_.assign(std::size_t(std::max(0, sim_.nextUnitId)), -1);
+    // Индекс групп — по существующим юнитам, не по nextUnitId (значение из
+    // сейва не должно управлять размером аллокации на каждый вызов UI).
+    std::size_t groupIndexSize = 0;
+    for (const br::UnitState& u : sim_.units)
+        if (u.id >= 0)
+            groupIndexSize =
+                std::max(groupIndexSize, std::size_t(u.id) + 1);
+    unitGroupIndex_.assign(groupIndexSize, -1);
     for (int g = 0; g < 10; ++g) {
         for (int id : app_.groups[std::size_t(g)]) {
             if (id >= 0 && std::size_t(id) < unitGroupIndex_.size())
@@ -570,7 +583,8 @@ void GameSession::render() {
               app_.selectedBuilding,
               settings_.showUnitStanceBadges,
               settings_.showUnselectedStanceBadges,
-              true, hover.unitId, hover.buildingId);
+              true, hover.unitId, hover.buildingId,
+              content_.spells.maxMana);
 
     if (app_.selectedBuilding >= 0) {
         if (const br::BuildingState* sb =
@@ -588,7 +602,8 @@ void GameSession::render() {
 
     if (hudFontOk_)
         drawHud(ren_, hudFont_, sim_, app_.selection, catalog_, rules_,
-                groupOfSelection(app_), playerSide_, hover.label);
+                groupOfSelection(app_), playerSide_, hover.label,
+                content_.spells.maxMana);
     const UiContext uiCtx = buildUiContext();
     if (hudFontOk_)
         drawUi(ren_, hudFont_, sim_, app_.selection, catalog_, rules_,

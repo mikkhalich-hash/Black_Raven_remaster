@@ -82,9 +82,16 @@ std::string commandTooltip(const CmdButton& b, const br::KeyConfig* keys) {
     if (b.kind == CmdKind::Move)
         title += " (Shift+" + mouseOrderLabel(keys) + " — включить режим)";
 
+    std::string result = title;
     if (!b.enabled && !b.disabledReason.empty())
-        return title + " (" + b.disabledReason + ")";
-    return title;
+        result += " (" + b.disabledReason + ")";
+    std::string extra = b.damageText;
+    if (!b.costText.empty()) {
+        if (!extra.empty()) extra += ", ";
+        extra += b.costText;
+    }
+    if (!extra.empty()) result += " — " + extra;
+    return result;
 }
 
 
@@ -160,7 +167,10 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             branch = br::researchIndex(content.tech, a.branch);
             if (branch >= 0) branchLevel = br::researchLevel(sim, side, branch);
         }
-        if (branch >= 0) {
+        // Сдвиг иконки по уровню ветки — только у кнопок исследования.
+        // У заклинаний юнита (Лечить/Видение/Пояс) свои иконки 45/46/47;
+        // раньше сдвиг делал их одинаковыми (45+уровень).
+        if (branch >= 0 && a.kind == "research") {
             const int baseIcon =
                 (a.iconBase >= 0) ? a.iconBase : branchIcon(a.branch);
             if (baseIcon >= 0) b.icon = baseIcon + branchLevel;
@@ -213,6 +223,13 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         if (b.kind == CmdKind::None) return;
 
         if (b.kind == CmdKind::Spell) {
+            // В меню юнита показываем только изученные заклинания, которые
+            // вообще можно было изучить в этой миссии. Недоступные и ещё
+            // не изученные кнопки не занимают слоты.
+            if (branch < 0 || branchLevel < a.minLevel) return;
+            if (a.minLevel >
+                br::researchCap(content.tech, content.limits, side, a.branch))
+                return;
             const br::SpellDef* sd = content.spells.find(a.arg);
             if (!sd) {
                 b.enabled = false;
@@ -220,6 +237,66 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 return;
             }
             if (b.name.empty()) b.name = sd->name;
+            if (sd->effect == br::SpellEffect::Heal) {
+                b.costText = std::to_string(sd->healCostPerHp) +
+                             " маны за 1 HP (до " +
+                             std::to_string(sd->healMax) + " HP)";
+            } else if (sd->effect == br::SpellEffect::Raise) {
+                const int perSkeleton =
+                    sd->manaPerSkeleton > 0 ? sd->manaPerSkeleton : sd->mana;
+                b.costText =
+                    std::to_string(perSkeleton) + " маны за скелета";
+            } else {
+                b.costText = "мана: " + std::to_string(sd->mana);
+            }
+            if (a.arg == 16)
+                b.hintText = "двойной щелчок — автолечение вкл/выкл";
+            else if (a.arg == 19)
+                b.hintText = "двойной щелчок — автоподъём вкл/выкл";
+            if (sd->effect == br::SpellEffect::Rain) {
+                const int drops = sd->dropCount > 0 ? sd->dropCount : 4;
+                const int dmg = sd->damage > 0 ? sd->damage : 30;
+                const int dmgMax =
+                    dmg + std::max(0, sd->damageRandom);
+                b.hintText = "урон по площади: " +
+                             std::to_string(drops * dmg) + "–" +
+                             std::to_string(drops * dmgMax) + " (" +
+                             std::to_string(drops) + " капли × " +
+                             std::to_string(dmg) + "–" +
+                             std::to_string(dmgMax) +
+                             "; если все попадут)";
+            } else if (sd->effect == br::SpellEffect::Tornado) {
+                const int period = sd->period > 0 ? sd->period : 3;
+                const int ticksMin = sd->ticks > 0 ? sd->ticks : 64;
+                const int ticksMax = ticksMin + 63;
+                const int hitsMin = ticksMin / period;
+                const int hitsMax = ticksMax / period;
+                const int dmg = sd->damage > 0 ? sd->damage : 15;
+                const int dmgMax =
+                    dmg + std::max(0, sd->damageRandom);
+                b.hintText = "урон по площади: " +
+                             std::to_string(dmg * hitsMin) + "–" +
+                             std::to_string(dmgMax * hitsMax) + " (" +
+                             std::to_string(dmg) + " × " +
+                             std::to_string(hitsMin) + "–" +
+                             std::to_string(hitsMax) +
+                             " удара; если цель остаётся в клетке)";
+            } else if (sd->effect == br::SpellEffect::Aura) {
+                const int duration =
+                    sd->duration > 0 ? sd->duration : 150;
+                const int dmg = sd->auraDamage > 0 ? sd->auraDamage : 5;
+                const int radius = sd->auraRadius > 0 ? sd->auraRadius : 1;
+                const int cells = (2 * radius + 1) * (2 * radius + 1) - 1;
+                const int perTarget = dmg * duration;
+                b.hintText = "урон по площади: " +
+                             std::to_string(perTarget) +
+                             " одной цели, до " +
+                             std::to_string(perTarget * cells) + " по " +
+                             std::to_string(cells) + " клеткам (" +
+                             std::to_string(dmg) + " × " +
+                             std::to_string(duration) +
+                             " тиков; включая союзников)";
+            }
             bool hasMana = false;
             for (int id : selection) {
                 for (const br::UnitState& x : sim.units)
@@ -318,6 +395,12 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             }
             const br::TechStep step =
                 br::techLevelFor(content.tech, a.key, target);
+            // Кнопки конкретных заклинаний церкви/башни (level 1..3):
+            // недоступные по лимиту миссии и уже изученные не показываем.
+            if (a.level > 0 &&
+                (target > cap || target <= current || step.level != target ||
+                 step.time <= 0))
+                return;
             b.arg = branch;
             b.researchLevel = target;
             b.money = step.cost;
@@ -429,6 +512,46 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 (branch >= 0) ? branchLevel : br::researchLevel(sim, side, 2);
             if (b.name.empty())
                 b.name = "Защита (ур. " + std::to_string(lvl) + ")";
+            out.push_back(b);
+            return;
+        }
+        if (b.kind == CmdKind::Attack) {
+            std::vector<int> damages;
+            bool anyMage = false;
+            bool anyCatapult = false;
+            for (int id : selection) {
+                const br::UnitState* u = sim.findUnit(id);
+                if (!u || !u->alive || u->owner != side) continue;
+                const br::UnitStats* ust = content.rules.unit(u->type);
+                if (!ust || ust->attackType == "none") continue;
+                const auto menuIt = content.unitMenu.byType.find(u->type);
+                if (menuIt == content.unitMenu.byType.end()) continue;
+                bool hasAttack = false;
+                for (const br::MenuAction& act : menuIt->second.main)
+                    if (act.kind == "attack") {
+                        hasAttack = true;
+                        break;
+                    }
+                if (!hasAttack) continue;
+                const int dmg = ust->attackType == "melee"
+                                    ? br::effectiveForce(sim, content, *u)
+                                    : br::effectiveShot(sim, content, *u);
+                if (dmg > 0) {
+                    damages.push_back(dmg);
+                    if (ust->attackProjectile == 6) anyCatapult = true;
+                }
+                if (ust->attackType == "spell") anyMage = true;
+            }
+            if (!damages.empty()) {
+                const auto range =
+                    std::minmax_element(damages.begin(), damages.end());
+                std::string text = std::to_string(*range.first);
+                if (*range.second != *range.first)
+                    text += "–" + std::to_string(*range.second);
+                if (anyCatapult) text += " (в центре ×3)";
+                b.damageText = "урон: " + text;
+            }
+            if (anyMage) b.costText = "мана: 3 за выстрел";
             out.push_back(b);
             return;
         }
@@ -1019,6 +1142,9 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
             const float padY = 4.0f;
             const float lineH = float(br::FontAtlas::textHeight(1));
             const float titleW = float(font.textWidth(tip, 1));
+            const bool hasHint = !hb.hintText.empty();
+            const float hintW =
+                hasHint ? float(font.textWidth(hb.hintText, 1)) : 0.0f;
 
             const bool hasCost = (hb.money > 0 || hb.wood > 0);
             const UiResourcesBar& rb = gUi.panel.resourcesBar;
@@ -1043,11 +1169,13 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                             float(font.textWidth(woodStr, 1));
             }
 
-            const float contentW = std::max(titleW, costRowW);
+            const float contentW =
+                std::max(titleW, std::max(costRowW, hintW));
             const float costRowH = hasCost ? std::max(lineH, iconSz) : 0.0f;
             const float boxW = contentW + padX * 2.0f;
-            const float boxH =
-                padY * 2.0f + lineH + (hasCost ? (rowGap + costRowH) : 0.0f);
+            const float boxH = padY * 2.0f + lineH +
+                               (hasCost ? (rowGap + costRowH) : 0.0f) +
+                               (hasHint ? (rowGap + lineH) : 0.0f);
 
             // Панель прижата вправо, поэтому ставим подсказку слева от
             // кнопки и зажимаем в границах экрана.
@@ -1071,6 +1199,11 @@ std::vector<SDL_FRect> drawCommands(SDL_Renderer* ren, br::FontAtlas& font,
                                             ? SDL_Color{235, 235, 235, 255}
                                             : SDL_Color{160, 160, 160, 255};
             font.draw(ren, bx + padX, by + padY, 1, tip, textColor);
+            if (hasHint) {
+                const float hintY = by + padY + lineH + rowGap +
+                                    (hasCost ? (rowGap + costRowH) : 0.0f);
+                font.draw(ren, bx + padX, hintY, 1, hb.hintText, textColor);
+            }
 
             if (hasCost) {
                 float cx = bx + padX;

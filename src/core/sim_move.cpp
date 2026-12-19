@@ -16,6 +16,9 @@ namespace br {
 
 namespace {
 
+int pathCellLength(const SimState& state, const std::vector<int>& path,
+                   int sx, int sy);
+
 // Приближает значение к цели на шаг, не перескакивая её.
 //
 // Вход: value — текущее; target — цель; step — шаг (больше нуля).
@@ -44,39 +47,6 @@ bool enemyInCell(const SimState& state, int x, int y, int owner, int ignoreId) {
             return true;
     }
     return false;
-}
-
-// Скорость formation-отряда при включённой синхронизации. Ограничение
-// включается только когда фронт и арьергард разошлись больше допустимого.
-int squadMoveSpeed(const SimState& state, const Content& content,
-                   const UnitState& u, bool diagonal) {
-    const int own = diagonal ? effectiveDiagSpeed(state, content, u)
-                             : effectiveSpeed(state, content, u);
-    if (!state.squadSpeedSync || !u.groupMove || u.squadId < 0 ||
-        u.stance == UnitStance::MoveOnly)
-        return own;
-    int slowest = own;
-    int minX = u.x / kCellUnits;
-    int maxX = minX;
-    int minY = u.y / kCellUnits;
-    int maxY = minY;
-    for (const UnitState& other : state.units) {
-        if (!other.alive || other.inside || other.owner != u.owner ||
-            other.squadId != u.squadId || !other.groupMove)
-            continue;
-        const int speed = diagonal
-                              ? effectiveDiagSpeed(state, content, other)
-                              : effectiveSpeed(state, content, other);
-        if (speed < slowest) slowest = speed;
-        const int cx = other.x / kCellUnits;
-        const int cy = other.y / kCellUnits;
-        minX = std::min(minX, cx);
-        maxX = std::max(maxX, cx);
-        minY = std::min(minY, cy);
-        maxY = std::max(maxY, cy);
-    }
-    const int stretch = std::max(maxX - minX, maxY - minY);
-    return stretch > state.squadMaxStretch ? slowest : own;
 }
 
 void moveToward(UnitState& u, int nx, int ny, int orthoSpeed,
@@ -128,49 +98,14 @@ void moveToward(UnitState& u, int nx, int ny, int orthoSpeed,
 //
 // Идущие союзники друг друга пропускают; стоящие/работающие союзники и любые
 // враги блокируют клетку. Спрятанные в шахте рабочие не занимают карту.
-// Yielding пропускает бойца с более высоким приоритетом, только если клетка
-// за уступающим свободна: иначе в одноклеточном коридоре задний боец заходит
-// на клетку переднего и остаётся там, упёршись в стену или врага.
-bool formationPassBeyondFree(const SimState& state, const UnitState& mover,
-                             int x, int y) {
-    const int stepX = x - cellOf(mover.x);
-    const int stepY = y - cellOf(mover.y);
-    if (stepX == 0 && stepY == 0) return false;
-    if (std::abs(stepX) > 1 || std::abs(stepY) > 1) return false;
-    const int beyondX = x + stepX;
-    const int beyondY = y + stepY;
-    if (!state.grid.free(beyondX, beyondY)) return false;
-    for (int idx = state.firstUnitAtCell(beyondX, beyondY); idx >= 0;
-         idx = state.nextUnitInCell(idx)) {
-        const UnitState& u = state.units[std::size_t(idx)];
-        if (!u.alive || u.inside || u.id == mover.id) continue;
-        // Свои и раньше считались проходимыми: они могут освободить клетку
-        // или уйти в свой слот. Проверка нужна против стены и врага, а не
-        // против временного союзника — иначе плотный строй запирает сам себя.
-        if (u.owner == mover.owner) continue;
-        return false;
-    }
-    return true;
-}
-
 bool blockingUnitAt(const SimState& state, int x, int y, int owner,
-                    int ignoreId, bool blockMovingAllies = false,
-                    int passSquadId = -1, const UnitState* mover = nullptr,
-                    const Content* content = nullptr) {
+                    int ignoreId, bool blockMovingAllies = false) {
     for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
          idx = state.nextUnitInCell(idx)) {
         const UnitState& u = state.units[std::size_t(idx)];
         if (!u.alive || u.inside || u.id == ignoreId) continue;
-        const bool sameSquad =
-            passSquadId >= 0 && u.owner == owner && u.squadId == passSquadId;
         bool passable = false;
-        if (sameSquad) {
-            // Стоящие участники своего formation-отряда не запирают
-            // идущих в новый строй; идущие проходимы в режиме развязки.
-            if (u.action != UnitAction::Move || !blockMovingAllies)
-                passable = true;
-        }
-        if (!passable && u.owner == owner && u.action == UnitAction::Move &&
+        if (u.owner == owner && u.action == UnitAction::Move &&
             !blockMovingAllies)
             passable = true;
         // Настройка «пропускать ожидающих»: союзник, который стоит в
@@ -181,26 +116,6 @@ bool blockingUnitAt(const SimState& state, int x, int y, int owner,
             u.timer > 0 &&
             (u.harvestX >= 0 || u.harvestPhase == 2))
             passable = true;
-        // Yielding: управляемый юнит с более высоким приоритетом проходит
-        // сквозь движущегося/стоящего союзника, уступающего ему по силе.
-        // Приоритет: ближний бой всегда выше, затем сила юнита.
-        if (!passable && mover && content &&
-            mover->owner == state.playerSide &&
-            u.owner == state.playerSide && mover->groupMove &&
-            mover->action == UnitAction::Move &&
-            (u.action == UnitAction::Move || u.action == UnitAction::Idle)) {
-            const bool mieleeMover =
-                squadRank(*content, mover->type) == SquadRank::Front;
-            const bool mieleeBlocker =
-                squadRank(*content, u.type) == SquadRank::Front;
-            const int pm = squadFrontStrength(*content, mover->type);
-            const int pb = squadFrontStrength(*content, u.type);
-            const bool higher =
-                (mieleeMover && !mieleeBlocker) ||
-                (mieleeMover == mieleeBlocker && pm > pb);
-            if (higher && formationPassBeyondFree(state, *mover, x, y))
-                passable = true;
-        }
         if (passable) continue;
         if (u.x / kCellUnits == x && u.y / kCellUnits == y) return true;
     }
@@ -218,133 +133,87 @@ bool unitAtCell(const SimState& state, int x, int y, int ignoreId) {
     return false;
 }
 
-// Есть ли статический путь (только по карте, без юнитов) к текущей цели
-// движения. Нужен, чтобы отличить временный затор своими от стены.
-bool staticPathExistsTo(const SimState& state, const UnitState& u) {
-    if (u.targetX < 0 || u.targetY < 0) return false;
-    const int sx = cellOf(u.x);
-    const int sy = cellOf(u.y);
-    if (sx == u.targetX && sy == u.targetY) return true;
-    return !findPath(state.grid, sx, sy, u.targetX, u.targetY).empty();
+// Ближайшая к (tx,ty) клетка, достижимая из (sx,sy) по данной сетке.
+// Сначала предпочитаются свободные для остановки клетки (без юнитов),
+// затем — любые проходимые. Нужна для приказа в недостижимую/занятую цель.
+bool nearestReachableStop(const SimState& state, const PathGrid& grid,
+                          int sx, int sy, int tx, int ty, int ignoreId,
+                          int& outX, int& outY, int maxPath = -1) {
+    const int w = grid.width;
+    const int h = grid.height;
+    if (w <= 0 || h <= 0 || sx < 0 || sy < 0 || sx >= w || sy >= h ||
+        !grid.free(sx, sy))
+        return false;
+    std::vector<int> dist(std::size_t(w) * std::size_t(h), -1);
+    const int start = grid.pack(sx, sy);
+    dist[std::size_t(start)] = 0;
+    std::vector<int> queue;
+    queue.push_back(start);
+    std::size_t head = 0;
+    while (head < queue.size()) {
+        const int cur = queue[head++];
+        const int cx = grid.unpackX(cur);
+        const int cy = grid.unpackY(cur);
+        const int d = dist[std::size_t(cur)];
+        for (int dir = 0; dir < kDirCount; ++dir) {
+            const int nx = cx + dirDx(dir);
+            const int ny = cy + dirDy(dir);
+            if (!grid.free(nx, ny)) continue;
+            if (dirDx(dir) != 0 && dirDy(dir) != 0 &&
+                (!grid.cornerPassable(cx + dirDx(dir), cy) ||
+                 !grid.cornerPassable(cx, cy + dirDy(dir))))
+                continue;
+            const int next = grid.pack(nx, ny);
+            if (dist[std::size_t(next)] >= 0) continue;
+            dist[std::size_t(next)] = d + 1;
+            queue.push_back(next);
+        }
+    }
+    auto choose = [&](bool allowOccupied) -> bool {
+        int bestX = -1;
+        int bestY = -1;
+        int bestCheb = 1 << 30;
+        int bestDist = 1 << 30;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const std::size_t idx = std::size_t(y) * std::size_t(w) +
+                                        std::size_t(x);
+                if (dist[idx] < 0) continue;
+                if (maxPath >= 0 && dist[idx] > maxPath) continue;
+                if (!allowOccupied && unitAtCell(state, x, y, ignoreId))
+                    continue;
+                const int cheb = std::max(std::abs(x - tx),
+                                          std::abs(y - ty));
+                if (cheb < bestCheb ||
+                    (cheb == bestCheb && dist[idx] < bestDist)) {
+                    bestCheb = cheb;
+                    bestDist = dist[idx];
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+        }
+        if (bestX < 0) return false;
+        outX = bestX;
+        outY = bestY;
+        return true;
+    };
+    if (choose(false)) return true;
+    return choose(true);
 }
 
-// Повторный приказ движения с сохранением признака группового приказа:
-// moveOrderInternal всегда сбрасывает его в начале.
+// Повторный приказ движения с сохранением признака группового приказа.
 bool reissueMove(SimState& state, UnitState& u, int x, int y, bool keep,
                  bool clearWaypoints) {
     const bool group = u.groupMove;
     const int squad = u.squadId;
-    const bool hold = u.formationHold;
-    const int anchorX = u.formationAnchorX;
-    const int anchorY = u.formationAnchorY;
-    const int slotX = u.formationSlotX;
-    const int slotY = u.formationSlotY;
-    const int formationTarget = u.formationTargetId;
-    std::vector<int> passable;
-    if (u.groupMove && u.squadId >= 0) {
-        for (const UnitState& other : state.units) {
-            if (!other.alive || other.owner != u.owner ||
-                other.squadId != u.squadId)
-                continue;
-            passable.push_back(other.id);
-        }
-    }
     const bool ok = moveOrderInternal(state, u.id, x, y, keep, clearWaypoints,
-                                     &passable);
-    if (UnitState* now = state.findUnit(u.id)) {
-        now->groupMove = group;
+                                      nullptr, group);
+    if (UnitState* now = state.findUnit(u.id); now && group) {
+        now->groupMove = true;
         now->squadId = squad;
-        now->formationHold = hold;
-        now->formationAnchorX = anchorX;
-        now->formationAnchorY = anchorY;
-        now->formationSlotX = slotX;
-        now->formationSlotY = slotY;
-        now->formationTargetId = formationTarget;
     }
     return ok;
-}
-
-// Контакт с врагом: formation-отряд фиксирует якорь, но не «закапывается».
-// Юниты без своего слота в клетке продолжают стягиваться к назначенным
-// слотам вокруг последней точки движения; передние дерутся, дальние ждут
-// своей очереди и не ищут обход.
-void freezeSquadInternal(SimState& state, UnitState& contact) {
-    const int squad = contact.squadId;
-    if (squad < 0) {
-        contact.formationHold = true;
-        if (contact.action == UnitAction::Move) {
-            contact.path.clear();
-            contact.pathIndex = 0;
-            contact.targetX = -1;
-            contact.targetY = -1;
-            contact.action = UnitAction::Idle;
-            contact.stuckTicks = 0;
-        }
-        contact.timer = 0;
-        return;
-    }
-    std::vector<int> squadIds;
-    for (const UnitState& u : state.units)
-        if (u.alive && u.squadId == squad)
-            squadIds.push_back(u.id);
-    for (UnitState& u : state.units) {
-        if (!u.alive || u.squadId != squad) continue;
-        u.formationHold = true;
-        if (u.formationSlotX < 0 || u.formationSlotY < 0) {
-            if (u.action == UnitAction::Move) {
-                u.path.clear();
-                u.pathIndex = 0;
-                u.targetX = -1;
-                u.targetY = -1;
-                u.action = UnitAction::Idle;
-                u.stuckTicks = 0;
-            }
-            u.timer = 0;
-            continue;
-        }
-        const int sx = u.formationSlotX;
-        const int sy = u.formationSlotY;
-        const int cx = cellOf(u.x);
-        const int cy = cellOf(u.y);
-        if (cx == sx && cy == sy) {
-            if (u.action == UnitAction::Move) {
-                u.path.clear();
-                u.pathIndex = 0;
-                u.targetX = -1;
-                u.targetY = -1;
-                u.action = UnitAction::Idle;
-                u.stuckTicks = 0;
-            }
-            u.timer = 0;
-            continue;
-        }
-        const int savedTarget = u.targetId;
-        const int savedBuilding = u.targetBuildingId;
-        const int savedAttackX = u.attackCellX;
-        const int savedAttackY = u.attackCellY;
-        const bool savedAuto = u.autoTarget;
-        const int savedAnchorX = u.formationAnchorX;
-        const int savedAnchorY = u.formationAnchorY;
-        const int savedSlotX = u.formationSlotX;
-        const int savedSlotY = u.formationSlotY;
-        const int savedFormationTarget = u.formationTargetId;
-        moveOrderInternal(state, u.id, sx, sy, false, true, &squadIds);
-        if (UnitState* now = state.findUnit(u.id)) {
-            now->groupMove = true;
-            now->squadId = squad;
-            now->formationHold = true;
-            now->targetId = savedTarget;
-            now->targetBuildingId = savedBuilding;
-            now->attackCellX = savedAttackX;
-            now->attackCellY = savedAttackY;
-            now->autoTarget = savedAuto;
-            now->formationAnchorX = savedAnchorX;
-            now->formationAnchorY = savedAnchorY;
-            now->formationSlotX = savedSlotX;
-            now->formationSlotY = savedSlotY;
-            now->formationTargetId = savedFormationTarget;
-        }
-    }
 }
 
 // Оглядывание стоящего юнита: шаг поворота и паузы (тиков при 50 Гц).
@@ -358,34 +227,45 @@ constexpr int kIdlePauseMax = 450;   // ~9 с
 
 }  // namespace
 
-void freezeSquadAtContact(SimState& state, const UnitState& contact) {
-    for (UnitState& u : state.units)
-        if (u.id == contact.id && u.alive) {
-            freezeSquadInternal(state, u);
-            return;
-        }
-}
-
 // Приказ движения. keepHarvest=true используют добыча и охрана: шаг к
 // источнику или складу не должен отменять сам приказ добычи.
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest, bool clearWaypoints,
-                       const std::vector<int>* passableIds) {
+                       const std::vector<int>* passableIds,
+                       bool keepGroupMembership, bool playerOrder) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
-    // Любой новый приказ движения по умолчанию снимает признак группового
-    // приказа; orderGroupMove выставляет его обратно после успешной выдачи.
-    u->groupMove = false;
-    u->squadId = -1;
-    u->formationHold = false;
-    u->formationAnchorX = -1;
-    u->formationAnchorY = -1;
-    u->formationSlotX = -1;
-    u->formationSlotY = -1;
-    u->formationTargetId = -1;
-    u->targetReachTargetId = -1;
-    u->targetReachState = 0;
-    u->siegeForced = false;
+    // Прямой приказ игрока во время замаха: не прерываем удар, а
+    // запоминаем путь до момента, когда удар/выстрел завершится.
+    const bool deferStrike =
+        playerOrder && u->owner == state.playerSide &&
+        u->action == UnitAction::Attack && u->attackPhase == 1 &&
+        (u->targetId >= 0 || u->targetBuildingId >= 0 ||
+         u->attackCellX >= 0);
+    if (!deferStrike) u->queuedMove = false;
+    if (playerOrder) {
+        u->autoTarget = false;
+        u->retaliateId = -1;
+    }
+    const bool wasGroup = u->groupMove;
+    const int wasSquad = u->squadId;
+    // Для группового планирования союзники своей группы считаются
+    // проходимыми, поэтому сглаживание маршрута может «перепрыгнуть»
+    // стоящего участника. Идём по сырым клеткам — тогда остановка у
+    // стоящего союзника обрабатывается пошагово.
+    const bool rawPath = keepGroupMembership && wasGroup;
+    if (!keepGroupMembership) {
+        // Одиночный приказ выводит юнита из группы; внутренние приказы
+        // группового заказа (подход в атаке, перестройка маршрута) её
+        // сохраняют.
+        u->groupMove = false;
+        u->squadId = -1;
+        u->groupOrderWait = 0;
+        u->groupOrderWaitX = -1;
+        u->groupOrderWaitY = -1;
+        u->groupOrderWaiting = false;
+    }
+    if (!deferStrike) u->siegeForced = false;
     // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
     // указанной клетки и сам вернётся к лесу или к шахте.
     if (!keepHarvest) {
@@ -404,13 +284,20 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         u->buildSiteX = -1;
         u->buildSiteY = -1;
         u->buildTicksLeft = 0;
-        u->targetBuildingId = -1;
-        u->attackPhase = 0;
-        u->attackTicksLeft = 0;
+        if (!deferStrike) {
+            u->targetBuildingId = -1;
+            u->attackPhase = 0;
+            u->attackTicksLeft = 0;
+        }
     }
 
     const int sx = cellOf(u->x);
     const int sy = cellOf(u->y);
+    // Юнит из повреждённых данных мог оказаться вне карты. Доступ к сетке
+    // по sy*width+sx в этом случае пишет за границу вектора.
+    if (sx < 0 || sy < 0 || sx >= state.grid.width ||
+        sy >= state.grid.height)
+        return false;
 
     // Приказ в собственную клетку: считаем его выполненным сразу.
     // Иначе findPath(start==goal) пуст, а keepHarvest-проверка ниже
@@ -422,49 +309,106 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         u->pathIndex = 0;
         u->stuckTicks = 0;
         snapToCellCenter(*u);
-        u->action = UnitAction::Idle;
+        if (deferStrike) {
+            u->queuedMove = true;
+        } else {
+            u->action = UnitAction::Idle;
+        }
         u->accessRetry = 0;
         return true;
     }
 
-    // Маршрут считается по сетке, где клетки врагов закрыты. Свои
-    // клетки не закрываем: сквозь своих проходить разрешено.
-    // Копируем базовую сетку в переиспользуемый буфер без новой
-    // аллокации вектора на каждый приказ движения.
-    PathGrid& grid = state.moveScratchGrid_;
-    grid.width = state.grid.width;
-    grid.height = state.grid.height;
-    grid.blocked = state.grid.blocked;
-    for (const UnitState& other : state.units) {
-        if (!other.alive || other.inside || other.id == u->id) continue;
-        // Своих пропускаем только на ходу: стоящий/работающий занимает
-        // клетку и должен обходиться.
-        bool passable = (other.action == UnitAction::Move);
-        if (!passable && passableIds) {
-            for (int id : *passableIds)
-                if (id == other.id) {
-                    passable = true;
-                    break;
-                }
+    // Маршрут считается по сетке, где клетки врагов закрыты жёстко, а
+    // стоящие/работающие свои — «мягко»: в них войти нельзя, но диагональный
+    // шаг может пройти через угол. Идущие свои (и участники группы при
+    // планировании) проходимы. Копируем базовую сетку в переиспользуемый
+    // буфер без новой аллокации вектора на каждый приказ движения.
+    auto fillOrderGrid = [&](PathGrid& target, bool playerUnitsPassable) {
+        target.width = state.grid.width;
+        target.height = state.grid.height;
+        target.blocked = state.grid.blocked;
+        for (const UnitState& other : state.units) {
+            if (!other.alive || other.inside || other.id == u->id) continue;
+            // Резервная сетка боевого ИИ: заслон игрока считается
+            // проходимым только для планирования. Фактический шаг всё
+            // равно запрещён в занятую врагом клетку.
+            if (playerUnitsPassable && other.owner == state.playerSide)
+                continue;
+            // Своих пропускаем только на ходу: стоящий/работающий занимает
+            // клетку и должен обходиться.
+            bool passable = (other.action == UnitAction::Move);
+            if (!passable && passableIds) {
+                for (int id : *passableIds)
+                    if (id == other.id) {
+                        passable = true;
+                        break;
+                    }
+            }
+            // Участники той же группы при планировании считаются
+            // проходимыми: в пути они идут вместе. Если такой союзник стоит
+            // и мешает шагу, updateMovement включит ограниченный обход/
+            // ожидание приказа.
+            if (!passable && keepGroupMembership && wasGroup && wasSquad >= 0 &&
+                other.owner == u->owner && other.groupMove &&
+                other.squadId == wasSquad)
+                passable = true;
+            const bool ally = (other.owner == u->owner);
+            if (ally && passable)
+                continue;
+            const int ox = cellOf(other.x);
+            const int oy = cellOf(other.y);
+            if (ox < 0 || oy < 0 || ox >= target.width || oy >= target.height)
+                continue;
+            // Стоящий союзник — мягкое препятствие: в его клетку нельзя, но
+            // диагональный шаг может пройти через угол. Враг — жёсткое.
+            if (ally) target.blockAlly(ox, oy);
+            else target.blockHard(ox, oy);
         }
-        if (other.owner == u->owner && passable)
-            continue;
-        const int ox = cellOf(other.x);
-        const int oy = cellOf(other.y);
-        if (ox < 0 || oy < 0 || ox >= grid.width || oy >= grid.height) continue;
-        grid.blocked[std::size_t(oy) * std::size_t(grid.width) +
-                     std::size_t(ox)] = 1;
+        // Своя клетка всегда свободна для выхода: юнит должен покинуть её,
+        // даже если там же стоит другой юнит той же стороны. Иначе двое,
+        // вставшие на одну клетку (например, у одного дерева), блокируют
+        // друг другу точку отправления, и findPath сразу возвращает пустой
+        // маршрут — отряд «замирает» на месте.
+        target.blocked[std::size_t(sy) * std::size_t(target.width) +
+                       std::size_t(sx)] = 0;
+    };
+    PathGrid& grid = state.moveScratchGrid_;
+    fillOrderGrid(grid, false);
+    std::vector<int> path = findPath(grid, sx, sy, x, y, !rawPath);
+    PathGrid altGrid;
+    bool altBuilt = false;
+    auto ensureAltGrid = [&]() -> PathGrid& {
+        if (!altBuilt) {
+            fillOrderGrid(altGrid, true);
+            altBuilt = true;
+        }
+        return altGrid;
+    };
+
+    // Боевой ИИ: если обход заслона длиннее маршрута через войска игрока
+    // более чем на 20 клеток (или обхода нет), разрешаем планировать
+    // маршрут сквозь них. Это только план: реальный шаг по-прежнему
+    // запрещён в занятую врагом клетку, и юнит вступает в бой с заслоном.
+    const bool aiCombat =
+        state.playerSide >= 0 && u->owner != state.playerSide &&
+        u->owner != 2 &&
+        !(int(u->aiRole) >= 10 && int(u->aiRole) <= 17) &&
+        u->aiRole != AiRole::Lumberjack &&
+        u->aiRole != AiRole::Miner &&
+        u->aiRole != AiRole::Builder;
+    if (aiCombat) {
+        const int normalLen =
+            path.empty() ? -1 : pathCellLength(state, path, sx, sy);
+        if (path.empty() || normalLen > 20) {
+            PathGrid& ag = ensureAltGrid();
+            std::vector<int> alt = findPath(ag, sx, sy, x, y, !rawPath);
+            if (!alt.empty()) {
+                const int altLen = pathCellLength(state, alt, sx, sy);
+                if (path.empty() || normalLen > altLen + 20)
+                    path = std::move(alt);
+            }
+        }
     }
-
-    // Своя клетка всегда свободна для выхода: юнит должен покинуть её,
-    // даже если там же стоит другой юнит той же стороны. Иначе двое,
-    // вставшие на одну клетку (например, у одного дерева), блокируют
-    // друг другу точку отправления, и findPath сразу возвращает пустой
-    // маршрут — отряд «замирает» на месте.
-    grid.blocked[std::size_t(sy) * std::size_t(grid.width) +
-                 std::size_t(sx)] = 0;
-
-    std::vector<int> path = findPath(grid, sx, sy, x, y);
 
     // Пути нет: как в оригинале, идём к ближайшей доступной клетке
     // вокруг цели. Для доставки ресурсов (keepHarvest) не подменяем цель
@@ -478,15 +422,45 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         if (keepHarvest && grid.free(x, y)) return false;
         int bestX = -1;
         int bestY = -1;
+        bool nearestFound = false;
+        // Приказ игрока в недостижимую или занятую цель: подходим к
+        // ближайшей достижимой клетке, а не ограничиваемся кольцом 6.
+        if (!keepHarvest && u->owner == state.playerSide) {
+            int nx = -1;
+            int ny = -1;
+            if (nearestReachableStop(state, grid, sx, sy, x, y, u->id, nx,
+                                     ny)) {
+                if (nx == sx && ny == sy) {
+                    if (clearWaypoints) u->waypoints.clear();
+                    u->targetX = sx;
+                    u->targetY = sy;
+                    u->path.clear();
+                    u->pathIndex = 0;
+                    u->stuckTicks = 0;
+                    u->action = UnitAction::Idle;
+                    u->accessRetry = 0;
+                    return true;
+                }
+                std::vector<int> alt =
+                    findPath(grid, sx, sy, nx, ny, !rawPath);
+                if (!alt.empty()) {
+                    path = std::move(alt);
+                    bestX = nx;
+                    bestY = ny;
+                    nearestFound = true;
+                }
+            }
+        }
         std::size_t bestLen = static_cast<std::size_t>(-1);
-        for (int r = 1; r <= 6 && bestX < 0; ++r) {
+        for (int r = 1; r <= 6 && bestX < 0 && !nearestFound; ++r) {
             for (int dy = -r; dy <= r; ++dy) {
                 for (int dx = -r; dx <= r; ++dx) {
                     if (std::abs(dx) != r && std::abs(dy) != r) continue;
                     const int nx = x + dx;
                     const int ny = y + dy;
                     if (!grid.free(nx, ny)) continue;
-                    std::vector<int> alt = findPath(grid, sx, sy, nx, ny);
+                    std::vector<int> alt =
+                        findPath(grid, sx, sy, nx, ny, !rawPath);
                     if (alt.empty()) continue;
                     if (alt.size() < bestLen) {
                         bestLen = alt.size();
@@ -494,6 +468,46 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                         bestY = ny;
                         path = std::move(alt);
                     }
+                }
+            }
+        }
+        // Цель может быть непроходимой (центр здания): точный маршрут к ней
+        // не строится, поэтому резервную сетку нужно применить и к обходу
+        // вокруг цели. Иначе ИИ с целью-зданием не проходит заслон игрока:
+        // fallback ниже считается только по обычной сетке.
+        if (aiCombat) {
+            PathGrid& ag = ensureAltGrid();
+            int altX = -1;
+            int altY = -1;
+            std::size_t altBestLen = static_cast<std::size_t>(-1);
+            std::vector<int> altFallback;
+            for (int r = 1; r <= 6 && altX < 0; ++r) {
+                for (int dy = -r; dy <= r; ++dy) {
+                    for (int dx = -r; dx <= r; ++dx) {
+                        if (std::abs(dx) != r && std::abs(dy) != r) continue;
+                        const int nx = x + dx;
+                        const int ny = y + dy;
+                        if (!ag.free(nx, ny)) continue;
+                        std::vector<int> alt =
+                            findPath(ag, sx, sy, nx, ny, !rawPath);
+                        if (alt.empty()) continue;
+                        if (alt.size() < altBestLen) {
+                            altBestLen = alt.size();
+                            altX = nx;
+                            altY = ny;
+                            altFallback = std::move(alt);
+                        }
+                    }
+                }
+            }
+            if (altX >= 0) {
+                const int normalLen =
+                    bestX < 0 ? -1 : pathCellLength(state, path, sx, sy);
+                const int altLen = pathCellLength(state, altFallback, sx, sy);
+                if (bestX < 0 || normalLen > altLen + 20) {
+                    bestX = altX;
+                    bestY = altY;
+                    path = std::move(altFallback);
                 }
             }
         }
@@ -509,17 +523,31 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
 
     u->path = std::move(path);
     u->pathIndex = 0;
-    u->action = UnitAction::Move;
+    if (deferStrike) {
+        // action остаётся Attack: удар завершится в updateCombat/...,
+        // после чего юнит перейдёт к этому маршруту.
+        u->queuedMove = true;
+    } else {
+        if (playerOrder) {
+            u->targetId = -1;
+            u->targetBuildingId = -1;
+            u->attackCellX = -1;
+            u->attackCellY = -1;
+            u->attackPhase = 0;
+            u->attackTicksLeft = 0;
+            u->autoTarget = false;
+        }
+        u->action = UnitAction::Move;
+    }
     u->stuckTicks = 0;
     u->accessRetry = 0;
     return true;
 }
 
 // Публичный приказ движения: отменяет добычу (см. moveOrderInternal).
-bool orderMove(SimState& state, int unitId, int x, int y) {
-    const bool ok = moveOrderInternal(state, unitId, x, y, false);
-    if (UnitState* u = state.findUnit(unitId)) clearGroupAttackOrder(*u);
-    return ok;
+bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder) {
+    return moveOrderInternal(state, unitId, x, y, false, true, nullptr, false,
+                             playerOrder);
 }
 
 // 1.5. Оглядывание: стоящий юнит медленно поворачивается.
@@ -579,11 +607,266 @@ void updateIdleLook(SimState& state) {
     }
 }
 
+namespace {
+
+constexpr int kGroupWaitRetryTicks = 15;
+
+// Есть ли в клетке союзник из той же группы приказов.
+bool isGroupMateAt(const SimState& state, const UnitState& unit, int x, int y) {
+    if (!unit.groupMove || unit.squadId < 0) return false;
+    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+         idx = state.nextUnitInCell(idx)) {
+        const UnitState& other = state.units[std::size_t(idx)];
+        if (!other.alive || other.inside || other.id == unit.id) continue;
+        if (other.owner != unit.owner || !other.groupMove ||
+            other.squadId != unit.squadId)
+            continue;
+        if (other.x / kCellUnits == x && other.y / kCellUnits == y)
+            return true;
+    }
+    return false;
+}
+
+// Стоит ли в клетке союзник из той же группы приказов (не идущий).
+bool isGroupMateStandingAt(const SimState& state, const UnitState& unit,
+                           int x, int y) {
+    if (!unit.groupMove || unit.squadId < 0) return false;
+    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+         idx = state.nextUnitInCell(idx)) {
+        const UnitState& other = state.units[std::size_t(idx)];
+        if (!other.alive || other.inside || other.id == unit.id) continue;
+        if (other.owner != unit.owner || !other.groupMove ||
+            other.squadId != unit.squadId)
+            continue;
+        if (other.action == UnitAction::Move) continue;
+        if (other.x / kCellUnits == x && other.y / kCellUnits == y)
+            return true;
+    }
+    return false;
+}
+
+// Сетка для планирования маршрута: группа своих либо проходима (идём
+// вместе), либо считается временным препятствием (обход).
+PathGrid buildMoveGrid(const SimState& state, const UnitState& unit,
+                       bool groupMatesPassable) {
+    PathGrid grid = state.grid;
+    const int sx = cellOf(unit.x);
+    const int sy = cellOf(unit.y);
+    for (const UnitState& other : state.units) {
+        if (!other.alive || other.inside || other.id == unit.id) continue;
+        bool passable = (other.action == UnitAction::Move);
+        if (!passable && groupMatesPassable && unit.groupMove &&
+            unit.squadId >= 0 && other.owner == unit.owner &&
+            other.groupMove && other.squadId == unit.squadId)
+            passable = true;
+        const bool ally = (other.owner == unit.owner);
+        if (ally && passable) continue;
+        const int ox = cellOf(other.x);
+        const int oy = cellOf(other.y);
+        if (ox < 0 || oy < 0 || ox >= grid.width || oy >= grid.height) continue;
+        if (ally) grid.blockAlly(ox, oy);
+        else grid.blockHard(ox, oy);
+    }
+    if (grid.free(sx, sy))
+        grid.blocked[std::size_t(sy) * std::size_t(grid.width) +
+                     std::size_t(sx)] = 0;
+    return grid;
+}
+
+// Длина маршрута в клетках (диагональ — один шаг).
+int pathCellLength(const SimState& state, const std::vector<int>& path,
+                   int sx, int sy) {
+    int len = 0;
+    int px = sx;
+    int py = sy;
+    for (int cell : path) {
+        const int cx = state.grid.unpackX(cell);
+        const int cy = state.grid.unpackY(cell);
+        len += std::max(std::abs(cx - px), std::abs(cy - py));
+        px = cx;
+        py = cy;
+    }
+    return len;
+}
+
+void adoptMovePath(const SimState& state, UnitState& u,
+                   const std::vector<int>& path) {
+    if (path.empty()) return;
+    u.path = path;
+    u.pathIndex = 0;
+    u.action = UnitAction::Move;
+    u.stuckTicks = 0;
+    u.targetX = state.grid.unpackX(path.back());
+    u.targetY = state.grid.unpackY(path.back());
+}
+
+// Истекло время ожидания группового приказа: вместо простого снятия
+// приказа подходим к ближайшей достижимой клетке к исходной цели — но не
+// дальше предела обхода (groupMaxDetour; при запрете обхода — 0 клеток).
+bool tryGroupTimeoutApproach(SimState& state, UnitState& u) {
+    if (u.groupOrderWaitX < 0 || u.groupOrderWaitY < 0) return false;
+    const int sx = cellOf(u.x);
+    const int sy = cellOf(u.y);
+    const PathGrid grid = buildMoveGrid(state, u, false);
+    const int limit = state.groupAllowDetour ? state.groupMaxDetour : 0;
+    int nx = -1;
+    int ny = -1;
+    if (!nearestReachableStop(state, grid, sx, sy, u.groupOrderWaitX,
+                              u.groupOrderWaitY, u.id, nx, ny, limit))
+        return false;
+    if (nx == sx && ny == sy) return false;
+    const std::vector<int> path = findPath(grid, sx, sy, nx, ny, false);
+    if (path.empty()) return false;
+    u.targetId = -1;
+    u.targetBuildingId = -1;
+    u.autoTarget = false;
+    u.attackPhase = 0;
+    u.attackTicksLeft = 0;
+    u.waypoints.clear();
+    u.groupOrderWait = 0;
+    u.groupOrderWaitX = -1;
+    u.groupOrderWaitY = -1;
+    u.groupOrderWaiting = false;
+    u.targetX = nx;
+    u.targetY = ny;
+    u.path = path;
+    u.pathIndex = 0;
+    u.action = UnitAction::Move;
+    u.stuckTicks = 0;
+    u.timer = 0;
+    return true;
+}
+
+// Обход стоящих союзников своей группы. Разрешён, только если включён в
+// настройках и общий маршрут от текущей клетки до цели не длиннее лимита.
+bool tryGroupBypass(SimState& state, UnitState& u, int gx, int gy) {
+    if (!state.groupAllowDetour) return false;
+    if (gx < 0 || gy < 0) return false;
+    const int sx = cellOf(u.x);
+    const int sy = cellOf(u.y);
+    const PathGrid grid = buildMoveGrid(state, u, false);
+    const std::vector<int> path = findPath(grid, sx, sy, gx, gy, false);
+    if (path.empty()) return false;
+    if (pathCellLength(state, path, sx, sy) > state.groupMaxDetour)
+        return false;
+    adoptMovePath(state, u, path);
+    return true;
+}
+
+// Возврат из ожидания: если первый шаг свободен — идём по кратчайшему
+// групповому маршруту; если его закрывает стоящий союзник группы — пробуем
+// ограниченный обход.
+bool tryGroupDirectResume(SimState& state, UnitState& u, int gx, int gy) {
+    if (gx < 0 || gy < 0) return false;
+    const int sx = cellOf(u.x);
+    const int sy = cellOf(u.y);
+    if (sx == gx && sy == gy) {
+        u.targetX = -1;
+        u.targetY = -1;
+        u.path.clear();
+        u.pathIndex = 0;
+        u.action = UnitAction::Idle;
+        u.stuckTicks = 0;
+        u.groupOrderWait = 0;
+        u.groupOrderWaitX = -1;
+        u.groupOrderWaitY = -1;
+        u.groupOrderWaiting = false;
+        return true;
+    }
+    const PathGrid grid = buildMoveGrid(state, u, true);
+    const std::vector<int> path = findPath(grid, sx, sy, gx, gy, false);
+    if (path.empty()) return false;
+    const int fx = state.grid.unpackX(path.front());
+    const int fy = state.grid.unpackY(path.front());
+    if (isGroupMateStandingAt(state, u, fx, fy))
+        return tryGroupBypass(state, u, gx, gy);
+    adoptMovePath(state, u, path);
+    return true;
+}
+
+void enterGroupWait(SimState& state, UnitState& u) {
+    if (u.targetX >= 0 && u.targetY >= 0) {
+        u.groupOrderWaitX = u.targetX;
+        u.groupOrderWaitY = u.targetY;
+    }
+    if (u.groupOrderWait <= 0)
+        u.groupOrderWait = std::max(1, state.groupWaitTicks);
+    u.groupOrderWaiting = true;
+    u.path.clear();
+    u.pathIndex = 0;
+    u.targetX = -1;
+    u.targetY = -1;
+    u.action = UnitAction::Idle;
+    u.attackPhase = 0;
+    u.attackTicksLeft = 0;
+    u.stuckTicks = 0;
+    u.timer = kGroupWaitRetryTicks;
+    if (state.grid.free(cellOf(u.x), cellOf(u.y))) snapToCellCenter(u);
+}
+
+void dropGroupOrder(const SimState& state, UnitState& u) {
+    u.targetX = -1;
+    u.targetY = -1;
+    u.path.clear();
+    u.pathIndex = 0;
+    u.waypoints.clear();
+    u.targetId = -1;
+    u.targetBuildingId = -1;
+    u.autoTarget = false;
+    u.siegeForced = false;
+    u.attackPhase = 0;
+    u.attackTicksLeft = 0;
+    settleToCellCenter(state, u);
+    u.action = UnitAction::Idle;
+    u.stuckTicks = 0;
+    u.timer = 15;
+    u.groupOrderWait = 0;
+    u.groupOrderWaitX = -1;
+    u.groupOrderWaitY = -1;
+    u.groupOrderWaiting = false;
+}
+
+}  // namespace
+
 // 2–3. Приказы и движение по запомненному маршруту.
 void updateMovement(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
         u.movedThisTick = false;
         if (!u.alive || u.inside) continue;
+
+        // Ожидание группового приказа из-за стоящего союзника своей
+        // группы: до истечения бюджета периодически пробуем продолжить,
+        // после — снимаем приказ целиком.
+        if (u.groupOrderWaiting) {
+            // Другой приказ уже сменил действие или цель движения —
+            // старое ожидание к нему не относится и не должно его тормозить.
+            if (u.action != UnitAction::Idle || !u.path.empty() ||
+                u.targetX >= 0 || u.targetY >= 0 || u.raiseTargetId >= 0 ||
+                u.harvestX >= 0 || u.buildType >= 0 ||
+                u.repairBuildingId >= 0) {
+                u.groupOrderWait = 0;
+                u.groupOrderWaitX = -1;
+                u.groupOrderWaitY = -1;
+                u.groupOrderWaiting = false;
+            } else {
+                if (u.groupOrderWait > 0) --u.groupOrderWait;
+                if (u.groupOrderWait <= 0) {
+                    if (!tryGroupTimeoutApproach(state, u))
+                        dropGroupOrder(state, u);
+                    continue;
+                }
+                if (u.timer <= 0) {
+                    const bool resumed =
+                        tryGroupDirectResume(state, u, u.groupOrderWaitX,
+                                             u.groupOrderWaitY);
+                    if (resumed)
+                        u.groupOrderWaiting = false;
+                    else
+                        u.timer = kGroupWaitRetryTicks;
+                }
+                if (u.groupOrderWaiting) continue;
+            }
+        }
 
         // Если юнит оказался в непроходимой клетке — выталкиваем.
         const int curCx = cellOf(u.x);
@@ -634,53 +917,36 @@ void updateMovement(SimState& state, const Content& content) {
             // свободного соседа и идём туда.
             if (u.targetX >= 0 && u.targetY >= 0 &&
                 unitAtCell(state, u.targetX, u.targetY, u.id)) {
-                if (u.groupMove) {
-                    // Formation-приказ: ждём, пока назначенный слот
-                    // освободится, не подменяем цель соседней клеткой и не
-                    // считаем приказ выполненным раньше времени.
-                    bool inWeaponRange = false;
-                    if (u.targetId >= 0) {
-                        if (const UnitState* foe = state.findUnit(u.targetId);
-                            foe && foe->alive && !foe->inside) {
-                            const int range =
-                                std::max(1, attackRangeCells(content, u.type));
-                            const int d = std::max(
-                                std::abs(cellOf(u.x) - cellOf(foe->x)),
-                                std::abs(cellOf(u.y) - cellOf(foe->y)));
-                            inWeaponRange = (d <= range);
-                        }
+                if (u.groupMove && u.squadId >= 0 &&
+                    isGroupMateAt(state, u, u.targetX, u.targetY)) {
+                    // Цель занята участником своей группы. Идущего
+                    // немного ждём — он уйдёт; стоящего обрабатываем
+                    // групповым ожиданием/обходом, не бросая приказ.
+                    if (isGroupMateStandingAt(state, u, u.targetX,
+                                              u.targetY)) {
+                        enterGroupWait(state, u);
+                    } else {
+                        ++u.stuckTicks;
+                        if (u.stuckTicks >= 15) enterGroupWait(state, u);
                     }
-                    ++u.stuckTicks;
-                    // Не висим в Move бесконечно, если слот так и не
-                    // освободился. Если цель уже в радиусе, фиксируемся
-                    // сразу: бой важнее ожидания чужой клетки.
-                    if (!inWeaponRange && u.stuckTicks <= 15) continue;
-                    u.stuckTicks = 0;
-                    u.targetX = -1;
-                    u.targetY = -1;
-                    u.path.clear();
-                    u.pathIndex = 0;
-                    u.action = UnitAction::Idle;
-                    u.formationHold = true;
-                    if (state.grid.free(cellOf(u.x), cellOf(u.y)))
-                        snapToCellCenter(u);
                     continue;
-                }
-                int bestX = -1;
-                int bestY = -1;
-                int bestDist = 1 << 30;
-                for (int d = 0; d < kDirCount; ++d) {
-                    const int ax = u.targetX + dirDx(d);
-                    const int ay = u.targetY + dirDy(d);
-                    if (!state.grid.free(ax, ay)) continue;
-                    if (unitAtCell(state, ax, ay, u.id)) continue;
-                    const int dist = std::abs(ax - cellOf(u.x)) +
-                                     std::abs(ay - cellOf(u.y));
-                    if (dist < bestDist) { bestDist = dist; bestX = ax; bestY = ay; }
-                }
-                if (bestX >= 0) {
-                    reissueMove(state, u, bestX, bestY, false, true);
-                    continue;
+                } else {
+                    int bestX = -1;
+                    int bestY = -1;
+                    int bestDist = 1 << 30;
+                    for (int d = 0; d < kDirCount; ++d) {
+                        const int ax = u.targetX + dirDx(d);
+                        const int ay = u.targetY + dirDy(d);
+                        if (!state.grid.free(ax, ay)) continue;
+                        if (unitAtCell(state, ax, ay, u.id)) continue;
+                        const int dist = std::abs(ax - cellOf(u.x)) +
+                                         std::abs(ay - cellOf(u.y));
+                        if (dist < bestDist) { bestDist = dist; bestX = ax; bestY = ay; }
+                    }
+                    if (bestX >= 0) {
+                        reissueMove(state, u, bestX, bestY, false, true);
+                        continue;
+                    }
                 }
             }
             if (u.targetX >= 0 && u.targetY >= 0 &&
@@ -693,20 +959,18 @@ void updateMovement(SimState& state, const Content& content) {
                     const int ty = cellCenter(u.targetY);
                     if (u.x != tx || u.y != ty) {
                         moveToward(u, u.targetX, u.targetY,
-                                   squadMoveSpeed(state, content, u, false),
-                                   squadMoveSpeed(state, content, u, true), state);
+                                   effectiveSpeed(state, content, u),
+                                   effectiveDiagSpeed(state, content, u), state);
                         if (u.x != tx || u.y != ty) continue;
                     }
                 } else if (std::abs(cx - u.targetX) <= 1 &&
                            std::abs(cy - u.targetY) <= 1 &&
-                            !blockingUnitAt(
-                                state, u.targetX, u.targetY, u.owner, u.id,
-                                u.groupMove,
-                                u.groupMove ? u.squadId : -1, &u, &content)) {
+                            !blockingUnitAt(state, u.targetX, u.targetY,
+                                            u.owner, u.id)) {
                     // Соседняя клетка при пустом path — шагаем по скорости.
                     moveToward(u, u.targetX, u.targetY,
-                               squadMoveSpeed(state, content, u, false),
-                               squadMoveSpeed(state, content, u, true), state);
+                               effectiveSpeed(state, content, u),
+                               effectiveDiagSpeed(state, content, u), state);
                     if (cellOf(u.x) != u.targetX ||
                         cellOf(u.y) != u.targetY ||
                         u.x != cellCenter(u.targetX) ||
@@ -723,35 +987,21 @@ void updateMovement(SimState& state, const Content& content) {
             }
             u.path.clear();
             u.pathIndex = 0;
-            const bool wasGroup = u.groupMove;
-            const int squad = u.squadId;
+            settleToCellCenter(state, u);
             u.action = UnitAction::Idle;
-            if (wasGroup && squad >= 0) {
-                u.groupMove = true;
-                u.formationHold = true;
-            } else {
-                u.groupMove = false;
-                u.squadId = -1;
-                u.formationHold = false;
-            }
-            const int waypointTarget = u.formationTargetId;
+            // Прибытие завершает ожидание/бюджет обхода текущего
+            // приказа; принадлежность к выделенной группе сохраняется.
+            u.groupOrderWait = 0;
+            u.groupOrderWaitX = -1;
+            u.groupOrderWaitY = -1;
+            u.groupOrderWaiting = false;
             while (!u.waypoints.empty()) {
                 const auto nextWp = u.waypoints.front();
                 u.waypoints.erase(u.waypoints.begin());
                 if (moveOrderInternal(state, u.id, nextWp.first,
-                                      nextWp.second, false, false)) {
-                    if (UnitState* now = state.findUnit(u.id)) {
-                        now->groupMove = wasGroup;
-                        now->squadId = squad;
-                        now->formationHold = false;
-                        now->formationAnchorX = u.formationAnchorX;
-                        now->formationAnchorY = u.formationAnchorY;
-                        now->formationSlotX = u.formationSlotX;
-                        now->formationSlotY = u.formationSlotY;
-                        now->formationTargetId = waypointTarget;
-                    }
+                                      nextWp.second, false, false, nullptr,
+                                      u.groupMove))
                     break;
-                }
             }
             if (u.action == UnitAction::Move) continue;
             if (u.stance == UnitStance::MoveOnly &&
@@ -772,76 +1022,52 @@ void updateMovement(SimState& state, const Content& content) {
         // В клетке впереди стоит/работает другой юнит (или враг) — шаг
         // запрещён. Идущие союзники друг друга пропускают.
         const bool enteringNewCell = (nx != cx || ny != cy);
-        // Formation-колонна обычно не обгоняет идущих впереди. Если же
-        // отряд долго стоит в циклической пробке, разрешаем пройти сквозь
-        // идущего союзника, чтобы развязать перестроение.
-        const bool formationBlocksMoving = u.groupMove && u.stuckTicks < 12;
+        const bool targetOccupiedByMate =
+            enteringNewCell && u.groupMove && u.squadId >= 0 &&
+            u.targetX == nx && u.targetY == ny &&
+            isGroupMateAt(state, u, nx, ny);
+        // Диагональный шаг между соседними клетками: враг в любой из двух
+        // смежных клеток запрещает срез угла, союзник — разрешает.
+        const bool diagonalNeighbor =
+            std::abs(nx - cx) == 1 && std::abs(ny - cy) == 1;
+        const bool enemyInCorner =
+            diagonalNeighbor &&
+            (enemyInCell(state, nx, cy, u.owner, u.id) ||
+             enemyInCell(state, cx, ny, u.owner, u.id));
         if (enteringNewCell &&
-            blockingUnitAt(state, nx, ny, u.owner, u.id,
-                           formationBlocksMoving,
-                           u.groupMove ? u.squadId : -1, &u, &content)) {
+            (targetOccupiedByMate || enemyInCorner ||
+             blockingUnitAt(state, nx, ny, u.owner, u.id))) {
             const bool blockedByEnemy =
-                enemyInCell(state, nx, ny, u.owner, u.id);
-            if (u.groupMove && blockedByEnemy) {
-                // «Идти» без реакции: враг не фиксирует строй и не начинает
-                // бой. Ищем обход без ограничения по длине; если пути нет —
-                // ждём, но не атакуем.
-                if (u.stance == UnitStance::MoveOnly) {
-                    ++u.stuckTicks;
-                    if (u.timer <= 0 && u.stuckTicks >= 2 &&
-                        u.targetX >= 0 && u.targetY >= 0) {
-                        const int tx = u.targetX;
-                        const int ty = u.targetY;
-                        if (!reissueMove(state, u, tx, ty, false, false))
-                            u.timer = 15;
-                        else
-                            u.stuckTicks = 0;
+                enemyInCell(state, nx, ny, u.owner, u.id) || enemyInCorner;
+            // Стоящий союзник своей группы (выделенные в одном приказе):
+            // если это конечная клетка — останавливаемся вплотную; иначе
+            // разрешаем только обход в пределах лимита, а при отказе —
+            // ждём и через настроенное время снимаем приказ.
+            if (!blockedByEnemy && u.groupMove && u.squadId >= 0 &&
+                (targetOccupiedByMate ||
+                 isGroupMateStandingAt(state, u, nx, ny))) {
+                if (u.targetX == nx && u.targetY == ny) {
+                    // Клетка остановки занята другим участником группы.
+                    // Идущего ждём коротко, стоящего — через общее
+                    // групповое ожидание; приказ не снимаем сразу.
+                    if (isGroupMateStandingAt(state, u, nx, ny)) {
+                        enterGroupWait(state, u);
+                    } else {
+                        ++u.stuckTicks;
+                        if (u.stuckTicks >= 15) enterGroupWait(state, u);
                     }
                     continue;
                 }
-                if (!u.formationHold) freezeSquadInternal(state, u);
-                u.stuckTicks = 0;
-                continue;
-            }
-            if (u.groupMove && !blockedByEnemy) {
-                // Если впереди идущий (не застрявший) союзник, formation
-                // просто следует за ним; не считаем это затором и не
-                // останавливаем колонну через 60 тиков.
-                bool movingBlocker = false;
-                for (int idx = state.firstUnitAtCell(nx, ny); idx >= 0;
-                     idx = state.nextUnitInCell(idx)) {
-                    const UnitState& b = state.units[std::size_t(idx)];
-                    if (!b.alive || b.inside || b.id == u.id) continue;
-                    if (b.owner == u.owner && b.action == UnitAction::Move &&
-                        b.movedThisTick) {
-                        movingBlocker = true;
-                        break;
-                    }
-                }
-                if (movingBlocker) {
+                if (u.targetX >= 0 && u.targetY >= 0 &&
+                    tryGroupBypass(state, u, u.targetX, u.targetY)) {
                     u.stuckTicks = 0;
                     continue;
                 }
+                enterGroupWait(state, u);
+                continue;
             }
             ++u.stuckTicks;
-            // Групповой приказ: временный затор своими — не повод искать
-            // обход вокруг стены. Ждём/уплотняемся; обход остаётся только
-            // если цель недостижима по самой карте (статической сетке).
-            if (u.groupMove && !blockedByEnemy) {
-                if (u.stuckTicks > 6 && u.timer <= 0) {
-                    if (staticPathExistsTo(state, u)) {
-                        u.timer = 15;
-                    } else {
-                        // Цель действительно отрезана картой: возвращаем
-                        // обычный fallback (ближайшая достижимая клетка).
-                        u.groupMove = false;
-                        u.squadId = -1;
-                        u.formationHold = false;
-                    }
-                }
-                if (u.groupMove) continue;
-            }
-            // Боец упёрся в союзника — сразу отдаём выбор слота бою.
+            // Боец упёрся в союзника — пытаемся найти обход или ждём.
             if (!blockedByEnemy && u.targetId >= 0 && u.stuckTicks > 6) {
                 bool bypass = false;
                 const int wantX = u.targetX;
@@ -873,7 +1099,6 @@ void updateMovement(SimState& state, const Content& content) {
                 u.path.clear();
                 u.pathIndex = 0;
                 u.action = UnitAction::Idle;
-                u.groupMove = false;
                 // Проход забит своими: ждём, а не перезапускаем orderMove
                 // на следующем тике (иначе воин дёргается каждые 7 тиков).
                 u.timer = 15;
@@ -907,7 +1132,6 @@ void updateMovement(SimState& state, const Content& content) {
                         u.path.clear();
                         u.pathIndex = 0;
                         u.action = UnitAction::Idle;
-                        u.groupMove = false;
                     }
                 }
             }
@@ -922,8 +1146,8 @@ void updateMovement(SimState& state, const Content& content) {
         // и проверка суммы ошибочно считала движение залипанием.
         const int beforeX = u.x;
         const int beforeY = u.y;
-        moveToward(u, nx, ny, squadMoveSpeed(state, content, u, false),
-                   squadMoveSpeed(state, content, u, true), state);
+        moveToward(u, nx, ny, effectiveSpeed(state, content, u),
+                   effectiveDiagSpeed(state, content, u), state);
         if (cellOf(u.x) != cx || cellOf(u.y) != cy) {
             state.rebuildOccupancy();
         }
@@ -948,12 +1172,139 @@ void updateMovement(SimState& state, const Content& content) {
                 u.path.clear();
                 u.pathIndex = 0;
                 u.action = UnitAction::Idle;
-                u.groupMove = false;
                 u.stuckTicks = 0;
             }
         } else {
             u.stuckTicks = 0;
         }
+    }
+}
+
+namespace {
+
+bool restingForOverlap(const UnitState& u) {
+    return u.alive && !u.inside &&
+           (u.action == UnitAction::Idle || u.action == UnitAction::Attack);
+}
+
+bool canMoveAside(const UnitState& u) {
+    if (!restingForOverlap(u)) return false;
+    if (u.groupOrderWaiting) return false;
+    // Охрана и Hold держат свою клетку — их не сдвигаем.
+    return u.stance != UnitStance::Guard && u.stance != UnitStance::Hold;
+}
+
+bool cellHasOtherUnit(const SimState& state, int x, int y, int selfId) {
+    for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+         idx = state.nextUnitInCell(idx)) {
+        const UnitState& other = state.units[std::size_t(idx)];
+        if (!other.alive || other.inside || other.id == selfId) continue;
+        if (other.x / kCellUnits == x && other.y / kCellUnits == y) return true;
+    }
+    return false;
+}
+
+bool findNearestFreeCell(const SimState& state, int sx, int sy, int selfId,
+                         const std::vector<char>& reserved, int& outX,
+                         int& outY) {
+    const int w = state.grid.width;
+    const int h = state.grid.height;
+    if (w <= 0 || h <= 0 || sx < 0 || sy < 0 || sx >= w || sy >= h)
+        return false;
+    std::vector<char> seen(std::size_t(w) * std::size_t(h), 0);
+    std::vector<int> queue;
+    const int start = state.grid.pack(sx, sy);
+    seen[std::size_t(start)] = 1;
+    queue.push_back(start);
+    std::size_t head = 0;
+    while (head < queue.size()) {
+        const int cur = queue[head++];
+        const int cx = state.grid.unpackX(cur);
+        const int cy = state.grid.unpackY(cur);
+        if (!(cx == sx && cy == sy)) {
+            const std::size_t idx = std::size_t(cy) * std::size_t(w) +
+                                    std::size_t(cx);
+            if (!reserved[idx] &&
+                !cellHasOtherUnit(state, cx, cy, selfId)) {
+                outX = cx;
+                outY = cy;
+                return true;
+            }
+        }
+        for (int dir = 0; dir < kDirCount; ++dir) {
+            const int nx = cx + dirDx(dir);
+            const int ny = cy + dirDy(dir);
+            if (!state.grid.free(nx, ny)) continue;
+            if (dirDx(dir) != 0 && dirDy(dir) != 0 &&
+                (!state.grid.free(cx + dirDx(dir), cy) ||
+                 !state.grid.free(cx, cy + dirDy(dir))))
+                continue;
+            const int next = state.grid.pack(nx, ny);
+            if (seen[std::size_t(next)]) continue;
+            seen[std::size_t(next)] = 1;
+            queue.push_back(next);
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+void resolveRestingOverlaps(SimState& state) {
+    if (state.grid.width <= 0 || state.grid.height <= 0) return;
+    state.rebuildOccupancy();
+    // В демо-битве стороны игрока нет (playerSide < 0), поэтому правило
+    // «один остановившийся юнит на клетку» действует для обеих сторон.
+    const bool allSides = state.playerSide < 0;
+    std::vector<char> reserved(std::size_t(state.grid.width) *
+                                   std::size_t(state.grid.height),
+                               0);
+    for (std::size_t i = 0; i < state.units.size(); ++i) {
+        UnitState& u = state.units[i];
+        if ((!allSides && u.owner != state.playerSide) || !canMoveAside(u))
+            continue;
+        const int cx = cellOf(u.x);
+        const int cy = cellOf(u.y);
+        bool moveAway = false;
+        for (const UnitState& v : state.units) {
+            if (&v == &u || !restingForOverlap(v) || v.owner != u.owner)
+                continue;
+            if (cellOf(v.x) != cx || cellOf(v.y) != cy) continue;
+            // Охрана/Hold/ожидающий остаются на месте; иначе остаётся
+            // младший id, а остальные расходятся.
+            if (!canMoveAside(v) || v.id < u.id) {
+                moveAway = true;
+                break;
+            }
+        }
+        if (!moveAway) continue;
+        int gx = -1;
+        int gy = -1;
+        if (!findNearestFreeCell(state, cx, cy, u.id, reserved, gx, gy))
+            continue;
+        // Атакующий юнит отходит, сохраняя цель; после остановки
+        // updateCombat снова обработает её.
+        const int savedTargetId = u.targetId;
+        const int savedTargetBuildingId = u.targetBuildingId;
+        const int savedAttackCellX = u.attackCellX;
+        const int savedAttackCellY = u.attackCellY;
+        const int savedAttackPhase = u.attackPhase;
+        const int savedAttackTicks = u.attackTicksLeft;
+        const bool savedSiegeForced = u.siegeForced;
+        const bool ok = moveOrderInternal(state, u.id, gx, gy, false, true,
+                                          nullptr, u.groupMove);
+        if (UnitState* now = state.findUnit(u.id)) {
+            now->targetId = savedTargetId;
+            now->targetBuildingId = savedTargetBuildingId;
+            now->attackCellX = savedAttackCellX;
+            now->attackCellY = savedAttackCellY;
+            now->attackPhase = savedAttackPhase;
+            now->attackTicksLeft = savedAttackTicks;
+            now->siegeForced = savedSiegeForced;
+        }
+        if (ok)
+            reserved[std::size_t(gy) * std::size_t(state.grid.width) +
+                     std::size_t(gx)] = 1;
     }
 }
 

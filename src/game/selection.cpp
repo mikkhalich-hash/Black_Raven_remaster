@@ -89,6 +89,18 @@ std::vector<int> selectGroup(AppState& app, int index,
     return out;
 }
 
+int pruneDeadSelection(AppState& app, const br::SimState& sim) {
+    const std::size_t before = app.selection.size();
+    app.selection.erase(
+        std::remove_if(app.selection.begin(), app.selection.end(),
+                       [&](int id) {
+                           const br::UnitState* u = sim.findUnit(id);
+                           return !u || !u->alive;
+                       }),
+        app.selection.end());
+    return int(before - app.selection.size());
+}
+
 int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,
                            const Camera& cam, const br::MapData& map, int side,
                            int anchorId, float viewRight, float viewBottom,
@@ -144,11 +156,17 @@ int groupOfSelection(const AppState& app) {
 
 void fillUnitGroupBadges(const AppState& app, const br::SimState& sim,
                          std::vector<int>& out) {
-    const int size = std::max(0, sim.nextUnitId);
-    out.assign(std::size_t(size), 0);
+    // Размер — по реально существующим юнитам, а не по nextUnitId из сейва:
+    // иначе большое значение счётчика заставляло бы выделять массив на
+    // каждый кадр.
+    std::size_t size = 0;
+    for (const br::UnitState& u : sim.units)
+        if (u.id >= 0) size = std::max(size, std::size_t(u.id) + 1);
+    out.assign(size, 0);
     for (int g = 0; g < 10; ++g) {
         for (int id : app.groups[std::size_t(g)]) {
-            if (id >= 0 && id < size) out[std::size_t(id)] = g + 1;
+            if (id >= 0 && std::size_t(id) < size)
+                out[std::size_t(id)] = g + 1;
         }
     }
 }

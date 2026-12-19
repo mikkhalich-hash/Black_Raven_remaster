@@ -135,6 +135,9 @@ struct CmdButton {
     std::string name;
     std::string disabledReason;
     std::string hotkeyLabel;
+    std::string costText;   // цена маны заклинания для подсказки
+    std::string hintText;   // дополнительная подсказка (двойной щелчок)
+    std::string damageText; // урон атаки (диапазон по выделенным)
 };
 
 // Ждёт ли кнопка клика по карте: её режим приказа уже выбран.
@@ -173,10 +176,14 @@ void destroyHudTextures(HudState& hud);
 //
 // Вход: ren; font; sim; selection; catalog; rules; groupIndex — номер группы
 // главного юнита (-1 — нет); playerSide.
+// hudHealthManaText: строка «здоровье X/Y, мана A/B» (без маны — 0/0).
+std::string hudHealthManaText(const br::UnitState& u,
+                              const br::UnitStats* stats, int maxMana);
+
 void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
              const std::vector<int>& selection, const br::UnitCatalog& catalog,
              const br::Rules& rules, int groupIndex, int playerSide,
-             const std::string& hoverText = std::string());
+             const std::string& hoverText = std::string(), int maxMana = 240);
 
 // Собирает кнопки команд для текущего выделения.
 //

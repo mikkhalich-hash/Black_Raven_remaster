@@ -250,10 +250,14 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         out.peasantPassWaiting = v->asBool(false);
     if (const json::Value* v = root.find("mage_behavior"))
         out.mageBehavior = SDL_clamp(v->asInt(1), 0, 2);
-    if (const json::Value* v = root.find("squad_speed_sync"))
-        out.squadSpeedSync = v->asBool(false);
-    if (const json::Value* v = root.find("squad_max_stretch"))
-        out.squadMaxStretch = SDL_clamp(v->asInt(6), 2, 20);
+    if (const json::Value* v = root.find("group_allow_detour"))
+        out.groupAllowDetour = v->asBool(true);
+    if (const json::Value* v = root.find("group_max_detour"))
+        out.groupMaxDetour = SDL_clamp(v->asInt(12), 0, 30);
+    if (const json::Value* v = root.find("group_wait_ticks")) {
+        const int w = SDL_clamp(v->asInt(150), 100, 250);
+        out.groupWaitTicks = (w / 25) * 25;
+    }
     if (const json::Value* v = root.find("siege_behavior"))
         out.siegeBehavior = SDL_clamp(v->asInt(0), 0, 2);
     if (const json::Value* v = root.find("siege_reposition_limit"))
@@ -263,6 +267,8 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
     if (const json::Value* v = root.find("attacker_auto_chase_limit"))
         out.attackerAutoChaseLimit =
             SDL_clamp(v->asInt(20), 5, 60);
+    if (const json::Value* v = root.find("auto_attack_buildings"))
+        out.autoAttackBuildings = v->asBool(true);
     if (const json::Value* v = root.find("peasant_auto_repair"))
         out.peasantAutoRepair = v->asBool(false);
     if (const json::Value* v = root.find("peasant_repair_radius"))
@@ -303,8 +309,6 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
 }
 
 bool saveSettings(const std::string& path, const GameSettings& settings) {
-    std::FILE* f = openFileUtf8(path, "wb");
-    if (!f) return false;
     auto esc = [](const std::string& s) {
         std::string out;
         for (char c : s) {
@@ -354,10 +358,12 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         ",\n \"peasant_pass_waiting\": " +
         (settings.peasantPassWaiting ? "true" : "false") +
         ",\n \"mage_behavior\": " + std::to_string(settings.mageBehavior) +
-        ",\n \"squad_speed_sync\": " +
-        (settings.squadSpeedSync ? "true" : "false") +
-        ",\n \"squad_max_stretch\": " +
-        std::to_string(settings.squadMaxStretch) +
+        ",\n \"group_allow_detour\": " +
+        (settings.groupAllowDetour ? "true" : "false") +
+        ",\n \"group_max_detour\": " +
+        std::to_string(settings.groupMaxDetour) +
+        ",\n \"group_wait_ticks\": " +
+        std::to_string(settings.groupWaitTicks) +
         ",\n \"siege_behavior\": " +
         std::to_string(settings.siegeBehavior) +
         ",\n \"siege_reposition_limit\": " +
@@ -366,6 +372,8 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         (settings.attackerLimitAutoChase ? "true" : "false") +
         ",\n \"attacker_auto_chase_limit\": " +
         std::to_string(settings.attackerAutoChaseLimit) +
+        ",\n \"auto_attack_buildings\": " +
+        (settings.autoAttackBuildings ? "true" : "false") +
         ",\n \"peasant_auto_repair\": " +
         (settings.peasantAutoRepair ? "true" : "false") +
         ",\n \"peasant_repair_radius\": " +
@@ -378,9 +386,7 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         ",\n \"camera_keys\": " + camArr +
         ",\n \"mouse_select\": \"" + esc(settings.mouseSelect) + "\"" +
         ",\n \"mouse_order\": \"" + esc(settings.mouseOrder) + "\"" + "\n}\n";
-    std::fwrite(text.data(), 1, text.size(), f);
-    std::fclose(f);
-    return true;
+    return writeFileAtomicallyUtf8(path, text);
 }
 
 void loadProgress(const std::string& path, CampaignProgress& out) {
@@ -608,7 +614,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
 
 namespace {
 
-constexpr int kBehaviorRows = 14;
+constexpr int kBehaviorRows = 16;
 constexpr float kBehaviorColGap = 60.0f;
 constexpr float kBehaviorHeaderH = 20.0f;
 constexpr float kBehaviorRowStep = 30.0f;
@@ -632,8 +638,9 @@ const char* behaviorLabel(int row) {
         "Пропускать ожидающих", "Чинить в простое",
         "Радиус починки", "Добывать лес в простое",
         "Радиус добычи леса", "Ограничивать преследование",
-        "Предел обхода", "Маги", "Синхронизация скорости",
-        "Максимальный разрыв", "Режим катапульты", "Лимит позиции"};
+        "Предел обхода", "Автоатака зданий", "Маги",
+        "Разрешать обход", "Предел обхода группы", "Ожидание при блокировке",
+        "Режим катапульты", "Лимит позиции"};
     return (row >= 0 && row < kBehaviorRows) ? labels[row] : "";
 }
 
@@ -656,23 +663,29 @@ std::string behaviorValue(const GameSettings& s, int row) {
     if (row == 6) return std::to_string(s.peasantWoodRadius) + " кл.";
     if (row == 7) return s.attackerLimitAutoChase ? "Вкл" : "Выкл";
     if (row == 8) return std::to_string(s.attackerAutoChaseLimit) + " кл.";
-    if (row == 9) {
+    if (row == 9) return s.autoAttackBuildings ? "Вкл" : "Выкл";
+    if (row == 10) {
         switch (s.mageBehavior) {
             case 0: return "Только поддержка";
             case 2: return "По ролям";
             default: return "Поддержка → выстрел";
         }
     }
-    if (row == 10) return s.squadSpeedSync ? "Вкл" : "Выкл";
-    if (row == 11) return std::to_string(s.squadMaxStretch) + " кл.";
-    if (row == 12) {
+    if (row == 11) return s.groupAllowDetour ? "Вкл" : "Выкл";
+    if (row == 12) return std::to_string(s.groupMaxDetour) + " кл.";
+    if (row == 13) {
+        const int whole = s.groupWaitTicks / 50;
+        return std::to_string(whole) +
+               ((s.groupWaitTicks % 50) != 0 ? ".5 с" : ".0 с");
+    }
+    if (row == 14) {
         switch (s.siegeBehavior) {
             case 1: return "По своим";
             case 2: return "Не стрелять";
             default: return "Рядом";
         }
     }
-    if (row == 13) return std::to_string(s.siegeRepositionLimit) + " кл.";
+    if (row == 15) return std::to_string(s.siegeRepositionLimit) + " кл.";
     return {};
 }
 
@@ -704,14 +717,19 @@ void changeBehaviorValue(GameSettings& s, int row, int delta) {
         s.attackerAutoChaseLimit =
             SDL_clamp(s.attackerAutoChaseLimit + delta, 5, 60);
     } else if (row == 9) {
-        s.mageBehavior = SDL_clamp(s.mageBehavior + delta, 0, 2);
+        s.autoAttackBuildings = !s.autoAttackBuildings;
     } else if (row == 10) {
-        s.squadSpeedSync = !s.squadSpeedSync;
+        s.mageBehavior = SDL_clamp(s.mageBehavior + delta, 0, 2);
     } else if (row == 11) {
-        s.squadMaxStretch = SDL_clamp(s.squadMaxStretch + delta, 2, 20);
+        s.groupAllowDetour = !s.groupAllowDetour;
     } else if (row == 12) {
-        s.siegeBehavior = SDL_clamp(s.siegeBehavior + delta, 0, 2);
+        s.groupMaxDetour = SDL_clamp(s.groupMaxDetour + delta, 0, 30);
     } else if (row == 13) {
+        s.groupWaitTicks =
+            SDL_clamp(s.groupWaitTicks + delta * 25, 100, 250);
+    } else if (row == 14) {
+        s.siegeBehavior = SDL_clamp(s.siegeBehavior + delta, 0, 2);
+    } else if (row == 15) {
         s.siegeRepositionLimit =
             SDL_clamp(s.siegeRepositionLimit + delta, 0, 12);
     }
@@ -728,9 +746,9 @@ std::vector<SettingsRowRect> behaviorLayout() {
         const int idx = right ? (i - 7) : i;
         const float x = right ? rightX : leftX;
         float y = y0 + float(idx) * kBehaviorRowStep;
-        if (i == 9) y += kBehaviorHeaderH + 8.0f;
-        if (i >= 10) y += kBehaviorHeaderH + 8.0f;
-        if (i >= 12) y += kBehaviorHeaderH + 8.0f;
+        if (i == 10) y += kBehaviorHeaderH + 8.0f;
+        if (i >= 11) y += kBehaviorHeaderH + 8.0f;
+        if (i >= 14) y += kBehaviorHeaderH + 8.0f;
         SettingsRowRect r;
         r.row = SDL_FRect{x, y, width, kRowH};
         const float btnY = y + (kRowH - kBtn) / 2.0f;
@@ -768,12 +786,12 @@ void drawPeasantSettings(SDL_Renderer* ren, br::FontAtlas& font,
     font.draw(ren, behaviorRightX(), y0 - 24.0f, 1, "АТАКУЮЩИЕ",
               headColor);
     font.draw(ren, behaviorRightX(),
-              y0 + 2.0f * kBehaviorRowStep + 2.0f, 1, "МАГИ", headColor);
+              y0 + 3.0f * kBehaviorRowStep + 2.0f, 1, "МАГИ", headColor);
     font.draw(ren, behaviorRightX(),
-              y0 + 3.0f * kBehaviorRowStep + kBehaviorHeaderH + 2.0f, 1,
+              y0 + 4.0f * kBehaviorRowStep + kBehaviorHeaderH + 2.0f, 1,
               "ГРУППЫ ЮНИТОВ", headColor);
     font.draw(ren, behaviorRightX(),
-              y0 + 6.0f * kBehaviorRowStep + 2.0f * kBehaviorHeaderH + 2.0f,
+              y0 + 7.0f * kBehaviorRowStep + 2.0f * kBehaviorHeaderH + 2.0f,
               1, "КАТАПУЛЬТЫ", headColor);
 
     const std::vector<SettingsRowRect> rows = behaviorLayout();

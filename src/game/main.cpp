@@ -522,10 +522,12 @@ int main(int argc, char** argv) {
                   hudFontOk ? &hudFont : nullptr,
                   effectOk ? &effectAtlas : nullptr, &content.effects,
                   &groupBadges,
-                  app.selectedBuilding);
+                  app.selectedBuilding, true, true, true, -1, -1,
+                  content.spells.maxMana);
         if (hudFontOk)
             drawHud(ren, hudFont, sim, app.selection, catalog, rules,
-                    groupOfSelection(app), playerSide);
+                    groupOfSelection(app), playerSide, std::string(),
+                    content.spells.maxMana);
         if (hudFontOk) {
             const br::KeyConfig shotKeys = br::defaultKeys();
             UiContext uiCtx;

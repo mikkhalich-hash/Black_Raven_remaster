@@ -131,7 +131,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             !app_.selection.empty()) {
             int given = 0;
             if (app_.selection.size() == 1) {
-                given = br::orderMove(sim_, app_.selection.front(), mcx, mcy) ? 1 : 0;
+                given = br::orderMove(sim_, app_.selection.front(), mcx, mcy,
+                                      true) ? 1 : 0;
             } else {
                 given = br::orderGroupMove(sim_, content_, app_.selection, mcx,
                                            mcy);
@@ -198,6 +199,19 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                                 ev.button.y <= r.y + r.h;
             if (!hitBtn || ci >= hud_.commands.size()) continue;
             const CmdButton& cb = hud_.commands[ci];
+            if (ev.button.clicks >= 2 && cb.kind == CmdKind::Spell &&
+                (cb.arg == 16 || cb.arg == 19)) {
+                bool toggled = false;
+                for (int id : app_.selection)
+                    if (br::toggleAutoSupport(sim_, id, cb.arg))
+                        toggled = true;
+                if (toggled) {
+                    app_.pendingSpell = -1;
+                    app_.commandClick = true;
+                    std::printf("режим автоподдержки переключён\n");
+                    return;
+                }
+            }
             if (!cb.enabled) {
                 if (!cb.disabledReason.empty()) {
                     showStatusBanner("Недоступно: " + cb.disabledReason,
@@ -288,7 +302,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             if (!ordersAllowed() || app_.selection.empty()) return;
             if (mode == 1) {
                 if (app_.selection.size() == 1)
-                    br::orderMove(sim_, app_.selection.front(), cx, cy);
+                    br::orderMove(sim_, app_.selection.front(), cx, cy, true);
                 else
                     br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
                 return;
@@ -329,7 +343,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     return;
                 }
                 if (app_.selection.size() == 1)
-                    br::orderMove(sim_, app_.selection.front(), cx, cy);
+                    br::orderMove(sim_, app_.selection.front(), cx, cy, true);
                 else
                     br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
                 return;
@@ -508,43 +522,41 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         }
     } else if (ev.button.button == keyCfg_.mouseOrder && !app_.selection.empty() &&
                ordersAllowed()) {
+        pruneDeadSelection(app_, sim_);
+        if (app_.selection.empty()) return;
         bool ownSelection = false;
-        for (const br::UnitState& u : sim_.units)
-            if (u.id == app_.selection.front() && u.alive &&
-                u.owner == playerSide_)
+        for (int id : app_.selection) {
+            const br::UnitState* u = sim_.findUnit(id);
+            if (u && u->alive && u->owner == playerSide_) {
                 ownSelection = true;
+                break;
+            }
+        }
         if (!ownSelection) return;
 
         const SDL_Keymod mods = SDL_GetModState();
         const bool ctrlOrder = (mods & SDL_KMOD_CTRL) != 0;
         const bool shiftOrder = (mods & SDL_KMOD_SHIFT) != 0;
         if (ctrlOrder) {
-            const std::vector<int> places = br::planGroupSlots(
-                sim_, &content_, app_.selection, cx, cy);
-            for (std::size_t idx = 0; idx < app_.selection.size(); ++idx) {
-                br::UnitState* u = sim_.findUnit(app_.selection[idx]);
+            const int squad = br::beginGroupOrder(sim_, app_.selection);
+            for (int id : app_.selection) {
+                br::UnitState* u = sim_.findUnit(id);
                 if (!u || !u->alive || u->owner != playerSide_) continue;
                 if (shiftOrder) {
                     u->stance = br::UnitStance::MoveOnly;
                     u->revertMoveOnlyOnArrive = false;
                 }
-                const int gx = (idx < places.size() && places[idx] >= 0)
-                                   ? sim_.grid.unpackX(places[idx])
-                                   : cx;
-                const int gy = (idx < places.size() && places[idx] >= 0)
-                                   ? sim_.grid.unpackY(places[idx])
-                                   : cy;
                 if (u->action != br::UnitAction::Move &&
                     u->waypoints.empty()) {
-                    br::orderMove(sim_, u->id, gx, gy);
+                    br::orderMove(sim_, u->id, cx, cy, true);
                     if (br::UnitState* now = sim_.findUnit(u->id)) {
                         now->groupMove = true;
-                        now->targetId = -1;
-                        now->autoTarget = false;
+                        now->squadId = squad;
                     }
                 } else {
-                    u->waypoints.emplace_back(gx, gy);
+                    u->waypoints.emplace_back(cx, cy);
                     u->groupMove = true;
+                    u->squadId = squad;
                 }
             }
             return;
@@ -566,7 +578,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 if (!u || !u->alive || u->owner != playerSide_) continue;
                 u->stance = br::UnitStance::MoveOnly;
                 u->revertMoveOnlyOnArrive = false;
-                br::orderMove(sim_, id, cx, cy);
+                br::orderMove(sim_, id, cx, cy, true);
             }
             return;
         }
@@ -587,7 +599,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         if (!cellSeen) {
             if (app_.selection.size() == 1) {
                 br::cancelRaise(sim_, app_.selection.front());
-                br::orderMove(sim_, app_.selection.front(), cx, cy);
+                br::orderMove(sim_, app_.selection.front(), cx, cy, true);
             } else {
                 for (int id : app_.selection) br::cancelRaise(sim_, id);
                 br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
@@ -725,7 +737,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         if (app_.selection.size() == 1) {
             const int id = app_.selection.front();
             br::cancelRaise(sim_, id);
-            if (br::orderMove(sim_, id, cx, cy)) {
+            if (br::orderMove(sim_, id, cx, cy, true)) {
                 int tx = cx;
                 int ty = cy;
                 for (const br::UnitState& u : sim_.units)
@@ -742,7 +754,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             for (int id : app_.selection) br::cancelRaise(sim_, id);
             const int given =
                 br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
-            std::printf("приказ: %d юнит(ов) идут строем в (%d,%d)\n", given, cx, cy);
+            std::printf("приказ: %d юнит(ов) идут группой в (%d,%d)\n", given, cx, cy);
         }
 
     }

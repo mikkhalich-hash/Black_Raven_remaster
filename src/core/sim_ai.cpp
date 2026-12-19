@@ -195,13 +195,76 @@ void issueAttackerOrder(SimState& state, const Content& content, int aiSide,
     }
 }
 
+// Оживление трупа ИИ-магом (itTROO/ZZ19): пока труп человека или кунга
+// не сгнил, маг с raise_dead ищет ближайшую цель в радиусе 20 клеток,
+// не занятую другим магом, и при достаточной мане отдаёт orderRaise.
+// Путь проверяем заранее до любой клетки в пределах raiseRange вокруг
+// трупа (а не только до клетки самого трупа): иначе updateRaise повторял бы
+// A* к занятой/недостижимой клетке. Игрок и рабочие не затрагиваются.
+bool tryAiRaiseDead(SimState& state, const Content& content, UnitState& u) {
+    const UnitStats* st = content.rules.unit(u.type);
+    if (!st || !st->canRaise || u.mana < st->raiseMana) return false;
+    if (u.owner == state.playerSide) return false;
+
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
+    std::vector<std::pair<int, int>> candidates;  // (расстояние, id трупа)
+    for (const UnitState& corpse : state.units) {
+        if (corpse.alive || corpse.inside || corpse.corpseView < 0 ||
+            corpse.corpseView >= 8)
+            continue;
+        const int d = chebyshev(ux, uy, corpse.x / kCellUnits,
+                                corpse.y / kCellUnits);
+        if (d >= 20) continue;  // DIST < 20, как в оригинале
+        bool reserved = false;
+        for (const UnitState& other : state.units) {
+            if (other.alive && other.id != u.id &&
+                other.raiseTargetId == corpse.id) {
+                reserved = true;
+                break;
+            }
+        }
+        if (!reserved) candidates.emplace_back(d, corpse.id);
+    }
+    if (candidates.empty()) return false;
+    std::sort(candidates.begin(), candidates.end());
+
+    PathGrid probe = state.grid;
+    if (ux < 0 || uy < 0 || ux >= probe.width || uy >= probe.height)
+        return false;
+    probe.blocked[std::size_t(uy) * std::size_t(probe.width) +
+                  std::size_t(ux)] = 0;
+    for (const auto& candidate : candidates) {
+        const UnitState* corpse = state.findUnit(candidate.second);
+        if (!corpse) continue;
+        const int cx = corpse->x / kCellUnits;
+        const int cy = corpse->y / kCellUnits;
+        const int reach = std::max(1, st->raiseRange);
+        for (int dy = -reach; dy <= reach; ++dy) {
+            for (int dx = -reach; dx <= reach; ++dx) {
+                const int nx = cx + dx;
+                const int ny = cy + dy;
+                if (!probe.free(nx, ny)) continue;
+                if (nx == ux && ny == uy)
+                    return orderRaise(state, content, u.id, corpse->id);
+                if (!findPath(probe, ux, uy, nx, ny, false).empty())
+                    return orderRaise(state, content, u.id, corpse->id);
+            }
+        }
+    }
+    return false;
+}
+
 // Магия ИИ в простое: лечение, баффы, призывы и боевые заклинания.
 // Реакция на близкого врага (kwwMAG: 7/8 замирание, 1/8 отход) живёт в
 // updateAiMageReactions и применяется только к Move/Attack, поэтому каст
 // здесь не смешивается с отходом. Иначе проверка угрозы в простое
 // перекрывала бы все заклинания при враге ближе 10 клеток.
 bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
-    return castAiMageSpell(state, content, u);
+    // Уже идёт к трупу: не прерывать оживление другим заклинанием/приказом.
+    if (u.raiseTargetId >= 0) return true;
+    if (castAiMageSpell(state, content, u)) return true;
+    return tryAiRaiseDead(state, content, u);
 }
 
 // kINTEL: поведение простаивающего юнита ИИ согласно его роли.
@@ -217,6 +280,13 @@ void updateAiRoles(SimState& state, const Content& content, int side) {
         // откатывался бы охраной — юнит «маршировал» бы на месте.
         // Бой при этом не теряется: цель подхватывает updateCombat.
         if (stanceGuardOwnsReturn(u)) continue;
+        // После трусливого отхода маг удерживает позицию: новые приказы
+        // движения/атаки не выдаём, но лечение/оживление доступны.
+        if (u.aiHoldTicks > 0) {
+            if (isMageUnit(content, u.type))
+                runAiMageLogic(state, content, u);
+            continue;
+        }
 
         const int cx = u.x / kCellUnits;
         const int cy = u.y / kCellUnits;
@@ -743,6 +813,10 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
                     } else {
                         u.aiRole = AiRole::Attacker;
                     }
+                    // Волна будит только магов, реально вошедших в неё
+                    // (WaveRecruit -> атакующая роль). Прочие удерживаемые
+                    // маги не дёргаются вперёд на каждой волне.
+                    if (isMageUnit(content, u.type)) u.aiHoldTicks = 0;
                     ++waveCount;
                 }
             }
@@ -941,6 +1015,8 @@ void updateAiGuardLeash(SimState& state, int side) {
         if (index++ != slot) continue;
         if (u.aiRole != AiRole::Guard || u.homeX < 0 || u.homeY < 0) return;
         if (stanceGuardOwnsReturn(u)) return;
+        if (u.raiseTargetId >= 0) return;
+        if (u.aiHoldTicks > 0) return;
         if (u.action == UnitAction::Move && u.targetX == u.homeX &&
             u.targetY == u.homeY)
             return;
@@ -953,8 +1029,110 @@ void updateAiGuardLeash(SimState& state, int side) {
     }
 }
 
-// P3.4: контур kwwMAG для магов в движении/атаке (action 3/28 оригинала).
-// В простое те же правила выполняет runAiMageLogic (вместе с заклинаниями).
+// P3.4 / «трусость» ИИ-магов. Оригинальный kwwMAG при враге ближе 10
+// останавливал мага (7/8) либо отправлял домой/к сбору (1/8). В ремастере
+// поведение при угрозе сделано мягче для всех магов-поддержки (роли 10..17):
+// 1/2 — отход, 1/2 — стоп. После отхода/останова маг удерживает позицию
+// aiHoldTicks и не получает новых приказов атаки; лечение и оживление
+// остаются доступны. Безопасная точка ищется по обычной сетке: маги больше
+// не используют штурмовой резервный маршрут сквозь войска игрока.
+constexpr int kMageDangerDistance = 10;  // враг ближе — срабатывает трусость
+constexpr int kMageSafeDistance = 10;    // отходить до этой дистанции
+constexpr int kMageRetreatSearch = 8;    // максимум клеток от мага до цели
+constexpr int kMageHoldTicks = 160;      // ~3.2 с удержания позиции
+
+int nearestEnemyDistance(const SimState& state, int side, int x, int y) {
+    int best = 1 << 30;
+    for (const UnitState& foe : state.units) {
+        if (!foe.alive || foe.inside || foe.owner == side) continue;
+        const int d = chebyshev(x, y, foe.x / kCellUnits, foe.y / kCellUnits);
+        if (d < best) best = d;
+    }
+    return best;
+}
+
+bool anyEnemyUnit(const SimState& state, int side) {
+    for (const UnitState& foe : state.units)
+        if (foe.alive && !foe.inside && foe.owner != side) return true;
+    return false;
+}
+
+bool tryMageRetreat(SimState& state, UnitState& u) {
+    const int side = u.owner;
+    const int ux = u.x / kCellUnits;
+    const int uy = u.y / kCellUnits;
+    PathGrid probe = state.grid;
+    if (ux < 0 || uy < 0 || ux >= probe.width || uy >= probe.height)
+        return false;
+    probe.blocked[std::size_t(uy) * std::size_t(probe.width) +
+                  std::size_t(ux)] = 0;
+
+    // 1. Ближайшая достижимая клетка на безопасной дистанции от врагов.
+    for (int r = 1; r <= kMageRetreatSearch; ++r) {
+        int bestX = -1;
+        int bestY = -1;
+        int bestLen = 1 << 30;
+        for (int dy = -r; dy <= r; ++dy) {
+            for (int dx = -r; dx <= r; ++dx) {
+                if (std::abs(dx) != r && std::abs(dy) != r) continue;
+                const int nx = ux + dx;
+                const int ny = uy + dy;
+                if (!probe.free(nx, ny)) continue;
+                if (nearestEnemyDistance(state, side, nx, ny) <
+                    kMageSafeDistance)
+                    continue;
+                std::vector<int> path =
+                    findPath(probe, ux, uy, nx, ny, false);
+                if (path.empty()) continue;
+                const int len = int(path.size());
+                if (len < bestLen) {
+                    bestLen = len;
+                    bestX = nx;
+                    bestY = ny;
+                }
+            }
+        }
+        if (bestX >= 0 && orderMove(state, u.id, bestX, bestY))
+            return true;
+    }
+
+    // 2. Ближайший живой союзник, 3. точка сбора, 4. дом.
+    std::vector<std::pair<int, int>> allies;
+    for (const UnitState& other : state.units) {
+        if (!other.alive || other.inside || other.owner != side ||
+            other.id == u.id)
+            continue;
+        allies.emplace_back(
+            chebyshev(ux, uy, other.x / kCellUnits, other.y / kCellUnits),
+            other.id);
+    }
+    std::sort(allies.begin(), allies.end());
+    for (const auto& ally : allies) {
+        const UnitState* a = state.findUnit(ally.second);
+        if (!a) continue;
+        const int ax = a->x / kCellUnits;
+        const int ay = a->y / kCellUnits;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                const int nx = ax + dx;
+                const int ny = ay + dy;
+                if (!probe.free(nx, ny)) continue;
+                if (findPath(probe, ux, uy, nx, ny, false).empty()) continue;
+                if (orderMove(state, u.id, nx, ny)) return true;
+            }
+        }
+    }
+    const AiState& ai = state.ai[side & 1];
+    if (ai.rallyX >= 0 && ai.rallyY >= 0 &&
+        orderMove(state, u.id, ai.rallyX, ai.rallyY))
+        return true;
+    if (u.homeX >= 0 && u.homeY >= 0 &&
+        orderMove(state, u.id, u.homeX, u.homeY))
+        return true;
+    return false;
+}
+
 void updateAiMageReactions(SimState& state, int side) {
     AiState& ai = state.ai[side];
     for (UnitState& u : state.units) {
@@ -964,6 +1142,22 @@ void updateAiMageReactions(SimState& state, int side) {
         // Маг на страже своей клетки: отход/замирание отданы охране,
         // иначе orderMove к home/rally каждый тик откатывался бы ею.
         if (stanceGuardOwnsReturn(u)) continue;
+        // Маг, идущий оживлять труп, не «замирает» по kwwMAG: иначе
+        // orderStop оставлял бы raiseTargetId и оживление не завершалось.
+        if (u.raiseTargetId >= 0) continue;
+        const int ux = u.x / kCellUnits;
+        const int uy = u.y / kCellUnits;
+        // Удержание после трусливого отхода/останова. Пока на карте есть
+        // живой враг, таймер обновляется: маг действительно ждёт новую
+        // волну, а не дёргается к врагу каждые 160 тиков. Новую волну
+        // сбрасывает updateAiWaves; без врагов удержание тоже не нужно.
+        if (u.aiHoldTicks > 0) {
+            if (anyEnemyUnit(state, side))
+                u.aiHoldTicks = kMageHoldTicks;
+            else
+                u.aiHoldTicks = 0;
+            continue;
+        }
         if (u.action != UnitAction::Move && u.action != UnitAction::Attack)
             continue;
 
@@ -978,23 +1172,16 @@ void updateAiMageReactions(SimState& state, int side) {
             u.targetX == rx && u.targetY == ry)
             continue;
 
-        const int ux = u.x / kCellUnits;
-        const int uy = u.y / kCellUnits;
         const int threat = nearestEnemyUnit(state, side, ux, uy, 11);
         if (threat >= 0) {
             const UnitState* foe = state.findUnit(threat);
             const int dist = foe ? chebyshev(ux, uy, foe->x / kCellUnits,
                                              foe->y / kCellUnits)
                                  : 99;
-            if (dist >= 10) continue;
-            if (randomBelow(state, state.aiDifficult ? 2 : 8) != 0) {
-                orderStop(state, u.id);
-                continue;
-            }
-            if (rx >= 0 && ry >= 0)
-                orderMove(state, u.id, rx, ry);
-            else
-                orderStop(state, u.id);
+            if (dist >= kMageDangerDistance) continue;
+            orderStop(state, u.id);
+            if (randomBelow(state, 2) == 0) tryMageRetreat(state, u);
+            u.aiHoldTicks = kMageHoldTicks;
         } else if (randomBelow(state, 16) == 0) {
             orderStop(state, u.id);
         }
@@ -1006,7 +1193,8 @@ void updateAiBuildingScan(SimState& state, const Content& content, int side) {
     for (UnitState& u : state.units) {
         if (!u.alive || u.owner != side || u.inside) continue;
         if (u.action != UnitAction::Idle || u.targetId >= 0 ||
-            u.targetBuildingId >= 0)
+            u.targetBuildingId >= 0 || u.raiseTargetId >= 0 ||
+            u.aiHoldTicks > 0)
             continue;
         if (u.aiRole != AiRole::Guard && u.aiRole != AiRole::Attacker &&
             u.aiRole != AiRole::WaveRecruit)
@@ -1044,7 +1232,9 @@ bool castAiMageSpell(SimState& state, const Content& content, UnitState& u) {
     const int ux = u.x / kCellUnits;
     const int uy = u.y / kCellUnits;
 
-    if (isPriestUnit(content, u.type)) {
+    // 16..18 — только священник людей (тип 5). Некромант (14) владеет
+    // 19..21 и лечить/накладывать пояс не должен (07_МАГИЯ.md:60-62).
+    if (u.type == 5) {
         // 18 «Огненный пояс»: роль 14+ (атакующий ур. 3), ветка открыта.
         if ((!limitsOk || lim.maxCleric >= 3) && int(u.aiRole) >= 14 &&
             u.mana >= 239) {
@@ -1063,8 +1253,6 @@ bool castAiMageSpell(SimState& state, const Content& content, UnitState& u) {
             }
         }
         // 16 «Лечение»: охранник — 1/16 за тик, атакующие — каждый тик.
-        // Работает для священника (5) и некроманта (14): casterAllows
-        // разрешает 16..21 обоим (роль priest).
         if (u.mana >= 60) {
             const bool guard = u.aiRole == AiRole::ClericGuard;
             if (!guard || randomBelow(state, 16) == 0) {
@@ -1395,9 +1583,37 @@ void updateAI(SimState& state, const Content& content) {
                     }
                     if (u.action == UnitAction::Idle && u.targetId < 0 &&
                         u.targetBuildingId < 0) {
-                        const int foe = nearestEnemyUnit(
-                            state, 1, u.x / kCellUnits, u.y / kCellUnits,
-                            32);
+                        // В демо-осаде разводим штурмующих по разным целям:
+                        // иначе все выбирают одного ближайшего защитника,
+                        // идут в одну клетку подхода и сливаются в кучу.
+                        // Обычный ИИ этим путём не ходит (playerSide >= 0).
+                        const int ux = u.x / kCellUnits;
+                        const int uy = u.y / kCellUnits;
+                        int foe = -1;
+                        int bestDist = 1 << 30;
+                        for (const UnitState& v : state.units) {
+                            if (!v.alive || v.owner != 0 || v.inside) continue;
+                            const int d = chebyshev(
+                                ux, uy, v.x / kCellUnits, v.y / kCellUnits);
+                            if (d > 32) continue;
+                            bool claimed = false;
+                            for (const UnitState& other : state.units) {
+                                if (!other.alive || other.owner != 1 ||
+                                    other.id == u.id)
+                                    continue;
+                                if (other.targetId == v.id) {
+                                    claimed = true;
+                                    break;
+                                }
+                            }
+                            if (claimed) continue;
+                            if (d < bestDist || (d == bestDist && v.id < foe)) {
+                                bestDist = d;
+                                foe = v.id;
+                            }
+                        }
+                        if (foe < 0)
+                            foe = nearestEnemyUnit(state, 1, ux, uy, 32);
                         if (foe >= 0)
                             orderAttack(state, u.id, foe);
                         else
@@ -1479,6 +1695,11 @@ void updateAI(SimState& state, const Content& content) {
                                 const int gx = anchorX + dx;
                                 const int gy = anchorY + dy;
                                 if (!state.grid.free(gx, gy)) continue;
+                                // Вся партия спавнится в одном кадре:
+                                // проверяем уже занятые юнитами клетки, иначе
+                                // все бойцы встают в первую свободную клетку.
+                                if (state.firstUnitAtCell(gx, gy) >= 0)
+                                    continue;
                                 if (nearestEnemyUnit(state, side, gx, gy,
                                                      1) >= 0)
                                     continue;

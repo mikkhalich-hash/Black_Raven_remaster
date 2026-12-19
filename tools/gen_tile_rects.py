@@ -67,6 +67,23 @@ def build(name: str) -> list:
                     if 0 <= n < TILES:
                         rects[n] = [(x + col) * TILE, (y + row) * TILE,
                                     TILE, TILE]
+    if name == "W3":
+        # W3LAND.dat в донорском архиве использует поверхностную раскладку
+        # строк/воды. Оригинал (W3SPR.DAT -> W3LAND.TIF, таблица L2S1)
+        # строится без сдвига строк и без водного сдвига +16. Без этой
+        # поправки 88..112 указывали на подписи/дома, а 113..127 — на
+        # соседние строки (см. tile_sources_W3.json в разборе).
+        if rects[5]:
+            rects[5] = [rects[5][0], rects[5][1] + TILE, TILE, TILE]
+        for n in range(88, 113):
+            if rects[n]:
+                rects[n] = [rects[n][0], rects[n][1] + TILE, TILE, TILE]
+        for n in range(113, 128):
+            if rects[n]:
+                rects[n] = [rects[n][0], rects[n][1] - TILE, TILE, TILE]
+        rects[62] = None
+        rects[383] = [0, TILE, TILE, TILE]
+        rects[384] = None
     return rects
 
 

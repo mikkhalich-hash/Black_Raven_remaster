@@ -350,6 +350,32 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         if (commandSlot < int(hud_.commands.size())) {
             const CmdButton& cb = hud_.commands[std::size_t(commandSlot)];
             if (cb.kind != CmdKind::None) {
+                const std::uint64_t nowMs = SDL_GetTicks();
+                const bool autoSupportSpell =
+                    cb.kind == CmdKind::Spell &&
+                    (cb.arg == 16 || cb.arg == 19);
+                if (autoSupportSpell) {
+                    const bool isDoubleTap =
+                        lastCommandKeyIndex_ == commandSlot &&
+                        nowMs - lastCommandKeyTimeMs_ <= 350;
+                    lastCommandKeyIndex_ = commandSlot;
+                    lastCommandKeyTimeMs_ = nowMs;
+                    if (isDoubleTap) {
+                        bool toggled = false;
+                        for (int id : app_.selection)
+                            if (br::toggleAutoSupport(sim_, id, cb.arg))
+                                toggled = true;
+                        if (toggled) {
+                            app_.pendingSpell = -1;
+                            lastCommandKeyIndex_ = -1;
+                            lastCommandKeyTimeMs_ = 0;
+                            std::printf("режим автоподдержки переключён\n");
+                            return;
+                        }
+                    }
+                } else {
+                    lastCommandKeyIndex_ = -1;
+                }
                 if (ctrl && cb.kind == CmdKind::Hire &&
                     app_.selectedBuilding >= 0) {
                     std::string why;

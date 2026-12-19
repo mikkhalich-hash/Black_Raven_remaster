@@ -172,8 +172,23 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             sim.research[i].blade = profile.blade;
             sim.research[i].shield = profile.shield;
             sim.research[i].horse = profile.horse;
-            sim.research[i].cleric = profile.maxCleric;
-            sim.research[i].wizard = profile.maxWizard;
+            // hmaxC/hmaxW — предел ветки. Обычно игрок начинает без
+            // заклинаний и покупает их в церкви/башне; миссия может явно
+            // выдать стартовые уровни через start.known_spells (0..3).
+            // AI исследование не покупает, поэтому его research остаётся
+            // равным k*-пределу (как доступный уровень его магии для
+            // orderSpell).
+            if (i == sim.playerSide) {
+                sim.research[i].cleric = std::min(
+                    profile.maxCleric,
+                    std::max(0, content.levelFile.knownCleric));
+                sim.research[i].wizard = std::min(
+                    profile.maxWizard,
+                    std::max(0, content.levelFile.knownWizard));
+            } else {
+                sim.research[i].cleric = profile.maxCleric;
+                sim.research[i].wizard = profile.maxWizard;
+            }
             // В оригинале ветки «Развитие» не было: доступ к продвинутым
             // зданиям задавался hmaxB2/kmaxB2. Чтобы не ломать экономику
             // 32 оригинальных миссий лишними 3500 золота, стартовый уровень
@@ -399,15 +414,11 @@ void orderStop(SimState& state, int unitId) {
     u->targetY = -1;
     u->groupMove = false;
     u->squadId = -1;
-    u->formationHold = false;
-    u->formationAnchorX = -1;
-    u->formationAnchorY = -1;
-    u->formationSlotX = -1;
-    u->formationSlotY = -1;
-    u->formationTargetId = -1;
-    clearGroupAttackOrder(*u);
-    u->targetReachTargetId = -1;
-    u->targetReachState = 0;
+    u->groupOrderWait = 0;
+    u->groupOrderWaitX = -1;
+    u->groupOrderWaitY = -1;
+    u->groupOrderWaiting = false;
+    u->queuedMove = false;
     u->targetId = -1;
     u->targetBuildingId = -1;
     u->attackCellX = -1;
@@ -428,7 +439,49 @@ void orderStop(SimState& state, int unitId) {
     u->stuckTicks = 0;
     u->stance = UnitStance::Normal;
     u->revertMoveOnlyOnArrive = false;
+    settleToCellCenter(state, *u);
     if (u->action != UnitAction::Dead) u->action = UnitAction::Idle;
+}
+
+void applyHoldStance(UnitState& u) {
+    u.path.clear();
+    u.pathIndex = 0;
+    u.waypoints.clear();
+    u.targetX = -1;
+    u.targetY = -1;
+    u.groupMove = false;
+    u.squadId = -1;
+    u.groupOrderWait = 0;
+    u.groupOrderWaitX = -1;
+    u.groupOrderWaitY = -1;
+    u.groupOrderWaiting = false;
+    u.queuedMove = false;
+    u.targetId = -1;
+    u.targetBuildingId = -1;
+    u.attackCellX = -1;
+    u.attackCellY = -1;
+    u.retaliateId = -1;
+    u.autoTarget = false;
+    u.autoIgnoreTargetId = -1;
+    u.autoIgnoreTicks = 0;
+    u.autoBlockedRetries = 0;
+    u.attackPhase = 0;
+    u.attackTicksLeft = 0;
+    u.stuckTicks = 0;
+    u.siegeForced = false;
+    u.revertMoveOnlyOnArrive = false;
+    u.stance = UnitStance::Hold;
+    if (u.action != UnitAction::Dead) u.action = UnitAction::Idle;
+}
+
+bool toggleAutoSupport(SimState& state, int unitId, int spellId) {
+    UnitState* u = state.findUnit(unitId);
+    if (!u || !u->alive || u->owner != state.playerSide) return false;
+    const bool match = (spellId == 16 && u->type == 5) ||
+                       (spellId == 19 && u->type == 14);
+    if (!match) return false;
+    u->autoSupport = !u->autoSupport;
+    return true;
 }
 
 bool setBuildingRallyPoint(SimState& state, const Content& content,
@@ -504,6 +557,7 @@ void stepSim(SimState& state, const Content& content,
     for (UnitState& u : state.units) {
         if (!u.alive) continue;
         if (u.timer > 0) --u.timer;
+        if (u.aiHoldTicks > 0) --u.aiHoldTicks;
         if (u.autoIgnoreTicks > 0) --u.autoIgnoreTicks;
         if (u.autoIgnoreTicks <= 0) u.autoIgnoreTargetId = -1;
     }
@@ -513,6 +567,15 @@ void stepSim(SimState& state, const Content& content,
 
     // 2–3. Приказы и движение по запомненному маршруту.
     updateMovement(state, content);
+    for (UnitState& u : state.units) {
+        if (!u.alive) {
+            u.standTicks = 0;
+        } else if (u.movedThisTick) {
+            u.standTicks = 0;
+        } else if (u.standTicks <= kStandingRangeBonusTicks) {
+            ++u.standTicks;
+        }
+    }
     state.rebuildOccupancy();
 
     // 3.5. Магия: оживление трупов.
@@ -530,10 +593,6 @@ void stepSim(SimState& state, const Content& content,
 
     // 4.5. Магия: площадные поля, ауры, бессмертие, TTL призывов.
     updateSpells(state, content);
-    // 4.6. Formation-отряды: после потерь пересобрать слоты и подтянуть
-    // задних к новой передней линии.
-    updateFormationSquads(state, content);
-
     // 5. Экономика: добыча рабочими и стройка.
     updateHarvest(state, content, playerFog);
     updateBuild(state, content);
@@ -550,6 +609,9 @@ void stepSim(SimState& state, const Content& content,
 
     // 6.6. ИИ кампании: рабочие, найм, волны (выключен в тестах).
     updateAI(state, content);
+
+    // 6.7. В покое один юнит на клетку: разводим совпавшие остановки.
+    resolveRestingOverlaps(state);
 
     // 7. Триггеры миссии: победа, поражение, сообщения.
     checkTriggers(state);

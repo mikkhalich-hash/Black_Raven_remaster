@@ -46,7 +46,11 @@
   "money": 1500,
   "wood": 750,
   "map_type": 0,
-  "lev_t": 0
+  "lev_t": 0,
+  "known_spells": {
+   "cleric": 0,
+   "wizard": 3
+  }
  },
  "task": {
   "lines": [

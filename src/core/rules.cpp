@@ -14,6 +14,22 @@
 
 namespace br {
 
+int unitAttackRecoverTicks(const UnitStats& st) {
+    return st.afterStrikeTicks > 0 ? st.afterStrikeTicks : 1;
+}
+
+int unitAttackWindupTicks(const UnitStats& st) {
+    // В state machine тик начала фазы тоже тратится на уменьшение
+    // attackTicksLeft; +1 даёт оригинальную длительность TimIMP+TimDEL+2.
+    return st.strikeTicks < 0 ? 0 : st.strikeTicks + 1;
+}
+
+int unitAttackCycleTicks(const UnitStats& st) {
+    const int recover = unitAttackRecoverTicks(st);
+    return st.strikeTicks < 0 ? recover + 1
+                              : st.strikeTicks + recover + 2;
+}
+
 namespace {
 
 // Целое поле объекта с подстановкой по умолчанию.
@@ -134,13 +150,11 @@ tl::expected<Rules, LoadError> loadRulesFiles(
         }
         u.strikeTicks = fieldInt(item, "strike_ticks", -1);
         u.afterStrikeTicks = fieldInt(item, "after_strike_ticks", 0);
-        // Цикл атаки (Глава 05 §1): TimIMP + TimDEL + 2; у лучников
-        // TimIMP == -1, поэтому TimDEL + 1. Раньше strikeTicks == -1
-        // ошибочно давал 6/9 вместо 7/10.
-        const int defaultAttackTicks =
-            (u.strikeTicks >= 0) ? (u.strikeTicks + u.afterStrikeTicks + 2)
-                                 : (u.afterStrikeTicks + 1);
-        u.attackTicks = fieldInt(item, "attack_ticks", defaultAttackTicks);
+        // Цикл атаки — только производное от TimIMP/TimDEL (Глава 05 §1).
+        // JSON-поле attack_ticks — устаревший дубль и источник расхождений:
+        // больше не перекрывает формулу. У магов 5/6/14/15 в данных
+        // afterStrikeTicks=2 — намеренное замедление порта до 5 тиков.
+        u.attackTicks = unitAttackCycleTicks(u);
 
         // Способ боя и звуки — часть описания юнита.
         if (const json::Value* at = item.find("attack_type"))

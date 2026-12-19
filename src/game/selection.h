@@ -43,6 +43,10 @@ int assignGroup(AppState& app, int index, const br::SimState& sim,
 // Вход: app; index; sim. Выход: список id живых участников.
 std::vector<int> selectGroup(AppState& app, int index, const br::SimState& sim);
 
+// Удаляет из текущего выделения погибших/исчезнувших юнитов.
+// Возвращает число удалённых id.
+int pruneDeadSelection(AppState& app, const br::SimState& sim);
+
 // Выделяет всех живых юнитов стороны того же типа (или роли рабочего),
 // видимых в игровой области экрана (до br::kMaxSquadSize, anchorId — первый).
 int selectSameTypeOnScreen(const br::SimState& sim, const br::Content& content,

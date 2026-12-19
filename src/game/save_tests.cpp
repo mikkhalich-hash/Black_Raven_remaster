@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 #include "core/file_io.h"
@@ -104,12 +105,11 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         sim.units.front().stashedHarvestMine = false;
         sim.units.front().groupMove = true;
         sim.units.front().squadId = 5;
-        sim.units.front().formationHold = true;
-        sim.units.front().formationAnchorX = 8;
-        sim.units.front().formationAnchorY = 9;
-        sim.units.front().formationSlotX = 10;
-        sim.units.front().formationSlotY = 11;
-        sim.units.front().formationTargetId = 33;
+        sim.units.front().groupOrderWait = 42;
+        sim.units.front().groupOrderWaitX = 13;
+        sim.units.front().groupOrderWaitY = 14;
+        sim.units.front().groupOrderWaiting = true;
+        sim.units.front().queuedMove = true;
     }
     // Разрушенное здание, ещё не применённое к карте.
     {
@@ -305,12 +305,12 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         check("признак группового движения сохранён",
               loaded.units.front().groupMove &&
                   loaded.units.front().squadId == 5 &&
-                  loaded.units.front().formationHold &&
-                  loaded.units.front().formationAnchorX == 8 &&
-                  loaded.units.front().formationAnchorY == 9 &&
-                  loaded.units.front().formationSlotX == 10 &&
-                  loaded.units.front().formationSlotY == 11 &&
-                  loaded.units.front().formationTargetId == 33);
+                  loaded.units.front().groupOrderWait == 42 &&
+                  loaded.units.front().groupOrderWaitX == 13 &&
+                  loaded.units.front().groupOrderWaitY == 14 &&
+                  loaded.units.front().groupOrderWaiting);
+        check("отложенный приказ движения сохранён",
+              loaded.units.front().queuedMove);
     }
     check("очередь разрушенных зданий сохранена",
           loaded.razedBuildings.size() == 1 &&
@@ -456,7 +456,7 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
 
     // Реестр слотов: валидный не помечен, битый — помечен и диагностирован.
     {
-        const std::string qpath = "quicksave_1.json";
+        const std::string qpath = "saves/quicksave_1.json";
         TempPathGuard guard(qpath);
         SimState s = initSim(content, simSeed);
         auto sr = data::saveGame(s, content, qpath);
@@ -482,37 +482,38 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
 
     // Ротация двух быстрых слотов и реестр 8 основных слотов.
     {
-        TempPathGuard quick1("quicksave_1.json");
-        TempPathGuard quick2("quicksave_2.json");
-        TempPathGuard quickMeta("quicksave_meta.json");
+        TempPathGuard quick1("saves/quicksave_1.json");
+        TempPathGuard quick2("saves/quicksave_2.json");
+        TempPathGuard quickMeta("saves/quicksave_meta.json");
 
         SimState qSim = initSim(content, simSeed);
         qSim.tick = 100;
         auto q1 = data::quickSaveRotate(qSim, content, nullptr, nullptr);
-        check("быстрый сейв 1 -> quicksave_1.json",
-              q1 && *q1 == "quicksave_1.json");
+        check("быстрый сейв 1 -> saves/quicksave_1.json",
+              q1 && *q1 == "saves/quicksave_1.json");
 
         qSim.tick = 250;
         auto q2 = data::quickSaveRotate(qSim, content, nullptr, nullptr);
-        check("быстрый сейв 2 -> quicksave_2.json",
-              q2 && *q2 == "quicksave_2.json");
+        check("быстрый сейв 2 -> saves/quicksave_2.json",
+              q2 && *q2 == "saves/quicksave_2.json");
 
         SimState qLoaded;
         Content qCopy = content;
         auto ql = data::quickLoadLatest(qLoaded, qCopy, nullptr, nullptr);
         check("быстрая загрузка выбирает последний слот",
-              ql && *ql == "quicksave_2.json" && qLoaded.tick == 250);
+              ql && *ql == "saves/quicksave_2.json" &&
+                  qLoaded.tick == 250);
 
         qSim.tick = 400;
         auto q3 = data::quickSaveRotate(qSim, content, nullptr, nullptr);
-        check("быстрый сейв 3 по кругу -> quicksave_1.json",
-              q3 && *q3 == "quicksave_1.json");
+        check("быстрый сейв 3 по кругу -> saves/quicksave_1.json",
+              q3 && *q3 == "saves/quicksave_1.json");
 
         const std::vector<data::SaveSlotInfo> slots = data::listSaveSlots();
         check("реестр содержит 2 быстрых + 8 основных слотов",
               slots.size() == 10 &&
-                  data::mainSavePath(0) == "save_slot1.json" &&
-                  data::mainSavePath(7) == "save_slot8.json");
+                  data::mainSavePath(0) == "saves/save_slot1.json" &&
+                  data::mainSavePath(7) == "saves/save_slot8.json");
     }
 
     // Контрольные группы до 48: размер сохраняется, лишние при загрузке
@@ -558,6 +559,123 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
                           std::size_t(br::kMaxSquadSize));
             }
         }
+    }
+
+    // Пустые массивы триггеров/зон в сейве — тоже определение состояния:
+    // они не должны унаследовать триггеры ранее загруженной карты.
+    {
+        TempPathGuard guard("core_test_empty_triggers.json");
+        SimState emptySim = initSim(content, simSeed);
+        emptySim.zones.clear();
+        emptySim.triggers.clear();
+        auto wrote = data::saveGame(emptySim, content, guard.path);
+        Content staleContent = content;
+        Zone staleZone;
+        staleZone.id = 501;
+        staleZone.name = "stale";
+        staleZone.x = 1;
+        staleZone.y = 1;
+        staleZone.w = 2;
+        staleZone.h = 2;
+        staleContent.map.zones = {staleZone};
+        Trigger staleTrigger;
+        staleTrigger.id = 502;
+        staleTrigger.when = TriggerWhen::Time;
+        staleTrigger.ticks = 1;
+        staleTrigger.then = TriggerThen::Message;
+        staleTrigger.text = "stale";
+        staleContent.map.triggers = {staleTrigger};
+        SimState loadedEmpty;
+        auto read = data::loadGame(loadedEmpty, staleContent, guard.path);
+        check("сейв с пустыми зонами/триггерами записан", wrote.has_value());
+        check("пустые зоны/триггеры сейва очищают прежние",
+              read.has_value() && loadedEmpty.zones.empty() &&
+                  loadedEmpty.triggers.empty());
+    }
+
+    // Скриншот слота — путь из файла сейва; «..» не должен удалять файлы
+    // за пределами разрешённого каталога. Легальный путь остаётся рабочим.
+    {
+        std::error_code ec;
+        std::filesystem::create_directories("saves", ec);
+        TempPathGuard victim("core_test_delete_victim.txt");
+        TempPathGuard slot("saves/save_slot8.json");
+        TempPathGuard shot("saves/test_shot.bmp");
+        writeFile(victim.path, "keep");
+        writeFile(slot.path, "{}");
+        writeFile(shot.path, "shot");
+        const bool removed = data::deleteSaveSlot(
+            slot.path, "saves/../core_test_delete_victim.txt");
+        check("удаление слота: screenshot с .. не удаляет чужой файл",
+              removed && !fileExistsUtf8(slot.path) &&
+                  fileExistsUtf8(victim.path));
+        writeFile(slot.path, "{}");
+        const bool safeRemoved = data::deleteSaveSlot(slot.path, shot.path);
+        check("удаление слота: скриншот в saves/ удаляется",
+              safeRemoved && !fileExistsUtf8(shot.path));
+    }
+
+    // Загрузка не должна доверять координатам и id из JSON.
+    {
+        TempPathGuard guard("core_test_oob_unit_save.json");
+        SimState bad = initSim(content, simSeed);
+        bad.units.clear();
+        UnitState u;
+        u.id = 0;
+        u.type = 0;
+        u.owner = 0;
+        u.x = int(content.map.width) * kCellUnits + kCellUnits / 2;
+        u.y = kCellUnits + kCellUnits / 2;
+        u.hp = 50;
+        u.alive = true;
+        bad.units.push_back(u);
+        bad.nextUnitId = 1;
+        auto wrote = data::saveGame(bad, content, guard.path);
+        SimState loaded;
+        Content copy = content;
+        auto read = data::loadGame(loaded, copy, guard.path);
+        check("сейв: юнит вне карты отвергается",
+              wrote.has_value() && !read.has_value());
+    }
+    {
+        TempPathGuard guard("core_test_huge_unit_id.json");
+        SimState huge = initSim(content, simSeed);
+        huge.units.clear();
+        UnitState u;
+        u.id = 2147483646;
+        u.type = 0;
+        u.owner = 0;
+        u.x = 2 * kCellUnits + kCellUnits / 2;
+        u.y = 2 * kCellUnits + kCellUnits / 2;
+        u.hp = 50;
+        u.alive = true;
+        huge.units.push_back(u);
+        huge.nextUnitId = 2147483647;
+        auto wrote = data::saveGame(huge, content, guard.path);
+        SimState loaded;
+        Content copy = content;
+        std::vector<int> groups[10];
+        groups[0].push_back(2147483646);
+        auto read =
+            data::loadGame(loaded, copy, guard.path, nullptr, groups);
+        check("сейв: nextUnit/unit.id у границы int отвергается",
+              wrote.has_value() && !read.has_value());
+    }
+
+    // Атомарная запись: успешная замена и отсутствие временного файла.
+    {
+        TempPathGuard guard("core_test_atomic.txt");
+        check("атомарная запись: первая запись",
+              writeFileAtomicallyUtf8(guard.path, "first") &&
+                  readFile(guard.path) == "first");
+        check("атомарная запись: замена существующего файла",
+              writeFileAtomicallyUtf8(guard.path, "second") &&
+                  readFile(guard.path) == "second");
+        check("атомарная запись: временный файл удалён",
+              !fileExistsUtf8(guard.path + ".tmp"));
+        std::string err;
+        check("атомарная запись: ошибка замены каталога",
+              !writeFileAtomicallyUtf8(".", "x", &err) && !err.empty());
     }
 
     std::printf("итог: %s\n", fails == 0 ? "сейвы работают" : "ЕСТЬ ОШИБКИ");
