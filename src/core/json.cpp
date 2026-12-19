@@ -23,6 +23,9 @@ namespace json {
 namespace {
 
 constexpr int kMaxDepth = 64;
+// Байтовый лимит файла не мешает миллионам коротких элементов занять
+// гигабайты в DOM: ограничиваем и число узлов.
+constexpr std::size_t kMaxJsonNodes = 500000;
 
 // Дописывает кодовую точку в UTF-8.
 void appendUtf8(std::string& out, unsigned code) {
@@ -53,6 +56,7 @@ struct Parser {
     // в файле, который пользователь откроет в редакторе.
     std::size_t baseOffset = 0;
     std::string err;
+    std::size_t nodes = 0;
 
     Parser(std::string_view t, std::size_t offset = 0)
         : text(t), baseOffset(offset) {}
@@ -76,6 +80,10 @@ struct Parser {
     bool parseValue(Value& out, int depth) {
         if (depth > kMaxDepth) {
             fail("слишком глубокая вложенность");
+            return false;
+        }
+        if (++nodes > kMaxJsonNodes) {
+            fail("слишком много элементов JSON");
             return false;
         }
         skipSpace();

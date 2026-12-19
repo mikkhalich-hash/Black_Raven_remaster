@@ -268,7 +268,8 @@ tl::expected<Rules, LoadError> loadRulesFiles(
         // Обратная совместимость: produces без menu = меню найма.
         if (b.menu == BuildingMenu::None && !b.produces.empty())
             b.menu = BuildingMenu::Hire;
-        if (b.id < 0) return bad(buildingsPath + ": у здания нет id");
+        if (b.id < 0 || b.id > 255)
+            return bad(buildingsPath + ": id здания вне 0..255");
         out.buildings.push_back(std::move(b));
     }
     if (out.buildings.empty()) return bad(buildingsPath + ": пустой список");
@@ -276,9 +277,8 @@ tl::expected<Rules, LoadError> loadRulesFiles(
     out.buildingIndexById.assign(256, -1);
     for (std::size_t i = 0; i < out.buildings.size(); ++i) {
         const int id = out.buildings[i].id;
-        if (id < 0) continue;
-        if (std::size_t(id) >= out.buildingIndexById.size())
-            out.buildingIndexById.resize(std::size_t(id) + 1, -1);
+        if (id < 0 || std::size_t(id) >= out.buildingIndexById.size())
+            continue;
         out.buildingIndexById[std::size_t(id)] = int(i);
     }
 

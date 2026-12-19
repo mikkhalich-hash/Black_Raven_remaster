@@ -44,6 +44,14 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
         clampCamera(cam_, map_);
         return;
     }
+    if (rawEv.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        panning_ = false;
+        minimapDrag_ = false;
+        app_.boxActive = false;
+        app_.boxDragging = false;
+        suppressMouseUntilRelease_ = false;
+        return;
+    }
     if (rawEv.type == SDL_EVENT_KEY_DOWN &&
         (rawEv.key.scancode == SDL_SCANCODE_RETURN ||
          rawEv.key.scancode == SDL_SCANCODE_KP_ENTER) &&
@@ -59,6 +67,15 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
 
     SDL_Event ev = rawEv;
     SDL_ConvertEventToRenderCoordinates(ren_, &ev);
+    // Пока открыт любой оверлей, жест мышью не может продолжать жить:
+    // иначе после возврата в игру камера/рамка остаются «зажатыми».
+    if (briefingVisible_ || helpVisible_ || endMenu_.visible() ||
+        pauseMenu_.visible()) {
+        panning_ = false;
+        minimapDrag_ = false;
+        app_.boxActive = false;
+        app_.boxDragging = false;
+    }
     // Пока открыт брифинг: колесо и стрелки прокручивают задание,
     // остальные клавиши и клик закрывают окно.
     if (briefingVisible_) {
@@ -95,6 +112,9 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             lastGroupKeyIndex_ = -1;
             lastClickUnitId_ = -1;
         }
+        if (!briefingVisible_ && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            SDL_GetMouseState(nullptr, nullptr) != 0)
+            suppressMouseUntilRelease_ = true;
         return;
     }
     if (helpVisible_) {
@@ -114,6 +134,9 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             lastGroupKeyIndex_ = -1;
             lastClickUnitId_ = -1;
         }
+        if (!helpVisible_ && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            SDL_GetMouseState(nullptr, nullptr) != 0)
+            suppressMouseUntilRelease_ = true;
         return;
     }
     // Экран конца миссии: ввод только в него.
@@ -145,6 +168,9 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             default:
                 break;
         }
+        if (!endMenu_.visible() && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            SDL_GetMouseState(nullptr, nullptr) != 0)
+            suppressMouseUntilRelease_ = true;
         return;
     }
 
@@ -252,7 +278,18 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
             default:
                 break;
         }
+        if (!pauseMenu_.visible() && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            SDL_GetMouseState(nullptr, nullptr) != 0)
+            suppressMouseUntilRelease_ = true;
         return;
+    }
+    if (suppressMouseUntilRelease_) {
+        if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP)
+            suppressMouseUntilRelease_ = false;
+        if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+            ev.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+            ev.type == SDL_EVENT_MOUSE_MOTION)
+            return;
     }
     if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) handleMouseDown(ev);
     else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) handleMouseUp(ev);

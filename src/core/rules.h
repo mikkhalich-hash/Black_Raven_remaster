@@ -148,6 +148,10 @@ struct Rules {
 [[nodiscard]] tl::expected<Rules, LoadError> loadRules(
     const std::string& dir);
 
+// Загружает rules из указанных файлов units/buildings (для проверок и модов).
+[[nodiscard]] tl::expected<Rules, LoadError> loadRulesFiles(
+    const std::string& unitsPath, const std::string& buildingsPath);
+
 // Загружает rules по манифесту, разрешая каждый файл отдельно (моды могут
 // переопределить только units.json или только buildings.json).
 [[nodiscard]] tl::expected<Rules, LoadError> loadRules(

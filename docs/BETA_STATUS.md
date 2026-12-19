@@ -82,10 +82,19 @@
 > Актуальная поставка собирается в `release/BlackRaven`
 > (`scripts/package_release.py`), замороженный `dist/` не изменялся;
 > подробности — `BETA_HISTORY.md` №91–97, `PROGRESS.md` §5 №83–88.
+> Вторая итерация 2026-12-20 закрыла P2: `--export-mission` проверяет
+> `mission.id`; старые сейвы без `meta.mapPath` восстанавливают путь
+> уровня; счётчики `.brmap` (секции/юниты) проверяются до записи, `UNITS`
+> загружается точной длины; id зданий ограничен 0..255; `.brmap` — 4 МиБ,
+> JSON DOM — 500 000 узлов; `--headless --save` сохраняет туман, группы и
+> применённые изменения мира; мёртвое выбранное здание теряет выбор/команды;
+> mouse-up после оверлея и залипшие жесты не попадают в мир; явная
+> привязка СКМ важнее панорамирования. Подробности — `BETA_HISTORY.md`
+> №98–107, `PROGRESS.md` §5 №89–98.
 > **Сборка:** `build/blackraven.exe` (6,8 МБ), `build/braeditor.exe` (3,8 МБ),
 > `build/SDL3.dll`.
 > **Проверки:** `ctest` — **82/82 passed**; `scripts/ci_check.py` — exit 0
-> (UTF-8 191 файлов, сборка, T8, ctest).
+> (UTF-8 193 файлов, сборка, T8, ctest).
 >
 > Это основной документ о текущем состоянии. Если другой документ
 > противоречит этому — актуален этот (бета), а тот помечен как исторический
@@ -184,16 +193,16 @@ run-editor.cmd
 26. **Скриншоты** `docs/screenshots/*.png` отсутствуют в рабочем дереве
     (tracked-файлы удалены до 2026-12-12); README содержит текстовые ссылки.
 
-Постаудит 2026-12-20 закрыл P1-находки (см. шапку и `BETA_HISTORY.md`
-№91–97). Открытые замечания P2/P3 сохранены в отчёте
-`tmp/code_audit_2026-12-19/AUDIT_REPORT.md` и `findings.csv`; исправление
-P2 запланировано следующей итерацией.
+Постаудит 2026-12-20 закрыл P1 (см. шапку и `BETA_HISTORY.md` №91–97) и
+P2 (№98–107). Открытыми остаются 4 находки P3 из
+`tmp/code_audit_2026-12-19/findings.csv`; они запланированы следующей
+итерацией.
 
 ## 5. Метрики текущего прогона
 
 ```
 ctest --test-dir build --output-on-failure   -> 82/82 passed, 0 failed
-python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 191 файлов
+python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 193 файлов
 cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 ```
 
@@ -220,7 +229,7 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 | `docs/PROGRESS.md` | актуализирован; исторические детали помечены |
 | `docs/WORKING_BUILD.md` | актуален: сборка и запуск |
 | `docs/ARCHITECTURE.md`, `docs/SPEC_COMPLIANCE.md` | актуализированы |
-| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 82/82, 191 файлов) |
+| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 82/82, 193 файлов) |
 | `docs/INVARIANTS.md` | инварианты поведения (вынесено из `AGENTS.md` §6) |
 | `docs/BETA_HISTORY.md` | исторический журнал исправлений и снятых ограничений (бывший §4) |
 | `docs/original/` | документация исходной игры (02–17), не ТЗ ремастера |

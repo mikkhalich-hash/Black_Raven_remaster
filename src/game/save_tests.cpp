@@ -1,6 +1,7 @@
 // game/save_tests — проверка сохранения/загрузки JSON и CRC32.
 #include "game/save_tests.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -8,8 +9,10 @@
 
 #include "core/file_io.h"
 #include "core/group.h"
+#include "core/json.h"
 #include "core/sim.h"
 #include "data/savegame.h"
+#include "data/level_json.h"
 #include "game/core_tests_internal.h"
 #include "game/test_temp.h"
 
@@ -676,6 +679,64 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         std::string err;
         check("атомарная запись: ошибка замены каталога",
               !writeFileAtomicallyUtf8(".", "x", &err) && !err.empty());
+    }
+
+    // Старый сейв без meta.mapPath: для JSON-уровня путь восстанавливается
+    // по campaign/number, иначе «Начать с начала» откроет прежнюю карту.
+    {
+        TempPathGuard guard("core_test_legacy_map_path.json");
+        Content sourceContent = content;
+        sourceContent.levelFile.fromJson = true;
+        sourceContent.levelFile.number = 2;
+        sourceContent.levelFile.campaign = "human";
+        sourceContent.mapPath = "legacy_marker_path.json";
+        sourceContent.levelFile.path = sourceContent.mapPath;
+        SimState legacy = initSim(content, simSeed);
+        auto wrote = data::saveGame(legacy, sourceContent, guard.path);
+
+        json::Value root;
+        std::string perr;
+        bool edited = wrote.has_value() &&
+                      json::parseFile(guard.path, root, perr);
+        if (edited) {
+            json::Value* payload =
+                const_cast<json::Value*>(root.find("payload"));
+            json::Value* meta =
+                payload ? const_cast<json::Value*>(payload->find("meta"))
+                        : nullptr;
+            if (meta && meta->isObject()) {
+                auto& fields = meta->obj;
+                fields.erase(
+                    std::remove_if(
+                        fields.begin(), fields.end(),
+                        [](const auto& kv) { return kv.first == "mapPath"; }),
+                    fields.end());
+            }
+            json::Value* crc =
+                const_cast<json::Value*>(root.find("crc"));
+            if (crc && payload) {
+                crc->num = double(data::crc32(json::dump(*payload)));
+                writeFile(guard.path, json::dump(root));
+            } else {
+                edited = false;
+            }
+        }
+
+        SimState loadedLegacy;
+        Content target = content;
+        target.mapPath = "different_current.map";
+        target.levelFile.path = target.mapPath;
+        const std::string expected =
+            data::levelPath(content.manifest, "human", 2);
+        bool readOk = false;
+        if (edited) {
+            auto read = data::loadGame(loadedLegacy, target, guard.path);
+            readOk = read.has_value();
+        }
+        check("старый сейв без mapPath: путь восстановлен по campaign/number",
+              edited && readOk && !expected.empty() &&
+                  target.mapPath == expected &&
+                  target.levelFile.path == expected);
     }
 
     std::printf("итог: %s\n", fails == 0 ? "сейвы работают" : "ЕСТЬ ОШИБКИ");

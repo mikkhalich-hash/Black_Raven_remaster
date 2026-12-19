@@ -5,6 +5,7 @@
 // Зависимости: core/json.h, core/map.h.
 #include "core/mission.h"
 
+#include "core/file_io.h"
 #include "core/json.h"
 #include "core/load_util.h"
 
@@ -203,6 +204,13 @@ std::string dumpMission(const Mission& m) {
     add("triggers", std::move(triggers));
 
     return json::dump(root) + "\n";
+}
+
+bool isSafeMissionId(const std::string& id) {
+    if (id.empty() || id == "." || id == "..") return false;
+    if (id.find_first_of("/\\") != std::string::npos) return false;
+    if (id.back() == '.' || id.back() == ' ') return false;
+    return isSafeRelativePath(id);
 }
 
 }  // namespace br

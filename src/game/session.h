@@ -191,6 +191,9 @@ private:
     // Отслеживание двойного клика ЛКМ по юниту.
     int lastClickUnitId_ = -1;
     std::uint64_t lastClickUnitTimeMs_ = 0;
+    // После закрытия оверлея кнопкой мыши её парный MOUSE_BUTTON_UP не
+    // должен попасть в игровой мир (снять выделение/выбрать объект).
+    bool suppressMouseUntilRelease_ = false;
 
     // Двойное нажатие цифры группы (1..9, 0) для центрирования камеры.
     std::uint64_t lastGroupKeyTimeMs_ = 0;

@@ -22,6 +22,7 @@
 #include "core/level_file.h"
 #include "core/mission.h"
 #include "core/resources.h"
+#include "core/rules.h"
 #include "core/sim.h"
 #include "core/sim_internal.h"
 #include "core/terrain.h"
@@ -342,6 +343,81 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         runner.check("карта: юнит вне карты даёт ошибку загрузки",
                      werr.empty() && !loadedR.has_value() &&
                          lerr.find("UNITS") != std::string::npos);
+    }
+    {
+        runner.check("миссия: id не может быть путём",
+                     !isSafeMissionId("../victim") &&
+                         !isSafeMissionId("a/b") &&
+                         !isSafeMissionId("..") &&
+                         isSafeMissionId("w101_s4"));
+    }
+    {
+        MapData many;
+        many.width = 8;
+        many.height = 8;
+        many.tiles.assign(8 * 8, 1);
+        RawSection empty;
+        empty.id = 3;
+        many.sections.assign(65534, empty);
+        const std::string err = saveMap(
+            many, testTempPath("ctest_too_many_sections.brmap"));
+        runner.check("карта: >65533 секций отвергается при сохранении",
+                     !err.empty());
+
+        MapData manyUnits;
+        manyUnits.width = 8;
+        manyUnits.height = 8;
+        manyUnits.tiles.assign(8 * 8, 1);
+        manyUnits.units.assign(65536, UnitRecord{});
+        const std::string uerr = saveMap(
+            manyUnits, testTempPath("ctest_too_many_units.brmap"));
+        runner.check("карта: >65535 юнитов отвергается при сохранении",
+                     !uerr.empty());
+    }
+    {
+        const std::string bigMap = testTempPath("ctest_too_big_map.brmap");
+        {
+            std::ofstream f(bigMap, std::ios::binary);
+            const std::string chunk(4096, 'x');
+            for (int i = 0; i < 1026; ++i)
+                f.write(chunk.data(), std::streamsize(chunk.size()));
+        }
+        auto r = loadMap(bigMap);
+        runner.check("карта: файл больше 4 МиБ отвергается",
+                     !r.has_value());
+    }
+    {
+        std::ifstream bin("assets/data/buildings.json", std::ios::binary);
+        std::ostringstream ss;
+        ss << bin.rdbuf();
+        std::string text = ss.str();
+        const std::string needle = "\"id\": 0";
+        const std::size_t pos = text.find(needle);
+        if (pos != std::string::npos)
+            text.replace(pos, needle.size(), "\"id\": 2000000000");
+        const std::string tmp =
+            testTempPath("ctest_bad_building_id.json");
+        {
+            std::ofstream out(tmp, std::ios::binary);
+            out << text;
+        }
+        auto rr = loadRulesFiles("assets/data/units.json", tmp);
+        runner.check("правила: id здания вне 0..255 отвергается",
+                     pos != std::string::npos && !rr.has_value());
+    }
+    {
+        std::string big = "[";
+        big.reserve(1000002);
+        for (int i = 0; i < 500000; ++i) {
+            if (i) big += ',';
+            big += '0';
+        }
+        big += ']';
+        json::Value parsed;
+        std::string perr;
+        const bool ok = json::parse(big, parsed, perr);
+        runner.check("json: лимит числа узлов DOM",
+                     !ok && perr.find("много") != std::string::npos);
     }
 
     // 5. Занятое здание: активны только кнопка текущего заказа и «Отмена».

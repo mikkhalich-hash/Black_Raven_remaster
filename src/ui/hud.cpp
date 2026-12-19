@@ -335,7 +335,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
     const float bx0 = float(ctx.viewW) * bottom.buildingX;
     if (selectedBuilding >= 0) {
         const br::BuildingState* b = sim.findBuilding(selectedBuilding);
-        if (b) {
+        if (b && b->alive) {
             const br::BuildingInfo* bi = rules.building(b->type);
             const std::string name = bi ? bi->name : ("здание " + std::to_string(b->type));
             font.draw(ren, bx0, panelY + 6.0f, 1, name, SDL_Color{255, 255, 255, 255});

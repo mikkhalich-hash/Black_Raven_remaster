@@ -95,8 +95,13 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         }
     }
 
-    // Средняя кнопка мыши — панорамирование камеры (PC-управление).
-    if (ev.button.button == gUi.camera.panButton) {
+    // Средняя кнопка мыши — панорамирование камеры (PC-управление), если
+    // она не назначена пользователем на выбор/приказ: явная привязка
+    // важнее настройки панорамирования по умолчанию.
+    const bool panAssignedToAction =
+        gUi.camera.panButton == keyCfg_.mouseSelect ||
+        gUi.camera.panButton == keyCfg_.mouseOrder;
+    if (ev.button.button == gUi.camera.panButton && !panAssignedToAction) {
         if (ev.button.x >= panelFrame(kWidth, kHeight).x ||
             ev.button.y >= float(kHeight - gUi.bottom.height) ||
             minimapContains(gUi.minimap, kWidth, kHeight, ev.button.x,
@@ -762,7 +767,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
 
 
 void GameSession::handleMouseUp(const SDL_Event& ev) {
-    if (ev.button.button == gUi.camera.panButton) {
+    if (ev.button.button == gUi.camera.panButton && panning_) {
         panning_ = false;
         return;
     }

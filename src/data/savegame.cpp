@@ -503,6 +503,7 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
     // Путь исходной карты из сейва (новые сейвы). Нужен для рестарта:
     // content.mapPath не меняется при loadGame, поэтому без этого поля
     // «Начать с начала» после загрузки сейва другой карты открыл бы не ту.
+    bool mapPathFromSave = false;
     if (const json::Value* meta = field(*payload, "meta");
         meta && meta->isObject()) {
         if (const json::Value* mp = field(*meta, "mapPath")) {
@@ -513,6 +514,7 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                 // «Начать с начала» после загрузки сейва брал бы путь
                 // предыдущей карты (см. main.cpp, needReload).
                 content.levelFile.path = savedPath;
+                mapPathFromSave = true;
             }
         }
     }
@@ -669,6 +671,20 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                 }
                 content.buildingFrames = std::move(*frames);
             }
+        }
+    }
+
+    // Старые сейвы не содержат meta.mapPath: для JSON-уровня путь
+    // восстанавливаем по campaign/number, иначе «Начать с начала» после
+    // загрузки внутри сессии откроет прежнюю карту.
+    if (!mapPathFromSave && content.levelFile.fromJson &&
+        content.levelFile.number > 0) {
+        const std::string fallbackPath = levelPath(
+            content.manifest, content.levelFile.campaign,
+            content.levelFile.number);
+        if (!fallbackPath.empty()) {
+            content.mapPath = fallbackPath;
+            content.levelFile.path = fallbackPath;
         }
     }
 

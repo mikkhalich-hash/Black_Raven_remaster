@@ -43,4 +43,8 @@ struct Mission {
 // Выход: текст JSON.
 std::string dumpMission(const Mission& m);
 
+// Проверяет, что id миссии — одно безопасное имя файла (без разделителей
+// пути, «..», диска и хвостовых точек/пробелов), а не путь.
+bool isSafeMissionId(const std::string& id);
+
 }  // namespace br

@@ -24,6 +24,7 @@
 #include "core/assets.h"
 #include "core/file_io.h"
 #include "core/map.h"
+#include "core/mission.h"
 #include "core/sprites.h"
 #include "core/content.h"
 #include "core/content_validate.h"
@@ -250,16 +251,18 @@ int main(int argc, char** argv) {
 
     // Экспорт миссии текущей карты в missions/<id>.json (разовый инструмент).
     if (!o.exportMission.empty()) {
+        if (!br::isSafeMissionId(content.mission.id)) {
+            std::printf("недопустимый id миссии для экспорта: %s\n",
+                        content.mission.id.c_str());
+            return 1;
+        }
         const std::string path =
             o.exportMission + "/" + content.mission.id + ".json";
-        std::FILE* f = br::openFileUtf8(path, "wb");
-        if (!f) {
+        const std::string text = br::dumpMission(content.mission);
+        if (!br::writeFileAtomicallyUtf8(path, text)) {
             std::printf("не записать %s\n", path.c_str());
             return 1;
         }
-        const std::string text = br::dumpMission(content.mission);
-        std::fwrite(text.data(), 1, text.size(), f);
-        std::fclose(f);
         std::printf("миссия: %s\n", path.c_str());
         return 0;
     }

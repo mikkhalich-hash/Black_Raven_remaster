@@ -3666,6 +3666,28 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         }
     }
 
+    // Мёртвое выбранное здание не должно давать активное меню команд.
+    {
+        SimState s = initSim(content, simSeed);
+        const int side = s.playerSide;
+        int bid = -1;
+        for (const BuildingState& b : s.buildings)
+            if (b.alive && b.owner == side) {
+                bid = b.id;
+                break;
+            }
+        if (bid >= 0) {
+            const auto live = buildCommands(s, content, {}, bid, side);
+            BuildingState* b = s.findBuilding(bid);
+            if (b) b->alive = false;
+            const auto dead = buildCommands(s, content, {}, bid, side);
+            runner.check("меню: мёртвое выбранное здание не даёт команд",
+                         !live.empty() && dead.empty());
+        } else {
+            runner.check("меню: есть здание для проверки смерти", false);
+        }
+    }
+
 }
 
 }  // namespace br

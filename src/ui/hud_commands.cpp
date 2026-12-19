@@ -624,7 +624,7 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
         const br::BuildingState* bstate = nullptr;
         for (const br::BuildingState& x : sim.buildings)
             if (x.id == selectedBuilding) bstate = &x;
-        if (!bstate) return out;
+        if (!bstate || !bstate->alive) return out;
         if (bstate->owner != side) return out;
         const br::BuildingInfo* bi = content.rules.building(bstate->type);
         if (!bi) return out;

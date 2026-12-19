@@ -28,7 +28,9 @@
 
 #include "core/json.h"
 #include "core/file_io.h"
+#include "core/fog.h"
 #include "core/sim.h"
+#include "core/sim_world.h"
 #include "game/keys.h"
 #include "ui/ui_config.h"
 
@@ -244,11 +246,31 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
             return (same && differ) ? 0 : 1;
         }
 
-        for (int t = 0; t < opts.headlessTicks; ++t) br::stepSim(sim, content);
+        // Тот же порядок, что в интерактивной сессии: шаг с туманом, затем
+        // применение изменений мира (рубка/стройка/руины), иначе карта в
+        // сейве разойдётся с состоянием.
+        br::FogState fog;
+        const bool haveFog = br::initFog(
+            fog, int(content.map.width), int(content.map.height));
+        if (haveFog)
+            br::updateFog(fog, sim, content.rules, sim.playerSide);
+        for (int t = 0; t < opts.headlessTicks; ++t) {
+            br::stepSim(sim, content, haveFog ? &fog : nullptr);
+            br::applyNewBuildings(sim, content);
+            br::applyDestroyedBuildings(sim, content);
+            br::applyFelledTrees(sim, content);
+            br::applyBuiltTiles(sim, content);
+            br::applyRazedWalls(sim, content);
+            if (haveFog)
+                br::updateFog(fog, sim, content.rules, sim.playerSide);
+        }
         std::printf("  после %d тиков: тик %d, rng %u\n", opts.headlessTicks,
                     sim.tick, sim.rng);
         if (!opts.savePath.empty()) {
-            auto saveR = br::data::saveGame(sim, content, opts.savePath);
+            std::vector<int> groups[10];
+            auto saveR = br::data::saveGame(
+                sim, content, opts.savePath, haveFog ? &fog : nullptr,
+                groups);
             if (!saveR) {
                 std::printf("  сохранение: %s\n",
                             br::formatError(saveR.error()).c_str());

@@ -575,3 +575,39 @@
   `assets/`, `settings.example.json` и `HOWTO_PLAY.md`, пишет
   `SHA256SUMS.txt` и отказывается писать в `dist/`. Новый каталог поставки
   обязан проходить `--validate-data` и запускаться из своего корня.
+- **Экспорт миссии не принимает путь из `mission.id` (2026-12-20).**
+  `isSafeMissionId` (`core/mission.*`) разрешает только одно имя без
+  разделителей, `..`, диска и хвостовых точек/пробелов; `--export-mission`
+  отвергает неподходящий id до записи и пишет атомарно. Регрессия — ctest
+  `core`: «миссия: id не может быть путём».
+- **Старый сейв без `meta.mapPath` восстанавливает путь JSON-уровня
+  (2026-12-20).** В `loadGame`, если `meta.mapPath` отсутствует/пуст, при
+  `levelFile.fromJson && number > 0` ставятся `content.mapPath` и
+  `levelFile.path` по `levelPath(manifest, campaign, number)`; иначе
+  рестарт после загрузки внутри сессии откроет прежнюю карту. Регрессия —
+  ctest `save`: «старый сейв без mapPath: путь восстановлен по
+  campaign/number».
+- **Границы форматов и входа (2026-12-20).** `saveMap` проверяет
+  ширину/высоту 8..256, `units.size() <= 65535`, `extraSections <= 65533`;
+  `loadMap` требует точный размер секции UNITS и читает `.brmap` не больше
+  4 МиБ. `loadRulesFiles` допускает id зданий 0..255 без `resize` по id.
+  `json::parse` ограничивает DOM 500 000 узлами (в дополнение к 64 МиБ).
+  Регрессии — ctest `core`: блоки «карта:*», «правила: id здания вне
+  0..255 отвергается», «json: лимит числа узлов DOM».
+- **`--headless --save` эквивалентен интерактивной сессии (2026-12-20).**
+  Headless-цикл ведёт `FogState` и передаёт его в `stepSim`/`saveGame`,
+  после каждого шага вызывает `applyNewBuildings`,
+  `applyDestroyedBuildings`, `applyFelledTrees`, `applyBuiltTiles`,
+  `applyRazedWalls`, сохраняет массив групп. Не возвращать `saveGame` без
+  fog/groups и без применения мира. Проверено: `headless_fixed.json` — 80
+  ключей, есть `fog` и `groups`.
+- **Оверлей не пропускает mouse-up в мир, жесты сбрасываются (2026-12-20).**
+  После закрытия паузы/справки/брифинга/конца миссии/подменю кнопкой мыши
+  парный `MOUSE_BUTTON_UP` поглощается до отпускания
+  (`suppressMouseUntilRelease_`). При видимом оверлее и
+  `SDL_EVENT_WINDOW_FOCUS_LOST` сбрасываются `panning_`, `minimapDrag_`,
+  `boxActive`, `boxDragging`. Явная привязка `mouseSelect`/`mouseOrder`
+  важнее `panButton`: pan перехватывает кнопку только если не назначен на
+  действие. Мёртвое выбранное здание: `selectedBuilding` сбрасывается,
+  HUD/`buildCommands` проверяют `alive`; регрессия — ctest `core`: «меню:
+  мёртвое выбранное здание не даёт команд».

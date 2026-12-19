@@ -363,6 +363,11 @@ void GameSession::update() {
         // иначе ПКМ-приказы проверяют мёртвый «главный» id и молча
         // игнорируются, а HUD уже показывает только живых.
         pruneDeadSelection(app_, sim_);
+        if (app_.selectedBuilding >= 0) {
+            const br::BuildingState* selected =
+                sim_.findBuilding(app_.selectedBuilding);
+            if (!selected || !selected->alive) app_.selectedBuilding = -1;
+        }
         br::updateFog(fog_, sim_, content_.rules, playerSide_);
         // Дальнее/чёрное зрение раскрывает область поверх обычного обзора.
         if (sim_.revealTicks > 0 && sim_.revealX >= 0)

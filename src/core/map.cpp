@@ -132,6 +132,9 @@ constexpr std::uint8_t kSecTileset = 5;
 constexpr std::uint8_t kSecLevel = 6;
 constexpr std::uint8_t kSecTriggers = 7;
 constexpr std::uint8_t kSecZones = 8;
+// Карты игры — единицы килобайт; лимит защищает от файла, который целиком
+// читается в память и копируется в RawSection::data.
+constexpr std::size_t kMaxMapFileBytes = 4u * 1024u * 1024u;
 
 }  // namespace
 
@@ -184,8 +187,13 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
     std::vector<std::uint8_t> buf;
     std::uint8_t chunk[4096];
     std::size_t n;
-    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0)
+    while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0) {
+        if (buf.size() + n > kMaxMapFileBytes) {
+            std::fclose(f);
+            return bad("файл карты больше допустимого размера");
+        }
         buf.insert(buf.end(), chunk, chunk + n);
+    }
     std::fclose(f);
 
     auto badParse = [&](std::string msg) {
@@ -262,8 +270,8 @@ tl::expected<MapData, LoadError> loadMap(const std::string& path) {
                 if (size < 2) return badParse("секция UNITS короче 2 байт");
                 const std::uint16_t count = rd16(data);
                 const std::size_t rec = (out.version >= 3) ? 6 : 5;
-                if (2 + std::size_t(count) * rec > size)
-                    return badParse("UNITS: count больше данных");
+                if (2 + std::size_t(count) * rec != size)
+                    return badParse("UNITS: размер не совпал с count");
                 out.units.resize(count);
                 for (std::uint16_t k = 0; k < count; ++k) {
                     const std::uint8_t* r = data + 2 + k * rec;
@@ -555,10 +563,13 @@ void wr32(std::vector<std::uint8_t>& out, std::uint32_t v) {
 
 // Записывает карту в файл. Подробное описание — в map.h.
 std::string saveMap(const MapData& map, const std::string& path) {
-    if (map.width < 8 || map.height < 8)
+    if (map.width < 8 || map.height < 8 || map.width > 256 ||
+        map.height > 256)
         return "недопустимый размер карты";
     if (map.tiles.size() != std::size_t(map.width) * map.height)
         return "размер TILES не совпал с размерами карты";
+    if (map.units.size() > 0xFFFFu)
+        return "слишком много юнитов для .brmap";
 
     std::vector<std::uint8_t> buf;
     buf.insert(buf.end(), {'B', 'R', 'M', 'P'});
@@ -569,10 +580,12 @@ std::string saveMap(const MapData& map, const std::string& path) {
     buf.push_back(map.players ? map.players : 2);
     // Считаем, сколько секций реально будет записано: TILES, UNITS и все
     // прочие, кроме этих двух (они собираются из текущих данных).
-    std::uint16_t sectionCount = 2;
+    std::size_t extraSections = 0;
     for (const RawSection& s : map.sections)
-        if (s.id != 1 && s.id != 2) ++sectionCount;
-    wr16(buf, sectionCount);
+        if (s.id != 1 && s.id != 2) ++extraSections;
+    if (extraSections > 0xFFFFu - 2)
+        return "слишком много секций для .brmap";
+    wr16(buf, std::uint16_t(2 + extraSections));
     wr16(buf, 0);
 
     // Первой всегда идёт TILES с текущим содержимым.
@@ -604,6 +617,8 @@ std::string saveMap(const MapData& map, const std::string& path) {
         wr32(buf, std::uint32_t(s.data.size()));
         buf.insert(buf.end(), s.data.begin(), s.data.end());
     }
+    if (buf.size() > kMaxMapFileBytes)
+        return "файл карты больше допустимого размера";
 
     const std::string data(reinterpret_cast<const char*>(buf.data()),
                            buf.size());
