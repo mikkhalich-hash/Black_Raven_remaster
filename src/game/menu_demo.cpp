@@ -302,7 +302,8 @@ void MenuDemoBattle::init(SDL_Renderer* ren, const std::string& manifestPath,
     unitAtlas_.build(ren, content_.catalog, "assets/sprites/units");
     sim_ = br::initSim(content_, 1997u);
     configureDemoSim(sim_);
-    cam_.zoom = 3;
+    // Фоновая битва должна занимать экран крупнее: зум 4 — максимальный.
+    cam_.zoom = 4;
     cam_.viewW = float(kWidth);
     cam_.viewH = float(kHeight);
 
