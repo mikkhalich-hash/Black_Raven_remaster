@@ -95,6 +95,9 @@ tl::expected<SpellBook, LoadError> loadSpells(const std::string& path) {
         }
         if (s.id < 0 || s.mana < 0)
             return bad(std::to_string(s.id), "плохие id/mana");
+        if (s.healCostPerHp <= 0)
+            return bad(std::to_string(s.id),
+                       "heal_cost_per_hp должен быть > 0");
         out.spells.push_back(s);
     }
     return out;

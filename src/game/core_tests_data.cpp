@@ -3,6 +3,8 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 
 #include "core/assets.h"
 #include "core/building_frames.h"
@@ -15,6 +17,7 @@
 #include "core/resources.h"
 #include "core/sim.h"
 #include "core/sim_internal.h"
+#include "core/spells.h"
 #include "core/terrain.h"
 #include "core/tile_rects.h"
 #include "core/unit_menu.h"
@@ -558,6 +561,36 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
         runner.check("LEVEL: hWALL=17 читается как флаг",
               wallR && (*wallR).sides[0].wall == 1 &&
                   (*wallR).sides[1].wall == 1);
+        const auto badFirst = loadLevelLimits(
+            "{\"sides\":{\"lev1ST\":1000001}}");
+        const auto badDelay = loadLevelLimits(
+            "{\"sides\":{\"levDEL\":1000001}}");
+        const auto badMax = loadLevelLimits(
+            "{\"sides\":{\"levMAX\":257}}");
+        runner.check("LEVEL: переполняющие таймеры/размер волны отвергаются",
+                     !badFirst.has_value() && !badDelay.has_value() &&
+                         !badMax.has_value());
+    }
+
+    // Заклинание с нулевой ценой лечения раньше делило на ноль.
+    {
+        std::ifstream in("assets/data/spells.json", std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        std::string text = ss.str();
+        const std::string needle = "\"heal_cost_per_hp\": 2";
+        const std::size_t pos = text.find(needle);
+        if (pos != std::string::npos)
+            text.replace(pos, needle.size(), "\"heal_cost_per_hp\": 0");
+        const std::string tmp =
+            testTempPath("core_test_bad_spell_heal.json");
+        {
+            std::ofstream out(tmp, std::ios::binary);
+            out << text;
+        }
+        auto r = loadSpells(tmp);
+        runner.check("заклинания: heal_cost_per_hp=0 отвергается",
+                     pos != std::string::npos && !r.has_value());
     }
 
     // 3д. TileRects: null допустим, битые/отрицательные — ошибка.

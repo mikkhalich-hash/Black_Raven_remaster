@@ -29,6 +29,27 @@ endif()
 
 add_compile_options(-Wall -Wextra)
 
+# ---- необязательные инструментальные сборки ----
+option(BR_COVERAGE "Инструментальное покрытие gcov (--coverage)" OFF)
+option(BR_SANITIZE "ASan+UBSan (-fsanitize=address,undefined), GCC/Clang" OFF)
+if(BR_COVERAGE AND BR_SANITIZE)
+  message(FATAL_ERROR "BR_COVERAGE и BR_SANITIZE нельзя включать вместе")
+endif()
+if(BR_COVERAGE)
+  if(MSVC)
+    message(FATAL_ERROR "BR_COVERAGE требует GCC/Clang с gcov")
+  endif()
+  add_compile_options(--coverage -O0 -g)
+  add_link_options(--coverage)
+endif()
+if(BR_SANITIZE)
+  if(MSVC)
+    message(FATAL_ERROR "BR_SANITIZE требует GCC/Clang с ASan/UBSan")
+  endif()
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 # ---- SDL3 ----
 # Путь к конфигурации SDL3 задаётся через -DSDL3_DIR=...
 find_package(SDL3 CONFIG REQUIRED)

@@ -9,7 +9,7 @@ cd /d "%~dp0"
 
 if not exist "build\braeditor.exe" (
     echo Не найден build\braeditor.exe
-    echo Соберите проект: scripts\build.cmd
+    echo Соберите проект: python scripts\configure.py, затем cmake --build build
     exit /b 1
 )
 

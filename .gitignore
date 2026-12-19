@@ -1,6 +1,8 @@
 # Сборка и артефакты
 build/
 build_verify/
+build_coverage/
+build_sanitize/
 *.exe
 *.dll
 *.o

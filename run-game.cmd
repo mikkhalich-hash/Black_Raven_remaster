@@ -12,7 +12,7 @@ cd /d "%~dp0"
 
 if not exist "build\blackraven.exe" (
     echo Не найден build\blackraven.exe
-    echo Соберите проект: scripts\build.cmd
+    echo Соберите проект: python scripts\configure.py, затем cmake --build build
     exit /b 1
 )
 

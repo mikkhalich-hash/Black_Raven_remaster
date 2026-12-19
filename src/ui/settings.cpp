@@ -1200,6 +1200,8 @@ bool runTrackSelect(SDL_Renderer* ren, br::FontAtlas& font,
             if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
                 const int maxScroll = std::max(0, n - kVisible);
                 scroll = SDL_clamp(scroll - int(ev.wheel.y), 0, maxScroll);
+                const int last = std::min(n - 1, scroll + kVisible - 1);
+                sel = std::max(scroll, std::min(sel, last));
             } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
                 for (int c = 0; c < 3; ++c) {
                     if (inside(cbRects[c], ev.motion.x, ev.motion.y)) {

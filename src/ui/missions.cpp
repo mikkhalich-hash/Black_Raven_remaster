@@ -245,6 +245,10 @@ int runMissionSelect(SDL_Renderer* ren, br::FontAtlas& font,
                 const int maxScroll = std::max(0, int(list.size()) -
                                                       kMissionVisibleRows);
                 scroll = std::size_t(SDL_clamp(s, 0, maxScroll));
+                const int first = int(scroll);
+                const int last = std::min(int(list.size()) - 1,
+                                          first + kMissionVisibleRows - 1);
+                sel = std::max(first, std::min(sel, last));
             } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
                 for (std::size_t i = 0; i < rows.size(); ++i)
                     if (inside(rows[i], ev.motion.x, ev.motion.y))

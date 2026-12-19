@@ -211,6 +211,8 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
                 return fail("нет союзной цели лечения");
             const int missing = spell->healMax - target->hp;
             if (missing <= 0) return fail("цель здорова");
+            if (spell->healCostPerHp <= 0)
+                return fail("некорректная цена лечения");
             int heal = missing;
             const int affordable = caster->mana / spell->healCostPerHp;
             if (heal > affordable) heal = affordable;

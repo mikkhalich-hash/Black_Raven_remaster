@@ -124,6 +124,15 @@ tl::expected<LevelLimits, LoadError> loadLevelLimits(
     if (lim.master < 0 || lim.master > 1) return invalid("LEVEL: MASTER вне 0..1");
     if (lim.levMax < 0 || lim.lev1st < 0 || lim.levDel < 0)
         return invalid("LEVEL: отрицательные параметры волн");
+    // Таймеры умножаются на 8/100 в ИИ; без верхней границы int
+    // переполняется, а огромный levMAX заставляет волну считать размер
+    // практически бесконечно.
+    constexpr int kMaxLevelWaveSize = 256;
+    constexpr int kMaxLevelWaveTimer = 1000000;
+    if (lim.levMax > kMaxLevelWaveSize)
+        return invalid("LEVEL: levMAX вне 0..256");
+    if (lim.lev1st > kMaxLevelWaveTimer || lim.levDel > kMaxLevelWaveTimer)
+        return invalid("LEVEL: lev1ST/levDEL вне 0..1000000");
 
     lim.valid = true;
     return lim;
