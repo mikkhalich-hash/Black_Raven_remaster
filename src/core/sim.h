@@ -232,6 +232,8 @@ struct UnitState {
     int mineEnterX = -1;     // клетка, с которой рабочий вошёл в шахту
     int mineEnterY = -1;
     bool harvestMine = false;   // true — шахта (деньги), false — лес
+    bool harvestManual = false; // ручной приказ игрока (сильнее паники)
+    int hitRecentlyTicks = 0;   // тиков после прямого попадания (паника рабочего)
     int harvestTimer = 0;       // сколько тиков ещё работать
     int carryKind = -1;         // вид груза (номер ресурса) или -1
     int carryAmount = 0;        // сколько несёт
@@ -777,7 +779,7 @@ bool hasKnownHarvestSource(const SimState& state, const Content& content,
 //       mine — true для шахты (деньги), false для леса.
 // Выход: true, если приказ принят (юнит — рабочий и источник найден).
 bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine,
-                  const FogState* fog = nullptr);
+                  const FogState* fog = nullptr, bool manual = false);
 
 // Приказ добывать конкретную клетку: клик по лесу или по шахте.
 //
@@ -788,7 +790,7 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
 // Выход: true, если приказ принят (юнит рабочий и клетка подходит).
 bool orderHarvestAt(SimState& state, const Content& content, int unitId,
                     int cellX, int cellY, bool mine,
-                    const FogState* fog = nullptr);
+                    const FogState* fog = nullptr, bool manual = false);
 
 // Групповой приказ рабочим рубить лес в районе (cellX, cellY): распределяет
 // крестьян по разным доступным деревьям вокруг точки клика.

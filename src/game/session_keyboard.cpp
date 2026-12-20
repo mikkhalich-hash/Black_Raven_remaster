@@ -634,7 +634,7 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         br::DebugRequest req;
         if (br::runDebugMenu(ren_, hudFont_, sim_, content_, app_.selection,
                              playerSide_, fogEnabled_, req))
-            br::updateFog(fog_, sim_, content_.rules, playerSide_);
+            br::updateFog(fog_, sim_, content_, playerSide_);
         accumulator_ = 0.0;
         lastCounter_ = SDL_GetPerformanceCounter();
         // Просьба поставить юнита или здание — переходим в режим установки.

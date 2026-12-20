@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "core/sim_internal.h"
+
 namespace br {
 
 namespace {
@@ -66,7 +68,7 @@ bool initFog(FogState& fog, int width, int height) {
     return true;
 }
 
-void updateFog(FogState& fog, const SimState& state, const Rules& rules,
+void updateFog(FogState& fog, const SimState& state, const Content& content,
                int side) {
     if (fog.width <= 0 || fog.height <= 0) return;
     std::fill(fog.visible.begin(), fog.visible.end(), std::uint8_t(0));
@@ -77,15 +79,14 @@ void updateFog(FogState& fog, const SimState& state, const Rules& rules,
     constexpr int kSubUnit = kCellUnits / kFogSubDiv;
     for (const UnitState& u : state.units) {
         if (!u.alive || u.owner != side || u.inside) continue;
-        const UnitStats* st = rules.unit(u.type);
-        const int radius = st ? st->vision : 2;
+        const int radius = unitDetectionRadius(state, content, u);
         revealSubMask(fog, u.x / kSubUnit, u.y / kSubUnit, radius);
     }
 
     for (const BuildingState& b : state.buildings) {
         if (!b.alive || b.owner != side) continue;
         if (b.buildProgress > 0) continue;
-        const BuildingInfo* info = rules.building(b.type);
+        const BuildingInfo* info = content.rules.building(b.type);
         const int radius = info ? info->vision : 3;
         revealSubMask(fog, b.cx * kFogSubDiv + (kFogSubDiv / 2),
                       b.cy * kFogSubDiv + (kFogSubDiv / 2), radius);

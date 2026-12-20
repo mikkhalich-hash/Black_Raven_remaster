@@ -236,6 +236,128 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
               neighborTile == 62);
     }
 
+    // 20б. Вариант 2: ручная рубка двери не прерывается одной близостью
+    // врага, но прямое попадание по рабочему снова разрешает панику.
+    {
+        Content cave = content;
+        cave.levelFile.valid = true;
+        cave.levelFile.mapType = br::MapType::Underground;
+        cave.map.width = 24;
+        cave.map.height = 24;
+        cave.map.tiles.assign(24 * 24, 1);
+        cave.map.tiles[6 * 24 + 8] = 61;
+
+        auto makeCaveSim = [&](int workerHp) {
+            SimState s = initSim(cave, simSeed + 25000u);
+            s.units.clear();
+            s.buildings.clear();
+            s.aiEnabled = 0;
+            s.playerSide = 0;
+            s.outcome = MissionOutcome::None;
+            s.felledTrees.clear();
+            UnitState w;
+            w.id = s.nextUnitId++;
+            w.type = 0;
+            w.owner = 0;
+            w.x = 7 * kCellUnits + kCellUnits / 2;
+            w.y = 6 * kCellUnits + kCellUnits / 2;
+            w.hp = workerHp;
+            w.alive = true;
+            s.units.push_back(w);
+            s.rebuildOccupancy();
+            return s;
+        };
+
+        // Враг в 5 клетках, но не достаёт: ручная рубка должна дойти до конца.
+        SimState safe = makeCaveSim(50);
+        const int workerId = safe.units.front().id;
+        UnitState watcher;
+        watcher.id = safe.nextUnitId++;
+        watcher.type = 13;
+        watcher.owner = 1;
+        watcher.x = 8 * kCellUnits + kCellUnits / 2;
+        watcher.y = 9 * kCellUnits + kCellUnits / 2;
+        watcher.hp = 70;
+        watcher.alive = true;
+        watcher.stance = UnitStance::Hold;
+        safe.units.push_back(watcher);
+        safe.rebuildOccupancy();
+        const int safeOrder =
+            orderGroupHarvestAt(safe, cave, {workerId}, 8, 6);
+        for (int t = 0; t < 70; ++t) {
+            stepSim(safe, cave);
+            br::applyFelledTrees(safe, cave);
+        }
+        const UnitState* safeWorker = safe.findUnit(workerId);
+        runner.check(
+            "работа: ручная рубка двери не прерывается врагом в 5 клетках",
+            safeOrder == 1 && cave.map.tile(8, 6) == 6 &&
+                safeWorker && safeWorker->hp == 50);
+
+        // Тот же ручной приказ, но враг реально бьёт рабочего: паника
+        // должна отменить Harvest (и дверь остаётся целой).
+        cave.map.tiles[6 * 24 + 8] = 61;
+        SimState hit = makeCaveSim(500);
+        const int hitWorkerId = hit.units.front().id;
+        const int hitOrder =
+            orderGroupHarvestAt(hit, cave, {hitWorkerId}, 8, 6);
+        bool reachedHarvest = false;
+        for (int t = 0; t < 30 && !reachedHarvest; ++t) {
+            stepSim(hit, cave);
+            const UnitState* w = hit.findUnit(hitWorkerId);
+            reachedHarvest = w && w->harvestPhase == 1;
+        }
+        if (reachedHarvest) {
+            const UnitState* w = hit.findUnit(hitWorkerId);
+            const int wx = w->x / kCellUnits;
+            const int wy = w->y / kCellUnits;
+            int ex = -1;
+            int ey = -1;
+            const int dxs[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+            const int dys[8] = {1, 1, 0, -1, -1, -1, 0, 1};
+            for (int d = 0; d < 8 && ex < 0; ++d) {
+                const int nx = wx + dxs[d];
+                const int ny = wy + dys[d];
+                if (nx < 1 || ny < 1 || nx >= 23 || ny >= 23) continue;
+                if (!hit.grid.free(nx, ny) || cave.map.tile(nx, ny) == 61)
+                    continue;
+                bool occupied = false;
+                for (const UnitState& other : hit.units)
+                    if (other.alive && other.x / kCellUnits == nx &&
+                        other.y / kCellUnits == ny)
+                        occupied = true;
+                if (!occupied) {
+                    ex = nx;
+                    ey = ny;
+                }
+            }
+            if (ex >= 0) {
+                UnitState attacker;
+                attacker.id = hit.nextUnitId++;
+                attacker.type = 13;
+                attacker.owner = 1;
+                attacker.x = ex * kCellUnits + kCellUnits / 2;
+                attacker.y = ey * kCellUnits + kCellUnits / 2;
+                attacker.hp = 70;
+                attacker.alive = true;
+                attacker.stance = UnitStance::Hold;
+                hit.units.push_back(attacker);
+                hit.rebuildOccupancy();
+            }
+        }
+        for (int t = 0; t < 30; ++t) {
+            stepSim(hit, cave);
+            br::applyFelledTrees(hit, cave);
+        }
+        const UnitState* hitWorker = hit.findUnit(hitWorkerId);
+        runner.check(
+            "работа: попадание по рабочему отменяет ручную рубку паникой",
+            hitOrder == 1 && reachedHarvest && hitWorker &&
+                hitWorker->hp < 500 && hitWorker->harvestX < 0 &&
+                hitWorker->action != UnitAction::Harvest &&
+                cave.map.tile(8, 6) == 61);
+    }
+
     // 21. Стройка: грунт, дорога своего цвета в периметре, лимиты.
     {
         Content roadContent = content;

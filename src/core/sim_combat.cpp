@@ -400,6 +400,9 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
     const int damage = rollDamage(state, force, target.defense);
     if (damage <= 0) return 0;
     target.hp -= damage;
+    // Прямое попадание разрешает панику рабочему даже при ручной рубке.
+    // 5 тиков перекрывают шаг проверки паники ((tick + id) & 3) == 0.
+    target.hitRecentlyTicks = 5;
     if (byId >= 0 && target.owner != state.playerSide)
         triggerHelpMe(state, target.owner, target.x / kCellUnits,
                       target.y / kCellUnits, byId, 6, state.aiLevTyp);
@@ -1839,6 +1842,12 @@ void updateCombat(SimState& state, const Content& content) {
         if (unitRole(content, u.type) != "worker") continue;
         if (u.targetId >= 0 || u.targetBuildingId >= 0) continue;
         if (u.action == UnitAction::Move || u.timer > 0) continue;
+        // Вариант 2: явный ручной приказ добычи не прерывается одной лишь
+        // близостью врага (паника не отменяет Harvest). Прямое попадание
+        // ставит hitRecentlyTicks и снова разрешает побег.
+        if (u.action == UnitAction::Harvest && u.harvestX >= 0 &&
+            u.harvestManual && u.hitRecentlyTicks <= 0)
+            continue;
         if (((state.tick + u.id) & 3) != 0) continue;
         const int threat = nearestThreatUnit(state, content, u, 5);
         if (threat >= 0) fleeWorkerFrom(state, content, u, threat);
@@ -1930,9 +1939,7 @@ void updateCombat(SimState& state, const Content& content) {
             if (aiStuck && foe.id == u.targetId) continue;
             // У ИИ радиус зависит от роли: охрана — ksSCAN типа цели,
             // атакующие — 9, маги — 11 (P2.3).
-            int reach = st->scan > 0 ? st->scan : 2;
-            if (hasStandingShooterBonus(state, content, u)) ++reach;
-            if (u.stance == UnitStance::Hold) reach = weaponRange;
+            int reach = unitDetectionRadius(state, content, u);
             if (u.owner != state.playerSide) {
                 const UnitStats* foeSt = content.rules.unit(foe.type);
                 if (isMageUnit(content, u.type))
@@ -2014,11 +2021,7 @@ void updateCombat(SimState& state, const Content& content) {
             if (mageSkipsAutoScan(state, content, u)) continue;
             const int ux = u.x / kCellUnits;
             const int uy = u.y / kCellUnits;
-            const int weaponRange =
-                std::max(1, unitAttackRange(state, content, u));
-            int reach = st->scan > 0 ? st->scan : 2;
-            if (hasStandingShooterBonus(state, content, u)) ++reach;
-            if (u.stance == UnitStance::Hold) reach = weaponRange;
+            int reach = unitDetectionRadius(state, content, u);
             // Если в радиусе есть вражеский юнит, здание не перехватывает
             // цель: сначала обычный бой.
             bool enemyNear = false;

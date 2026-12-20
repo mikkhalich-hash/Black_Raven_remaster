@@ -922,6 +922,8 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.mineEnterX = getInt(o, "mineEnterX", -1);
             u.mineEnterY = getInt(o, "mineEnterY", -1);
             u.harvestMine = getBool(o, "harvestMine");
+            u.harvestManual = getBool(o, "harvestManual", false);
+            u.hitRecentlyTicks = getInt(o, "hitRecentlyTicks", 0);
             u.harvestTimer = getInt(o, "harvestTimer");
             u.carryKind = getInt(o, "carryKind", -1);
             u.carryAmount = getInt(o, "carryAmount");
@@ -1185,7 +1187,7 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                 LoadError::Code::InvalidData, path, "fog",
                 "размер карты вне 0.." + std::to_string(kMaxMapDim)});
         }
-        updateFog(stagedFog, state, content.rules, state.playerSide);
+        updateFog(stagedFog, state, content, state.playerSide);
         if (const json::Value* fogObj = field(*payload, "fog");
             fogObj && fogObj->isObject()) {
             const int sw = getInt(*fogObj, "subWidth", 0);

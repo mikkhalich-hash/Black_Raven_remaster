@@ -321,7 +321,7 @@ int main(int argc, char** argv) {
                         int(map.width), int(map.height), br::kMaxMapDim);
             return 1;
         }
-        br::updateFog(fog, sim, content.rules, playerSide);
+        br::updateFog(fog, sim, content, playerSide);
     }
 
     // События загрузки (переносы юнитов) печатаем сразу: первый тик
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
     }
     // Туман пересчитываем после прогрева: иначе на кадре (--shot) он
     // остаётся с нулевого тика, а юниты уже сдвинулись.
-    if (o.warmupTicks > 0) br::updateFog(fog, sim, content.rules, playerSide);
+    if (o.warmupTicks > 0) br::updateFog(fog, sim, content, playerSide);
 
     // Сохранение после прогрева (--save FILE).
     if (!o.savePath.empty()) {
@@ -1005,7 +1005,7 @@ int main(int argc, char** argv) {
                         int(map.width), int(map.height), br::kMaxMapDim);
             return 1;
         }
-        br::updateFog(fog, sim, content.rules, playerSide);
+        br::updateFog(fog, sim, content, playerSide);
 
         if (content.levelFile.fromJson && content.levelFile.number > 0) {
             const std::string artPath = briefingScreenFor(

@@ -861,7 +861,7 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
 
         FogState fog;
         runner.check("туман: слой 20x20 готов", initFog(fog, 20, 20));
-        updateFog(fog, sim, fogRes.rules, 0);
+        updateFog(fog, sim, fogRes, 0);
 
         const std::vector<int> group{w.id};
         runner.check("туман: приказ H/G игнорирует неразведанный лес",

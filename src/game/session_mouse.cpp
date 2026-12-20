@@ -388,7 +388,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 br::applyNewBuildings(sim_, content_);
                 br::applyFelledTrees(sim_, content_);
             }
-            br::updateFog(fog_, sim_, content_.rules, playerSide_);
+            br::updateFog(fog_, sim_, content_, playerSide_);
             app_.debugPlace = 0;
             app_.debugPlaceType = -1;
             return;
@@ -492,7 +492,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 std::printf("магия: %s применено (%d маг.)\n", sd->name.c_str(),
                             cast);
                 app_.pendingSpell = -1;
-                br::updateFog(fog_, sim_, content_.rules, playerSide_);
+                br::updateFog(fog_, sim_, content_, playerSide_);
             } else {
                 std::printf("магия: нельзя: %s\n", why.c_str());
             }
@@ -620,7 +620,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 int started = 0;
                 for (int id : app_.selection)
                     if (br::orderHarvestAt(sim_, content_, id, hit.targetCx,
-                                           hit.targetCy, true, activeFog))
+                                           hit.targetCy, true, activeFog,
+                                           /*manual=*/true))
                         ++started;
                 if (started > 0) {
                     std::printf("шахта: %d рабочий(их) на (%d,%d)\n", started,

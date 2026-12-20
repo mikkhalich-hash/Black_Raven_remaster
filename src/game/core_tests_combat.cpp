@@ -755,6 +755,13 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         }
         runner.check("анимация: высокие существа 24–26 — 24 кадра и удары",
               tallOk);
+
+        const UnitSprite* star = content.catalog.byId(21);
+        runner.check(
+            "анимация: звезда — step_ticks 6 (8.33 кадра/с, ~×1.4)",
+            star && star->stepTicks == 6 &&
+                star->animFps > 8.32 && star->animFps < 8.34 &&
+                star->moveSpeed == 1);
     }
 
     // 55. Приказ «Идти» не срывается в контратаку при ударе в спину.
@@ -3607,6 +3614,148 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         const int areaCycle = areaCycleForCatapult();
         runner.check("каденция: атака площади катапульты — 60 тиков",
                      areaCycle == 60);
+    }
+
+    // 89. Туман игрока: радиус юнита равен фактическому радиусу
+    // обнаружения (scan, бонус стоянки, Hold); здания — прежний vision.
+    {
+        Content flat = content;
+        flat.map.width = 24;
+        flat.map.height = 16;
+        flat.map.tiles.assign(24 * 16, 1);
+        flat.map.units.clear();
+        flat.buildings.clear();
+        flat.buildingMask.clear();
+
+        auto makeSingle = [&](SimState& s, int type) {
+            s = initSim(flat, simSeed + 23000u +
+                                  static_cast<unsigned>(type));
+            s.units.clear();
+            s.buildings.clear();
+            s.aiEnabled = 0;
+            s.playerSide = 0;
+            s.outcome = MissionOutcome::None;
+            UnitState a;
+            a.id = s.nextUnitId++;
+            a.type = type;
+            a.owner = 0;
+            a.x = 5 * kCellUnits + kCellUnits / 2;
+            a.y = 5 * kCellUnits + kCellUnits / 2;
+            a.hp = 100;
+            a.mana = 100;
+            a.alive = true;
+            s.units.push_back(a);
+            s.rebuildOccupancy();
+            return a.id;
+        };
+        auto checkRadius = [&](int type, int expected) {
+            SimState s;
+            const int id = makeSingle(s, type);
+            const UnitState* u = s.findUnit(id);
+            if (!u || unitDetectionRadius(s, flat, *u) != expected)
+                return false;
+            FogState f;
+            if (!initFog(f, 24, 16)) return false;
+            updateFog(f, s, flat, 0);
+            // Круглая маска в подклетках: крайняя видимая клетка — R+1,
+            // следующая за ней уже не видна.
+            return fogVisible(f, 5 + expected, 5) &&
+                   fogVisible(f, 5 + expected + 1, 5) &&
+                   !fogVisible(f, 5 + expected + 2, 5) &&
+                   fogSubVisible(f, (5 * kCellUnits + kCellUnits / 2) /
+                                            (kCellUnits / kFogSubDiv) +
+                                        expected * kFogSubDiv,
+                                  5 * kFogSubDiv) &&
+                   !fogSubVisible(f, (5 * kCellUnits + kCellUnits / 2) /
+                                            (kCellUnits / kFogSubDiv) +
+                                        expected * kFogSubDiv + 2,
+                                  5 * kFogSubDiv);
+        };
+
+        const bool baseRadii =
+            checkRadius(5, 5) && checkRadius(3, 4) &&
+            checkRadius(7, 8) && checkRadius(4, 1) &&
+            checkRadius(24, 1) && checkRadius(25, 2) &&
+            checkRadius(26, 3) && checkRadius(0, 2) &&
+            checkRadius(22, 2);
+        runner.check("туман: базовый радиус = scan (fallback 2)",
+                     baseRadii);
+
+        bool standingOk = false;
+        {
+            SimState s;
+            const int id = makeSingle(s, 3);   // лучник
+            UnitState* u = s.findUnit(id);
+            if (u) {
+                u->standTicks = kStandingRangeBonusTicks + 1;
+                standingOk =
+                    unitDetectionRadius(s, flat, *u) == 5;
+                FogState f;
+                if (standingOk && initFog(f, 24, 16)) {
+                    updateFog(f, s, flat, 0);
+                    standingOk = fogVisible(f, 5 + 5, 5) &&
+                                 fogVisible(f, 5 + 6, 5) &&
+                                 !fogVisible(f, 5 + 7, 5);
+                } else {
+                    standingOk = false;
+                }
+            }
+        }
+        runner.check("туман: +1 к радиусу после 2 с стоянки", standingOk);
+
+        bool holdOk = false;
+        bool moveOnlyOk = false;
+        {
+            SimState s;
+            const int archer = makeSingle(s, 3);
+            if (UnitState* u = s.findUnit(archer)) {
+                u->stance = UnitStance::Hold;
+                holdOk = unitDetectionRadius(s, flat, *u) == 4;
+                u->stance = UnitStance::MoveOnly;
+                moveOnlyOk = unitDetectionRadius(s, flat, *u) == 4;
+            }
+            SimState priestSim;
+            const int priest = makeSingle(priestSim, 5);
+            if (UnitState* u = priestSim.findUnit(priest)) {
+                u->stance = UnitStance::Hold;
+                holdOk = holdOk &&
+                         unitDetectionRadius(priestSim, flat, *u) == 5;
+            }
+        }
+        runner.check("туман: Hold — дальность оружия, MoveOnly не обнуляет",
+                     holdOk && moveOnlyOk);
+
+        bool buildingOk = false;
+        const BuildingInfo* hut = flat.rules.buildingByKey("hut");
+        if (hut) {
+            SimState s = initSim(flat, simSeed + 24000u);
+            s.units.clear();
+            s.buildings.clear();
+            s.aiEnabled = 0;
+            s.playerSide = 0;
+            BuildingState b;
+            b.id = s.nextBuildingId++;
+            b.type = hut->id;
+            b.owner = 0;
+            b.alive = true;
+            b.hp = hut->health;
+            b.size = hut->size;
+            b.cx = 15;
+            b.cy = 5;
+            b.buildProgress = 0;
+            s.buildings.push_back(b);
+            s.rebuildOccupancy();
+            FogState f;
+            if (initFog(f, 24, 16)) {
+                updateFog(f, s, flat, 0);
+                const int vision = hut->vision > 0 ? hut->vision : 3;
+                buildingOk =
+                    fogVisible(f, 15 + vision, 5) &&
+                    fogVisible(f, 15 + vision + 1, 5) &&
+                    !fogVisible(f, 15 + vision + 2, 5);
+            }
+        }
+        runner.check("туман: здание использует BuildingInfo.vision", buildingOk);
     }
 
     // Эффект, разрушающий здание, добавляет в state.effects взрыв и может

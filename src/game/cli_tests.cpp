@@ -964,7 +964,7 @@ int run_fog(br::Content& content, std::uint32_t simSeed) {
                         int(map.width), int(map.height), br::kMaxMapDim);
             return 0;
         }
-        br::updateFog(f, s2, content.rules, side);
+        br::updateFog(f, s2, content, side);
 
         int vis = 0;
         int seen = 0;
@@ -988,7 +988,7 @@ int run_fog(br::Content& content, std::uint32_t simSeed) {
             }
         if (uid >= 0 && br::orderMove(s2, uid, tx, ty)) {
             for (int t = 0; t < 200; ++t) br::stepSim(s2, content);
-            br::updateFog(f, s2, content.rules, side);
+            br::updateFog(f, s2, content, side);
             int vis2 = 0;
             int seen2 = 0;
             for (int y = 0; y < map.height; ++y)

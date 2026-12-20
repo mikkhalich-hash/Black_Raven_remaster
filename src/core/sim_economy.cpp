@@ -512,7 +512,7 @@ bool hasKnownHarvestSource(const SimState& state, const Content& content,
 
 // Приказ рабочему добывать ресурс. Описание — в sim.h.
 bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine,
-                  const FogState* fog) {
+                  const FogState* fog, bool manual) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
 
@@ -536,6 +536,7 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
                                   &tx, &ty, nullptr, fog, u->id)) {
         return false;
     }
+    u->harvestManual = manual;
 
     if (u->carryAmount > 0 || u->carryKind >= 0 ||
         u->baseType >= 0 || u->type == 1 || u->type == 2 || u->type == 10 ||
@@ -600,7 +601,7 @@ bool orderHarvest(SimState& state, const Content& content, int unitId, bool mine
 // Выход: true, если приказ принят.
 bool orderHarvestAt(SimState& state, const Content& content, int unitId,
                     int cellX, int cellY, bool mine,
-                    const FogState* fog) {
+                    const FogState* fog, bool manual) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
 
@@ -632,6 +633,7 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
         }
     }
     if (!ok) return false;
+    u->harvestManual = manual;
 
     // Видимость рудника проверяем по всему блоку, а не по клетке клика:
     // подсказка под курсором (game/session.cpp) считает так же, поэтому
@@ -705,6 +707,7 @@ bool orderHarvestAt(SimState& state, const Content& content, int unitId,
             u->harvestY = -1;
             u->harvestOriginX = -1;
             u->harvestOriginY = -1;
+            u->harvestManual = false;
             return false;
         }
     }
@@ -735,6 +738,7 @@ int orderGroupHarvestAt(SimState& state, const Content& content,
         if (!u || !u->alive) continue;
         const UnitSprite* sp = content.catalog.byId(u->type);
         if (!sp || sp->role != "worker") continue;
+        u->harvestManual = true;
 
         if (u->carryAmount > 0 || u->carryKind >= 0 ||
             u->baseType >= 0 || u->type == 1 || u->type == 2 ||
@@ -793,6 +797,7 @@ int orderGroupHarvestAt(SimState& state, const Content& content,
             u->harvestY = -1;
             u->harvestOriginX = -1;
             u->harvestOriginY = -1;
+            u->harvestManual = false;
             continue;
         }
         claimed.push_back(state.grid.pack(u->harvestX, u->harvestY));
@@ -812,7 +817,7 @@ int orderGroupHarvest(SimState& state, const Content& content,
         // Лишние рабочие ждут очереди у входа (вместимость рудника — 2).
         int started = 0;
         for (int id : ids)
-            if (orderHarvest(state, content, id, true, fog)) ++started;
+            if (orderHarvest(state, content, id, true, fog, true)) ++started;
         return started;
     }
 
@@ -849,6 +854,7 @@ void stopHarvestLoop(SimState& state, int unitId) {
     u->harvestY = -1;
     u->harvestOriginX = -1;
     u->harvestOriginY = -1;
+    u->harvestManual = false;
     u->mineEnterX = -1;
     u->mineEnterY = -1;
     if (u->action == UnitAction::Harvest) u->action = UnitAction::Idle;
@@ -940,6 +946,7 @@ void updateHarvest(SimState& state, const Content& content,
                     u.harvestY = -1;
                     u.harvestOriginX = -1;
                     u.harvestOriginY = -1;
+                    u.harvestManual = false;
                     u.harvestPhase = 0;
                     u.action = UnitAction::Idle;
                     continue;
@@ -1148,6 +1155,7 @@ void updateHarvest(SimState& state, const Content& content,
                     FelledTree{u.harvestX, u.harvestY});
                 u.harvestX = -1;
                 u.harvestY = -1;
+                u.harvestManual = false;
                 u.harvestPhase = 0;
                 u.harvestTimer = 0;
                 u.inside = false;

@@ -368,7 +368,7 @@ void GameSession::update() {
                 sim_.findBuilding(app_.selectedBuilding);
             if (!selected || !selected->alive) app_.selectedBuilding = -1;
         }
-        br::updateFog(fog_, sim_, content_.rules, playerSide_);
+        br::updateFog(fog_, sim_, content_, playerSide_);
         // Дальнее/чёрное зрение раскрывает область поверх обычного обзора.
         if (sim_.revealTicks > 0 && sim_.revealX >= 0)
             br::fogReveal(fog_, sim_.revealX, sim_.revealY, sim_.revealRadius);

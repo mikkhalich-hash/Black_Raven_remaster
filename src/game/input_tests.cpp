@@ -216,7 +216,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
             FogState efog;
             (void)initFog(efog, content.map.width, content.map.height);
-            updateFog(efog, esim, content.rules, side);
+            updateFog(efog, esim, content, side);
 
             br::TileAtlas tileAtlas;
             br::UnitAtlas unitAtlas;

@@ -182,6 +182,24 @@ inline int unitAttackRange(const SimState& state, const Content& content,
     return range;
 }
 
+// Фактический радиус, с которого юнит игрока замечает врага: та же
+// формула, что в updateCombat (scan, бонус стоянки, стойка Hold).
+// Рабочие и небоевые юниты автообнаружения не имеют; для их видимости
+// сохраняется fallback 2, чтобы туман не исчезал вокруг них.
+inline int unitDetectionRadius(const SimState& state, const Content& content,
+                               const UnitState& u) {
+    const UnitStats* st = content.rules.unit(u.type);
+    if (!st) return 2;
+    if (unitRole(content, u.type) == "worker" ||
+        (st->attack <= 0 && st->shotDamage <= 0))
+        return 2;
+    int reach = st->scan > 0 ? st->scan : 2;
+    if (hasStandingShooterBonus(state, content, u)) ++reach;
+    if (u.stance == UnitStance::Hold)
+        reach = std::max(1, unitAttackRange(state, content, u));
+    return reach;
+}
+
 // --- приказ движения, общий для move/economy/production ---
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest, bool clearWaypoints = true,

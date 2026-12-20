@@ -173,7 +173,7 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     // Готовим туман войны и открываем дальнюю точку.
     FogState fog;
     (void)initFog(fog, int(content.map.width), int(content.map.height));
-    updateFog(fog, sim, content.rules, sim.playerSide);
+    updateFog(fog, sim, content, sim.playerSide);
     const int testFogX = std::min(45, int(content.map.width) - 2);
     const int testFogY = std::min(46, int(content.map.height) - 2);
     fogReveal(fog, testFogX, testFogY, 2);

@@ -253,7 +253,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
         const bool haveFog = br::initFog(
             fog, int(content.map.width), int(content.map.height));
         if (haveFog)
-            br::updateFog(fog, sim, content.rules, sim.playerSide);
+            br::updateFog(fog, sim, content, sim.playerSide);
         for (int t = 0; t < opts.headlessTicks; ++t) {
             br::stepSim(sim, content, haveFog ? &fog : nullptr);
             br::applyNewBuildings(sim, content);
@@ -262,7 +262,7 @@ int runHeadlessMode(const LaunchOptions& opts, br::Content& content,
             br::applyBuiltTiles(sim, content);
             br::applyRazedWalls(sim, content);
             if (haveFog)
-                br::updateFog(fog, sim, content.rules, sim.playerSide);
+                br::updateFog(fog, sim, content, sim.playerSide);
         }
         std::printf("  после %d тиков: тик %d, rng %u\n", opts.headlessTicks,
                     sim.tick, sim.rng);
