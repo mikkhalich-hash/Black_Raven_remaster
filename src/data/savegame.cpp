@@ -924,6 +924,8 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.harvestMine = getBool(o, "harvestMine");
             u.harvestManual = getBool(o, "harvestManual", false);
             u.hitRecentlyTicks = getInt(o, "hitRecentlyTicks", 0);
+            u.cargoMineX = getInt(o, "cargoMineX", -1);
+            u.cargoMineY = getInt(o, "cargoMineY", -1);
             u.harvestTimer = getInt(o, "harvestTimer");
             u.carryKind = getInt(o, "carryKind", -1);
             u.carryAmount = getInt(o, "carryAmount");

@@ -15,14 +15,14 @@ namespace br {
 
 namespace {
 
-constexpr const char* kRows[14] = {
+constexpr const char* kRows[15] = {
     "Громкость музыки", "Громкость эффектов", "Скорость игры",
     "Сложность", "Режим музыки", "Трек плеера", "Клавиши команд",
     "Камера и мышь", "Показывать значки режимов",
     "Показывать значки режимов у невыделенных юнитов",
     "Экран", "Разрешение окна", "Масштаб интерфейса",
-    "Зум карты"};
-constexpr int kRowCount = 14;
+    "Зум карты", "Туман войны"};
+constexpr int kRowCount = 15;
 constexpr float kRowW = 500.0f;
 constexpr float kRowH = 20.0f;
 constexpr float kRowGap = 2.0f;
@@ -85,6 +85,7 @@ std::string rowValue(const GameSettings& s, int row,
     }
     if (row == 12) return std::to_string(s.uiScale) + " %";
     if (row == 13) return std::to_string(s.mapZoom) + "x";
+    if (row == 14) return s.fogOfWar ? "Вкл" : "Выкл";
     if (tracks.empty()) return "нет треков";
     const int n = int(tracks.size());
     const int idx = ((s.musicTrack % n) + n) % n;
@@ -126,6 +127,8 @@ void changeValue(GameSettings& s, int row, int delta, int step,
         s.uiScale = kScaleVals[idx];
     } else if (row == 13) {
         s.mapZoom = SDL_clamp(s.mapZoom + delta, 1, 4);
+    } else if (row == 14) {
+        s.fogOfWar = !s.fogOfWar;
     }
 }
 
@@ -147,6 +150,7 @@ const char* sectionTitleBefore(int row) {
     if (row == 6) return "УПРАВЛЕНИЕ";
     if (row == 8) return "ВИД ЮНИТОВ";
     if (row == 10) return "ЭКРАН";
+    if (row == 14) return "КАРТА";
     return nullptr;
 }
 
@@ -240,6 +244,8 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
     }
     if (const json::Value* v = root.find("map_zoom"))
         out.mapZoom = SDL_clamp(v->asInt(out.mapZoom), 1, 4);
+    if (const json::Value* v = root.find("fog_of_war"))
+        out.fogOfWar = v->asBool(true);
     if (const json::Value* v = root.find("peasant_mine_search"))
         out.peasantMineSearch = SDL_clamp(v->asInt(1), 0, 3);
     if (const json::Value* v = root.find("peasant_wait_ticks")) {
@@ -351,6 +357,8 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         ",\n \"resolution\": " + std::to_string(settings.resolution) +
         ",\n \"ui_scale\": " + std::to_string(settings.uiScale) +
         ",\n \"map_zoom\": " + std::to_string(settings.mapZoom) +
+        ",\n \"fog_of_war\": " +
+        (settings.fogOfWar ? "true" : "false") +
         ",\n \"peasant_mine_search\": " +
         std::to_string(settings.peasantMineSearch) +
         ",\n \"peasant_wait_ticks\": " +

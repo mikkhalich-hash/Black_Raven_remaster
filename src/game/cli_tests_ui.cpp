@@ -279,6 +279,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.fullscreen = true;
     a.resolution = 4;
     a.uiScale = 125;
+    a.fogOfWar = false;
     a.peasantMineSearch = 2;
     a.peasantWaitTicks = 60;
     a.peasantPassWaiting = true;
@@ -307,6 +308,10 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         std::printf("настройки: mageBehavior по умолчанию не 1\n");
         return 1;
     }
+    if (!br::GameSettings{}.fogOfWar) {
+        std::printf("настройки: fogOfWar по умолчанию не включён\n");
+        return 1;
+    }
     if (!br::GameSettings{}.groupAllowDetour ||
         br::GameSettings{}.groupMaxDetour != 12 ||
         br::GameSettings{}.groupWaitTicks != 150 ||
@@ -325,6 +330,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         b.showUnselectedStanceBadges != a.showUnselectedStanceBadges ||
         b.fullscreen != a.fullscreen || b.resolution != a.resolution ||
         b.uiScale != a.uiScale ||
+        b.fogOfWar != a.fogOfWar ||
         b.peasantMineSearch != a.peasantMineSearch ||
         b.peasantWaitTicks != a.peasantWaitTicks ||
         b.peasantPassWaiting != a.peasantPassWaiting ||
@@ -376,6 +382,12 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             plus.button.x = rows[0].plus.x + 2.0f;
             plus.button.y = rows[0].plus.y + 2.0f;
             SDL_PushEvent(&plus);
+            SDL_Event fogToggle{};
+            fogToggle.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            fogToggle.button.button = SDL_BUTTON_LEFT;
+            fogToggle.button.x = rows[14].plus.x + 2.0f;
+            fogToggle.button.y = rows[14].plus.y + 2.0f;
+            SDL_PushEvent(&fogToggle);
             const SDL_FRect done = br::settingsDoneRect();
             SDL_Event back{};
             back.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -384,7 +396,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             back.button.y = done.y + 2.0f;
             SDL_PushEvent(&back);
             br::runSettings(ren, font, g, nullptr, nullptr);
-            ok = (g.musicVolume == 55);
+            ok = (g.musicVolume == 55 && !g.fogOfWar);
             kWidth = savedW;
             kHeight = savedH;
 

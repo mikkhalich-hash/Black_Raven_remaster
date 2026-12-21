@@ -376,6 +376,7 @@ void GameSession::applyLoadedState(const std::string& oldTileset,
         opts_.mapPath = content_.mapPath;
     }
     buildPreview_ = BuildPreview{};
+    applyFogMode_();
     syncGameCameraViewport(cam_, kWidth, kHeight);
     centerCameraOnPlayer(cam_, map_, sim_, playerSide_);
     if (!opts_.noMusic && settings_.musicMode == 0 && !trackFiles_.empty() &&

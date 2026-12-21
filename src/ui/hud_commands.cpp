@@ -167,13 +167,17 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             branch = br::researchIndex(content.tech, a.branch);
             if (branch >= 0) branchLevel = br::researchLevel(sim, side, branch);
         }
-        // Сдвиг иконки по уровню ветки — только у кнопок исследования.
-        // У заклинаний юнита (Лечить/Видение/Пояс) свои иконки 45/46/47;
-        // раньше сдвиг делал их одинаковыми (45+уровень).
-        if (branch >= 0 && a.kind == "research") {
-            const int baseIcon =
-                (a.iconBase >= 0) ? a.iconBase : branchIcon(a.branch);
-            if (baseIcon >= 0) b.icon = baseIcon + branchLevel;
+        // Динамическая иконка: боевые attack/guard задают icon_base
+        // (10/7/4 + уровень ветки), а кнопки исследования зданий —
+        // базовую иконку ветки. У заклинаний юнита iconBase нет, их
+        // фиксированные 45/46/47 сдвигать нельзя.
+        if (branch >= 0) {
+            if (a.iconBase >= 0) {
+                b.icon = a.iconBase + branchLevel;
+            } else if (a.kind == "research") {
+                const int baseIcon = branchIcon(a.branch);
+                if (baseIcon >= 0) b.icon = baseIcon + branchLevel;
+            }
         }
 
         // hTOWER/kTOWER: в крепости доступны только первые N слотов найма.

@@ -131,6 +131,8 @@ json::Value unitToJson(const UnitState& u) {
     put(o, "harvestMine", jbool(u.harvestMine));
     put(o, "harvestManual", jbool(u.harvestManual));
     put(o, "hitRecentlyTicks", jnum(u.hitRecentlyTicks));
+    put(o, "cargoMineX", jnum(u.cargoMineX));
+    put(o, "cargoMineY", jnum(u.cargoMineY));
     put(o, "harvestTimer", jnum(u.harvestTimer));
     put(o, "carryKind", jnum(u.carryKind));
     put(o, "carryAmount", jnum(u.carryAmount));

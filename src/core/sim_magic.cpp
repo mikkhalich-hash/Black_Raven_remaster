@@ -209,11 +209,21 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
         case SpellEffect::Heal: {
             if (!target || !target->alive || target->owner != caster->owner)
                 return fail("нет союзной цели лечения");
-            const int missing = spell->healMax - target->hp;
+            // heal_max — максимум лечения ЗА КАСТ, а не потолок здоровья
+            // цели. Нехватку считаем от её видового максимума, иначе
+            // союзники с health > 64 (например, 120) при hp >= 64
+            // ошибочно считались здоровыми, а hp < 64 перелечивался выше max.
+            const UnitStats* targetStats =
+                content.rules.unit(target->type);
+            const int maxHp = (targetStats && targetStats->health > 0)
+                                  ? targetStats->health
+                                  : target->hp;
+            const int missing = maxHp - target->hp;
             if (missing <= 0) return fail("цель здорова");
+            if (spell->healMax <= 0) return fail("некорректный лимит лечения");
             if (spell->healCostPerHp <= 0)
                 return fail("некорректная цена лечения");
-            int heal = missing;
+            int heal = std::min(missing, spell->healMax);
             const int affordable = caster->mana / spell->healCostPerHp;
             if (heal > affordable) heal = affordable;
             if (heal <= 0) return fail("мало маны");

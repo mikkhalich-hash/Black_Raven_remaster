@@ -517,6 +517,8 @@ int main(int argc, char** argv) {
         std::printf("  камера: %.0f, %.0f, зум %d\n", cam.x, cam.y, cam.zoom);
         const std::vector<int> groupBadges =
             unitGroupBadges(app, sim);
+        if (o.showFog && !o.noFog && !settings.fogOfWar)
+            br::fogUseExploredAsVisible(fog);
         drawScene(ren, atlas, unitAtlas, catalog, map, sim, app.selection, cam,
                   o.dbgWater < 0 ? 0 : o.dbgWater, o.dbgStep < 0 ? 0 : o.dbgStep,
                   rules, corpseOk ? &corpses : nullptr, content.corpses,

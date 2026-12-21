@@ -867,6 +867,8 @@ void dropCargo(SimState& state, int unitId) {
     dropCarryView(*u);
     u->carryKind = -1;
     u->carryAmount = 0;
+    u->cargoMineX = -1;
+    u->cargoMineY = -1;
 }
 
 void cancelHarvest(SimState& state, int unitId) {
@@ -886,6 +888,49 @@ bool orderDeliverCargo(SimState& state, const Content& content, int unitId) {
     const bool isGold = (u->carryKind == content.resources.moneyIndex &&
                          content.resources.moneyIndex >= 0) ||
                         u->type == 2 || u->type == 11;
+    if (isGold) {
+        // Старые сейвы и сдача после паники: вернуть запомненный рудник
+        // в harvestX/Y, чтобы фаза 2 после сдачи отвела рабочего туда же.
+        if (u->harvestX >= 0 && u->harvestY >= 0 &&
+            isMineTile(content, content.map, u->harvestX, u->harvestY)) {
+            u->cargoMineX = u->harvestX;
+            u->cargoMineY = u->harvestY;
+        } else if (u->cargoMineX >= 0 && u->cargoMineY >= 0) {
+            u->harvestX = u->cargoMineX;
+            u->harvestY = u->cargoMineY;
+        } else {
+            // Старый сейв без запомненного рудника (например, save_slot4):
+            // ручной приказ «отнести золото» подбирает ближайший достижимый
+            // действующий рудник, чтобы не оставлять рабочего навсегда Idle.
+            int bestId = -1;
+            int bestPath = 1 << 30;
+            const int maxPath = state.grid.width * state.grid.height;
+            for (const BuildingState& b : state.buildings) {
+                if (!b.alive || b.owner != 2 || b.stock <= 0) continue;
+                const BuildingInfo* info = content.rules.building(b.type);
+                if (!info || info->key != "mine") continue;
+                BuildingAccess access;
+                if (!findBuildingAccess(state, b, u->id,
+                                        BuildingUse::MineEntrance, nullptr, true,
+                                        maxPath, -1, -1, access))
+                    continue;
+                if (access.pathLen < bestPath) {
+                    bestPath = access.pathLen;
+                    bestId = b.id;
+                }
+            }
+            if (bestId >= 0) {
+                for (const BuildingState& b : state.buildings)
+                    if (b.id == bestId) {
+                        u->cargoMineX = b.cx;
+                        u->cargoMineY = b.cy;
+                        u->harvestX = b.cx;
+                        u->harvestY = b.cy;
+                        break;
+                    }
+            }
+        }
+    }
     if (u->carryKind < 0)
         u->carryKind = isGold ? content.resources.moneyIndex
                               : content.resources.woodIndex;
@@ -1204,6 +1249,8 @@ void updateHarvest(SimState& state, const Content& content,
                             other.carryKind = rd.moneyIndex;
                             other.carryAmount = rd.moneyPerTrip;
                             putCarryView(other, content, true);
+                            other.cargoMineX = b.cx;
+                            other.cargoMineY = b.cy;
                             other.harvestX = -1;
                             other.harvestY = -1;
                             other.harvestPhase = 2;
@@ -1254,6 +1301,8 @@ void updateHarvest(SimState& state, const Content& content,
                     continue;
                 }
                 // Выходим из шахты на свободную клетку рядом.
+                u.cargoMineX = u.harvestX;
+                u.cargoMineY = u.harvestY;
                 exitMineToFreeCell(state, u);
             }
 
@@ -1390,12 +1439,6 @@ void updateHarvest(SimState& state, const Content& content,
                     }
                 }
             } else {
-                // Шахта снята (например, обрушилась с последним мешком) —
-                // остаёмся у склада.
-                if (u.harvestX < 0 || u.harvestY < 0) {
-                    u.action = UnitAction::Idle;
-                    continue;
-                }
                 // Для золота: если исходная шахта не задана, выработана или
                 // недоступна — ищем ближайшую действующую шахту.
                 bool validMine = false;

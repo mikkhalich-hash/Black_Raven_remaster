@@ -1336,6 +1336,106 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
     }
 
     // 43+ Стройка, груз, роли и автодействия — core_tests_production.cpp.
+    // 43а. «Отнести золото» возвращает в запомненный рудник, даже если
+    // паника успела очистить harvestX/Y; старый сейв без памяти ищет
+    // ближайший действующий рудник.
+    {
+        Content goldContent = content;
+        goldContent.map.width = 20;
+        goldContent.map.height = 20;
+        goldContent.map.tiles.assign(20 * 20, 1);
+        int mineType = -1;
+        for (const BuildingInfo& bi : goldContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+        const BuildingInfo* mainInfo =
+            goldContent.rules.buildingByKey("main");
+        if (mineType >= 0 && mainInfo) {
+            placeBuildingTiles(goldContent.map, 78, 3, 8, 8);
+            auto makeGoldSim = [&]() {
+                SimState s = initSim(goldContent, simSeed + 27000u);
+                s.units.clear();
+                s.buildings.clear();
+                s.aiEnabled = 0;
+                s.playerSide = 0;
+                s.outcome = MissionOutcome::None;
+                s.peasantMineSearch = 1;
+                BuildingState mine;
+                mine.id = s.nextBuildingId++;
+                mine.type = mineType;
+                mine.owner = 2;
+                mine.cx = 8;
+                mine.cy = 8;
+                mine.size = 3;
+                mine.hp = 1000;
+                mine.stock = 50;
+                mine.alive = true;
+                s.buildings.push_back(mine);
+                BuildingState mainB;
+                mainB.id = s.nextBuildingId++;
+                mainB.type = mainInfo->id;
+                mainB.owner = 0;
+                mainB.cx = 12;
+                mainB.cy = 4;
+                mainB.size = 3;
+                mainB.hp = mainInfo->health;
+                mainB.alive = true;
+                s.buildings.push_back(mainB);
+                UnitState w;
+                w.id = s.nextUnitId++;
+                w.type = 2;
+                w.baseType = 0;
+                w.owner = 0;
+                w.x = 14 * kCellUnits + kCellUnits / 2;
+                w.y = 5 * kCellUnits + kCellUnits / 2;
+                w.hp = 60;
+                w.alive = true;
+                w.action = UnitAction::Idle;
+                w.carryKind = goldContent.resources.moneyIndex;
+                w.carryAmount = goldContent.resources.moneyPerTrip;
+                w.harvestMine = true;
+                w.harvestX = -1;
+                w.harvestY = -1;
+                w.harvestPhase = 0;
+                s.units.push_back(w);
+                s.rebuildOccupancy();
+                return s;
+            };
+
+            SimState remembered = makeGoldSim();
+            const int remId = remembered.units.front().id;
+            remembered.units.front().cargoMineX = 8;
+            remembered.units.front().cargoMineY = 8;
+            const bool remOrder =
+                orderDeliverCargo(remembered, goldContent, remId);
+            UnitState* remW = remembered.findUnit(remId);
+            const bool remRestored =
+                remW && remW->harvestX == 8 && remW->harvestY == 8;
+            bool remReturned = false;
+            for (int t = 0; t < 500 && remOrder; ++t) {
+                stepSim(remembered, goldContent);
+                remW = remembered.findUnit(remId);
+                if (remW && remW->inside) remReturned = true;
+            }
+            runner.check(
+                "золото: доставка возвращает рабочего в запомненный рудник",
+                remOrder && remRestored && remReturned);
+
+            SimState legacy = makeGoldSim();
+            const int oldId = legacy.units.front().id;
+            const bool oldOrder =
+                orderDeliverCargo(legacy, goldContent, oldId);
+            bool oldReturned = false;
+            for (int t = 0; t < 500 && oldOrder; ++t) {
+                stepSim(legacy, goldContent);
+                UnitState* ow = legacy.findUnit(oldId);
+                if (ow && ow->inside) oldReturned = true;
+            }
+            runner.check(
+                "золото: старый сейв без памяти идёт в ближайший рудник",
+                oldOrder && oldReturned);
+        }
+    }
+
     runCoreProductionTests(content, simSeed, runner);
 
 }

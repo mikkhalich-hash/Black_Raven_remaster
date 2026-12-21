@@ -388,7 +388,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 br::applyNewBuildings(sim_, content_);
                 br::applyFelledTrees(sim_, content_);
             }
-            br::updateFog(fog_, sim_, content_, playerSide_);
+            refreshFog_();
             app_.debugPlace = 0;
             app_.debugPlaceType = -1;
             return;
@@ -492,7 +492,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 std::printf("магия: %s применено (%d маг.)\n", sd->name.c_str(),
                             cast);
                 app_.pendingSpell = -1;
-                br::updateFog(fog_, sim_, content_, playerSide_);
+                refreshFog_();
             } else {
                 std::printf("магия: нельзя: %s\n", why.c_str());
             }

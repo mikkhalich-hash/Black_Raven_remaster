@@ -234,6 +234,10 @@ struct UnitState {
     bool harvestMine = false;   // true — шахта (деньги), false — лес
     bool harvestManual = false; // ручной приказ игрока (сильнее паники)
     int hitRecentlyTicks = 0;   // тиков после прямого попадания (паника рабочего)
+    // Запомненный рудник-источник золота: переживает stopHarvestLoop
+    // (панику/остановку), чтобы «отнести золото» вернуло рабочего туда же.
+    int cargoMineX = -1;
+    int cargoMineY = -1;
     int harvestTimer = 0;       // сколько тиков ещё работать
     int carryKind = -1;         // вид груза (номер ресурса) или -1
     int carryAmount = 0;        // сколько несёт

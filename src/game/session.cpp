@@ -174,6 +174,21 @@ GameSession::GameSession(SDL_Renderer* ren, br::TileAtlas& atlas,
     syncGameCameraViewport(cam_, kWidth, kHeight);
 }
 
+void GameSession::applyFogMode_() {
+    if (!fogEnabled_ || settings_.fogOfWar) return;
+    // Опция «Туман войны: Выкл»: неизвестные клетки остаются чёрными,
+    // но однажды разведанные считаются видимыми без текущего обзора.
+    br::fogUseExploredAsVisible(fog_);
+}
+
+void GameSession::refreshFog_() {
+    br::updateFog(fog_, sim_, content_, playerSide_);
+    // Дальнее/чёрное зрение раскрывает область поверх обычного обзора.
+    if (sim_.revealTicks > 0 && sim_.revealX >= 0)
+        br::fogReveal(fog_, sim_.revealX, sim_.revealY, sim_.revealRadius);
+    applyFogMode_();
+}
+
 int GameSession::run() {
 
     // Клавиши: из assets/data/keys.json; при ошибке — встроенные значения.
@@ -368,10 +383,7 @@ void GameSession::update() {
                 sim_.findBuilding(app_.selectedBuilding);
             if (!selected || !selected->alive) app_.selectedBuilding = -1;
         }
-        br::updateFog(fog_, sim_, content_, playerSide_);
-        // Дальнее/чёрное зрение раскрывает область поверх обычного обзора.
-        if (sim_.revealTicks > 0 && sim_.revealX >= 0)
-            br::fogReveal(fog_, sim_.revealX, sim_.revealY, sim_.revealRadius);
+        refreshFog_();
     }
 
     // Миссия окончена — показываем экран итога один раз.
@@ -571,6 +583,7 @@ UiContext GameSession::buildUiContext() const {
 }
 
 void GameSession::render() {
+    applyFogMode_();
     const int waterPhase = int(frames_ / 12) % br::kWaterPhases;
 
     // Номера контрольных групп по id юнита — для бейджа на спрайте.

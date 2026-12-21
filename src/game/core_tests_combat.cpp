@@ -3089,6 +3089,46 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         runner.check("автоподдержка: священник лечит, выключение работает",
                      healedAuto && offNoHeal);
 
+        // 83а. heal_max — лимит ЗА КАСТ, а не потолок здоровья цели.
+        // Раньше hp>=64 у юнита с максимумом 120 считалось «цель здорова»,
+        // а hp<64 у юнита с максимумом 60 перелечивался выше максимума.
+        SimState highSim = makeSim();
+        const int highPriest = addUnit(highSim, 5, 0, 5, 5, 60, 240);
+        const int highAlly = addUnit(highSim, 8, 0, 6, 5, 10, 0);
+        highSim.rebuildOccupancy();
+        const bool highHealed =
+            orderSpell(highSim, flat, highPriest, 16, highAlly, 0, 0);
+        const UnitState* highAfter = highSim.findUnit(highAlly);
+        runner.check(
+            "лечение: не больше healMax за каст и не выше максимума",
+            highHealed && highAfter && highAfter->hp == 74 &&
+                highSim.findUnit(highPriest)->mana == 112);
+
+        SimState lowMaxSim = makeSim();
+        const int lowPriest = addUnit(lowMaxSim, 5, 0, 5, 5, 60, 120);
+        const int lowAlly = addUnit(lowMaxSim, 3, 0, 6, 5, 56, 0);
+        lowMaxSim.rebuildOccupancy();
+        const bool lowHealed =
+            orderSpell(lowMaxSim, flat, lowPriest, 16, lowAlly, 0, 0);
+        const UnitState* lowAfter = lowMaxSim.findUnit(lowAlly);
+        runner.check("лечение: не поднимает hp выше максимума цели",
+                     lowHealed && lowAfter && lowAfter->hp == 60 &&
+                         lowMaxSim.findUnit(lowPriest)->mana == 112);
+
+        SimState autoHighSim = makeSim();
+        const int autoHighPriest =
+            addUnit(autoHighSim, 5, 0, 5, 5, 60, 120);
+        const int autoHighAlly =
+            addUnit(autoHighSim, 8, 0, 6, 5, 64, 0);
+        autoHighSim.rebuildOccupancy();
+        toggleAutoSupport(autoHighSim, autoHighPriest, 16);
+        updateCombat(autoHighSim, flat);
+        const UnitState* autoHighAfter = autoHighSim.findUnit(autoHighAlly);
+        runner.check(
+            "автолечение: союзник 64/120 не считается здоровым",
+            autoHighAfter && autoHighAfter->hp == 120 &&
+                autoHighSim.findUnit(autoHighPriest)->mana == 8);
+
         SimState raiseSim = makeSim();
         const int necro = addUnit(raiseSim, 14, 0, 5, 5, 60, 240);
         const int corpse = addUnit(raiseSim, 4, 0, 7, 5, 60, 0);
@@ -3129,6 +3169,96 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                            cb.hintText.find("автоподъём") != std::string::npos;
         runner.check("подсказки: цена маны и двойной щелчок",
                      healTip && raiseTip);
+    }
+
+    // 83б. Иконки боевых команд следуют за уровнем ветки: лук 10+уровень,
+    // меч 7+уровень, щит 4+уровень. Заклинания остаются 45/46/47.
+    {
+        SimState menuSim = initSim(content, simSeed + 9750u);
+        menuSim.units.clear();
+        menuSim.buildings.clear();
+        menuSim.aiEnabled = 0;
+        menuSim.playerSide = 0;
+        menuSim.outcome = MissionOutcome::None;
+        menuSim.research[0].archer = 1;
+        menuSim.research[0].blade = 2;
+        menuSim.research[0].shield = 1;
+        menuSim.research[0].cleric = 1;
+        auto addMenuUnit = [&](int type) {
+            UnitState u;
+            u.id = menuSim.nextUnitId++;
+            u.type = type;
+            u.owner = 0;
+            u.x = 5 * kCellUnits + kCellUnits / 2;
+            u.y = 5 * kCellUnits + kCellUnits / 2;
+            u.hp = 50;
+            u.mana = 60;
+            u.alive = true;
+            menuSim.units.push_back(u);
+            return u.id;
+        };
+        const int archerId = addMenuUnit(3);
+        const int warriorId = addMenuUnit(4);
+        const int priestId = addMenuUnit(5);
+        menuSim.rebuildOccupancy();
+        auto iconNamed = [&](const std::vector<CmdButton>& btns,
+                             const std::string& name) {
+            for (const CmdButton& cb : btns)
+                if (cb.name == name) return cb.icon;
+            return -1;
+        };
+        const auto archerBtns =
+            buildCommands(menuSim, content, {archerId}, -1, 0);
+        const auto warriorBtns =
+            buildCommands(menuSim, content, {warriorId}, -1, 0);
+        const auto priestBtns =
+            buildCommands(menuSim, content, {priestId}, -1, 0);
+        runner.check(
+            "меню: иконка атаки лучника растёт с уровнем лука",
+            iconNamed(archerBtns, "Атака") == 11 &&
+                iconNamed(warriorBtns, "Атака") == 9);
+        runner.check(
+            "меню: иконка охраны растёт с уровнем щита",
+            iconNamed(archerBtns, "Охранять") == 5 &&
+                iconNamed(warriorBtns, "Охранять") == 5);
+        runner.check(
+            "меню: исследование лечения не сдвигает иконку заклинания",
+            iconNamed(priestBtns, "Лечить") == 45);
+    }
+
+    // 83в. Щит из кузни должен реально менять defense, который читает
+    // hitUnit, а не оставаться только в effectiveDefense.
+    {
+        SimState shieldSim = initSim(content, simSeed + 9760u);
+        shieldSim.units.clear();
+        shieldSim.buildings.clear();
+        shieldSim.aiEnabled = 0;
+        shieldSim.playerSide = 0;
+        shieldSim.outcome = MissionOutcome::None;
+        UnitState warrior;
+        warrior.id = shieldSim.nextUnitId++;
+        warrior.type = 4;
+        warrior.owner = 0;
+        warrior.hp = 70;
+        warrior.x = 5 * kCellUnits + kCellUnits / 2;
+        warrior.y = 5 * kCellUnits + kCellUnits / 2;
+        warrior.alive = true;
+        warrior.defense = 0;
+        shieldSim.units.push_back(warrior);
+        shieldSim.rebuildOccupancy();
+
+        shieldSim.research[0].shield = 1;
+        stepSim(shieldSim, content);
+        const int def1 = shieldSim.findUnit(warrior.id)->defense;
+        shieldSim.research[0].shield = 2;
+        stepSim(shieldSim, content);
+        const int def2 = shieldSim.findUnit(warrior.id)->defense;
+        shieldSim.research[0].shield = 0;
+        stepSim(shieldSim, content);
+        const int def0 = shieldSim.findUnit(warrior.id)->defense;
+        runner.check(
+            "исследование: щит повышает defense юнита в бою",
+            def1 == 1 && def2 == 2 && def0 == 0);
     }
 
     // 84. Подсказки атаки и площадных заклинаний; все стреляющие по

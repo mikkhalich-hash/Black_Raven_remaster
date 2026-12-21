@@ -872,6 +872,21 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         fogReveal(fog, 15, 15, 2);
         runner.check("туман: после разведки приказ H/G принят",
               orderGroupHarvest(sim, fogRes, group, false, &fog) == 1);
+
+        // Режим «туман войны выключен»: без текущего обзора разведанная
+        // клетка уже не visible, но после копирования seen→visible видна,
+        // а никогда не разведанная остаётся скрытой.
+        SimState noVision = sim;
+        noVision.units.clear();
+        FogState explored = fog;
+        updateFog(explored, noVision, fogRes, 0);
+        runner.check("туман: без обзора разведанная клетка не видна",
+              !fogVisible(explored, 15, 15) && fogSeen(explored, 15, 15));
+        fogUseExploredAsVisible(explored);
+        runner.check("туман: режим разведанного — seen становится видимым",
+              fogVisible(explored, 15, 15) &&
+                  !fogVisible(explored, 10, 10) &&
+                  !fogSeen(explored, 10, 10));
     }
 
     // 34. Регрессия: 4-байтовый UTF-8 в FontAtlas и O(1)-индекс SimState.

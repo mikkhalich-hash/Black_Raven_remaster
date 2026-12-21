@@ -237,6 +237,8 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
                         keyCfg_, settings_.cameraKeys,
                         settings_.mouseSelect, settings_.mouseOrder);
                     br::applySettings(settings_, &music_, &sound_);
+                    refreshFog_();
+                    invalidateMinimapCache();
                     br::saveSettings("settings.json", settings_);
                     sim_.aiDifficult =
                         (settings_.difficult ||
@@ -634,7 +636,7 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
         br::DebugRequest req;
         if (br::runDebugMenu(ren_, hudFont_, sim_, content_, app_.selection,
                              playerSide_, fogEnabled_, req))
-            br::updateFog(fog_, sim_, content_, playerSide_);
+            refreshFog_();
         accumulator_ = 0.0;
         lastCounter_ = SDL_GetPerformanceCounter();
         // Просьба поставить юнита или здание — переходим в режим установки.

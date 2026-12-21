@@ -563,6 +563,12 @@ void stepSim(SimState& state, const Content& content,
         if (u.autoIgnoreTicks <= 0) u.autoIgnoreTargetId = -1;
     }
 
+    // Щиты: hitUnit берёт defense из UnitState, поэтому обновляем
+    // эффективную защиту из исследований до расчёта любого урона.
+    for (UnitState& u : state.units) {
+        if (u.alive) u.defense = effectiveDefense(state, content, u);
+    }
+
     // 1.5. Оглядывание: стоящий юнит медленно поворачивается.
     updateIdleLook(state);
 

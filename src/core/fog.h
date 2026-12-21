@@ -96,4 +96,10 @@ bool fogSubSeen(const FogState& fog, int sx, int sy);
 // Вход: fog; cx, cy — центр; radius — радиус в клетках.
 void fogReveal(FogState& fog, int cx, int cy, int radius);
 
+// Режим «разведанное всегда видно»: копирует seen в visible. Используется
+// настройкой отключения тумана войны, когда неизвестные клетки должны
+// оставаться чёрными, а однажды разведанные — видимыми без текущего обзора.
+// Следующий updateFog снова заполнит visible текущим обзором; seen сохраняется.
+void fogUseExploredAsVisible(FogState& fog);
+
 }  // namespace br

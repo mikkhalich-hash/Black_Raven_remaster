@@ -129,4 +129,9 @@ void fogReveal(FogState& fog, int cx, int cy, int radius) {
                   cy * kFogSubDiv + (kFogSubDiv / 2), radius);
 }
 
+void fogUseExploredAsVisible(FogState& fog) {
+    if (fog.visible.size() != fog.seen.size()) return;
+    fog.visible = fog.seen;
+}
+
 }  // namespace br
