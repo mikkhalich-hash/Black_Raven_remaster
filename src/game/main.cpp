@@ -759,16 +759,18 @@ int main(int argc, char** argv) {
 
     for (;;) {
         if (!skipMenu) {
-            const bool hasProgress =
-                (progress.humanUnlocked > 1 || progress.kungUnlocked > 1);
             const std::vector<br::data::SaveSlotInfo> allSlots =
                 br::data::listSaveSlots();
             bool hasSaves = false;
             for (const auto& s : allSlots)
                 if (s.exists) hasSaves = true;
+            const br::data::SaveSlotInfo latestSave =
+                br::data::latestSaveSlot();
+            const bool canContinue =
+                latestSave.exists && !latestSave.broken;
 
             std::vector<br::MenuItem> items;
-            if (hasProgress) items.push_back({"Продолжить"});
+            if (canContinue) items.push_back({"Продолжить"});
             items.push_back({"Новая игра"});
             items.push_back({"Загрузить", hasSaves});
             items.push_back({"Миссии"});
@@ -785,23 +787,12 @@ int main(int argc, char** argv) {
             };
 
             const int choice = br::runMenu(ren, hudFont, "ЧЕРНЫЙ ВОРОН",
-                                           "", items, true,
+                                           "", items, false,
                                            bgBattle.valid()
                                                ? std::function<void()>(drawMenuBg)
                                                : nullptr);
             if (choice < 0) return 0;
-            const int idx = hasProgress ? 1 : 0;
-
-            if (hasProgress && choice == 0) {
-                const std::string resumePath = br::data::levelPath(
-                    content.manifest, progress.lastCampaign,
-                    progress.lastLevel);
-                if (reloadForMap(resumePath)) {
-                    skipMenu = true;
-                    needReload = false;
-                }
-                continue;
-            }
+            const int idx = canContinue ? 1 : 0;
             if (choice == idx) {
                 // Новая игра: выбор стороны.
                 const std::vector<br::MenuItem> sideItems = {
@@ -826,15 +817,21 @@ int main(int argc, char** argv) {
                 }
                 continue;
             }
-            if (choice == idx + 1) {
-                // Загрузка сохранения из главного меню.
+            if (choice == idx + 1 || (canContinue && choice == 0)) {
+                // «Продолжить» загружает самый свежий валидный сейв,
+                // «Загрузить» даёт выбрать слот вручную.
+                const bool continuing = canContinue && choice == 0;
                 std::string loadPath;
-                if (!chooseSaveSlot(
-                        ren, hudFont,
-                        bgBattle.valid() ? std::function<void()>(drawMenuBg)
-                                         : nullptr,
-                        loadPath))
+                if (continuing) {
+                    loadPath = latestSave.path;
+                } else if (!chooseSaveSlot(
+                               ren, hudFont,
+                               bgBattle.valid()
+                                   ? std::function<void()>(drawMenuBg)
+                                   : nullptr,
+                               loadPath)) {
                     continue;
+                }
 
                 app = AppState{};
                 buildPreview = BuildPreview{};
@@ -845,6 +842,9 @@ int main(int argc, char** argv) {
                                 br::formatError(loadR.error()).c_str());
                     continue;
                 }
+                if (continuing)
+                    std::printf("продолжение: загружен %s (тик %d)\n",
+                                loadPath.c_str(), sim.tick);
                 if (content.levelFile.fromJson &&
                     content.levelFile.number > 0) {
                     o.mapPath = br::data::levelPath(

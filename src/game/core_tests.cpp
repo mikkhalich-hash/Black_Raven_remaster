@@ -1622,6 +1622,115 @@ int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
         runCoreDataTests(content, simSeed, r);
         runCoreEconomyTests(content, simSeed, r);
         runCoreCombatTests(content, simSeed, r);
+        std::vector<data::SaveSlotInfo> slots;
+        data::SaveSlotInfo older;
+        older.exists = true;
+        older.path = "saves/save_slot1.json";
+        older.savedAt = 100;
+        older.tick = 900;
+        slots.push_back(older);
+        data::SaveSlotInfo broken;
+        broken.exists = true;
+        broken.broken = true;
+        broken.path = "saves/save_slot2.json";
+        broken.savedAt = 400;
+        slots.push_back(broken);
+        data::SaveSlotInfo fresh;
+        fresh.exists = true;
+        fresh.path = "saves/quicksave_2.json";
+        fresh.savedAt = 300;
+        fresh.tick = 50;
+        slots.push_back(fresh);
+        data::SaveSlotInfo emptySlot;
+        emptySlot.path = "saves/save_slot3.json";
+        emptySlot.savedAt = 500;
+        slots.push_back(emptySlot);
+        const data::SaveSlotInfo picked = data::latestSaveSlotFrom(slots);
+        r.check("меню: Продолжить выбирает самый свежий валидный сейв",
+                picked.exists && picked.path == "saves/quicksave_2.json");
+        const data::SaveSlotInfo nonePicked =
+            data::latestSaveSlotFrom({});
+        r.check("меню: без сохранений Продолжить недоступно",
+                !nonePicked.exists && nonePicked.path.empty());
+
+        // Все ИИ-юниты, не только маги: упёршийся в союзника боец просит
+        // его сойти с маршрута; блокер временно уходит в боковую нишу.
+        Content yieldContent = content;
+        yieldContent.map.width = 16;
+        yieldContent.map.height = 16;
+        yieldContent.map.tiles.assign(16 * 16, 1);
+        SimState ys = initSim(yieldContent, simSeed + 31000u);
+        ys.units.clear();
+        ys.buildings.clear();
+        ys.aiEnabled = 0;
+        ys.playerSide = 0;
+        ys.outcome = MissionOutcome::None;
+        ys.grid.blocked.assign(16 * 16, 1);
+        for (int x = 0; x < 16; ++x)
+            ys.grid.blocked[5 * 16 + x] = 0;   // коридор-строка 5
+        ys.grid.blocked[6 * 16 + 4] = 0;       // ниша под блокером (4,5)
+        UnitState mover;
+        mover.id = ys.nextUnitId++;
+        mover.type = 13;
+        mover.owner = 1;
+        mover.aiRole = AiRole::Attacker;
+        mover.x = 3 * kCellUnits + kCellUnits / 2;
+        mover.y = 5 * kCellUnits + kCellUnits / 2;
+        mover.hp = 70;
+        mover.alive = true;
+        const int moverId = mover.id;
+        ys.units.push_back(mover);
+        UnitState blocker;
+        blocker.id = ys.nextUnitId++;
+        blocker.type = 13;
+        blocker.owner = 1;
+        blocker.aiRole = AiRole::Guard;
+        blocker.homeX = 12;
+        blocker.homeY = 5;
+        blocker.x = 12 * kCellUnits + kCellUnits / 2;
+        blocker.y = 5 * kCellUnits + kCellUnits / 2;
+        blocker.hp = 70;
+        blocker.alive = true;
+        const int blockerId = blocker.id;
+        ys.units.push_back(blocker);
+        ys.rebuildOccupancy();
+        const bool yieldStart = orderMove(ys, moverId, 8, 5, false);
+        stepSim(ys, yieldContent);
+        // Блокер встаёт на путь уже после того, как идущий получил маршрут.
+        if (UnitState* b = ys.findUnit(blockerId)) {
+            b->x = 4 * kCellUnits + kCellUnits / 2;
+            b->y = 5 * kCellUnits + kCellUnits / 2;
+        }
+        ys.rebuildOccupancy();
+        bool yieldRequested = false;
+        bool moverPassed = false;
+        for (int t = 0; t < 400; ++t) {
+            stepSim(ys, yieldContent);
+            const UnitState* b = ys.findUnit(blockerId);
+            const UnitState* m = ys.findUnit(moverId);
+            if (b && b->makeWayTicks > 0) yieldRequested = true;
+            if (m && m->x / kCellUnits == 8 && m->y / kCellUnits == 5)
+                moverPassed = true;
+        }
+        const UnitState* bEnd = ys.findUnit(blockerId);
+        r.check("ИИ: любой юнит просит союзника уступить проход",
+                yieldStart && yieldRequested && moverPassed && bEnd &&
+                    bEnd->x / kCellUnits == 4 && bEnd->y / kCellUnits == 6);
+
+        DebugMenuGesture gesture;
+        bool opened = false;
+        for (int i = 0; i < 4; ++i)
+            opened = gesture.press(1000u + std::uint64_t(i) * 100u) || opened;
+        const bool fourNotEnough = !opened && gesture.presses == 4;
+        opened = gesture.press(1400u) || opened;
+        r.check("клавиши: пять нажатий debug_menu подряд открывают отладку",
+                fourNotEnough && opened && gesture.presses == 0);
+        gesture.reset();
+        for (int i = 0; i < 4; ++i)
+            (void)gesture.press(5000u + std::uint64_t(i) * 100u);
+        const bool expired = !gesture.press(7500u);
+        r.check("клавиши: пауза больше 2 секунд сбрасывает жест отладки",
+                expired && gesture.presses == 1);
     }
     runCoreSquadTests(content, simSeed, r, shard);
     if (shard < 0 || shard == 0)

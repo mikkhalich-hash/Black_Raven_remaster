@@ -558,6 +558,7 @@ void stepSim(SimState& state, const Content& content,
         if (!u.alive) continue;
         if (u.timer > 0) --u.timer;
         if (u.aiHoldTicks > 0) --u.aiHoldTicks;
+        if (u.makeWayTicks > 0) --u.makeWayTicks;
         if (u.hitRecentlyTicks > 0) --u.hitRecentlyTicks;
         if (u.autoIgnoreTicks > 0) --u.autoIgnoreTicks;
         if (u.autoIgnoreTicks <= 0) u.autoIgnoreTargetId = -1;

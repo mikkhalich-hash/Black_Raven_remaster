@@ -89,6 +89,13 @@ std::string mainSavePath(int index);
 
 std::vector<SaveSlotInfo> listSaveSlots();
 
+// Самый свежий существующий исправный сейв среди быстрых и основных слотов.
+// Сравнение по meta.savedAt; при равенстве — по большему tick, затем по
+// пути слота. Если сохранений нет — exists == false.
+SaveSlotInfo latestSaveSlot();
+// То же для готового списка слотов (без обращения к диску); удобно для тестов.
+SaveSlotInfo latestSaveSlotFrom(const std::vector<SaveSlotInfo>& slots);
+
 // Удаляет файл сохранения (и связанный screenshot, если он есть).
 // path должен быть получен из listSaveSlots; произвольные пути не удаляются.
 bool deleteSaveSlot(const std::string& path,

@@ -1162,18 +1162,22 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
                     state, u.id, target->cx, target->cy, false, true, nullptr,
                     u.groupMove);
                 if (!ok) {
-                    u.timer = 20;
+                    const bool asked =
+                        u.owner != state.playerSide && u.owner != 2 &&
+                        requestAiAllyYield(state, u, target->cx, target->cy);
+                    u.timer = asked ? 4 : 20;
                     // ИИ-боец: если здание недостижимо, не остаёмся в
                     // Attack навсегда. Отпускаем цель, чтобы автоскан/
                     // роль могли выбрать другую; магам это также открывает
                     // лечение/оживление.
-                    if (u.owner != state.playerSide) {
+                    if (u.owner != state.playerSide && !asked) {
                         u.targetBuildingId = -1;
                         u.attackPhase = 0;
                         u.attackTicksLeft = 0;
                         u.action = UnitAction::Idle;
                         continue;
                     }
+                    if (asked) u.action = UnitAction::Idle;
                 }
                 u.targetBuildingId = savedBld;
             }

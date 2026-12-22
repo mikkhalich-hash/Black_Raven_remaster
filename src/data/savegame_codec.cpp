@@ -80,6 +80,7 @@ json::Value unitToJson(const UnitState& u) {
     put(o, "queuedMove", jbool(u.queuedMove));
     put(o, "timer", jnum(u.timer));
     put(o, "aiHoldTicks", jnum(u.aiHoldTicks));
+    put(o, "makeWayTicks", jnum(u.makeWayTicks));
     put(o, "standTicks", jnum(u.standTicks));
     put(o, "autoSupport", jbool(u.autoSupport));
     put(o, "target", jnum(u.targetId));
@@ -114,10 +115,12 @@ json::Value unitToJson(const UnitState& u) {
     put(o, "pathIndex", jnum(u.pathIndex));
     json::Value wps = jarr();
     for (const auto& wp : u.waypoints) {
-        json::Value pair = jarr();
-        pair.arr.push_back(jnum(wp.first));
-        pair.arr.push_back(jnum(wp.second));
-        wps.arr.push_back(std::move(pair));
+        json::Value entry = jarr();
+        entry.arr.push_back(jnum(wp.x));
+        entry.arr.push_back(jnum(wp.y));
+        entry.arr.push_back(jnum(int(wp.kind)));
+        entry.arr.push_back(jnum(wp.buildingId));
+        wps.arr.push_back(std::move(entry));
     }
     put(o, "waypoints", std::move(wps));
     put(o, "stuck", jnum(u.stuckTicks));

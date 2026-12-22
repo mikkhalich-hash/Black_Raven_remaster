@@ -937,6 +937,7 @@ void updateBuild(SimState& state, const Content& content) {
         // в ближайшее доступное здание и возвращается к добыче.
         restoreWorkerCargo(u);
         u.action = UnitAction::Idle;
+        advanceQueuedOrder(state, content, u);
     }
 }
 
@@ -1164,6 +1165,7 @@ void updateRepair(SimState& state, const Content& content) {
             (target->hp >= info->health && target->buildProgress <= 0)) {
             u.repairBuildingId = -1;
             if (u.action == UnitAction::Repair) u.action = UnitAction::Idle;
+            advanceQueuedOrder(state, content, u);
             continue;
         }
 
@@ -1245,6 +1247,7 @@ void updateRepair(SimState& state, const Content& content) {
                 u.repairBuildingId = -1;
                 u.action = UnitAction::Idle;
                 u.attackPhase = 0;
+                advanceQueuedOrder(state, content, u);
                 continue;
             }
             const std::pair<int, int> costs[2] = {
@@ -1257,6 +1260,7 @@ void updateRepair(SimState& state, const Content& content) {
                 u.repairBuildingId = -1;
                 u.action = UnitAction::Idle;
                 u.attackPhase = 0;
+                advanceQueuedOrder(state, content, u);
                 continue;
             }
         }
@@ -1283,6 +1287,7 @@ void updateRepair(SimState& state, const Content& content) {
                 target->hp >= info->health) {
                 u.repairBuildingId = -1;
                 u.action = UnitAction::Idle;
+                advanceQueuedOrder(state, content, u);
             }
             continue;
         }
@@ -1294,6 +1299,7 @@ void updateRepair(SimState& state, const Content& content) {
             u.repairBuildingId = -1;
             u.action = UnitAction::Idle;
             state.events.push_back("здание отремонтировано: " + info->name);
+            advanceQueuedOrder(state, content, u);
         }
     }
 }

@@ -50,6 +50,7 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
         app_.boxActive = false;
         app_.boxDragging = false;
         suppressMouseUntilRelease_ = false;
+        debugMenuGesture_.reset();
         return;
     }
     if (rawEv.type == SDL_EVENT_KEY_DOWN &&
@@ -352,7 +353,56 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
 }
 
 
+void GameSession::openDebugMenu(bool& running) {
+    // Отладочный экран: ресурсы, технологии, юниты, здания.
+    br::setCursor(br::CursorKind::Default);
+    br::DebugRequest req;
+    if (br::runDebugMenu(ren_, hudFont_, sim_, content_, app_.selection,
+                         playerSide_, fogEnabled_, req))
+        refreshFog_();
+    accumulator_ = 0.0;
+    lastCounter_ = SDL_GetPerformanceCounter();
+    // Просьба поставить юнита или здание — переходим в режим установки.
+    if (req.winMission) {
+        sim_.outcome = br::MissionOutcome::Win;
+    } else if (req.selectMission) {
+        const std::vector<br::MissionEntry> list =
+            br::listCampaignMissions(&content_.manifest);
+        const int midx = br::runMissionSelect(ren_, hudFont_, list, -1);
+        if (midx >= 0) {
+            opts_.restartMapPath = list[std::size_t(midx)].mapPath;
+            running = false;
+            restartRequested_ = true;
+            nextMissionRequested_ = false;
+            exitToMenu_ = false;
+        }
+    } else if (req.finaleCamp == 1 || req.finaleCamp == 2) {
+        br::runFinale(ren_, hudFont_, music_,
+                      settings_.musicVolume > 0, req.finaleCamp == 2,
+                      &content_.manifest);
+    } else if (req.spawnType >= 0) {
+        app_.debugPlace = 1;
+        app_.debugPlaceType = req.spawnType;
+        std::printf("отладка: ЛКМ — место юнита, ПКМ — отмена\n");
+    } else if (req.buildType >= 0) {
+        app_.debugPlace = 2;
+        app_.debugPlaceType = req.buildType;
+        std::printf("отладка: ЛКМ — место здания, ПКМ — отмена\n");
+    }
+}
+
 void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
+    // Меню отладки: ровно пять одиночных нажатий клавиши debug_menu подряд
+    // с паузой не более 2 секунд. Автоповтор удерживаемой клавиши не
+    // считается, а нажатие любой другой клавиши сбрасывает счётчик.
+    if (keyCfg_.debugMenu.matches(ev.key.scancode)) {
+        if (ev.key.repeat) return;
+        if (debugMenuGesture_.press(SDL_GetTicks()))
+            openDebugMenu(running);
+        return;
+    }
+    debugMenuGesture_.reset();
+
     // Скорость игры: PageDown/PageUp или переназначенные клавиши.
     if (keyCfg_.speedDown.matches(ev.key.scancode) ||
         keyCfg_.speedUp.matches(ev.key.scancode)) {
@@ -630,42 +680,6 @@ void GameSession::handleKeyDown(const SDL_Event& ev, bool& running) {
     } else if (keyCfg_.briefing.matches(sc)) {
         briefingVisible_ = !briefingVisible_;
         briefingScrollY_ = 0.0f;
-    } else if (keyCfg_.debugMenu.matches(sc)) {
-        // Отладочный экран: ресурсы, технологии, юниты, здания.
-        br::setCursor(br::CursorKind::Default);
-        br::DebugRequest req;
-        if (br::runDebugMenu(ren_, hudFont_, sim_, content_, app_.selection,
-                             playerSide_, fogEnabled_, req))
-            refreshFog_();
-        accumulator_ = 0.0;
-        lastCounter_ = SDL_GetPerformanceCounter();
-        // Просьба поставить юнита или здание — переходим в режим установки.
-        if (req.winMission) {
-            sim_.outcome = br::MissionOutcome::Win;
-        } else if (req.selectMission) {
-            const std::vector<br::MissionEntry> list =
-                br::listCampaignMissions(&content_.manifest);
-            const int midx = br::runMissionSelect(ren_, hudFont_, list, -1);
-            if (midx >= 0) {
-                opts_.restartMapPath = list[std::size_t(midx)].mapPath;
-                running = false;
-                restartRequested_ = true;
-                nextMissionRequested_ = false;
-                exitToMenu_ = false;
-            }
-        } else if (req.finaleCamp == 1 || req.finaleCamp == 2) {
-            br::runFinale(ren_, hudFont_, music_,
-                          settings_.musicVolume > 0, req.finaleCamp == 2,
-                          &content_.manifest);
-        } else if (req.spawnType >= 0) {
-            app_.debugPlace = 1;
-            app_.debugPlaceType = req.spawnType;
-            std::printf("отладка: ЛКМ — место юнита, ПКМ — отмена\n");
-        } else if (req.buildType >= 0) {
-            app_.debugPlace = 2;
-            app_.debugPlaceType = req.buildType;
-            std::printf("отладка: ЛКМ — место здания, ПКМ — отмена\n");
-        }
     } else if (keyCfg_.zoomIn.matches(sc)) {
         applyZoom(cam_.zoom + 1);
     } else if (keyCfg_.zoomOut.matches(sc)) {

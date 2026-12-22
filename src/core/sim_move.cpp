@@ -550,6 +550,81 @@ bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder) {
                              playerOrder);
 }
 
+namespace {
+
+bool unitHasActiveOrderForQueue(const UnitState& u) {
+    return !u.waypoints.empty() || u.action != UnitAction::Idle ||
+           u.repairBuildingId >= 0 || u.buildType >= 0 || u.buildId >= 0 ||
+           u.harvestX >= 0 || u.targetId >= 0 || u.targetBuildingId >= 0 ||
+           u.raiseTargetId >= 0 || u.queuedMove;
+}
+
+bool isWorkerForQueue(const Content& content, const UnitState& u) {
+    const UnitSprite* sp = content.catalog.byId(u.type);
+    return sp && sp->role == "worker";
+}
+
+}  // namespace
+
+bool advanceQueuedOrder(SimState& state, const Content& content, UnitState& u,
+                        const FogState* fog) {
+    while (!u.waypoints.empty()) {
+        const QueuedOrder order = u.waypoints.front();
+        u.waypoints.erase(u.waypoints.begin());
+        bool started = false;
+        if (order.kind == QueuedOrder::Repair) {
+            started = orderRepair(state, content, u.id, order.buildingId);
+        } else if (order.kind == QueuedOrder::HarvestMine) {
+            started = orderHarvestAt(state, content, u.id, order.x, order.y,
+                                     true, fog, true);
+        } else {
+            started = moveOrderInternal(state, u.id, order.x, order.y, false,
+                                        false, nullptr, u.groupMove);
+        }
+        if (started) return true;
+    }
+    return false;
+}
+
+bool queueMoveOrder(SimState& state, int unitId, int x, int y) {
+    UnitState* u = state.findUnit(unitId);
+    if (!u || !u->alive) return false;
+    if (!unitHasActiveOrderForQueue(*u))
+        return orderMove(state, unitId, x, y, true);
+    u->waypoints.emplace_back(x, y);
+    return true;
+}
+
+bool queueRepairOrder(SimState& state, const Content& content, int unitId,
+                      int buildingId) {
+    UnitState* u = state.findUnit(unitId);
+    if (!u || !u->alive || !isWorkerForQueue(content, *u)) return false;
+    const BuildingState* b = state.findBuilding(buildingId);
+    if (!b || !b->alive || b->owner != u->owner) return false;
+    const BuildingInfo* info = content.rules.building(b->type);
+    if (!info || info->key == "mine") return false;
+    if (!unitHasActiveOrderForQueue(*u))
+        return orderRepair(state, content, unitId, buildingId);
+    u->waypoints.emplace_back(0, 0, QueuedOrder::Repair, buildingId);
+    return true;
+}
+
+bool queueHarvestMineOrder(SimState& state, const Content& content,
+                           int unitId, int cellX, int cellY,
+                           const FogState* fog) {
+    UnitState* u = state.findUnit(unitId);
+    if (!u || !u->alive || !isWorkerForQueue(content, *u)) return false;
+    if (cellX < 0 || cellY < 0 || cellX >= content.map.width ||
+        cellY >= content.map.height ||
+        !isMineTile(content, content.map, cellX, cellY))
+        return false;
+    if (!unitHasActiveOrderForQueue(*u))
+        return orderHarvestAt(state, content, unitId, cellX, cellY, true, fog,
+                              true);
+    u->waypoints.emplace_back(cellX, cellY, QueuedOrder::HarvestMine);
+    return true;
+}
+
 // 1.5. Оглядывание: стоящий юнит медленно поворачивается.
 //
 // Логика:
@@ -828,6 +903,115 @@ void dropGroupOrder(const SimState& state, UnitState& u) {
 
 }  // namespace
 
+namespace {
+
+bool aiUnitCanYield(const UnitState& b, int owner) {
+    if (!b.alive || b.inside || b.owner != owner || b.owner == 2)
+        return false;
+    if (b.action != UnitAction::Idle) return false;
+    // Явная стойка «Держать»/«Охранять» и активная работа не прерываются.
+    if (b.stance == UnitStance::Hold || b.stance == UnitStance::Guard)
+        return false;
+    if (!b.waypoints.empty() || b.harvestX >= 0 || b.harvestPhase == 2 ||
+        b.buildType >= 0 || b.repairBuildingId >= 0 || b.targetId >= 0 ||
+        b.targetBuildingId >= 0 || b.raiseTargetId >= 0 || b.queuedMove)
+        return false;
+    return true;
+}
+
+}  // namespace
+
+bool requestAiAllyYield(SimState& state, UnitState& requester,
+                        int goalX, int goalY) {
+    if (!requester.alive || requester.inside || requester.owner == 2)
+        return false;
+    if (state.playerSide >= 0 && requester.owner == state.playerSide)
+        return false;
+    if (state.grid.width <= 0 || state.grid.height <= 0) return false;
+    const int sx = cellOf(requester.x);
+    const int sy = cellOf(requester.y);
+    if (sx < 0 || sy < 0 || sx >= state.grid.width ||
+        sy >= state.grid.height)
+        return false;
+    // Маршрут по одной местности: юниты в state.grid не входят. Если он
+    // существует, значит именно союзник(и) на пути мешают обычному A*.
+    const std::vector<int> terrain =
+        findPath(state.grid, sx, sy, goalX, goalY);
+    if (terrain.empty()) return false;
+    UnitState* blocker = nullptr;
+    for (int packed : terrain) {
+        const int x = state.grid.unpackX(packed);
+        const int y = state.grid.unpackY(packed);
+        if (x == sx && y == sy) continue;
+        bool found = false;
+        for (int idx = state.firstUnitAtCell(x, y); idx >= 0;
+             idx = state.nextUnitInCell(idx)) {
+            UnitState& other = state.units[std::size_t(idx)];
+            if (!other.alive || other.inside || other.id == requester.id)
+                continue;
+            if (other.owner != requester.owner) return false;
+            blocker = &other;
+            found = true;
+            break;
+        }
+        if (found) break;
+    }
+    if (!blocker || !aiUnitCanYield(*blocker, requester.owner))
+        return false;
+
+    const int bx = cellOf(blocker->x);
+    const int by = cellOf(blocker->y);
+    const int blockerId = blocker->id;
+    int bestX = -1;
+    int bestY = -1;
+    int bestDist = 1 << 30;
+    auto onTerrainPath = [&](int x, int y) {
+        const int packed = state.grid.pack(x, y);
+        for (int cell : terrain)
+            if (cell == packed) return true;
+        return false;
+    };
+    for (int r = 1; r <= 4 && bestX < 0; ++r) {
+        for (int dy = -r; dy <= r; ++dy) {
+            for (int dx = -r; dx <= r; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                const int nx = bx + dx;
+                const int ny = by + dy;
+                if (nx < 0 || ny < 0 || nx >= state.grid.width ||
+                    ny >= state.grid.height)
+                    continue;
+                if (!state.grid.free(nx, ny)) continue;
+                if (nx == sx && ny == sy) continue;
+                if (onTerrainPath(nx, ny)) continue;
+                bool occupied = false;
+                for (const UnitState& other : state.units) {
+                    if (!other.alive || other.inside ||
+                        other.id == blockerId)
+                        continue;
+                    if (cellOf(other.x) == nx && cellOf(other.y) == ny) {
+                        occupied = true;
+                        break;
+                    }
+                }
+                if (occupied) continue;
+                const int d = r;
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestX = nx;
+                    bestY = ny;
+                }
+            }
+        }
+    }
+    if (bestX < 0) return false;
+    if (!orderMove(state, blockerId, bestX, bestY)) return false;
+    if (UnitState* moved = state.findUnit(blockerId)) {
+        // Не даём охраннику/роли вернуться на пост, пока проситель идёт.
+        moved->makeWayTicks = 60;
+    }
+    return true;
+}
+
 // 2–3. Приказы и движение по запомненному маршруту.
 void updateMovement(SimState& state, const Content& content) {
     for (UnitState& u : state.units) {
@@ -995,14 +1179,14 @@ void updateMovement(SimState& state, const Content& content) {
             u.groupOrderWaitX = -1;
             u.groupOrderWaitY = -1;
             u.groupOrderWaiting = false;
-            while (!u.waypoints.empty()) {
-                const auto nextWp = u.waypoints.front();
-                u.waypoints.erase(u.waypoints.begin());
-                if (moveOrderInternal(state, u.id, nextWp.first,
-                                      nextWp.second, false, false, nullptr,
-                                      u.groupMove))
-                    break;
-            }
+            // Следующий приказ очереди запускаем только после завершения
+            // текущего. Если это была лишь точка подхода к ремонту/добыче
+            // (repairBuildingId/harvestX уже заданы), очередь ждёт конца
+            // самой работы, а не прибытия.
+            if (u.repairBuildingId < 0 && u.buildType < 0 &&
+                u.harvestX < 0 && u.targetId < 0 &&
+                u.targetBuildingId < 0 && u.raiseTargetId < 0)
+                advanceQueuedOrder(state, content, u);
             if (u.action == UnitAction::Move) continue;
             if (u.stance == UnitStance::MoveOnly &&
                 u.revertMoveOnlyOnArrive) {
@@ -1067,6 +1251,16 @@ void updateMovement(SimState& state, const Content& content) {
                 continue;
             }
             ++u.stuckTicks;
+            // Любой ИИ-юнит (не только маг) может попросить стоящего
+            // союзника уступить проход. Повторяем редко, чтобы не
+            // пересчитывать маршрут каждый тик.
+            if (!blockedByEnemy && u.owner != state.playerSide &&
+                u.owner != 2 &&
+                (u.stuckTicks == 3 || (u.stuckTicks > 3 &&
+                                       (u.stuckTicks % 10) == 0))) {
+                if (requestAiAllyYield(state, u, u.targetX, u.targetY))
+                    u.stuckTicks = 2;
+            }
             // Боец упёрся в союзника — пытаемся найти обход или ждём.
             if (!blockedByEnemy && u.targetId >= 0 && u.stuckTicks > 6) {
                 bool bypass = false;
@@ -1190,6 +1384,7 @@ bool restingForOverlap(const UnitState& u) {
 bool canMoveAside(const UnitState& u) {
     if (!restingForOverlap(u)) return false;
     if (u.groupOrderWaiting) return false;
+    if (u.makeWayTicks > 0) return false;
     // Охрана и Hold держат свою клетку — их не сдвигаем.
     return u.stance != UnitStance::Guard && u.stance != UnitStance::Hold;
 }

@@ -441,8 +441,11 @@ void updateProduce(SimState& state, const Content& content) {
             u.owner != state.playerSide && isSiegeUnit(content, u.type);
         if (!aiSiege && b.rallyX >= 0 && b.rallyY >= 0 &&
             orderMove(state, u.id, b.rallyX, b.rallyY)) {
-            if (UnitState* nu = state.findUnit(u.id))
-                nu->waypoints = b.rallyWaypoints;
+            if (UnitState* nu = state.findUnit(u.id)) {
+                nu->waypoints.clear();
+                for (const auto& wp : b.rallyWaypoints)
+                    nu->waypoints.emplace_back(wp.first, wp.second);
+            }
         }
         state.events.push_back("готов юнит " + std::to_string(u.id));
         if (u.owner == state.playerSide) {

@@ -873,6 +873,7 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.queuedMove = getBool(o, "queuedMove", false);
             u.timer = getInt(o, "timer");
             u.aiHoldTicks = getInt(o, "aiHoldTicks", 0);
+            u.makeWayTicks = getInt(o, "makeWayTicks", 0);
             u.standTicks = getInt(o, "standTicks", 0);
             u.autoSupport = getBool(o, "autoSupport", false);
             u.targetId = getInt(o, "target", -1);
@@ -910,9 +911,19 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.pathIndex = getInt(o, "pathIndex");
             if (const json::Value* wps = field(o, "waypoints"))
                 for (const json::Value& pair : wps->items())
-                    if (pair.isArray() && pair.items().size() >= 2)
-                        u.waypoints.emplace_back(pair.items()[0].asInt(),
-                                                 pair.items()[1].asInt());
+                    if (pair.isArray() && pair.items().size() >= 2) {
+                        // Старые сейвы: [x,y] = Move; новые:
+                        // [x,y,kind,buildingId].
+                        const int kind = pair.items().size() >= 3
+                                             ? pair.items()[2].asInt()
+                                             : int(QueuedOrder::Move);
+                        const int buildingId = pair.items().size() >= 4
+                                                   ? pair.items()[3].asInt()
+                                                   : -1;
+                        u.waypoints.emplace_back(
+                            pair.items()[0].asInt(), pair.items()[1].asInt(),
+                            std::uint8_t(kind), buildingId);
+                    }
             u.stuckTicks = getInt(o, "stuck");
             u.harvestPhase = getInt(o, "harvestPhase");
             u.harvestX = getInt(o, "harvestX", -1);
@@ -1403,6 +1414,27 @@ std::vector<SaveSlotInfo> listSaveSlots() {
         out.push_back(std::move(info));
     }
     return out;
+}
+
+SaveSlotInfo latestSaveSlotFrom(const std::vector<SaveSlotInfo>& slots) {
+    SaveSlotInfo best;
+    bool have = false;
+    for (const SaveSlotInfo& s : slots) {
+        if (!s.exists || s.broken) continue;
+        if (!have || s.savedAt > best.savedAt ||
+            (s.savedAt == best.savedAt && s.tick > best.tick) ||
+            (s.savedAt == best.savedAt && s.tick == best.tick &&
+             s.path > best.path)) {
+            best = s;
+            have = true;
+        }
+    }
+    if (!have) best = SaveSlotInfo{};
+    return best;
+}
+
+SaveSlotInfo latestSaveSlot() {
+    return latestSaveSlotFrom(listSaveSlots());
 }
 
 bool deleteSaveSlot(const std::string& path, const std::string& screenshot) {

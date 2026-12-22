@@ -880,7 +880,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             if (lead->action == br::UnitAction::Move &&
                 lead->targetX >= 0 && lead->targetY >= 0)
                 pts.emplace_back(lead->targetX, lead->targetY);
-            for (const auto& wp : lead->waypoints) pts.push_back(wp);
+            for (const auto& wp : lead->waypoints)
+                pts.emplace_back(wp.x, wp.y);
 
             const bool passive =
                 (lead->stance == br::UnitStance::MoveOnly);

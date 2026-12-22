@@ -186,7 +186,11 @@ void issueAttackerOrder(SimState& state, const Content& content, int aiSide,
             const int ty = target->y / kCellUnits;
             if (u.action == UnitAction::Idle &&
                 (u.targetX != tx || u.targetY != ty)) {
-                if (!orderMove(state, u.id, tx, ty)) u.timer = 16;
+                if (!orderMove(state, u.id, tx, ty)) {
+                    const bool asked =
+                        requestAiAllyYield(state, u, tx, ty);
+                    u.timer = asked ? 4 : 16;
+                }
             }
         }
     } else if (ai.targetBuildingId >= 0) {
@@ -275,6 +279,9 @@ void updateAiRoles(SimState& state, const Content& content, int side) {
         if (!u.alive || u.owner != side || u.action != UnitAction::Idle ||
             u.targetId >= 0 || u.targetBuildingId >= 0)
             continue;
+        // Уступивший проход союзник выдерживает паузу, чтобы проситель
+        // успел пройти, и только потом возвращается к своей роли/посту.
+        if (u.makeWayTicks > 0) continue;
         // Стойкой «Охранять» управляет updateGuardReturn. Любой приказ
         // ролей (в т.ч. orderMove через issueAttackerOrder) каждый тик
         // откатывался бы охраной — юнит «маршировал» бы на месте.

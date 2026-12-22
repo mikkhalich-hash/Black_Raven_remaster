@@ -105,6 +105,24 @@ enum class AiRole : std::uint8_t {
     WizardAttack = 15,
 };
 
+// Отложенный приказ рабочего в очереди Ctrl+ПКМ. Старые сейвы хранят
+// waypoints парами [x,y] — такие точки читаются как Move.
+struct QueuedOrder {
+    enum Kind : std::uint8_t {
+        Move = 0,
+        Repair = 1,
+        HarvestMine = 2,
+    };
+    int x = -1;
+    int y = -1;
+    std::uint8_t kind = Move;
+    int buildingId = -1;
+    QueuedOrder() = default;
+    QueuedOrder(int px, int py) : x(px), y(py) {}
+    QueuedOrder(int px, int py, std::uint8_t k, int bid = -1)
+        : x(px), y(py), kind(k), buildingId(bid) {}
+};
+
 struct UnitState {
     int id = -1;             // постоянный номер, не переиспользуется
     int type = 0;            // тип из units_sprites.json / units.json
@@ -133,6 +151,9 @@ struct UnitState {
     // Трусливый отход ИИ-мага: пока >0, маг удерживает позицию и не
     // получает новых приказов движения/атаки (лечить и оживлять можно).
     int aiHoldTicks = 0;
+    // Временная уступка ИИ-союзника: после отхода на боковую клетку
+    // блокер не получает приказов роли, пока проситель проходит.
+    int makeWayTicks = 0;
     // Backoff ожидания доступа к зданию: 0 — не ждём, иначе текущая
     // длительность (15 → 30 → 60 → 90). Не сохраняется в сейв: после
     // загрузки ожидание начинается заново.
@@ -218,7 +239,7 @@ struct UnitState {
     // оригинала (там хранился только байт направления обхода).
     std::vector<int> path;
     int pathIndex = 0;       // на какую клетку маршрута идём сейчас
-    std::vector<std::pair<int, int>> waypoints;  // очередь точек (X, Y)
+    std::vector<QueuedOrder> waypoints;  // очередь приказов (Move/Repair/HarvestMine)
 
     int stuckTicks = 0;      // тиков без продвижения, защита от залипания
 
@@ -950,6 +971,16 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
 // Приказ рабочему чинить повреждённое здание своей стороны.
 bool orderRepair(SimState& state, const Content& content, int unitId,
                  int buildingId, std::string* reason = nullptr);
+
+// Ctrl+ПКМ: поставить ремонт/добычу в очередь рабочего. Если рабочий
+// свободен, приказ выполняется сразу; иначе копится в waypoints и
+// выполняется по мере завершения предыдущих.
+bool queueRepairOrder(SimState& state, const Content& content, int unitId,
+                      int buildingId);
+bool queueHarvestMineOrder(SimState& state, const Content& content,
+                           int unitId, int cellX, int cellY,
+                           const FogState* fog = nullptr);
+bool queueMoveOrder(SimState& state, int unitId, int x, int y);
 
 // Полная остановка: снимает движение, цель, добычу и ответный удар.
 //

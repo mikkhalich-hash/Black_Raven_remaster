@@ -1436,6 +1436,133 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         }
     }
 
+    // 43б. Типизированная очередь Ctrl+ПКМ: два ремонта по порядку и
+    // последняя точка-рудник, после которой рабочий начинает добычу.
+    {
+        Content queueContent = content;
+        queueContent.map.width = 20;
+        queueContent.map.height = 20;
+        queueContent.map.tiles.assign(20 * 20, 1);
+        int mineType = -1;
+        for (const BuildingInfo& bi : queueContent.rules.buildings)
+            if (bi.key == "mine") mineType = bi.id;
+        placeBuildingTiles(queueContent.map, 78, 3, 12, 10);
+        if (mineType >= 0) {
+            auto makeQueueSim = [&]() {
+                SimState s = initSim(queueContent, simSeed + 27100u);
+                s.units.clear();
+                s.buildings.clear();
+                s.aiEnabled = 0;
+                s.playerSide = 0;
+                s.outcome = MissionOutcome::None;
+                UnitState w;
+                w.id = s.nextUnitId++;
+                w.type = 0;
+                w.owner = 0;
+                w.x = 5 * kCellUnits + kCellUnits / 2;
+                w.y = 5 * kCellUnits + kCellUnits / 2;
+                w.hp = 50;
+                w.alive = true;
+                s.units.push_back(w);
+                s.rebuildOccupancy();
+                return s;
+            };
+
+            SimState rep = makeQueueSim();
+            const int wid = rep.units.front().id;
+            const BuildingInfo* mainInfo =
+                queueContent.rules.buildingByKey("main");
+            BuildingState b1;
+            b1.id = rep.nextBuildingId++;
+            b1.type = mainInfo ? mainInfo->id : 0;
+            b1.owner = 0;
+            b1.cx = 8;
+            b1.cy = 5;
+            b1.size = 3;
+            b1.hp = 195;
+            b1.alive = true;
+            rep.buildings.push_back(b1);
+            BuildingState b2 = b1;
+            b2.id = rep.nextBuildingId++;
+            b2.cx = 8;
+            b2.cy = 10;
+            b2.hp = 196;
+            rep.buildings.push_back(b2);
+            rep.rebuildOccupancy();
+            const bool firstRepair =
+                queueRepairOrder(rep, queueContent, wid, b1.id);
+            stepSim(rep, queueContent);
+            const bool secondRepairQueued =
+                queueRepairOrder(rep, queueContent, wid, b2.id);
+            const UnitState* rw = rep.findUnit(wid);
+            const bool queuedTyped =
+                rw && !rw->waypoints.empty() &&
+                rw->waypoints.back().kind == QueuedOrder::Repair &&
+                rw->waypoints.back().buildingId == b2.id;
+            bool queueSaved = false;
+            {
+                const std::string qpath =
+                    testTempPath("ctest_typed_queue.json");
+                if (data::saveGame(rep, queueContent, qpath)) {
+                    SimState restored;
+                    Content restoredContent = queueContent;
+                    const auto loaded =
+                        data::loadGame(restored, restoredContent, qpath);
+                    const UnitState* qw = restored.findUnit(wid);
+                    queueSaved = loaded && qw && qw->waypoints.size() == 1 &&
+                                 qw->waypoints[0].kind ==
+                                     QueuedOrder::Repair &&
+                                 qw->waypoints[0].buildingId == b2.id;
+                }
+                std::remove(qpath.c_str());
+            }
+            for (int t = 0; t < 800; ++t) stepSim(rep, queueContent);
+            const BuildingState* rb1 = rep.findBuilding(b1.id);
+            const BuildingState* rb2 = rep.findBuilding(b2.id);
+            const UnitState* rwEnd = rep.findUnit(wid);
+            runner.check(
+                "очередь Ctrl: рабочий чинит два здания по порядку",
+                firstRepair && secondRepairQueued && queuedTyped &&
+                    queueSaved &&
+                    rb1 && rb1->hp == mainInfo->health && rb2 &&
+                    rb2->hp == mainInfo->health && rwEnd &&
+                    rwEnd->waypoints.empty());
+
+            // Последняя точка — рудник: после точки движения начинается
+            // добыча именно в выбранном руднике.
+            SimState mineRoute = makeQueueSim();
+            const int mwid = mineRoute.units.front().id;
+            BuildingState mine;
+            mine.id = mineRoute.nextBuildingId++;
+            mine.type = mineType;
+            mine.owner = 2;
+            mine.cx = 12;
+            mine.cy = 10;
+            mine.size = 3;
+            mine.hp = 1000;
+            mine.stock = 20;
+            mine.alive = true;
+            mineRoute.buildings.push_back(mine);
+            mineRoute.rebuildOccupancy();
+            const bool moveStart =
+                orderMove(mineRoute, mwid, 7, 5, true);
+            const bool mineQueued = queueHarvestMineOrder(
+                mineRoute, queueContent, mwid, 12, 10);
+            bool reachedMine = false;
+            for (int t = 0; t < 800; ++t) {
+                stepSim(mineRoute, queueContent);
+                const UnitState* mw = mineRoute.findUnit(mwid);
+                if (mw && mw->inside) reachedMine = true;
+            }
+            const UnitState* mwEnd = mineRoute.findUnit(mwid);
+            runner.check(
+                "очередь Ctrl: последняя точка-рудник запускает добычу",
+                moveStart && mineQueued && reachedMine && mwEnd &&
+                    mwEnd->harvestMine && mwEnd->harvestX == 12 &&
+                    mwEnd->harvestY == 10);
+        }
+    }
+
     runCoreProductionTests(content, simSeed, runner);
 
 }

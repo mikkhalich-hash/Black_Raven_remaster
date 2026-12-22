@@ -245,4 +245,20 @@ void applyCustomControlKeys(KeyConfig& cfg,
     if (right) cfg.mouseOrder = right;
 }
 
+bool DebugMenuGesture::press(std::uint64_t nowMs) {
+    if (presses > 0 &&
+        (nowMs < lastMs || nowMs - lastMs > 2000))
+        presses = 0;
+    lastMs = nowMs;
+    ++presses;
+    if (presses < 5) return false;
+    reset();
+    return true;
+}
+
+void DebugMenuGesture::reset() {
+    presses = 0;
+    lastMs = 0;
+}
+
 }  // namespace br

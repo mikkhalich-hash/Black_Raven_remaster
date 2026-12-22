@@ -12,6 +12,7 @@
 #include "ui/hud_minimap.h"
 
 void GameSession::handleMouseDown(const SDL_Event& ev) {
+    debugMenuGesture_.reset();
     // Новое нажатие сбрасывает флаги прошлого клика: отпускание могло прийти
     // за пределами окна и не сбросить их.
     app_.commandClick = false;
@@ -544,6 +545,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         const bool shiftOrder = (mods & SDL_KMOD_SHIFT) != 0;
         if (ctrlOrder) {
             const int squad = br::beginGroupOrder(sim_, app_.selection);
+            const br::FogState* activeFog =
+                fogEnabled_ ? &fog_ : nullptr;
             for (int id : app_.selection) {
                 br::UnitState* u = sim_.findUnit(id);
                 if (!u || !u->alive || u->owner != playerSide_) continue;
@@ -551,17 +554,33 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     u->stance = br::UnitStance::MoveOnly;
                     u->revertMoveOnlyOnArrive = false;
                 }
-                if (u->action != br::UnitAction::Move &&
-                    u->waypoints.empty()) {
-                    br::orderMove(sim_, u->id, cx, cy, true);
-                    if (br::UnitState* now = sim_.findUnit(u->id)) {
+                bool typed = false;
+                bool queued = false;
+                if (!shiftOrder && hit.valid && hit.buildingId >= 0) {
+                    if (hit.isMine) {
+                        typed = true;
+                        queued = br::queueHarvestMineOrder(
+                            sim_, content_, id, hit.targetCx, hit.targetCy,
+                            activeFog);
+                    } else if (hit.owner == playerSide_) {
+                        const br::BuildingState* own =
+                            sim_.findBuilding(hit.buildingId);
+                        const br::BuildingInfo* bi =
+                            own ? rules_.building(own->type) : nullptr;
+                        if (own && bi &&
+                            (own->hp < bi->health || own->buildProgress > 0)) {
+                            typed = true;
+                            queued = br::queueRepairOrder(
+                                sim_, content_, id, own->id);
+                        }
+                    }
+                }
+                if (!typed) queued = br::queueMoveOrder(sim_, id, cx, cy);
+                if (queued) {
+                    if (br::UnitState* now = sim_.findUnit(id)) {
                         now->groupMove = true;
                         now->squadId = squad;
                     }
-                } else {
-                    u->waypoints.emplace_back(cx, cy);
-                    u->groupMove = true;
-                    u->squadId = squad;
                 }
             }
             return;

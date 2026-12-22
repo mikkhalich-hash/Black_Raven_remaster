@@ -1,6 +1,8 @@
 // game/keys — загрузка и применение раскладки клавиш.
 #pragma once
 
+#include <cstdint>
+
 #include "core/key_config.h"
 
 namespace br {
@@ -34,5 +36,17 @@ void applyCustomControlKeys(KeyConfig& cfg,
                             const std::array<std::string, 6>& cameraKeys,
                             const std::string& mouseSelect,
                             const std::string& mouseOrder);
+
+// Скрытый жест открытия отладочного экрана: пять одиночных нажатий
+// клавиши debug_menu подряд, с паузой не более 2 секунд между соседними.
+// Автоповтор удерживаемой клавиши не считается — его отсекает обработчик
+// события (ev.key.repeat). После срабатывания счётчик сбрасывается.
+struct DebugMenuGesture {
+    int presses = 0;
+    std::uint64_t lastMs = 0;
+
+    bool press(std::uint64_t nowMs);
+    void reset();
+};
 
 }  // namespace br

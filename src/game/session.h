@@ -75,6 +75,7 @@ private:
     void handleMouseDown(const SDL_Event& ev);
     void handleMouseUp(const SDL_Event& ev);
     void handleKeyDown(const SDL_Event& ev, bool& running);
+    void openDebugMenu(bool& running);
 
     // Быстрое сохранение/загрузка (F5/F6 и меню паузы).
     void quickSave();
@@ -206,6 +207,8 @@ private:
     // Двойное нажатие клавиши слота команды заклинания (автоподдержка).
     std::uint64_t lastCommandKeyTimeMs_ = 0;
     int lastCommandKeyIndex_ = -1;
+    // Скрытый жест: 5 нажатий debug_menu подряд (не чаще паузы 2 с).
+    br::DebugMenuGesture debugMenuGesture_;
 
     // Номер контрольной группы по id юнита (0 — не в группе). Считается
     // перед отрисовкой, чтобы слой render не зависел от game/selection.

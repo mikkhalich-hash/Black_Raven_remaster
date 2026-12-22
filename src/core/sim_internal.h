@@ -243,6 +243,18 @@ void updateSpells(SimState& state, const Content& content);
 bool tryPlayerAutoSupport(SimState& state, const Content& content,
                           UnitState& u);
 
+// Запускает следующий приказ из UnitState::waypoints (Move/Repair/
+// HarvestMine), пропуская уже недействительные. Вызывается после
+// завершения текущего приказа рабочего.
+bool advanceQueuedOrder(SimState& state, const Content& content, UnitState& u,
+                        const FogState* fog = nullptr);
+
+// ИИ-юнит упёрся в союзника: попросить ближайшего блокера сойти с
+// terrain-маршрута на свободную боковую клетку. Возвращает true, если
+// приказ уступки выдан (блокер получит makeWayTicks после прихода).
+bool requestAiAllyYield(SimState& state, UnitState& requester,
+                        int goalX, int goalY);
+
 // Наносит урон юниту (общая точка для боя и магии): смерть, труп,
 // ответный удар и проверка «хрустальной сферы» — в одном месте.
 void damageUnit(SimState& state, UnitState& target, int force, int byId,
