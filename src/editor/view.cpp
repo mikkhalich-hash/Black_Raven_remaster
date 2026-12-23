@@ -58,6 +58,54 @@ const char* triggerThenName(br::TriggerThen then) {
     }
 }
 
+void drawZoneFrame(SDL_Renderer* ren, const SDL_FRect& r, SDL_Color color,
+                   float thickness, Uint8 fillAlpha) {
+    if (r.w <= 0.0f || r.h <= 0.0f) return;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, fillAlpha);
+    SDL_RenderFillRect(ren, &r);
+    const float t = std::min(thickness, std::min(r.w, r.h) / 2.0f);
+    SDL_SetRenderDrawColor(ren, color.r, color.g, color.b, color.a);
+    const SDL_FRect top{r.x, r.y, r.w, t};
+    const SDL_FRect bottom{r.x, r.y + r.h - t, r.w, t};
+    const SDL_FRect left{r.x, r.y, t, r.h};
+    const SDL_FRect right{r.x + r.w - t, r.y, t, r.h};
+    SDL_RenderFillRect(ren, &top);
+    SDL_RenderFillRect(ren, &bottom);
+    SDL_RenderFillRect(ren, &left);
+    SDL_RenderFillRect(ren, &right);
+}
+
+void drawZoneLabel(SDL_Renderer* ren, br::FontAtlas& font, const SDL_FRect& r,
+                   const br::Zone& zone, bool selected, SDL_Color accent) {
+    if (!font.valid()) return;
+    const std::string label = "Зона " + std::to_string(zone.id);
+    const int tw = font.textWidth(label, 1);
+    const SDL_FRect tag{r.x + 3.0f, r.y + 3.0f, float(tw + 6), 12.0f};
+    if (selected) {
+        SDL_SetRenderDrawColor(ren, 255, 225, 60, 255);
+        SDL_RenderFillRect(ren, &tag);
+        font.draw(ren, tag.x + 3.0f, tag.y + 2.0f, 1, label,
+                  SDL_Color{25, 28, 38, 255});
+    } else {
+        SDL_SetRenderDrawColor(ren, 12, 16, 26, 220);
+        SDL_RenderFillRect(ren, &tag);
+        font.draw(ren, tag.x + 3.0f, tag.y + 2.0f, 1, label, accent);
+    }
+    if (zone.name.empty() || zone.name == label) return;
+    const std::string name =
+        font.fitText(zone.name, std::max(24.0f, r.w - 8.0f), 1, 1);
+    if (name.empty()) return;
+    const int nw = font.textWidth(name, 1);
+    const SDL_FRect nameTag{r.x + 3.0f, r.y + 16.0f, float(nw + 6), 12.0f};
+    if (nameTag.y + nameTag.h > r.y + r.h) return;
+    SDL_SetRenderDrawColor(ren, 12, 16, 26, 200);
+    SDL_RenderFillRect(ren, &nameTag);
+    font.draw(ren, nameTag.x + 3.0f, nameTag.y + 2.0f, 1, name,
+              selected ? SDL_Color{255, 240, 150, 255}
+                       : SDL_Color{210, 230, 240, 255});
+}
+
 // Рисует кадр редактора.
 //
 // Логика:
@@ -129,16 +177,27 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     // Зоны миссии и протягиваемый прямоугольник (режимы 3/4).
     if (gEdit.mode >= 3 && gEdit.showZones) {
         const br::Mission& mission = gEdit.doc.mission;
+        int referencedZone = -1;
+        if (gEdit.mode == ModeTriggers && gEdit.selectedTrigger >= 0 &&
+            gEdit.selectedTrigger < int(mission.triggers.size()))
+            referencedZone = mission.triggers[std::size_t(
+                gEdit.selectedTrigger)].zone;
         for (std::size_t i = 0; i < mission.zones.size(); ++i) {
             const br::Zone& z = mission.zones[i];
             const SDL_FRect r{float(z.x) * scale - cam.x + offX,
                               float(z.y) * scale - cam.y + offY,
                               float(z.w) * scale, float(z.h) * scale};
-            if (int(i) == gEdit.selectedZone)
-                SDL_SetRenderDrawColor(ren, 255, 220, 40, 255);
-            else
-                SDL_SetRenderDrawColor(ren, 80, 220, 255, 210);
-            SDL_RenderRect(ren, &r);
+            const bool selected = int(i) == gEdit.selectedZone;
+            const bool referenced = z.id == referencedZone;
+            const SDL_Color accent =
+                selected ? SDL_Color{255, 225, 60, 255}
+                : referenced ? SDL_Color{225, 145, 255, 255}
+                             : SDL_Color{80, 220, 255, 235};
+            const Uint8 fill = selected ? 58 : (referenced ? 42 : 24);
+            drawZoneFrame(ren, r, accent, selected ? 4.0f
+                                               : (referenced ? 3.0f : 2.0f),
+                         fill);
+            drawZoneLabel(ren, gFont, r, z, selected, accent);
         }
         if (gEdit.zoneDrag && gCursorX >= 0 && gCursorY >= 0) {
             const int x0 = std::min(gEdit.zoneDragX, gCursorX);
@@ -149,8 +208,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                               float(y0) * scale - cam.y + offY,
                               float(x1 - x0 + 1) * scale,
                               float(y1 - y0 + 1) * scale};
-            SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
-            SDL_RenderRect(ren, &r);
+            drawZoneFrame(ren, r, SDL_Color{255, 255, 255, 255}, 3.0f, 36);
         }
     }
 
@@ -465,16 +523,19 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                 gEdit.selectedZone < int(gEdit.doc.mission.zones.size())) {
                 const br::Zone& z = gEdit.doc.mission.zones[
                     std::size_t(gEdit.selectedZone)];
+                std::string title =
+                    "Зона " + std::to_string(z.id);
+                if (!z.name.empty()) title += ": " + z.name;
                 gFont.draw(ren, infoX, infoY, 1,
-                           "Зона " + std::to_string(z.id) + " " +
-                               std::to_string(z.x) + "," +
-                               std::to_string(z.y) + " " +
-                               std::to_string(z.w) + "x" +
-                               std::to_string(z.h),
+                           gFont.fitText(title, float(kPanel - 20), 1),
                            SDL_Color{255, 230, 110, 255});
                 infoY += 14.0f;
                 gFont.draw(ren, infoX, infoY, 1,
-                           "Сторона: " + std::to_string(z.side),
+                           std::to_string(z.x) + "," +
+                               std::to_string(z.y) + " " +
+                               std::to_string(z.w) + "x" +
+                               std::to_string(z.h) + " ст." +
+                               std::to_string(z.side),
                            SDL_Color{210, 215, 230, 255});
                 infoY += 14.0f;
             }

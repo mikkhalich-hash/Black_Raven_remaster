@@ -183,6 +183,7 @@ int main(int argc, char** argv) {
     bool recoverAutosave = false; // --recover-autosave: открыть черновик
     int resizeW = 0;             // --resize W,H
     int resizeH = 0;
+    int uiModeArg = 0;           // --ui-mode 1..5
     std::vector<std::string> paintOps;   // --paint X,Y,TILE
     std::vector<std::string> unitOps;    // --unit X,Y,TYPE,SIDE
     std::vector<std::string> buildOps;   // --building X,Y,INDEX
@@ -225,6 +226,14 @@ int main(int argc, char** argv) {
             } else {
                 ++cliErrors;
                 std::printf("ошибка: --resize ожидает W,H\n");
+            }
+        }
+        else if (a == "--ui-mode" && i + 1 < argc) {
+            uiModeArg = std::atoi(argv[++i]);
+            if (uiModeArg < 1 || uiModeArg > kEditorModeCount) {
+                ++cliErrors;
+                std::printf("ошибка: --ui-mode ожидает 1..5\n");
+                uiModeArg = 0;
             }
         }
         else if (a == "--paint" && i + 1 < argc) paintOps.push_back(argv[++i]);
@@ -314,6 +323,8 @@ int main(int argc, char** argv) {
             std::printf("размер карты: %ux%u\n", map.width, map.height);
         }
     }
+    if (uiModeArg > 0)
+        gEdit.mode = static_cast<EditorMode>(uiModeArg - 1);
 
     std::printf("редактор: %s, %ux%u, юнитов %zu, тайлов %d\n", mapPath.c_str(),
                 map.width, map.height, map.units.size(), tileCount);
