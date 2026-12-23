@@ -10,6 +10,7 @@
 
 #include "core/json.h"
 #include "editor/document.h"
+#include "editor/ui_model.h"
 #include "render/camera.h"
 #include "render/font.h"
 
@@ -53,7 +54,11 @@ inline constexpr int kTilesetCount =
 struct EditorState {
     int brush = 1;
     int paletteFirst = 0;
-    int mode = 0;              // 0..2 кисти, 3 зоны, 4 триггеры
+    EditorMode mode = ModeTerrain;
+    RightTab rightTab = RightTab::Palette;
+    int hoverTopAction = -1;
+    int hoverModeTab = -1;
+    int hoverRightTab = -1;
     int unitType = 0;
     int buildType = 0;
     int unitSide = 0;
@@ -64,6 +69,13 @@ struct EditorState {
     int zoneDragY = -1;
     bool selecting = false;
     bool helpOpen = false;
+    bool problemsOpen = false;
+    std::vector<std::string> problems;
+    bool textOpen = false;
+    int textTarget = 0; // 0 — имя зоны, 1 — имя триггера, 2 — текст
+    std::string textTitle;
+    std::string textBuffer;
+    std::string textError;
     bool resizeOpen = false;
     int resizeW = 0;
     int resizeH = 0;

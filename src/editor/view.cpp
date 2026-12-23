@@ -9,6 +9,7 @@
 #include "editor/files.h"
 #include "editor/help_overlay.h"
 #include "editor/layout.h"
+#include "editor/ui_shell.h"
 #include "render/atlas.h"
 #include "render/font.h"
 #include "render/scene.h"
@@ -261,15 +262,35 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     const SDL_FRect panel{float(kWidth - kPanel), 0.0f, float(kPanel), float(kHeight)};
     SDL_SetRenderDrawColor(ren, 32, 34, 44, 255);
     SDL_RenderFillRect(ren, &panel);
+    drawRightTabs(ren, gFont);
 
-    // Выбранный тайл крупно.
-    {
+    // Контекстное превью активного инструмента.
+    const SDL_FRect preview{float(kWidth - kPanel + 20), 34.0f, 84.0f, 84.0f};
+    SDL_SetRenderDrawColor(ren, 22, 24, 32, 255);
+    SDL_RenderFillRect(ren, &preview);
+    if (gEdit.mode == ModeUnits) {
+        if (const br::UnitSprite* d = catalog.byId(gEdit.unitType)) {
+            SDL_Texture* tex = units.texture(gEdit.unitSide);
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
+            const SDL_FRect src = units.srcRect(d->id, 0);
+            SDL_RenderTexture(ren, tex, &src, &preview);
+        }
+    } else if (gEdit.mode == ModeBuildings && gEdit.buildType >= 0 &&
+               gEdit.buildType < int(gBuildings.size())) {
+        const SDL_FRect src =
+            atlas.srcRect(gBuildings[std::size_t(gEdit.buildType)].center);
+        SDL_RenderTexture(ren, atlas.texture(), &src, &preview);
+    } else if (gEdit.mode == ModeZones || gEdit.mode == ModeTriggers) {
+        if (gFont.valid())
+            gFont.draw(ren, preview.x + 10.0f, preview.y + 38.0f, 1,
+                       gEdit.mode == ModeZones ? "ЗОНЫ" : "ТРИГГЕРЫ",
+                       SDL_Color{150, 210, 255, 255});
+    } else {
         const SDL_FRect src = atlas.srcRect(gEdit.brush);
-        const SDL_FRect dst{float(kWidth - kPanel + 20), 20.0f, 96.0f, 96.0f};
-        SDL_RenderTexture(ren, atlas.texture(), &src, &dst);
-        SDL_SetRenderDrawColor(ren, 200, 200, 200, 255);
-        SDL_RenderRect(ren, &dst);
+        SDL_RenderTexture(ren, atlas.texture(), &src, &preview);
     }
+    SDL_SetRenderDrawColor(ren, 200, 200, 200, 255);
+    SDL_RenderRect(ren, &preview);
     if (gFont.valid())
         gFont.draw(ren, float(kWidth - kPanel + 12), 130.0f, 1,
                    "F1 - справка", SDL_Color{150, 210, 255, 255});
@@ -280,6 +301,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     SDL_SetRenderDrawColor(ren, 22, 24, 32, 255);
     SDL_RenderFillRect(ren, &pal);
 
+    if (gEdit.rightTab == RightTab::Palette) {
     if (gEdit.mode == 0) {
         for (int i = 0; i < kPalCols * kPalRows; ++i) {
             const std::size_t vi = std::size_t(gEdit.paletteFirst) +
@@ -362,6 +384,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
             gFont.draw(ren, dst.x + 3.0f, dst.y + 7.0f, 2,
                        std::to_string(id), SDL_Color{230, 232, 240, 255});
         }
+    }
+    } else {
+        drawRightTabContent(ren, gFont, pal);
     }
 
     // Свойства миссии.
@@ -488,12 +513,18 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     }
 
     // Файловые кнопки, имя файла, строка состояния и окно подтверждения.
+    drawTopBar(ren, gFont);
     files.drawPanel(ren, gFont, gEdit.doc.status);
     files.drawModal(ren, gFont);
-    if (gEdit.resizeOpen)
+    if (gEdit.textOpen)
+        ed::drawTextEditOverlay(ren, gFont, gEdit.textTitle,
+                                gEdit.textBuffer, gEdit.textError);
+    else if (gEdit.resizeOpen)
         ed::drawResizeOverlay(ren, gFont, int(map.width),
                               int(map.height), gEdit.resizeW,
                               gEdit.resizeH, gEdit.resizeMessage);
+    else if (gEdit.problemsOpen)
+        ed::drawProblemsOverlay(ren, gFont, gEdit.problems);
     else if (gEdit.helpOpen)
         ed::drawHelpOverlay(ren, gFont);
 }

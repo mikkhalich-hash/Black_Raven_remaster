@@ -41,7 +41,7 @@
 | `src/render/` | атласы, сцена, камера, шрифт, звук (SDL3) |
 | `src/ui/` | HUD, миникарта, меню, настройки, исследования, отладочное меню |
 | `src/game/` | сессия (`session*.cpp`), ввод, группы, CLI, автотесты |
-| `src/editor/` | редактор `.brmap`: `main.cpp` (точка входа/CLI/цикл), `state`+`editor_state` (инструментальное состояние), `view` (отрисовка кадра), `input`/`input_key`/`input_mouse` (события SDL), `ui_helpers` (зум, метаданные, мышь), `document` (документ/история), `operations` (правки/проверка), `persistence` (карта, миссия, JSON-уровень, комплект), `autosave` (черновик), `layout` (геометрия), `help_overlay` (F1/диалог размера), `files` (диалоги), `editor_tests` (`--editor-test`) |
+| `src/editor/` | редактор `.brmap`: `main.cpp` (точка входа/CLI/цикл), `state`+`editor_state`, `ui_model`/`ui_theme`/`ui_shell` (режимы, тема, верхняя оболочка), `view`, `input`/`input_key`/`input_mouse`, `ui_helpers`, `document`, `operations`, `persistence`, `autosave`, `layout`, `help_overlay`, `files`, `editor_tests` |
 
 ## `assets/`
 

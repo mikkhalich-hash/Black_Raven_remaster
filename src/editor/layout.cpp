@@ -44,4 +44,25 @@ void confirmButtonRects(SDL_FRect out[3]) {
                            w, 32.0f};
 }
 
+SDL_FRect topBarRect() {
+    return SDL_FRect{0.0f, 0.0f, float(kCanvasWidth - kPanelWidth),
+                     float(kTopBarHeight)};
+}
+
+void modeTabRects(SDL_FRect out[kModeTabCount]) {
+    for (int i = 0; i < kModeTabCount; ++i)
+        out[i] = SDL_FRect{8.0f + float(i) * 94.0f, 6.0f, 90.0f, 26.0f};
+}
+
+void topActionRects(SDL_FRect out[kTopActionCount]) {
+    for (int i = 0; i < kTopActionCount; ++i)
+        out[i] = SDL_FRect{486.0f + float(i) * 84.0f, 6.0f, 80.0f, 26.0f};
+}
+
+void rightTabRects(SDL_FRect out[kRightTabCount]) {
+    const float x0 = float(kCanvasWidth - kPanelWidth + 6);
+    for (int i = 0; i < kRightTabCount; ++i)
+        out[i] = SDL_FRect{x0 + float(i) * 62.0f, 5.0f, 60.0f, 22.0f};
+}
+
 }  // namespace ed

@@ -11,6 +11,7 @@
 #include "editor/editor_state.h"
 #include "editor/files.h"
 #include "editor/ui_helpers.h"
+#include "editor/ui_shell.h"
 #include "editor/operations.h"
 #include "render/atlas.h"
 #include "render/units.h"
@@ -31,10 +32,67 @@ void handleEditorKeyEvent(const SDL_Event& ev, EditorRuntime& rt) {
     (void)catalog;
     (void)atlas;
     (void)unitAtlas;
+    if (gEdit.textOpen) {
+        if (ev.key.key == SDLK_ESCAPE) {
+            gEdit.textOpen = false;
+            SDL_StopTextInput(rt.window);
+            gEdit.doc.status = "ввод отменён";
+        } else if (ev.key.key == SDLK_RETURN ||
+                   ev.key.key == SDLK_KP_ENTER) {
+            std::string err;
+            bool ok = false;
+            if (gEdit.textTarget == 0 && gEdit.selectedZone >= 0 &&
+                gEdit.selectedZone < int(gEdit.doc.mission.zones.size())) {
+                br::Zone z = gEdit.doc.mission.zones[std::size_t(
+                    gEdit.selectedZone)];
+                z.name = gEdit.textBuffer;
+                ok = updateZone(gEdit.doc, gEdit.selectedZone, z, &err);
+            } else if (gEdit.textTarget == 1 &&
+                       gEdit.selectedTrigger >= 0 &&
+                       gEdit.selectedTrigger <
+                           int(gEdit.doc.mission.triggers.size())) {
+                br::Trigger t =
+                    gEdit.doc.mission.triggers[std::size_t(
+                        gEdit.selectedTrigger)];
+                t.name = gEdit.textBuffer;
+                ok = updateTrigger(gEdit.doc, gEdit.selectedTrigger, t,
+                                   &err);
+            } else if (gEdit.textTarget == 2 &&
+                       gEdit.selectedTrigger >= 0 &&
+                       gEdit.selectedTrigger <
+                           int(gEdit.doc.mission.triggers.size())) {
+                br::Trigger t =
+                    gEdit.doc.mission.triggers[std::size_t(
+                        gEdit.selectedTrigger)];
+                t.text = gEdit.textBuffer;
+                ok = updateTrigger(gEdit.doc, gEdit.selectedTrigger, t,
+                                   &err);
+            } else {
+                err = "объект для ввода больше не выбран";
+            }
+            if (ok) {
+                gEdit.textOpen = false;
+                SDL_StopTextInput(rt.window);
+                gEdit.doc.status = "текст изменён";
+            } else {
+                gEdit.textError = err;
+            }
+        } else if (ev.key.key == SDLK_BACKSPACE) {
+            std::string& s = gEdit.textBuffer;
+            if (!s.empty()) {
+                while (!s.empty() &&
+                       (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80)
+                    s.pop_back();
+                if (!s.empty()) s.pop_back();
+            }
+        }
+        return;
+    }
     switch (ev.type) {
                 case SDL_EVENT_KEY_DOWN: {
                     const bool ctrl = (ev.key.mod & SDL_KMOD_CTRL) != 0;
                     const bool shift = (ev.key.mod & SDL_KMOD_SHIFT) != 0;
+                    const bool alt = (ev.key.mod & SDL_KMOD_ALT) != 0;
                     if (gEdit.resizeOpen) {
                         if (ev.key.key == SDLK_ESCAPE) {
                             gEdit.resizeOpen = false;
@@ -77,7 +135,7 @@ void handleEditorKeyEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         break;
                     }
                     if (ev.key.key == SDLK_F1) {
-                        gEdit.helpOpen = true;
+                        executeTopAction(TopAction::Help, files, content);
                         painting = false;
                         gEdit.selecting = false;
                         gEdit.zoneDrag = false;
@@ -135,6 +193,44 @@ void handleEditorKeyEvent(const SDL_Event& ev, EditorRuntime& rt) {
                                                : "правка разрешена") +
                             ", зоны " +
                             (gEdit.showZones ? "видны" : "скрыты");
+                        break;
+                    }
+                    if (ev.key.key == SDLK_F8) {
+                        executeTopAction(TopAction::Problems, files, content);
+                        painting = false;
+                        gEdit.selecting = false;
+                        gEdit.zoneDrag = false;
+                        gEdit.doc.endBatch();
+                        gEdit.doc.status =
+                            "проблемы: F8 или Esc — закрыть";
+                        break;
+                    }
+                    if (alt && ev.key.key >= SDLK_1 &&
+                        ev.key.key <= SDLK_5) {
+                        gEdit.mode = static_cast<EditorMode>(
+                            ev.key.key - SDLK_1);
+                        gEdit.doc.status = editorModeStatus(gEdit.mode);
+                        painting = false;
+                        gEdit.selecting = false;
+                        gEdit.zoneDrag = false;
+                        gEdit.doc.endBatch();
+                        break;
+                    }
+                    if (ctrl && ev.key.key >= SDLK_1 &&
+                        ev.key.key <= SDLK_4) {
+                        const int tab = ev.key.key - SDLK_1;
+                        if (tab == 3) {
+                            refreshProblems(*rt.content);
+                            gEdit.doc.status =
+                                "проблемы: F8 или Esc — закрыть";
+                        } else {
+                            gEdit.rightTab =
+                                static_cast<RightTab>(tab);
+                            gEdit.doc.status =
+                                tab == 0 ? "вкладка Инспектор"
+                                : tab == 1 ? "вкладка Палитра"
+                                           : "вкладка Слои";
+                        }
                         break;
                     }
                     if (files.handleKey(ev.key.key, ctrl, shift)) break;
@@ -253,12 +349,9 @@ void handleEditorKeyEvent(const SDL_Event& ev, EditorRuntime& rt) {
                             gEdit.doc.status = "в клетке нет юнита";
                         }
                     } else if (ev.key.key == SDLK_TAB) {
-                        gEdit.mode = (gEdit.mode + 1) % 5;
-                        static const char* kModes[] = {
-                            "режим местности", "режим юнитов",
-                            "режим зданий", "режим зон",
-                            "режим триггеров"};
-                        gEdit.doc.status = kModes[gEdit.mode];
+                        gEdit.mode = static_cast<EditorMode>(
+                            (int(gEdit.mode) + 1) % kEditorModeCount);
+                        gEdit.doc.status = editorModeStatus(gEdit.mode);
                     } else if (ev.key.key == SDLK_1) {
                         gEdit.unitSide = 0;
                     } else if (ev.key.key == SDLK_2) {
@@ -319,6 +412,38 @@ void handleEditorKeyEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         } else {
                             gEdit.doc.status = "ошибка: " + err;
                         }
+                    } else if (gEdit.mode == 3 &&
+                               ev.key.key == SDLK_N &&
+                               gEdit.selectedZone >= 0 &&
+                               gEdit.selectedZone <
+                                   int(gEdit.doc.mission.zones.size())) {
+                        gEdit.textTarget = 0;
+                        gEdit.textTitle = "Имя зоны";
+                        gEdit.textBuffer =
+                            gEdit.doc.mission.zones[std::size_t(
+                                gEdit.selectedZone)].name;
+                        gEdit.textError.clear();
+                        gEdit.textOpen = true;
+                        SDL_StartTextInput(rt.window);
+                    } else if (gEdit.mode == 4 &&
+                               (ev.key.key == SDLK_N ||
+                                ev.key.key == SDLK_M) &&
+                               gEdit.selectedTrigger >= 0 &&
+                               gEdit.selectedTrigger <
+                                   int(gEdit.doc.mission.triggers.size())) {
+                        const br::Trigger& tr =
+                            gEdit.doc.mission.triggers[std::size_t(
+                                gEdit.selectedTrigger)];
+                        gEdit.textTarget =
+                            ev.key.key == SDLK_N ? 1 : 2;
+                        gEdit.textTitle =
+                            ev.key.key == SDLK_N ? "Имя триггера"
+                                                 : "Текст сообщения";
+                        gEdit.textBuffer =
+                            ev.key.key == SDLK_N ? tr.name : tr.text;
+                        gEdit.textError.clear();
+                        gEdit.textOpen = true;
+                        SDL_StartTextInput(rt.window);
                     } else if (gEdit.mode == 3 &&
                                ev.key.key == SDLK_R) {
                         if (gEdit.selectedZone >= 0 &&
@@ -415,6 +540,16 @@ void handleEditorKeyEvent(const SDL_Event& ev, EditorRuntime& rt) {
 
         default:
             break;
+    }
+}
+
+void handleEditorTextInputEvent(const SDL_Event& ev, EditorRuntime& rt) {
+    (void)rt;
+    if (!gEdit.textOpen || !ev.text.text) return;
+    for (const char* p = ev.text.text; *p; ++p) {
+        if (*p == '\n' || *p == '\r') continue;
+        if (gEdit.textBuffer.size() >= 160) break;
+        gEdit.textBuffer.push_back(*p);
     }
 }
 

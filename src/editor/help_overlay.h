@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <string>
+#include <vector>
 
 namespace br {
 class FontAtlas;
@@ -19,5 +20,10 @@ void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font);
 void drawResizeOverlay(SDL_Renderer* ren, br::FontAtlas& font,
                        int oldWidth, int oldHeight, int newWidth,
                        int newHeight, const std::string& message);
+void drawProblemsOverlay(SDL_Renderer* ren, br::FontAtlas& font,
+                         const std::vector<std::string>& problems);
+void drawTextEditOverlay(SDL_Renderer* ren, br::FontAtlas& font,
+                         const std::string& title, const std::string& text,
+                         const std::string& error);
 
 }  // namespace ed

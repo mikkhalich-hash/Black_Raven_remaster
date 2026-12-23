@@ -38,7 +38,9 @@
   F1 — `editor/help_overlay`; диалоги — `editor/files`. Общее
   инструментальное состояние — `editor/editor_state`/`state`, отрисовка
   кадра — `editor/view`, ввод — `editor/input` с `input_key`/`input_mouse`,
-  общие помощники UI/метаданных — `editor/ui_helpers`. `main.cpp` —
+  общие помощники UI/метаданных — `editor/ui_helpers`; модель режимов —
+  `editor/ui_model`, цвета оболочки — `editor/ui_theme`, верхняя полоса —
+  `editor/ui_shell`. `main.cpp` —
   точка входа, CLI, запуск и главный цикл (756 строк, ниже проектного
   потолка 800).
   Доменный self-test — `braeditor --editor-test` (ctest

@@ -1764,6 +1764,11 @@ int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
             catapultHuman && unitSpriteDirection(6) == 6 &&
                 unitFrameIndex(*catapultHuman, unitSpriteDirection(6), 0,
                                false) == 12);
+        const UnitStats* cavalry = content.rules.unit(8);
+        const UnitStats* grunver = content.rules.unit(17);
+        r.check("данные: обзор всадника и грюнвера — 3 клетки",
+                cavalry && grunver && cavalry->scan == 3 &&
+                    grunver->scan == 3);
     }
     runCoreSquadTests(content, simSeed, r, shard);
     if (shard < 0 || shard == 0)

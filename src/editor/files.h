@@ -147,6 +147,7 @@ private:
 
     FileOpsHost host_;
     PendingAction pending_ = PendingAction::None;
+    int confirmFocus_ = 0;
     PendingAction afterSave_ = PendingAction::None;
     enum class DialogPurpose { None, Open, SaveAs };
     DialogPurpose purpose_ = DialogPurpose::None;

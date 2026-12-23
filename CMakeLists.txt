@@ -219,6 +219,7 @@ add_executable(braeditor
   src/editor/input_key.cpp
   src/editor/input_mouse.cpp
   src/editor/ui_helpers.cpp
+  src/editor/ui_shell.cpp
   src/editor/persistence.cpp
   src/editor/autosave.cpp
   src/editor/editor_tests.cpp)

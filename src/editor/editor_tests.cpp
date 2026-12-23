@@ -15,6 +15,8 @@
 #include "editor/document.h"
 #include "editor/operations.h"
 #include "editor/persistence.h"
+#include "editor/layout.h"
+#include "editor/ui_shell.h"
 
 namespace ed {
 
@@ -75,6 +77,46 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
     doc.reset(content.map, content.mission, content.mission.sourcePath);
     t.check("внешний файл миссии распознан",
             !doc.missionPath.empty() && !content.mission.sourcePath.empty());
+
+    // Геометрия верхней оболочки и правых вкладок не пересекается.
+    {
+        SDL_FRect tabs[ed::kModeTabCount];
+        SDL_FRect actions[ed::kTopActionCount];
+        SDL_FRect right[ed::kRightTabCount];
+        ed::modeTabRects(tabs);
+        ed::topActionRects(actions);
+        ed::rightTabRects(right);
+        const SDL_FRect bar = ed::topBarRect();
+        bool ok = true;
+        for (int i = 0; i < ed::kModeTabCount; ++i) {
+            ok = ok && tabs[i].x >= 0 && tabs[i].y >= 0 &&
+                 tabs[i].x + tabs[i].w <= bar.w &&
+                 tabs[i].y + tabs[i].h <= bar.h;
+            if (i > 0) ok = ok && tabs[i - 1].x + tabs[i - 1].w <= tabs[i].x;
+            ok = ok && ed::hitModeTab(tabs[i].x + 1.0f, tabs[i].y + 1.0f) == i;
+        }
+        for (int i = 0; i < ed::kTopActionCount; ++i) {
+            ok = ok && actions[i].x >= 0 &&
+                 actions[i].x + actions[i].w <= bar.w &&
+                 actions[i].y + actions[i].h <= bar.h;
+            if (i > 0)
+                ok = ok && actions[i - 1].x + actions[i - 1].w <= actions[i].x;
+            ok = ok && ed::hitTopAction(actions[i].x + 1.0f,
+                                        actions[i].y + 1.0f) == i;
+        }
+        ok = ok && tabs[ed::kModeTabCount - 1].x +
+                           tabs[ed::kModeTabCount - 1].w <= actions[0].x;
+        for (int i = 0; i < ed::kRightTabCount; ++i) {
+            ok = ok && right[i].x >= ed::kCanvasWidth - ed::kPanelWidth &&
+                 right[i].x + right[i].w <= ed::kCanvasWidth;
+            if (i > 0)
+                ok = ok && right[i - 1].x + right[i - 1].w <= right[i].x;
+            ok = ok && ed::hitRightTab(right[i].x + 1.0f,
+                                       right[i].y + 1.0f) == i;
+        }
+        t.check("вкладки/кнопки оболочки не пересекаются и попадают hit-test",
+                ok);
+    }
 
     const std::vector<ValidationIssue> issues = validateDocument(content, doc);
     bool noErrors = true;

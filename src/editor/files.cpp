@@ -121,7 +121,7 @@ std::string statusDisplayText(std::string text) {
 
 // Модальное окно подтверждения несохранённых изменений.
 void drawConfirmModal(SDL_Renderer* ren, br::FontAtlas& font,
-                      PendingAction pending) {
+                      PendingAction pending, int focused) {
     if (pending == PendingAction::None || !font.valid()) return;
     const SDL_FRect box = confirmDialogRect();
     SDL_SetRenderDrawColor(ren, 18, 20, 28, 255);
@@ -143,7 +143,13 @@ void drawConfirmModal(SDL_Renderer* ren, br::FontAtlas& font,
     SDL_FRect buttons[3];
     confirmButtonRects(buttons);
     const char* labels[3] = {"Сохранить", "Не сохранять", "Отмена"};
-    for (int i = 0; i < 3; ++i) drawButton(ren, buttons[i], labels[i], font);
+    for (int i = 0; i < 3; ++i) {
+        drawButton(ren, buttons[i], labels[i], font);
+        if (i == focused) {
+            SDL_SetRenderDrawColor(ren, 255, 220, 0, 255);
+            SDL_RenderRect(ren, &buttons[i]);
+        }
+    }
 }
 
 }  // namespace
@@ -237,7 +243,7 @@ void FileOps::drawPanel(SDL_Renderer* ren, br::FontAtlas& font,
 }
 
 void FileOps::drawModal(SDL_Renderer* ren, br::FontAtlas& font) const {
-    drawConfirmModal(ren, font, pending_);
+    drawConfirmModal(ren, font, pending_, confirmFocus_);
 }
 
 bool FileOps::openMap(const std::string& path) {
@@ -349,19 +355,28 @@ void FileOps::performAction(PendingAction act) {
 
 void FileOps::requestOpen() {
     if (ed::dialogPending()) return;
-    if (host_.doc->dirty) pending_ = PendingAction::Open;
+    if (host_.doc->dirty) {
+        pending_ = PendingAction::Open;
+        confirmFocus_ = 0;
+    }
     else beginOpenDialog();
 }
 
 void FileOps::requestNew() {
     if (ed::dialogPending()) return;
-    if (host_.doc->dirty) pending_ = PendingAction::New;
+    if (host_.doc->dirty) {
+        pending_ = PendingAction::New;
+        confirmFocus_ = 0;
+    }
     else performNew();
 }
 
 void FileOps::requestQuit() {
     if (ed::dialogPending()) return;
-    if (host_.doc->dirty) pending_ = PendingAction::Quit;
+    if (host_.doc->dirty) {
+        pending_ = PendingAction::Quit;
+        confirmFocus_ = 0;
+    }
     else *host_.running = false;
 }
 
@@ -405,7 +420,15 @@ void FileOps::clickConfirmButton(int index) {
 
 bool FileOps::handleKey(SDL_Keycode key, bool ctrl, bool shift) {
     if (pending_ != PendingAction::None) {
-        if (key == SDLK_ESCAPE) pending_ = PendingAction::None;
+        if (key == SDLK_ESCAPE) {
+            pending_ = PendingAction::None;
+        } else if (key == SDLK_LEFT) {
+            confirmFocus_ = (confirmFocus_ + 2) % 3;
+        } else if (key == SDLK_RIGHT) {
+            confirmFocus_ = (confirmFocus_ + 1) % 3;
+        } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+            clickConfirmButton(confirmFocus_);
+        }
         return true;
     }
     if (ed::dialogPending()) return true;

@@ -424,7 +424,7 @@ int main(int argc, char** argv) {
     if (!unitOps.empty()) {
         std::printf("юнитов поставлено: %zu из %zu\n", unitsPlaced,
                     unitOps.size());
-        gEdit.mode = 1;   // показать палитру юнитов на скриншоте
+        gEdit.mode = ModeUnits;   // показать палитру юнитов на скриншоте
     }
 
     // Автоматическая постановка зданий: --building X,Y,INDEX.
@@ -451,7 +451,7 @@ int main(int argc, char** argv) {
                         op.c_str());
         }
     }
-    if (!buildOps.empty()) gEdit.mode = 2;
+    if (!buildOps.empty()) gEdit.mode = ModeBuildings;
     (void)buildingsPlaced;
 
     // Смена свойств для автотестов: набор тайлов и сторона игрока.
@@ -604,7 +604,7 @@ int main(int argc, char** argv) {
     auto resetEditorState = [&]() {
         gEdit.doc.endBatch();
         gEdit.paletteFirst = 0;
-        gEdit.mode = 0;
+        gEdit.mode = ModeTerrain;
         gEdit.buildType = 0;
         gEdit.unitType = 0;
         gEdit.selectedZone = -1;
@@ -615,6 +615,10 @@ int main(int argc, char** argv) {
         gEdit.selecting = false;
         gEdit.hasSelection = false;
         gEdit.helpOpen = false;
+        gEdit.problemsOpen = false;
+        if (gEdit.textOpen) SDL_StopTextInput(win);
+        gEdit.textOpen = false;
+        gEdit.textError.clear();
         gEdit.resizeOpen = false;
         gEdit.resizeMessage.clear();
         gCursorX = -1;
@@ -675,6 +679,7 @@ int main(int argc, char** argv) {
 
     ed::EditorRuntime runtime;
     runtime.ren = ren;
+    runtime.window = win;
     runtime.content = &content;
     runtime.rules = &rules;
     runtime.catalog = &catalog;

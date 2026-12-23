@@ -12,6 +12,7 @@
 #include "editor/files.h"
 #include "editor/layout.h"
 #include "editor/ui_helpers.h"
+#include "editor/ui_shell.h"
 #include "editor/operations.h"
 #include "render/atlas.h"
 #include "render/units.h"
@@ -46,6 +47,12 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                 case SDL_EVENT_MOUSE_MOTION: {
                     if (files.modalOpen() || ed::dialogPending())
                         break;
+                    gEdit.hoverTopAction = hitTopAction(ev.motion.x,
+                                                         ev.motion.y);
+                    gEdit.hoverModeTab = hitModeTab(ev.motion.x,
+                                                    ev.motion.y);
+                    gEdit.hoverRightTab = hitRightTab(ev.motion.x,
+                                                      ev.motion.y);
                     SDL_FRect pal;
                     paletteRect(pal);
                     gOverPalette = ev.motion.x >= pal.x &&
@@ -86,7 +93,20 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                     // В SDL3 у события колеса нет поля модификаторов —
                     // состояние Ctrl спрашиваем отдельно.
                     const bool ctrlDown = (SDL_GetModState() & SDL_KMOD_CTRL) != 0;
-                    if (ctrlDown) {
+                    SDL_FRect pal;
+                    paletteRect(pal);
+                    const bool overPalette =
+                        ev.wheel.mouse_x >= pal.x &&
+                        ev.wheel.mouse_x < pal.x + pal.w &&
+                        ev.wheel.mouse_y >= pal.y &&
+                        ev.wheel.mouse_y < pal.y + pal.h;
+                    const bool overMap =
+                        ev.wheel.mouse_x >= 0.0f &&
+                        ev.wheel.mouse_x <
+                            float(kCanvasWidth - kPanelWidth) &&
+                        ev.wheel.mouse_y >= 0.0f &&
+                        ev.wheel.mouse_y < float(kCanvasHeight);
+                    if (ctrlDown || (overMap && !overPalette)) {
                         // Ctrl+колесо — масштаб; точка под курсором остаётся
                         // на месте, чтобы не терять место правки.
                         gZoomIdx = ev.wheel.y > 0 ? zoomUp(gZoomIdx)
@@ -94,7 +114,7 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         zoomCameraAt(gCam, map, ev.wheel.mouse_x,
                                      ev.wheel.mouse_y, zoomValue(gZoomIdx),
                                      1, 8);
-                    } else {
+                    } else if (overPalette && gEdit.mode == ModeTerrain) {
                         const int delta = ev.wheel.y > 0 ? -kPalCols : kPalCols;
                         const int maxTiles = int(gValidTiles.size());
                         gEdit.paletteFirst =
@@ -120,6 +140,44 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         painting = false;
                         gEdit.doc.endBatch();
                         break;
+                    }
+                    if (ev.button.button == SDL_BUTTON_LEFT) {
+                        const int rightTab = hitRightTab(ev.button.x,
+                                                         ev.button.y);
+                        if (rightTab >= 0) {
+                            if (rightTab == 3) {
+                                refreshProblems(content);
+                                gEdit.doc.status =
+                                    "проблемы: F8 или Esc — закрыть";
+                            } else {
+                                gEdit.rightTab =
+                                    static_cast<RightTab>(rightTab);
+                            }
+                            break;
+                        }
+                        const int modeHit = hitModeTab(ev.button.x,
+                                                       ev.button.y);
+                        if (modeHit >= 0) {
+                            gEdit.mode = static_cast<EditorMode>(modeHit);
+                            gEdit.doc.status =
+                                editorModeStatus(gEdit.mode);
+                            painting = false;
+                            gEdit.selecting = false;
+                            gEdit.zoneDrag = false;
+                            gEdit.doc.endBatch();
+                            break;
+                        }
+                        const int actionHit = hitTopAction(ev.button.x,
+                                                           ev.button.y);
+                        if (actionHit >= 0) {
+                            const TopAction action =
+                                static_cast<TopAction>(actionHit);
+                            if (!executeTopAction(action, files, content)) {
+                                gEdit.doc.status =
+                                    "действие сейчас недоступно";
+                            }
+                            break;
+                        }
                     }
                     if (ev.button.button != SDL_BUTTON_LEFT) {
                         // Ниже обрабатываются только явные действия ПКМ/ЛКМ;
@@ -182,6 +240,23 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                     const bool inPal = ev.button.x >= pal.x && ev.button.x < pal.x + pal.w &&
                                        ev.button.y >= pal.y && ev.button.y < pal.y + pal.h;
                     gOverPalette = inPal;
+                    if (inPal && ev.button.button == SDL_BUTTON_LEFT &&
+                        gEdit.rightTab != RightTab::Palette) {
+                        if (gEdit.rightTab == RightTab::Layers) {
+                            bool isLock = false;
+                            const int row = hitLayerControl(ev.button.x,
+                                                            ev.button.y,
+                                                            &isLock);
+                            if (row >= 0) {
+                                toggleLayerControl(row, isLock);
+                                gEdit.doc.status =
+                                    std::string("слой ") +
+                                    (isLock ? "блокировка изменена"
+                                            : "видимость изменена");
+                            }
+                        }
+                        break;
+                    }
                     if (inPal && ev.button.button == SDL_BUTTON_LEFT) {
                         const int col = int((ev.button.x - pal.x) / kPalCell);
                         const int row = int((ev.button.y - pal.y) / kPalCell);

@@ -18,6 +18,7 @@ class FileOps;
 
 struct EditorRuntime {
     SDL_Renderer* ren = nullptr;
+    SDL_Window* window = nullptr;
     br::Content* content = nullptr;
     br::Rules* rules = nullptr;
     br::UnitCatalog* catalog = nullptr;
