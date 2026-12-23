@@ -2,7 +2,7 @@
 
 > **Статус: бета-тестирование** (2026-12-13, HEAD `772a95c` + правки
 > рабочего дерева: бой у края клетки, достижимый склад, район рубки).
-> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 82/82,
+> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 83/83,
 > `scripts/ci_check.py` exit 0. Актуальная сводка — [`docs/BETA_STATUS.md`](docs/BETA_STATUS.md).
 
 Ремастер классической RTS «Чёрный Ворон» (Black Raven, 1997): цветная 2D-графика,
@@ -42,6 +42,12 @@ SDL3 автоматически. Скрипты `ci_check.py`, `quick_check.py` 
 `check_test_counts.py` также сами находят инструменты в
 `toolchain/w64devkit/bin`, если их нет в `PATH`.
 
+Быстрая сборка одной командой (Windows): `build-fast.cmd` — инкрементальная
+сборка, полный набор `ctest` и обновление
+`release\BlackRaven-beta.zip`. При добавлении или удалении файлов поставки
+следите за списками в `scripts/package_release.py` — это зафиксировано в
+`AGENTS.md` §2.1.
+
 Запуск:
 
 ```bat
@@ -55,7 +61,7 @@ run-game.cmd --map assets/data/maps/w105_s3.brmap  :: старая карта .b
 
 ```powershell
 $env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
-ctest --test-dir build --output-on-failure        # 82/82
+ctest --test-dir build --output-on-failure        # 83/83
 python scripts/ci_check.py build --no-clean -j 8  # exit 0
 ```
 
@@ -143,7 +149,7 @@ UI и клавиши читаются из JSON. Кнопки UI не меняю
 
 ## Проверки
 
-`ctest --test-dir build` запускает **82** сценариев: данные, 32 уровня,
+`ctest --test-dir build` запускает **83** сценариев: данные, 32 уровня,
 детерминизм, движение, бой, площадь, ответный удар, оживление, туман,
 оглядывание, технологии, триггеры, группы, экономика, клавиши, стройка, найм,
 очередь, исследования, стопки, звук, меню, миссии, отладка, лимиты, пни,

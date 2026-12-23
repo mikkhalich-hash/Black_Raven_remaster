@@ -28,6 +28,10 @@ struct Mission {
     std::vector<std::string> briefingLines;  // строки для показа
     std::vector<Zone> zones;
     std::vector<Trigger> triggers;
+    // Откуда прочитана внешняя миссия. Пусто, если миссия встроена в карту.
+    // Редактор пишет изменения именно в этот файл, иначе они были бы
+    // перекрыты при следующем запуске игры (content.cpp).
+    std::string sourcePath;
 };
 
 // Читает миссию из JSON.

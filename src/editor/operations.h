@@ -1,0 +1,64 @@
+// editor/operations — доменные операции редактирования карты.
+//
+// Здесь нет SDL и интерфейса: каждую операцию можно проверить без окна.
+// Операция сначала проверяет допустимость, затем одним изменением документа
+// создаёт команду отмены.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "core/content.h"
+#include "editor/document.h"
+
+namespace ed {
+
+struct ValidationIssue {
+    bool error = false;
+    std::string text;
+};
+
+int buildingSizeForTile(int tile);
+bool resizeMap(EditorDocument& doc, int newWidth, int newHeight,
+               int fillTile = 1, std::string* error = nullptr);
+
+bool paintCell(EditorDocument& doc, int x, int y, int tile);
+bool floodFill(EditorDocument& doc, int x, int y, int tile);
+bool pasteTiles(EditorDocument& doc, int x, int y, int w, int h,
+                const std::vector<std::uint16_t>& tiles,
+                std::string* error = nullptr);
+
+bool placeUnit(EditorDocument& doc, const br::Content& content, int x, int y,
+               int type, int owner, std::string* error = nullptr);
+bool eraseUnit(EditorDocument& doc, int x, int y);
+bool setUnitProperties(EditorDocument& doc, int x, int y, int level,
+                       int direction, std::string* error = nullptr);
+
+bool placeBuilding(EditorDocument& doc, const br::Content& content,
+                   int cx, int cy, int tile, int size,
+                   std::string* error = nullptr);
+bool eraseBuilding(EditorDocument& doc, int x, int y);
+
+// --- Миссия: зоны и триггеры ---
+// Все функции проверяют данные до doc.change(); при ошибке документ не
+// меняется. Индексы — позиции в doc.mission.zones/triggers.
+int zoneIndexAt(const br::Mission& mission, int x, int y);
+int addZone(EditorDocument& doc, const br::Zone& zone, std::string* error = nullptr);
+bool updateZone(EditorDocument& doc, int index, const br::Zone& zone,
+                std::string* error = nullptr);
+bool removeZone(EditorDocument& doc, int index, std::string* error = nullptr);
+bool setZoneSide(EditorDocument& doc, int index, int side,
+                 std::string* error = nullptr);
+
+int addTrigger(EditorDocument& doc, const br::Trigger& trigger,
+               std::string* error = nullptr);
+bool updateTrigger(EditorDocument& doc, int index, const br::Trigger& trigger,
+                   std::string* error = nullptr);
+bool removeTrigger(EditorDocument& doc, int index);
+
+// Проверяет структурную и семантическую целостность карты. Ошибки должны
+// блокировать запись, предупреждения показываются пользователю.
+std::vector<ValidationIssue> validateDocument(const br::Content& content,
+                                               const EditorDocument& doc);
+
+}  // namespace ed

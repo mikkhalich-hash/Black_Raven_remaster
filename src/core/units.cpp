@@ -229,4 +229,9 @@ int unitFrameIndex(const UnitSprite& u, int direction, int step, bool attacking)
     return f;
 }
 
+int unitSpriteDirection(int direction) {
+    constexpr int kDirs = 8;
+    return ((direction % kDirs) + kDirs) % kDirs;
+}
+
 }  // namespace br

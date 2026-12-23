@@ -150,6 +150,45 @@ Test-Path release\BlackRaven\SHA256SUMS.txt
 - `_*.bmp`, `_*.png` — временные скриншоты;
 - `merge_split.*`, `merged_out/` — служебный мусор.
 
+### 4.1. ZIP для распространения
+
+Готовый каталог поставки можно упаковать в архив стандартным Python
+(без внешних зависимостей):
+
+```powershell
+python scripts\package_zip.py --force
+```
+
+Скрипт заново собирает `release\BlackRaven` через
+`scripts/package_release.py` и создаёт `release\BlackRaven-beta.zip`
+с одной верхней папкой `BlackRaven/`. Внутри — тот же источник истины
+поставки: `blackraven.exe`, `braeditor.exe`, `SDL3.dll`, `assets/`,
+`settings.example.json`, `docs/HOWTO_PLAY.md`, `SHA256SUMS.txt`.
+Исходников (`src/`, `scripts/`, `tests/`, `tools/`, `CMakeLists.txt`),
+`.git`, `build/`, сейвов, `settings.json`, `progress.json` и временных
+файлов в архиве нет.
+
+Свой путь можно задать позиционным аргументом (`release\Other.zip`) и
+каталог поставки — `--dir`; без `--force` скрипт не перезаписывает
+существующий каталог или архив. `dist\` запрещён как замороженный
+архив. После записи скрипт проверяет целостность ZIP (`testzip`),
+число файлов, префикс `BlackRaven/` и печатает размер и SHA-256 архива.
+
+Проверка после упаковки:
+
+```powershell
+Get-Item release\BlackRaven-beta.zip | Select-Object Name,Length
+python -m zipfile -l release\BlackRaven-beta.zip | Select-Object -First 10
+```
+
+**Сопровождение упаковщика обязательно.** `scripts/package_release.py`
+задаёт единственный список поставки (`REQUIRED` для файлов из `build/`,
+`INCLUDED` для файлов из корня, плюс `assets/` целиком). При
+добавлении/удалении/переименовании исполняемых файлов, DLL, runtime-ассетов
+или включаемых документов обновите этот список и правила
+`scripts/package_zip.py`, затем пересоберите ZIP и проверьте его состав.
+Правило закреплено в `AGENTS.md` §2.1.
+
 ---
 
 ## 5. Проверка рабочего каталога
@@ -188,6 +227,16 @@ Set-Location "$root\release\BlackRaven"
 ---
 
 ## 6. Быстрая пересборка после правок кода
+
+Одна команда для Windows — инкрементальная сборка, полный набор `ctest`,
+затем `package_zip.py --force`:
+
+```bat
+build-fast.cmd
+```
+
+Батник сам переходит в корень репозитория; `quick_check.py --all` при
+отсутствии `build\CMakeCache.txt` выполняет первичную конфигурацию.
 
 ```powershell
 $root = (Get-Location).Path

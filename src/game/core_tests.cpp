@@ -32,6 +32,7 @@
 #include "render/font.h"
 #include "game/state.h"
 #include "game/keys.h"
+#include "game/build_info.h"
 #include "core/sim_ai.h"
 #include "render/world_view.h"
 #include "ui/debug_menu.h"
@@ -1731,6 +1732,38 @@ int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
         const bool expired = !gesture.press(7500u);
         r.check("клавиши: пауза больше 2 секунд сбрасывает жест отладки",
                 expired && gesture.presses == 1);
+        r.check("меню: строка версии содержит «Бета-версия» и дату сборки",
+                mainMenuBuildLabel().find("Бета-версия · сборка ") == 0);
+        r.check("меню: дата сборки выводится в формате ДД.ММ.ГГГГ",
+                formatBuildDate("Dec  3 2026") == "03.12.2026" &&
+                    formatBuildDate("Feb  9 2027") == "09.02.2027" &&
+                    formatBuildDate("bad") == "дата неизвестна");
+        UnitState waitProbe;
+        for (int i = 0; i < 12; ++i) enterAccessWait(waitProbe, 15);
+        r.check("ожидание доступа: backoff ограничен 4 секундами",
+                waitProbe.accessRetry == 200 && waitProbe.timer == 200);
+        UnitState waitProbeMax;
+        enterAccessWait(waitProbeMax, 200);
+        enterAccessWait(waitProbeMax, 200);
+        r.check("ожидание доступа: база 4 секунды не превышается",
+                waitProbeMax.accessRetry == 200 && waitProbeMax.timer == 200);
+        UnitState waitProbeMid;
+        enterAccessWait(waitProbeMid, 100);
+        enterAccessWait(waitProbeMid, 100);
+        r.check("ожидание доступа: 2 секунды растут до предела 4 секунды",
+                waitProbeMid.accessRetry == 200 && waitProbeMid.timer == 200);
+        const UnitSprite* catapultKung = content.catalog.byId(16);
+        const UnitSprite* catapultHuman = content.catalog.byId(7);
+        r.check(
+            "спрайт: катапульта кунгов едет по направлению движения",
+            catapultKung && unitSpriteDirection(4) == 4 &&
+                unitFrameIndex(*catapultKung, unitSpriteDirection(4), 0,
+                               false) == 8);
+        r.check(
+            "спрайт: катапульта людей едет по направлению движения",
+            catapultHuman && unitSpriteDirection(6) == 6 &&
+                unitFrameIndex(*catapultHuman, unitSpriteDirection(6), 0,
+                               false) == 12);
     }
     runCoreSquadTests(content, simSeed, r, shard);
     if (shard < 0 || shard == 0)

@@ -16,11 +16,12 @@
 
 namespace br {
 
-// Ожидание доступа к зданию: сначала 15 тиков, затем backoff до 90.
+// Ожидание доступа к зданию: сначала база (15/30/60/100/200), затем
+// удвоение с общим пределом 200 тиков = 4 c.
 // Используется добычей/доставкой и движением при заторе, чтобы рабочий
 // не пересчитывал A* каждый тик и не терял приказ/груз.
 constexpr int kAccessRetryTicks = 15;
-constexpr int kAccessRetryMax = 90;
+constexpr int kAccessRetryMax = 200;
 // Бонус стоящего стрелка игрока включается после 2 с (100 тиков) без
 // перемещения; на 101-м тике и далее. Действует только на игрока.
 constexpr int kStandingRangeBonusTicks = 100;
@@ -51,7 +52,7 @@ inline void enterAccessWait(UnitState& u, int base = kAccessRetryTicks) {
     u.action = UnitAction::Idle;
     u.stuckTicks = 0;
     if (base <= 0) base = kAccessRetryTicks;
-    const int cap = std::max(kAccessRetryMax, base * 4);
+    const int cap = std::max(kAccessRetryMax, base);
     const int next = (u.accessRetry > 0)
                          ? std::min(u.accessRetry * 2, cap)
                          : base;

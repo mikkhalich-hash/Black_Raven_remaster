@@ -105,7 +105,7 @@ cmake --build build -j 8
 | `fullscreen`, `resolution`, `ui_scale` | видео | окно, 100 % |
 | `command_keys`, `camera_keys` | бинды | см. пример |
 | `peasant_mine_search` | автопоиск рудника: 0 выкл, 1 рядом (20/40), 2 шире (40/60), 3 известные (60/80) | `1` |
-| `peasant_wait_ticks` | база ожидания при заторе: 15/30/60 тиков | `15` |
+| `peasant_wait_ticks` | база ожидания при заторе: 15/30/60/100/200 тиков (0.3/0.6/1.2/2/4 с) | `15` |
 | `peasant_pass_waiting` | пропускать ожидающих союзников | `false` |
 
 Нет файла или он битый — берутся значения по умолчанию. Проверка чтения и
@@ -144,7 +144,7 @@ python scripts/ci_check.py build --no-clean -j 8
 
 `ci_check.py` проверяет UTF-8 исходников, аудит документации, сборку, T8 и
 ctest, а также числа тестов в документах (`scripts/check_test_counts.py`);
-exit 0 — успех. Ожидаемые значения ctest на 2026-12-16: 82/82 тестов,
+exit 0 — успех. Ожидаемые значения ctest на 2026-12-23: 83/83 тестов,
 UTF-8 193 файлов. Обновить числа: `python scripts/check_test_counts.py build --fix`.
 
 Быстрый цикл без slow-тестов (метка `slow`: `core`, `campaign_smoke`):

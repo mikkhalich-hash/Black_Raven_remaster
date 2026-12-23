@@ -14,6 +14,9 @@
 #include "data/game_content.h"
 #include "render/atlas.h"
 #include "render/font.h"
+#include "editor/autosave.h"
+#include "editor/layout.h"
+#include "editor/persistence.h"
 
 namespace ed {
 
@@ -66,12 +69,6 @@ bool showDialog(bool save, SDL_Window* window,
     return true;
 }
 
-std::string lowerCase(std::string text) {
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-    return text;
-}
-
 // Ставит строковое поле "name" в JSON-объект секции MISSION.
 std::string missionWithNewName(const std::string& source) {
     br::json::Value obj;
@@ -91,40 +88,6 @@ std::string missionWithNewName(const std::string& source) {
     value.str = name;
     obj.obj.emplace_back("name", std::move(value));
     return br::json::dump(obj);
-}
-
-// Прямоугольники файловых кнопок на панели: открыть, сохранить как, новый.
-void fileButtonRects(SDL_FRect out[3]) {
-    constexpr int kWidth = 1280;
-    constexpr int kPanel = 260;
-    const float x = float(kWidth - kPanel + 10);
-    const float w = float(kPanel - 20);
-    for (int i = 0; i < 3; ++i) {
-        out[i] = SDL_FRect{x, 574.0f + i * 28.0f, w, 24.0f};
-    }
-}
-
-// Центрированное окно подтверждения несохранённых правок.
-SDL_FRect confirmDialogRect() {
-    constexpr int kWidth = 1280;
-    constexpr int kHeight = 720;
-    constexpr int kPanel = 260;
-    const float w = 520.0f;
-    const float h = 170.0f;
-    return SDL_FRect{(float(kWidth - kPanel) - w) / 2.0f,
-                     (float(kHeight) - h) / 2.0f, w, h};
-}
-
-// Кнопки окна подтверждения: «Сохранить», «Не сохранять», «Отмена».
-void confirmButtonRects(SDL_FRect out[3]) {
-    const SDL_FRect box = confirmDialogRect();
-    const float w = 150.0f;
-    const float gap = 15.0f;
-    float x = box.x + (box.w - (w * 3.0f + gap * 2.0f)) / 2.0f;
-    for (int i = 0; i < 3; ++i) {
-        out[i] = SDL_FRect{x + float(i) * (w + gap), box.y + box.h - 50.0f, w,
-                           32.0f};
-    }
 }
 
 // Рисует кнопку панели/диалога с подписью по центру.
@@ -213,17 +176,6 @@ DialogResult pollDialog() {
     return result;
 }
 
-bool hasMapExtension(const std::string& path) {
-    constexpr const char* kExt = ".brmap";
-    const std::size_t n = std::strlen(kExt);
-    if (path.size() < n) return false;
-    return lowerCase(path.substr(path.size() - n)) == kExt;
-}
-
-std::string ensureMapExtension(const std::string& path) {
-    return hasMapExtension(path) ? path : path + ".brmap";
-}
-
 br::MapData makeNewMap(const br::MapData& source) {
     br::MapData out;
     out.version = 4;
@@ -266,8 +218,8 @@ FileOps::FileOps(FileOpsHost host) : host_(std::move(host)) {}
 void FileOps::drawPanel(SDL_Renderer* ren, br::FontAtlas& font,
                         const std::string& status) const {
     if (!font.valid()) return;
-    constexpr int kWidth = 1280;
-    constexpr int kPanel = 260;
+    constexpr int kWidth = kCanvasWidth;
+    constexpr int kPanel = kPanelWidth;
     SDL_FRect buttons[3];
     fileButtonRects(buttons);
     const char* labels[3] = {"Открыть…", "Сохранить как…", "Новый"};
@@ -275,8 +227,8 @@ void FileOps::drawPanel(SDL_Renderer* ren, br::FontAtlas& font,
     const float x = float(kWidth - kPanel + 10);
     const float maxW = float(kPanel - 20);
     const std::string fileLine =
-        "Файл: " + fileDisplayName(host_.currentFile ? *host_.currentFile
-                                                    : std::string());
+        "Файл: " + fileDisplayName(host_.doc ? host_.doc->currentFile
+                                              : std::string());
     font.draw(ren, x, 662.0f, 1, font.fitText(fileLine, maxW, 1),
               SDL_Color{210, 215, 230, 255});
     font.draw(ren, x, 680.0f, 1,
@@ -290,101 +242,102 @@ void FileOps::drawModal(SDL_Renderer* ren, br::FontAtlas& font) const {
 
 bool FileOps::openMap(const std::string& path) {
     if (br::data::isLevelJson(path)) {
-        *host_.status = "ошибка: редактор работает только с .brmap";
-        std::printf("%s\n", host_.status->c_str());
+        host_.doc->status = "ошибка: редактор работает только с .brmap";
+        std::printf("%s\n", host_.doc->status.c_str());
         return false;
     }
     br::Content next;
     const std::string err = br::data::loadGameContent(
         "assets/manifest.json", path, next, *host_.mods);
     if (!err.empty()) {
-        *host_.status = "ошибка: " + err;
+        host_.doc->status = "ошибка: " + err;
         std::printf("ошибка открытия: %s\n", err.c_str());
         return false;
     }
     br::TileAtlas nextAtlas;
     if (!nextAtlas.build(host_.ren, next.tilesetPath, next.tileRects)) {
-        *host_.status = "ошибка: не удалось собрать атлас тайлов";
-        std::printf("%s\n", host_.status->c_str());
+        host_.doc->status = "ошибка: не удалось собрать атлас тайлов";
+        std::printf("%s\n", host_.doc->status.c_str());
         return false;
     }
     for (const br::LoadError& w : next.warnings)
         std::printf("внимание: %s\n", br::formatError(w).c_str());
     *host_.content = std::move(next);
     *host_.atlas = std::move(nextAtlas);
-    *host_.mapPath = host_.content->mapPath;
-    *host_.outPath = *host_.mapPath;
-    *host_.currentFile = *host_.mapPath;
+    host_.doc->reset(host_.content->map, host_.content->mission,
+                     host_.content->mission.sourcePath);
+    host_.doc->mapPath = host_.content->mapPath;
+    host_.doc->outPath = host_.doc->mapPath;
+    host_.doc->currentFile = host_.doc->mapPath;
     if (host_.onMapReplaced) host_.onMapReplaced();
-    *host_.status = "открыто: " + *host_.mapPath;
-    std::printf("открыто: %s\n", host_.mapPath->c_str());
+    host_.doc->status = "открыто: " + host_.doc->mapPath;
+    std::printf("открыто: %s\n", host_.doc->mapPath.c_str());
     return true;
 }
 
 bool FileOps::saveTo(const std::string& rawPath) {
-    const std::string target = ensureMapExtension(rawPath);
-    const std::string err = br::saveMap(host_.content->map, target);
-    if (!err.empty()) {
-        *host_.status = "ошибка: " + err;
+    std::string err;
+    if (!saveDocument(*host_.doc, *host_.content, rawPath, &err)) {
+        host_.doc->status = "ошибка: " + err;
         std::printf("ошибка сохранения: %s\n", err.c_str());
         return false;
     }
-    *host_.outPath = target;
-    *host_.mapPath = target;
-    host_.content->mapPath = target;
-    *host_.currentFile = target;
-    *host_.dirty = false;
-    *host_.status = "сохранено: " + target;
-    std::printf("сохранено: %s\n", target.c_str());
+    host_.content->mapPath = host_.doc->mapPath;
+    ed::clearAutosave(ed::defaultAutosaveDirectory());
+    host_.doc->status = "сохранено: " + host_.doc->mapPath;
+    std::printf("сохранено: %s\n", host_.doc->mapPath.c_str());
     return true;
 }
 
 void FileOps::performNew() {
-    host_.content->map = makeNewMap(host_.content->map);
-    host_.content->mapPath.clear();
-    host_.mapPath->clear();
-    host_.outPath->clear();
-    host_.currentFile->clear();
+    br::MapData nextMap = makeNewMap(host_.doc->map);
+    br::Mission nextMission;
+    nextMission.name = "Новая миссия";
+    nextMission.human = host_.doc->mission.human;
+    host_.doc->reset(std::move(nextMap), std::move(nextMission), std::string());
+    host_.doc->mapPath.clear();
+    host_.doc->outPath.clear();
+    host_.doc->currentFile.clear();
     if (host_.onMapReplaced) host_.onMapReplaced();
-    *host_.dirty = true;
-    *host_.status = "новая карта — сохраните как .brmap";
+    host_.doc->dirty = true;
+    host_.doc->status = "новая карта — сохраните как .brmap";
     std::printf("создана новая карта\n");
 }
 
 void FileOps::beginOpenDialog() {
     if (ed::dialogPending()) {
-        *host_.status = "диалог выбора файла уже открыт";
+        host_.doc->status = "диалог выбора файла уже открыт";
         afterSave_ = PendingAction::None;
         return;
     }
     purpose_ = DialogPurpose::Open;
     const std::string where =
-        host_.outPath->empty() ? "assets/data/maps" : *host_.outPath;
+        host_.doc->outPath.empty() ? "assets/data/maps" : host_.doc->outPath;
     if (!ed::showOpenDialog(host_.window, where)) {
         purpose_ = DialogPurpose::None;
         afterSave_ = PendingAction::None;
-        *host_.status = ed::dialogsAvailable()
-                            ? "диалог выбора файла уже открыт"
-                            : "диалог выбора файла недоступен";
+        host_.doc->status = ed::dialogsAvailable()
+                                ? "диалог выбора файла уже открыт"
+                                : "диалог выбора файла недоступен";
     }
 }
 
 void FileOps::beginSaveDialog() {
     if (ed::dialogPending()) {
-        *host_.status = "диалог сохранения уже открыт";
+        host_.doc->status = "диалог сохранения уже открыт";
         afterSave_ = PendingAction::None;
         return;
     }
     purpose_ = DialogPurpose::SaveAs;
     const std::string where =
-        host_.outPath->empty() ? "assets/data/maps/new_map.brmap"
-                               : *host_.outPath;
+        host_.doc->outPath.empty() ? "assets/data/maps/new_map.brmap"
+                                   : host_.doc->outPath;
     if (!ed::showSaveDialog(host_.window, where)) {
         purpose_ = DialogPurpose::None;
         afterSave_ = PendingAction::None;
-        *host_.status = ed::dialogsAvailable()
-                            ? "диалог сохранения уже открыт"
-                            : "диалог выбора файла недоступен";
+        host_.doc->status = ed::dialogsAvailable()
+                                ? "диалог сохранения уже открыт"
+                                : "диалог выбора файла недоступен";
     }
 }
 
@@ -396,27 +349,27 @@ void FileOps::performAction(PendingAction act) {
 
 void FileOps::requestOpen() {
     if (ed::dialogPending()) return;
-    if (*host_.dirty) pending_ = PendingAction::Open;
+    if (host_.doc->dirty) pending_ = PendingAction::Open;
     else beginOpenDialog();
 }
 
 void FileOps::requestNew() {
     if (ed::dialogPending()) return;
-    if (*host_.dirty) pending_ = PendingAction::New;
+    if (host_.doc->dirty) pending_ = PendingAction::New;
     else performNew();
 }
 
 void FileOps::requestQuit() {
     if (ed::dialogPending()) return;
-    if (*host_.dirty) pending_ = PendingAction::Quit;
+    if (host_.doc->dirty) pending_ = PendingAction::Quit;
     else *host_.running = false;
 }
 
 void FileOps::requestSave() {
     if (ed::dialogPending()) return;
     afterSave_ = PendingAction::None;
-    if (host_.outPath->empty()) beginSaveDialog();
-    else saveTo(*host_.outPath);
+    if (host_.doc->outPath.empty()) beginSaveDialog();
+    else saveTo(host_.doc->outPath);
 }
 
 void FileOps::requestSaveAs() {
@@ -436,10 +389,10 @@ void FileOps::clickConfirmButton(int index) {
     const PendingAction act = pending_;
     if (index == 0) {
         pending_ = PendingAction::None;
-        if (host_.outPath->empty()) {
+        if (host_.doc->outPath.empty()) {
             afterSave_ = act;
             beginSaveDialog();
-        } else if (saveTo(*host_.outPath)) {
+        } else if (saveTo(host_.doc->outPath)) {
             performAction(act);
         }
     } else if (index == 1) {
@@ -499,11 +452,11 @@ void FileOps::poll() {
             }
         }
     } else if (result.state == DialogState::Cancelled) {
-        *host_.status = "выбор файла отменён";
+        host_.doc->status = "выбор файла отменён";
         afterSave_ = PendingAction::None;
     } else {
-        *host_.status = "ошибка диалога: " + result.error;
-        std::printf("%s\n", host_.status->c_str());
+        host_.doc->status = "ошибка диалога: " + result.error;
+        std::printf("%s\n", host_.doc->status.c_str());
         afterSave_ = PendingAction::None;
     }
 }

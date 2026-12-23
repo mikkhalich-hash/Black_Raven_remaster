@@ -60,6 +60,7 @@
 #include "game/sdl_runtime.h"
 #include "game/cli_options.h"
 #include "game/headless_runner.h"
+#include "game/build_info.h"
 #include "game/menu_demo.h"
 #include "game/session.h"
 #include "render/audio.h"
@@ -787,7 +788,8 @@ int main(int argc, char** argv) {
             };
 
             const int choice = br::runMenu(ren, hudFont, "ЧЕРНЫЙ ВОРОН",
-                                           "", items, false,
+                                           br::mainMenuBuildLabel(), items,
+                                           false,
                                            bgBattle.valid()
                                                ? std::function<void()>(drawMenuBg)
                                                : nullptr);

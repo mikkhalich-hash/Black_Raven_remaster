@@ -749,10 +749,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                 step = (ticks / desc->stepTicks) % desc->steps;
             }
         }
-        int spriteDir = u.direction;
-        // У спрайтов демона направления развёрнуты на 180°.
-        if (u.type == 7 || u.type == 16)
-            spriteDir = (spriteDir + 4) & 7;
+        const int spriteDir = br::unitSpriteDirection(u.direction);
         const int frame = desc
             ? br::unitFrameIndex(*desc, spriteDir, step, attacking)
             : 0;

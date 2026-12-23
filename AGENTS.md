@@ -72,10 +72,38 @@
 | Исправление бага, особенно ИИ | `docs/BETA_HISTORY.md` (помеченный «исправлено <дата>»), `docs/AI_FIX_PLAN_STATUS.md`, `docs/PROGRESS.md` §5; `docs/BETA_STATUS.md` §4 — если меняется список ограничений |
 | Новый модуль / переименование файла | `docs/ARCHITECTURE.md`, `docs/STRUCTURE.md`, `docs/SPEC_COMPLIANCE.md` |
 | Сборка, тулчейн, версии SDL | `README.md`, `docs/WORKING_BUILD.md`, `docs/ENVIRONMENT.md`, `docs/BETA_STATUS.md` §2 |
+| Обновление состава поставки: новый/удалённый runtime-файл, exe, DLL, ассет, включаемый документ или изменение упаковки | `scripts/package_release.py` (REQUIRED/INCLUDED), `scripts/package_zip.py` (запрещённые пути), `docs/WORKING_BUILD.md`; пересобрать ZIP и проверить его состав |
 | Данные уровней, баланс, правила | `docs/original/*`, `docs/TECH_MAP.md`, `docs/BETA_STATUS.md` §1/§3 |
 | UI/HUD, кнопки, раскладка | `docs/UI_PANEL.md`, `docs/UI_BUTTONS.md`, `docs/SIM.md` |
 | Сейвы/загрузка | `docs/BETA_STATUS.md` §3 |
 | Новый `--*-test` | `docs/PROGRESS.md` §6 (таблица ключей) + число тестов |
+
+### 2.1. Поставка и упаковщик — поддерживаемый контракт
+
+`scripts/package_release.py` — единственный источник списка файлов поставки:
+из `build/` берутся `REQUIRED` (исполняемые файлы и DLL), из корня —
+`INCLUDED` (пример настроек, документация), плюс каталог `assets/` целиком
+и вычисляемый `SHA256SUMS.txt`. `scripts/package_zip.py` вызывает его,
+упаковывает `release/BlackRaven` в `release/BlackRaven-beta.zip` и
+дополнительно проверяет запрещённые каталоги, исходные расширения и
+пользовательские файлы.
+
+**За этим контрактом нужно следить при каждом обновлении проекта:**
+
+- добавили, удалили или переименовали исполняемый файл или DLL в `build/` —
+  обновите `REQUIRED` в `scripts/package_release.py`;
+- добавили или убрали файл/документ/ассет, который должен попасть в раздачу, —
+  обновите `INCLUDED` в `scripts/package_release.py` (ассеты `assets/`
+  включаются целиком, но их состав всё равно проверяйте в ZIP);
+- изменили правила упаковки, набор источников или запретов — обновите
+  `scripts/package_zip.py` и `docs/WORKING_BUILD.md`;
+- после любого такого изменения выполните `python scripts/package_zip.py --force`,
+  проверьте `testzip` и отсутствие в ZIP исходников (`src/`, `scripts/`,
+  `tests/`, `tools/`, `CMakeLists.txt`), `.git`, `build/`, `saves/`,
+  `settings.json` и `progress.json`.
+
+Не оставляйте упаковщик с устаревшим списком: ZIP — распространяемая часть
+поставки, и её состав должен совпадать с фактической сборкой.
 
 Архитектурные отклонения от оригинала в документации помечаются так же,
 как в коде: `[Ф]`, `[И]`, `[БАГ ПОРТА]`,

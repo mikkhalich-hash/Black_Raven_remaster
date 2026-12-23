@@ -281,7 +281,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.uiScale = 125;
     a.fogOfWar = false;
     a.peasantMineSearch = 2;
-    a.peasantWaitTicks = 60;
+    a.peasantWaitTicks = 200;
     a.peasantPassWaiting = true;
     a.mageBehavior = 2;
     a.groupAllowDetour = false;

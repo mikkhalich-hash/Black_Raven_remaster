@@ -126,4 +126,9 @@ struct UnitCatalog {
 // Выход: номер кадра в пределах u.frames.
 int unitFrameIndex(const UnitSprite& u, int direction, int step, bool attacking);
 
+// Направление спрайта для выбора кадра: единое для всех типов юнитов.
+// Не поворачивать отдельные типы (у катапульт 7/16 направление движения
+// тоже прямое; исходные кадры идут в порядке «0 — юг, далее по кругу»).
+int unitSpriteDirection(int direction);
+
 }  // namespace br

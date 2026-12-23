@@ -27,6 +27,8 @@ struct Content;
 
 namespace ed {
 
+class EditorDocument;
+
 // Состояние результата диалога.
 enum class DialogState {
     None = 0,   // ещё ничего не пришло или уже забрано
@@ -72,12 +74,6 @@ bool dialogPending();
 // Выход: результат; после вызова состояние сбрасывается в None.
 DialogResult pollDialog();
 
-// Проверяет, заканчивается ли путь на .brmap (без учёта регистра).
-bool hasMapExtension(const std::string& path);
-
-// Добавляет расширение .brmap, если его нет.
-std::string ensureMapExtension(const std::string& path);
-
 // Создаёт новую пустую карту 64x64.
 //
 // Логика:
@@ -100,11 +96,7 @@ struct FileOpsHost {
     SDL_Window* window = nullptr;
     br::Content* content = nullptr;
     br::TileAtlas* atlas = nullptr;
-    std::string* mapPath = nullptr;
-    std::string* outPath = nullptr;
-    std::string* currentFile = nullptr;
-    std::string* status = nullptr;
-    bool* dirty = nullptr;
+    EditorDocument* doc = nullptr;
     bool* running = nullptr;
     const std::vector<std::string>* mods = nullptr;
     // Пересобрать список кистей/свойства/камеру после замены карты.

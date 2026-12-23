@@ -53,6 +53,7 @@ tl::expected<Mission, LoadError> loadMission(const std::string& path) {
     if (!loaded) return tl::unexpected(loaded.error());
     const json::Value& root = *loaded;
     Mission out;
+    out.sourcePath = path;
 
     auto bad = [&](std::string msg) {
         const std::string prefix = path + ": ";

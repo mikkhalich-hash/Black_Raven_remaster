@@ -145,6 +145,7 @@ target_link_libraries(brrender PUBLIC brcore SDL3::SDL3)
 add_executable(blackraven src/game/main.cpp
     src/game/menu_demo.cpp
     src/game/keys.cpp
+    src/game/build_info.cpp
   src/game/camera.cpp
     src/game/selection.cpp
   src/game/cli_tests.cpp
@@ -205,7 +206,22 @@ if(WIN32)
 endif()
 
 # ---- редактор ----
-add_executable(braeditor src/editor/main.cpp src/editor/files.cpp)
+add_executable(braeditor
+  src/editor/main.cpp
+  src/editor/files.cpp
+  src/editor/document.cpp
+  src/editor/state.cpp
+  src/editor/operations.cpp
+  src/editor/layout.cpp
+  src/editor/help_overlay.cpp
+  src/editor/view.cpp
+  src/editor/input.cpp
+  src/editor/input_key.cpp
+  src/editor/input_mouse.cpp
+  src/editor/ui_helpers.cpp
+  src/editor/persistence.cpp
+  src/editor/autosave.cpp
+  src/editor/editor_tests.cpp)
 target_link_libraries(braeditor PRIVATE brrender brdata)
 
 # ---- предупреждения = ошибки для остальных целей ----
@@ -431,6 +447,13 @@ add_test(NAME editor_new_map
                  -DWORKDIR=${CMAKE_SOURCE_DIR}
                  -P ${CMAKE_SOURCE_DIR}/tests/editor_new_map.cmake)
 set_tests_properties(editor_new_map PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+
+# Редактор: доменные проверки истории, валидации и безопасных операций.
+add_test(NAME editor_core_selftest
+         COMMAND braeditor --editor-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(editor_core_selftest PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # Медленные тесты: scripts/quick_check.py исключает их по умолчанию.

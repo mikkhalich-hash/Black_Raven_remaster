@@ -250,7 +250,10 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         out.peasantMineSearch = SDL_clamp(v->asInt(1), 0, 3);
     if (const json::Value* v = root.find("peasant_wait_ticks")) {
         const int w = v->asInt(15);
-        out.peasantWaitTicks = (w == 30 || w == 60) ? w : 15;
+        out.peasantWaitTicks =
+            (w == 15 || w == 30 || w == 60 || w == 100 || w == 200)
+                ? w
+                : 15;
     }
     if (const json::Value* v = root.find("peasant_pass_waiting"))
         out.peasantPassWaiting = v->asBool(false);
@@ -661,9 +664,15 @@ std::string behaviorValue(const GameSettings& s, int row) {
             default: return "Рядом";
         }
     }
-    if (row == 1) return s.peasantWaitTicks == 30 ? "0.6 с"
-                          : s.peasantWaitTicks == 60 ? "1.2 с"
-                                                     : "0.3 с";
+    if (row == 1) {
+        switch (s.peasantWaitTicks) {
+            case 30: return "0.6 с";
+            case 60: return "1.2 с";
+            case 100: return "2.0 с";
+            case 200: return "4.0 с";
+            default: return "0.3 с";
+        }
+    }
     if (row == 2) return s.peasantPassWaiting ? "Разрешать" : "Строго";
     if (row == 3) return s.peasantAutoRepair ? "Вкл" : "Выкл";
     if (row == 4) return std::to_string(s.peasantRepairRadius) + " кл.";
@@ -701,11 +710,11 @@ void changeBehaviorValue(GameSettings& s, int row, int delta) {
     if (row == 0) {
         s.peasantMineSearch = SDL_clamp(s.peasantMineSearch + delta, 0, 3);
     } else if (row == 1) {
-        static const int waits[3] = {15, 30, 60};
+        static const int waits[5] = {15, 30, 60, 100, 200};
         int idx = 0;
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 5; ++i)
             if (waits[i] == s.peasantWaitTicks) idx = i;
-        idx = SDL_clamp(idx + delta, 0, 2);
+        idx = SDL_clamp(idx + delta, 0, 4);
         s.peasantWaitTicks = waits[idx];
     } else if (row == 2) {
         s.peasantPassWaiting = !s.peasantPassWaiting;
