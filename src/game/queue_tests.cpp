@@ -5,6 +5,7 @@
 #include <string>
 
 #include "core/sim.h"
+#include "core/sim_internal.h"
 #include "ui/hud.h"
 
 namespace br {
@@ -218,6 +219,151 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
     check("деньги списаны за 9 следующих",
           sim.pools[std::size_t(side)].amount(side, money) ==
               moneyBefore - 9 * queueUnitCost);
+
+    // 5. Нехватка денег на границе очереди не теряет конника и не
+    //    останавливает здание навсегда: после оплаты очередь сама
+    //    продолжает работу, а HUD больше не врёт про нехватку золота.
+    {
+        Content qc = content;
+        qc.limits.valid = true;
+        qc.limits.sides[0].tower = 4;
+        qc.limits.sides[1].tower = 4;
+        SimState qs = initSim(qc, simSeed + 97731u);
+        qs.aiEnabled = 0;
+        qs.outcome = MissionOutcome::None;
+        qs.units.clear();
+        const int qside = qc.mission.human;
+        const int horseType = (qside == 0) ? 8 : 17;
+        const UnitStats* horseStats = qc.rules.unit(horseType);
+        const int cost = horseStats ? horseStats->hireCost : 850;
+        const int qmoney = qc.resources.indexOfRole("money");
+        ResourcePool& qpool = qs.pools[std::size_t(qside)];
+        const int have = qmoney >= 0 ? qpool.amount(qside, qmoney) : 0;
+        if (have > 0) {
+            const std::pair<int, int> clear[1] = {{qmoney, have}};
+            qpool.spend(qside, clear);
+        }
+        qpool.add(qside, qmoney, cost * 2);
+        const BuildingInfo* qhut = nullptr;
+        for (const BuildingInfo& bi : qc.rules.buildings)
+            if (bi.key == "hut" || bi.key == "shack") {
+                qhut = &bi;
+                break;
+            }
+        if (qhut) {
+            for (int i = 0; i < 2; ++i) {
+                BuildingState h;
+                h.id = qs.nextBuildingId++;
+                h.type = qhut->id;
+                h.owner = qside;
+                h.size = qhut->size;
+                h.hp = qhut->health;
+                h.alive = true;
+                h.cx = 5 + i * 3;
+                h.cy = 5;
+                qs.buildings.push_back(h);
+            }
+        }
+        const BuildingInfo* producerInfo = nullptr;
+        const BuildingInfo* stableInfo = nullptr;
+        for (const BuildingInfo& bi : qc.rules.buildings) {
+            if (bi.key == ((qside == 0) ? "stable" : "pen"))
+                stableInfo = &bi;
+            for (int produced : bi.produces)
+                if (produced == horseType) producerInfo = &bi;
+        }
+        int producerId = -1;
+        for (BuildingState& qb : qs.buildings) {
+            if (!qb.alive || qb.owner != qside || qb.buildProgress > 0)
+                continue;
+            if (producerInfo) {
+                qb.type = producerInfo->id;
+                qb.size = producerInfo->size;
+                qb.produceType = -1;
+                qb.produceTicksLeft = 0;
+                qb.queue.clear();
+                producerId = qb.id;
+                break;
+            }
+        }
+        if (stableInfo) {
+            BuildingState stable;
+            stable.id = qs.nextBuildingId++;
+            stable.type = stableInfo->id;
+            stable.owner = qside;
+            stable.size = stableInfo->size;
+            stable.hp = stableInfo->health;
+            stable.alive = true;
+            stable.buildProgress = 0;
+            stable.cx = 9;
+            stable.cy = 9;
+            qs.buildings.push_back(stable);
+        }
+        qs.rebuildOccupancy();
+        bool acceptedShort = false;
+        if (producerId >= 0 && stableInfo) {
+            acceptedShort =
+                orderProduce(qs, qc, producerId, horseType, nullptr, false);
+            const bool acceptedQueued =
+                orderProduce(qs, qc, producerId, horseType, nullptr, false);
+            acceptedShort = acceptedShort && acceptedQueued;
+            // Тратим деньги, зарезервированные под второй заказ.
+            const std::pair<int, int> spendRest[1] = {{qmoney, cost}};
+            qpool.spend(qside, spendRest);
+        }
+        check("конник: два заказа приняты, деньги на второй потрачены",
+              acceptedShort && producerId >= 0);
+        for (int t = 0; t < 180; ++t) updateProduce(qs, qc);
+        const BuildingState* qb = qs.findBuilding(producerId);
+        check("конник: нехватка денег не удаляет ожидающий заказ",
+              qb && qb->produceType < 0 && qb->queue.size() == 1 &&
+                  qb->queue.front() == horseType);
+        int unitsAfterFirst = 0;
+        for (const UnitState& u : qs.units)
+            if (u.alive && u.owner == qside && u.type == horseType)
+                ++unitsAfterFirst;
+        check("конник: первый выпущен, второй ждёт", unitsAfterFirst == 1);
+        if (qb) {
+            const std::vector<CmdButton> paused =
+                buildCommands(qs, qc, {}, producerId, qside);
+            check("конник: у приостановленной очереди есть «Отмена»",
+                  paused.size() == 6 &&
+                      paused.back().kind == CmdKind::Cancel);
+        }
+        // Денег на следующий заказ и ещё один: очередь должна сама
+        // запустить ожидающего конника, а кнопка — снова стать активной.
+        qpool.add(qside, qmoney, cost * 2);
+        updateProduce(qs, qc);
+        qb = qs.findBuilding(producerId);
+        check("конник: после пополнения ожидающий заказ запущен сам",
+              qb && qb->produceType == horseType && qb->queue.empty());
+        bool hireEnabled = false;
+        bool noGoldReason = false;
+        std::string hireReason;
+        const std::vector<CmdButton> resumed =
+            buildCommands(qs, qc, {}, producerId, qside);
+        for (const CmdButton& cb : resumed) {
+            if (cb.kind == CmdKind::Hire && cb.arg == horseType) {
+                hireEnabled = cb.enabled && cb.disabledReason.empty();
+                noGoldReason =
+                    cb.disabledReason.find("золот") != std::string::npos;
+                hireReason = cb.disabledReason;
+            }
+        }
+        if (!hireEnabled || noGoldReason)
+            std::printf("  конник: кнопка enabled=%d reason='%s'\n",
+                        hireEnabled ? 1 : 0, hireReason.c_str());
+        check("конник: после возобновления кнопка не жалуется на золото",
+              hireEnabled && !noGoldReason);
+        for (int t = 0; t < 180; ++t) updateProduce(qs, qc);
+        int unitsFinal = 0;
+        for (const UnitState& u : qs.units)
+            if (u.alive && u.owner == qside && u.type == horseType)
+                ++unitsFinal;
+        check("конник: оба заказа выпущены без потери и двойной оплаты",
+              unitsFinal == 2 &&
+                  qpool.amount(qside, qmoney) == cost);
+    }
 
     std::printf("итог: %s\n", fails == 0 ? "очередь работает" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;

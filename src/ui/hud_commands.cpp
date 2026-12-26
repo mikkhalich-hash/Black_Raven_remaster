@@ -704,8 +704,9 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 cb.disabledReason = "идёт производство";
             }
         }
-        // Во время производства «Отмена» должна оставаться в шестом слоте.
-        if (bstate->produceType >= 0) {
+        // Во время производства или приостановленной очереди «Отмена»
+        // должна оставаться в шестом слоте.
+        if (bstate->produceType >= 0 || !bstate->queue.empty()) {
             CmdButton cancel;
             bool hasCancel = false;
             for (std::size_t i = 0; i < out.size();) {

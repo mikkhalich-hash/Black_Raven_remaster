@@ -297,8 +297,13 @@ bool canQueueProduce(const SimState& state, const Content& content,
         return false;
     }
 
-    // Во время активного заказа в очередь добавляется только текущий тип юнита.
-    if (b->produceType >= 0 && b->produceType != unitType)
+    // Во время активного заказа (или приостановленной очереди) в очередь
+    // добавляется только текущий/первый ожидающий тип юнита.
+    const int orderType =
+        b->produceType >= 0
+            ? b->produceType
+            : (!b->queue.empty() ? b->queue.front() : -1);
+    if (orderType >= 0 && orderType != unitType)
         return fail("здание уже готовит другого юнита");
 
     // Глубина очереди на одно здание — до 99 (включая текущего).
@@ -352,7 +357,7 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
     BuildingState* b = state.findBuilding(buildingId);
     if (!b) return false;
 
-    if (b->produceType < 0)
+    if (b->produceType < 0 && b->queue.empty())
         return startProduction(state, content, *b, unitType, reason);
     b->queue.push_back(unitType);
     return true;
@@ -382,8 +387,36 @@ bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
 
 // Один шаг производства: таймер, появление юнита, запуск следующего заказа.
 void updateProduce(SimState& state, const Content& content) {
+    // Очередь не теряет заказ, если в момент запуска не хватило денег/леса:
+    // первый ожидающий остаётся в queue и запускается автоматически, как
+    // только ресурсы появились. Постоянные причины (нет здания и т.п.)
+    // по-прежнему снимают заказ с сообщением.
+    auto resumeFront = [&](BuildingState& b, bool reportBlocked) -> bool {
+        if (b.queue.empty()) return false;
+        const int next = b.queue.front();
+        std::string why;
+        if (startProduction(state, content, b, next, &why)) {
+            b.queue.erase(b.queue.begin());
+            return true;
+        }
+        if (why == "не хватает денег" || why == "не хватает леса") {
+            if (reportBlocked)
+                state.events.push_back("очередь ждёт оплаты: " + why);
+            return false;
+        }
+        b.queue.erase(b.queue.begin());
+        if (reportBlocked)
+            state.events.push_back("очередь остановлена: " + why);
+        return false;
+    };
+
     for (BuildingState& b : state.buildings) {
-        if (!b.alive || b.produceType < 0) continue;
+        if (!b.alive) continue;
+        if (b.produceType < 0) {
+            if (!b.queue.empty() && b.buildProgress <= 0)
+                resumeFront(b, false);
+            continue;
+        }
         if (b.buildProgress > 0) continue;
         if (b.produceTicksLeft > 0) {
             --b.produceTicksLeft;
@@ -456,14 +489,9 @@ void updateProduce(SimState& state, const Content& content) {
 
         b.produceType = -1;
         b.produceTicksLeft = 0;
-        // Следующий заказ из очереди запускается сразу.
-        if (!b.queue.empty()) {
-            const int next = b.queue.front();
-            b.queue.erase(b.queue.begin());
-            std::string why;
-            if (!startProduction(state, content, b, next, &why))
-                state.events.push_back("очередь остановлена: " + why);
-        }
+        // Следующий заказ из очереди запускается сразу, а при нехватке
+        // ресурсов остаётся первым в очереди и ждёт автоматического запуска.
+        if (!b.queue.empty()) resumeFront(b, true);
     }
 }
 
