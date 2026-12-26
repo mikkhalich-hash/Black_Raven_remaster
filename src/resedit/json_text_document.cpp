@@ -7,6 +7,14 @@
 
 #include "core/file_io.h"
 #include "core/json.h"
+#include "core/building_frames.h"
+#include "core/building_menu.h"
+#include "core/corpses.h"
+#include "core/resources.h"
+#include "core/rules.h"
+#include "core/sounds.h"
+#include "core/tech.h"
+#include "core/unit_menu.h"
 
 namespace re {
 namespace {
@@ -122,7 +130,78 @@ bool JsonTextDocument::validate(std::string& error) const {
                                                    ": " + parseError;
         return false;
     }
-    return true;
+    if (paths.empty() || fileIndex < 0 || fileIndex >= int(paths.size()))
+        return true;
+    const std::string name = paths[std::size_t(fileIndex)];
+    auto needsCoreLoader = [&]() {
+        return name == "buildings.json" || name == "building_frames.json" ||
+               name == "tech.json" || name == "resources.json" ||
+               name == "sounds.json" || name == "corpses.json" ||
+               name == "unit_menu.json" || name == "building_menu.json";
+    };
+    if (!needsCoreLoader()) return true;
+    const std::string checkPath = path + ".resedit_check.json";
+    {
+        std::FILE* check = br::openFileUtf8(checkPath, "wb");
+        if (!check) {
+            error = "не открыть временный файл проверки " + name;
+            return false;
+        }
+        const std::string content = text();
+        const bool wrote = std::fwrite(content.data(), 1, content.size(), check) ==
+                           content.size();
+        const bool closed = std::fclose(check) == 0;
+        if (!wrote || !closed) {
+            std::remove(checkPath.c_str());
+            error = "не записать временный файл проверки " + name;
+            return false;
+        }
+    }
+    bool ok = false;
+    std::string loadError;
+    if (name == "buildings.json") {
+        auto loaded = br::loadRulesFiles(assetsRoot + "/data/units.json",
+                                         checkPath);
+        ok = bool(loaded);
+        if (!loaded) loadError = br::formatError(loaded.error());
+    } else if (name == "building_frames.json") {
+        ok = true;
+        for (const char* tileset : {"w1land", "w2land", "w3land", "w4land"}) {
+            auto loaded = br::loadBuildingFrames(checkPath, tileset);
+            if (!loaded) {
+                ok = false;
+                loadError = br::formatError(loaded.error());
+                break;
+            }
+        }
+    } else if (name == "tech.json") {
+        auto loaded = br::loadTech(checkPath);
+        ok = bool(loaded);
+        if (!loaded) loadError = br::formatError(loaded.error());
+    } else if (name == "resources.json") {
+        auto loaded = br::loadResources(checkPath);
+        ok = bool(loaded);
+        if (!loaded) loadError = br::formatError(loaded.error());
+    } else if (name == "sounds.json") {
+        auto loaded = br::loadSounds(checkPath);
+        ok = bool(loaded);
+        if (!loaded) loadError = br::formatError(loaded.error());
+    } else if (name == "corpses.json") {
+        auto loaded = br::loadCorpses(checkPath);
+        ok = bool(loaded);
+        if (!loaded) loadError = br::formatError(loaded.error());
+    } else if (name == "unit_menu.json") {
+        auto loaded = br::loadUnitMenu(checkPath);
+        ok = bool(loaded);
+        if (!loaded) loadError = br::formatError(loaded.error());
+    } else if (name == "building_menu.json") {
+        auto loaded = br::loadBuildingMenus(checkPath);
+        ok = bool(loaded);
+        if (!loaded) loadError = br::formatError(loaded.error());
+    }
+    std::remove(checkPath.c_str());
+    error = loadError;
+    return ok;
 }
 
 bool JsonTextDocument::save(std::string& error) {

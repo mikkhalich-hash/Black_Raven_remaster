@@ -69,3 +69,7 @@
   технологиям, экономике, звукам, трупам, меню, ролям, цветам, UI,
   клавишам, иконкам и музыке. Специализированные формы и пиксели трупов
   ещё предстоит сделать; текущая матрица — `RESOURCE_COVERAGE.md`.
+- JSON-редактор дополнительно проверяет сохранение восьми файлов штатными
+  загрузчиками (`loadRulesFiles`, `loadBuildingFrames`, `loadTech`,
+  `loadResources`, `loadSounds`, `loadCorpses`, `loadUnitMenu`,
+  `loadBuildingMenus`).
