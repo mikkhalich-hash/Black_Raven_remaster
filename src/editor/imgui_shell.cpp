@@ -11,10 +11,12 @@
 #include "core/content.h"
 #include "editor/editor_state.h"
 #include "editor/files.h"
+#include "editor/imgui_dialogs.h"
 #include "editor/imgui_inspector.h"
 #include "editor/layout.h"
 #include "editor/minimap.h"
 #include "editor/operations.h"
+#include "editor/selection.h"
 #include "editor/ui_helpers.h"
 #include "editor/ui_shell.h"
 #include "imgui.h"
@@ -79,6 +81,7 @@ const char* layerName(EditorMode mode) { return editorModeLabel(mode); }
 void setMode(EditorMode mode) {
     if (gEdit.mode == mode) return;
     gEdit.mode = mode;
+    normalizeToolForMode();
     gEdit.zoneDrag = false;
     gEdit.selecting = false;
     gEdit.doc.status = editorModeStatus(mode);
@@ -268,11 +271,17 @@ void drawLeftRail(float top, float height) {
             }
             toolButton("Подставить", false, false);
         } else if (gEdit.mode == ModeUnits || gEdit.mode == ModeBuildings) {
-            toolButton("Выбор", false, false);
+            if (toolButton("Выбор",
+                           gEdit.terrainTool == TerrainTool::Select)) {
+                gEdit.terrainTool = TerrainTool::Select;
+                gEdit.doc.status = "инструмент: выбор объекта";
+            }
             toolButton("Кисть", false, false);
             toolButton("Заливка", false, false);
             toolButton("Пипетка", false, false);
-            if (toolButton("Подставить", true)) {
+            if (toolButton("Подставить",
+                           gEdit.terrainTool == TerrainTool::Place)) {
+                gEdit.terrainTool = TerrainTool::Place;
                 gEdit.doc.status = "ЛКМ по карте ставит объект";
             }
         } else {
@@ -284,6 +293,21 @@ void drawLeftRail(float top, float height) {
             toolButton("Пипетка", false, false);
             toolButton("Подставить", false, false);
         }
+        ImGui::Spacing();
+        const bool canDelete = canDeleteCurrentSelection();
+        if (canDelete) {
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  ImVec4(0.39f, 0.19f, 0.20f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border,
+                                  ImVec4(0.85f, 0.36f, 0.32f, 1.0f));
+        }
+        ImGui::BeginDisabled(!canDelete);
+        if (ImGui::Button("Удалить", ImVec2(-FLT_MIN, 30.0f)))
+            deleteSelectedObject();
+        ImGui::EndDisabled();
+        if (canDelete) ImGui::PopStyleColor(2);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Удалить выбранный объект (Del)");
         ImGui::Separator();
         ImGui::TextColored(kMuted, "АКТИВНЫЙ СЛОЙ");
         const char* layers[5] = {"Местность", "Юниты", "Здания", "Зоны",
@@ -615,7 +639,7 @@ void drawStatusBar(float y) {
                  : gEdit.terrainTool == TerrainTool::Pick ? "Пипетка"
                                                            : "Выбор";
         } else if (gEdit.mode == ModeUnits || gEdit.mode == ModeBuildings) {
-            tool = "Подставить";
+            tool = gEdit.terrainTool == TerrainTool::Select ? "Выбор" : "Подставить";
         } else {
             tool = "Выбор";
         }
@@ -731,9 +755,12 @@ void beginImguiShellFrame() {
 
 void drawImguiShell(const ImGuiShellDeps& deps) {
     if (!sInitialized || !deps.files || !deps.content) return;
+    normalizeToolForMode();
     if (gEdit.helpOpen || gEdit.resizeOpen || gEdit.textOpen ||
-        deps.files->modalOpen())
+        deps.files->modalOpen()) {
+        drawImguiModals(deps);
         return;
+    }
     if (deps.atlas && deps.renderer)
         prepareMinimap(deps.renderer, *deps.atlas, gEdit.doc.map);
     drawMenuBar(deps);

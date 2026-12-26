@@ -1,45 +1,13 @@
 #include "editor/help_overlay.h"
 
-#include <array>
 #include <string>
 
+#include "editor/help_content.h"
 #include "render/font.h"
 
 namespace ed {
 
 namespace {
-
-const std::array<const char*, 14> kLeftKeys = {
-    "ЛКМ / ПКМ - рисовать / пипетка или убрать",
-    "Tab или Alt+1..5 - режимы; верхние кнопки - команды",
-    "WASD или стрелки - камера, +/- - зум, F - вписать",
-    "Ctrl+Z / Ctrl+Shift+Z или Ctrl+Y - отмена / повтор",
-    "Ctrl+S / Ctrl+Shift+S - сохранить / сохранить как",
-    "Ctrl+O / Ctrl+N - открыть / новая карта",
-    "1 / 2 / 3 - сторона юнита: игрок / враг / пленный",
-    "G - заливка; Shift+ЛКМ - выделение; Ctrl+A - вся карта",
-    "Ctrl+C / Ctrl+X / Ctrl+V - копировать / вырезать / вставить",
-    "I / O - уровень / направление юнита под курсором",
-    "",
-    "F2 - изменить размер карты",
-    "F5/F6/F7 - скрыть или показать юнитов, здания, зоны",
-    "Shift+F5/F6/F7 - запретить правку юнитов, зданий, рельефа",
-};
-
-const std::array<const char*, 12> kRightKeys = {
-    "Зоны: ЛКМ протяжка - создать или изменить",
-    "ПКМ - выбрать зону, R - сторона, Delete - удалить",
-    "Триггеры: Insert - создать новый",
-    "Q - условие, E - действие, Z - зона",
-    "R - сторона, C - количество, T - тики",
-    "Delete - удалить выбранный триггер",
-    "N - имя зоны/триггера, M - текст сообщения триггера",
-    "Колесо мыши - палитра",
-    "Ctrl+колесо мыши - масштаб под курсором",
-    "Esc - закрыть справку",
-    "F8 - проверить карту и открыть список проблем",
-    "Ctrl+1..4 - вкладки Инспектор/Палитра/Слои/Проблемы",
-};
 
 }  // namespace
 
@@ -58,23 +26,23 @@ void drawHelpOverlay(SDL_Renderer* ren, br::FontAtlas& font) {
               SDL_Color{150, 210, 170, 255});
 
     float y = 160.0f;
-    for (const char* line : kLeftKeys) {
+    for (const char* line : help_content::kLeftKeys) {
         font.draw(ren, 180.0f, y, 1, line,
                   SDL_Color{230, 232, 240, 255});
         y += 18.0f;
     }
     y = 160.0f;
-    for (const char* line : kRightKeys) {
+    for (const char* line : help_content::kRightKeys) {
         font.draw(ren, 660.0f, y, 1, line,
                   SDL_Color{230, 232, 240, 255});
         y += 18.0f;
     }
 
     font.draw(ren, 180.0f, 602.0f, 1,
-              "Изменения сохраняются в .brmap; внешняя миссия - в missions/<id>.json",
+              help_content::kFooter1,
               SDL_Color{210, 215, 230, 255});
     font.draw(ren, 180.0f, 622.0f, 1,
-              "Несохранённые правки подтверждаются при открытии, создании и выходе",
+              help_content::kFooter2,
               SDL_Color{170, 180, 195, 255});
 }
 

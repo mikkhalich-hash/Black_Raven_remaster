@@ -8,15 +8,15 @@
 
 | Каталог / файл | Что это |
 |---|---|
-| `src/` | C++20: симуляция, данные, рендер, UI, игра, редактор (188 файлов) |
+| `src/` | C++20: симуляция, данные, рендер, UI, игра, редакторы (242 файла исходников) |
 | `assets/` | игровые данные и ресурсы: `manifest.json`, `data/`, `levels/`, `sprites/`, `music/`, `sounds/`, `intro/` (≈950 файлов) |
-| `docs/` | документация: статус, архитектура, главы оригинала, отчёты (52 `.md`) |
+| `docs/` | документация: статус, архитектура, главы оригинала, отчёты (54 `.md`) |
 | `tools/` | Python-инструменты экспорта/генерации (62 файла, индекс — `tools/README.md`) |
 | `tests/` | тестовые исходники и `smoke/` — проверка SDL3 |
 | `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов; `configure.py`/`toolchain.py` — конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов; `package_release.py` — сборка `release/BlackRaven`; `coverage_report.py`, `fuzz_smoke.py`, `perf_bench.py`, `sanitizer_smoke.py` — инструментальные проверки из `docs/QUALITY_GATES.md` |
 | `third_party/` | `tl::expected` (header-only) |
 | `toolchain/` | w64devkit + SDL3 3.4.20 (**вне git**, ~800 МБ) |
-| `build/` | текущая сборка: `blackraven.exe`, `braeditor.exe`, `SDL3.dll` (вне git) |
+| `build/` | текущая сборка: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll` (вне git) |
 | `build_verify/` | второй сборочный каталог для проверок (вне git, можно удалить) |
 | `dist/` | замороженный исторический дистрибутив (вне git, не изменять) |
 | `release/` | актуальная поставка, собираемая `scripts/package_release.py` (вне git, игнорируется) |
@@ -28,7 +28,7 @@
 | `tmp/_ARCHIVE_2026-12-13/` | архив старых ассетов (`.fnt`, `w?spr.dat`) |
 | `CMakeLists.txt`, `*.cmake` | сборка (C++20, SDL3, MinGW Makefiles) |
 | `README.md`, `DEVELOPMENT_SPEC-v4.md` | входные документы проекта (правила RTS — в `docs/rts_*.md`) |
-| `run-game.cmd`, `run-editor.cmd` | запуск игры/редактора |
+| `run-game.cmd`, `run-editor.cmd`, `run-resedit.cmd` | запуск игры, редактора карт и редактора ресурсов |
 | `settings.example.json` | шаблон настроек; `settings.json`, `progress.json` — данные игрока; сейвы — в `saves/` |
 | `merge_split.{bat,ps1,sh}` | служебный бандлер исходников (в сборке не участвует; `bat` вызывает `ps1` с `-MaxChunkBytes 319000`, результат — `part_NNN.txt`) |
 
@@ -42,6 +42,7 @@
 | `src/ui/` | HUD, миникарта, меню, настройки, исследования, отладочное меню |
 | `src/game/` | сессия (`session*.cpp`), ввод, группы, CLI, автотесты |
 | `src/editor/` | редактор `.brmap`: `main.cpp` (точка входа/CLI/цикл), `state`+`editor_state`, `ui_model`/`ui_theme`/`ui_shell` (режимы, тема, верхняя оболочка), `view`, `input`/`input_key`/`input_mouse`, `ui_helpers`, `document`, `operations`, `persistence`, `autosave`, `layout`, `help_overlay`, `files`, `editor_tests` |
+| `src/resedit/` | отдельный `braresedit`: `main.cpp` (SDL3/ImGui), `tile_document` — тайлы, `unit_sprite_document` — полосы и кадры юнитов, `unit_rules_document` — `units.json`; общие пиксели/Undo; `palette` — JSON/GPL-палитры; `resedit_tests` — self-test |
 
 ## `assets/`
 
@@ -93,3 +94,15 @@
 
 | `src/editor/imgui_inspector.{h,cpp}` | контекстный инспектор правого дока: поля зоны/триггера, выбор слоёв и применение изменений |
 
+| `src/editor/imgui_dialogs.{h,cpp}` | ImGui-модали F1-справки, F2-размера, ввода имени/текста и подтверждения несохранённых правок |
+| `src/editor/help_content.h` | общий текст справки F1 для ImGui-окна и старого fallback |
+
+| `src/resedit/palette.{h,cpp}` | пользовательские палитры JSON и GIMP Palette, цвет и ближайшее совпадение |
+| `src/resedit/tile_document.{h,cpp}` | `tile_rects.json` + PNG-тайлы, правка пикселей, перекраска, история и запись с бэкапами |
+| `src/resedit/unit_sprite_document.{h,cpp}` | `units_sprites.json` + PNG-полосы юнитов, кадры, метаданные, перекраска и история |
+| `src/resedit/unit_rules_document.{h,cpp}` | `units.json`: характеристики, снимки Undo/Redo, проверка штатным загрузчиком и атомарная запись |
+| `src/resedit/main.cpp` | отдельное окно `braresedit` на SDL3 + ImGui: редактор тайлов и вкладка палитр |
+| `docs/RESEDITOR_PLAN.md` | план и фактический статус редактора ресурсов |
+| `docs/mockups/resedit_*.png` | макеты меню и экрана редактора ресурсов |
+
+| `src/editor/selection.{h,cpp}` | выбор юнита/здания/зоны/триггера и удаление выбранного (кнопка «Удалить»/Del) |

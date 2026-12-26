@@ -9,6 +9,7 @@
 #include "editor/files.h"
 #include "editor/help_overlay.h"
 #include "editor/layout.h"
+#include "editor/operations.h"
 #include "editor/ui_shell.h"
 #include "render/atlas.h"
 #include "render/font.h"
@@ -324,19 +325,34 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         if (SDL_Texture* t = units.texture(side))
             SDL_SetTextureColorMod(t, 255, 255, 255);
 
+    // Подсветка выбранного объекта (кнопка «Удалить»/Del работают с ним).
+    if (gEdit.mode == ModeUnits && gEdit.selectedUnit >= 0 &&
+        gEdit.selectedUnit < int(map.units.size())) {
+        const br::UnitRecord& u =
+            map.units[std::size_t(gEdit.selectedUnit)];
+        const SDL_FRect r{float(u.x) * scale - cam.x + offX,
+                          float(u.y) * scale - cam.y + offY, scale, scale};
+        drawZoneFrame(ren, r, SDL_Color{255, 225, 60, 255}, 2.5f, 28);
+    }
+    if (gEdit.mode == ModeBuildings && gEdit.selectedBuildingX >= 0 &&
+        gEdit.selectedBuildingY >= 0) {
+        const int tile = map.tile(std::uint16_t(gEdit.selectedBuildingX),
+                                  std::uint16_t(gEdit.selectedBuildingY));
+        const int bsize = buildingSizeForTile(tile);
+        if (bsize > 0) {
+            const int x0 = gEdit.selectedBuildingX - 1;
+            const int y0 = gEdit.selectedBuildingY - 1;
+            const int w = bsize >= 3 ? 3 : 2;
+            const SDL_FRect r{float(x0) * scale - cam.x + offX,
+                              float(y0) * scale - cam.y + offY,
+                              float(w) * scale, float(w) * scale};
+            drawZoneFrame(ren, r, SDL_Color{255, 225, 60, 255}, 3.0f, 22);
+        }
+    }
+
     if (gEdit.imguiShell) {
         SDL_SetRenderViewport(ren, nullptr);
         SDL_SetRenderClipRect(ren, nullptr);
-        files.drawModal(ren, gFont);
-        if (gEdit.textOpen)
-            ed::drawTextEditOverlay(ren, gFont, gEdit.textTitle,
-                                    gEdit.textBuffer, gEdit.textError);
-        else if (gEdit.resizeOpen)
-            ed::drawResizeOverlay(ren, gFont, int(map.width),
-                                  int(map.height), gEdit.resizeW,
-                                  gEdit.resizeH, gEdit.resizeMessage);
-        else if (gEdit.helpOpen)
-            ed::drawHelpOverlay(ren, gFont);
         return;
     }
 

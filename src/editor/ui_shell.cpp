@@ -6,6 +6,7 @@
 #include "editor/files.h"
 #include "editor/layout.h"
 #include "editor/operations.h"
+#include "editor/selection.h"
 #include "editor/ui_model.h"
 #include "editor/ui_theme.h"
 #include "render/font.h"
@@ -344,9 +345,11 @@ bool executeTopAction(TopAction action, FileOps& files,
     switch (action) {
         case TopAction::Undo:
             if (gEdit.doc.undo()) gEdit.doc.status = "отменено";
+            clearUnitBuildingSelection();
             break;
         case TopAction::Redo:
             if (gEdit.doc.redo()) gEdit.doc.status = "повторено";
+            clearUnitBuildingSelection();
             break;
         case TopAction::Save:
             files.requestSave();

@@ -27,12 +27,16 @@ void pollEditorEvents(EditorRuntime& rt) {
             ev.type != SDL_EVENT_QUIT)
             continue;
         if (gEdit.textOpen) {
-            if (ev.type == SDL_EVENT_KEY_DOWN)
-                handleEditorKeyEvent(ev, rt);
-            else if (ev.type == SDL_EVENT_TEXT_INPUT)
-                handleEditorTextInputEvent(ev, rt);
-            else if (ev.type == SDL_EVENT_QUIT)
+            if (!gEdit.imguiShell) {
+                if (ev.type == SDL_EVENT_KEY_DOWN)
+                    handleEditorKeyEvent(ev, rt);
+                else if (ev.type == SDL_EVENT_TEXT_INPUT)
+                    handleEditorTextInputEvent(ev, rt);
+                else if (ev.type == SDL_EVENT_QUIT)
+                    handleEditorOtherEvent(ev, rt);
+            } else if (ev.type == SDL_EVENT_QUIT) {
                 handleEditorOtherEvent(ev, rt);
+            }
             continue;
         }
         if (gEdit.imguiShell) {

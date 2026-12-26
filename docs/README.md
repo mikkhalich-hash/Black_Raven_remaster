@@ -14,6 +14,8 @@
 | [PROGRESS.md](PROGRESS.md) | обзор выполненных работ (обновлён под текущие пути) |
 | [SPEC_COMPLIANCE.md](SPEC_COMPLIANCE.md) | соответствие `DEVELOPMENT_SPEC-v4` |
 | [AI_FIX_PLAN_STATUS.md](AI_FIX_PLAN_STATUS.md) | статус правок ИИ: P1.2–P5, P1.2a (профиль ИИ из `k*`), P2.4 (кулдаун повтора приказа), P2.5 (приоритет зданий и лимит `levTYP=2`), P3.1a/P3.3a/P4.2b (REpeon/ZAMENA/OUTme), P3.4a (отход магов), P4.2a (стартовые рабочие) и P3.4b (заклинания магов) сделаны, P1.1/P4.1/P5.1/P5.2 — нет |
+| [RESEDITOR_PLAN.md](RESEDITOR_PLAN.md) | план и статус `braresedit`: реализованы тайлы, спрайты юнитов и палитры; настройки юнитов впереди |
+| [TILE_SYSTEM_PLAN.md](TILE_SYSTEM_PLAN.md) | план типов тайлов, палитры, новых тайлов и общих анимаций для игры и `braeditor` |
 
 ## Запуск, сборка, окружение
 

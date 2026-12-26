@@ -110,6 +110,8 @@ public:
     explicit FileOps(FileOpsHost host);
 
     bool modalOpen() const { return pending_ != PendingAction::None; }
+    PendingAction pendingAction() const { return pending_; }
+    int confirmFocus() const { return confirmFocus_; }
 
     // Запросы действий (кнопки и горячие клавиши).
     void requestOpen();

@@ -72,6 +72,9 @@ struct EditorState {
     int unitSide = 0;
     int selectedZone = -1;
     int selectedTrigger = -1;
+    int selectedUnit = -1;
+    int selectedBuildingX = -1;
+    int selectedBuildingY = -1;
     bool zoneDrag = false;
     int zoneDragX = -1;
     int zoneDragY = -1;

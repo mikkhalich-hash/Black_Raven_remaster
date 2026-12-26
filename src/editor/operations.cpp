@@ -56,6 +56,14 @@ int buildingSizeForTile(int tile) {
     return tile <= 107 ? 3 : 2;
 }
 
+bool isTerrainPaintableTile(int tile) {
+    if (tile < 0 || tile > 65535) return false;
+    if (tile >= 78 && tile <= 112) return false;   // центры зданий
+    if (tile >= 113 && tile <= 127) return false;  // кадры анимации/кайма
+    if (tile >= 128 && tile <= 382) return false;  // кадры зданий
+    return true;
+}
+
 bool resizeMap(EditorDocument& doc, int newWidth, int newHeight, int fillTile,
                std::string* error) {
     if (newWidth < 8 || newWidth > 256 || newHeight < 8 ||
@@ -258,6 +266,7 @@ bool removeTrigger(EditorDocument& doc, int index) {
 
 bool paintCell(EditorDocument& doc, int x, int y, int tile) {
     if (!inside(doc.map, x, y) || tile < 0 || tile > 65535) return false;
+    if (!isTerrainPaintableTile(tile)) return false;
     const std::size_t i = cellIndex(doc.map, x, y);
     const auto value = std::uint16_t(tile);
     if (doc.map.tiles[i] == value) return true;
@@ -268,6 +277,7 @@ bool paintCell(EditorDocument& doc, int x, int y, int tile) {
 
 bool floodFill(EditorDocument& doc, int x, int y, int tile) {
     if (!inside(doc.map, x, y) || tile < 0 || tile > 65535) return false;
+    if (!isTerrainPaintableTile(tile)) return false;
     const std::uint16_t from = doc.map.tile(std::uint16_t(x),
                                             std::uint16_t(y));
     const std::uint16_t to = std::uint16_t(tile);
@@ -308,6 +318,9 @@ bool pasteTiles(EditorDocument& doc, int x, int y, int w, int h,
     if (x < 0 || y < 0 || x + w > doc.map.width ||
         y + h > doc.map.height)
         return fail(error, "вставка не помещается в карту");
+    for (std::uint16_t tile : tiles)
+        if (!isTerrainPaintableTile(int(tile)))
+            return fail(error, "в буфере есть служебные тайлы зданий или анимации");
     doc.change();
     for (int dy = 0; dy < h; ++dy)
         for (int dx = 0; dx < w; ++dx)

@@ -233,14 +233,25 @@ add_executable(braeditor
   src/editor/ui_shell.cpp
   src/editor/imgui_shell.cpp
   src/editor/imgui_inspector.cpp
+  src/editor/imgui_dialogs.cpp
   src/editor/minimap.cpp
+  src/editor/selection.cpp
   src/editor/persistence.cpp
   src/editor/autosave.cpp
   src/editor/editor_tests.cpp)
 target_link_libraries(braeditor PRIVATE brrender brdata imgui)
 
+add_executable(braresedit
+  src/resedit/main.cpp
+  src/resedit/palette.cpp
+  src/resedit/tile_document.cpp
+  src/resedit/unit_sprite_document.cpp
+  src/resedit/unit_rules_document.cpp
+  src/resedit/resedit_tests.cpp)
+target_link_libraries(braresedit PRIVATE brcore imgui)
+
 # ---- предупреждения = ошибки для остальных целей ----
-foreach(tgt brdata brrender blackraven braeditor)
+foreach(tgt brdata brrender blackraven braeditor braresedit)
   if(MSVC)
     target_compile_options(${tgt} PRIVATE /W4 /WX)
   else()
@@ -250,7 +261,7 @@ endforeach()
 
 # ---- SDL3.dll рядом с исполняемыми файлами ----
 if(SDL3_DLL AND EXISTS "${SDL3_DLL}")
-  foreach(tgt blackraven braeditor)
+  foreach(tgt blackraven braeditor braresedit)
     add_custom_command(TARGET ${tgt} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
               "${SDL3_DLL}" $<TARGET_FILE_DIR:${tgt}>)
@@ -466,9 +477,15 @@ set_tests_properties(editor_new_map PROPERTIES
 
 # Редактор: доменные проверки истории, валидации и безопасных операций.
 add_test(NAME editor_core_selftest
-         COMMAND braeditor --editor-test
-         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+        COMMAND braeditor --editor-test
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(editor_core_selftest PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+
+add_test(NAME resedit_core_selftest
+         COMMAND braresedit --resedit-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(resedit_core_selftest PROPERTIES
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 
 # Медленные тесты: scripts/quick_check.py исключает их по умолчанию.

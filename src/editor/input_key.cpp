@@ -13,6 +13,7 @@
 #include "editor/ui_helpers.h"
 #include "editor/ui_shell.h"
 #include "editor/operations.h"
+#include "editor/selection.h"
 #include "render/atlas.h"
 #include "render/units.h"
 
@@ -376,22 +377,7 @@ void handleEditorKeyEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         clampCamera(gCam, map);
                         gEdit.doc.status = "масштаб по окну";
                     } else if (ev.key.key == SDLK_DELETE) {
-                        std::string err;
-                        if (gEdit.mode == 3 && gEdit.selectedZone >= 0) {
-                            if (ed::removeZone(gEdit.doc,
-                                               gEdit.selectedZone, &err)) {
-                                gEdit.selectedZone = -1;
-                                gEdit.doc.status = "зона удалена";
-                            } else {
-                                gEdit.doc.status = "ошибка: " + err;
-                            }
-                        } else if (gEdit.mode == 4 &&
-                                   gEdit.selectedTrigger >= 0 &&
-                                   ed::removeTrigger(gEdit.doc,
-                                                     gEdit.selectedTrigger)) {
-                            gEdit.selectedTrigger = -1;
-                            gEdit.doc.status = "триггер удалён";
-                        }
+                        deleteSelectedObject();
                     } else if (ev.key.key == SDLK_INSERT &&
                                gEdit.mode == 4) {
                         br::Trigger t;

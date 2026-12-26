@@ -6,6 +6,7 @@
 #include "editor/editor_state.h"
 #include "editor/document.h"
 #include "editor/layout.h"
+#include "editor/operations.h"
 #include "render/camera.h"
 
 namespace ed {
@@ -32,6 +33,23 @@ int zoomToFit(const br::MapData& map) {
     return best;
 }
 
+void normalizeToolForMode() {
+    switch (gEdit.mode) {
+        case ModeTerrain:
+            if (gEdit.terrainTool == TerrainTool::Place ||
+                gEdit.terrainTool == TerrainTool::Select)
+                gEdit.terrainTool = TerrainTool::Brush;
+            break;
+        case ModeUnits:
+        case ModeBuildings:
+            if (gEdit.terrainTool != TerrainTool::Select)
+                gEdit.terrainTool = TerrainTool::Place;
+            break;
+        default:
+            break;
+    }
+}
+
 int buildingCount() { return int(gBuildings.size()); }
 
 void paletteRect(SDL_FRect& out) { out = ed::paletteRect(); }
@@ -50,9 +68,15 @@ void mouseToCell(float mx, float my, const br::MapData& map) {
     }
 }
 
-void pickCell(const br::MapData& map, int x, int y) {
-    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return;
-    gEdit.brush = int(map.tile(std::uint16_t(x), std::uint16_t(y)));
+bool pickCell(const br::MapData& map, int x, int y) {
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false;
+    const int tile = int(map.tile(std::uint16_t(x), std::uint16_t(y)));
+    if (!isTerrainPaintableTile(tile)) {
+        gEdit.doc.status = "служебный тайл: пипетка недоступна";
+        return false;
+    }
+    gEdit.brush = tile;
+    return true;
 }
 
 void applySection(br::MapData& map, std::uint8_t id,

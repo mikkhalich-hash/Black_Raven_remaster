@@ -9,6 +9,7 @@
 #include "core/content.h"
 #include "editor/editor_state.h"
 #include "editor/operations.h"
+#include "editor/selection.h"
 #include "imgui.h"
 #include "render/atlas.h"
 #include "render/units.h"
@@ -311,7 +312,17 @@ void drawInspectorDock(const ImGuiShellDeps& deps) {
             if (ImGui::Combo("Сторона", &gEdit.unitSide, sides, 3))
                 gEdit.doc.status = "сторона юнита: " +
                     std::to_string(gEdit.unitSide);
-            ImGui::TextWrapped("ЛКМ по карте — поставить выбранного юнита; ПКМ — убрать.");
+            ImGui::Separator();
+            if (hasSelectedUnit()) {
+                const br::UnitRecord& u = gEdit.doc.map.units[
+                    std::size_t(gEdit.selectedUnit)];
+                ImGui::TextColored(kAccent, "ВЫБРАННЫЙ ЮНИТ");
+                ImGui::Text("Тип: %d, сторона: %d, клетка: %d,%d",
+                            int(u.type), int(u.owner), int(u.x), int(u.y));
+            } else {
+                ImGui::TextColored(kMuted, "Юнит не выбран.");
+            }
+            ImGui::TextWrapped("Выбор: ЛКМ по юниту. Подставить: ЛКМ по карте. ПКМ — убрать.");
             break;
         }
         case ModeBuildings:
@@ -323,7 +334,23 @@ void drawInspectorDock(const ImGuiShellDeps& deps) {
                 ImGui::TextColored(kMuted, "Размер: %dx%d", b.size, b.size);
                 drawTilePreview(deps, b.center, 84.0f);
             }
-            ImGui::TextWrapped("ЛКМ по карте — поставить здание; ПКМ — убрать.");
+            ImGui::Separator();
+            if (hasSelectedBuilding()) {
+                const int tile = gEdit.doc.map.tile(
+                    std::uint16_t(gEdit.selectedBuildingX),
+                    std::uint16_t(gEdit.selectedBuildingY));
+                ImGui::TextColored(kAccent, "ВЫБРАННОЕ ЗДАНИЕ");
+                std::string name;
+                for (const BuildingBrush& b : gBuildings)
+                    if (b.center == tile) { name = b.name; break; }
+                const char* shown = name.empty() ? "здание" : name.c_str();
+                ImGui::Text("%s, клетка %d,%d", shown,
+                            gEdit.selectedBuildingX,
+                            gEdit.selectedBuildingY);
+            } else {
+                ImGui::TextColored(kMuted, "Здание не выбрано.");
+            }
+            ImGui::TextWrapped("Выбор: ЛКМ по зданию. Подставить: ЛКМ по карте. ПКМ — убрать.");
             break;
         case ModeZones:
             drawZoneInspector();

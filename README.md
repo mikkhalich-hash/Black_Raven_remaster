@@ -2,7 +2,8 @@
 
 > **Статус: бета-тестирование** (2026-12-13, HEAD `772a95c` + правки
 > рабочего дерева: бой у края клетки, достижимый склад, район рубки).
-> Сборка: `build/blackraven.exe`, `build/braeditor.exe`; проверки: `ctest` 83/83,
+> Сборка: `build/blackraven.exe`, `build/braeditor.exe`, `build/braresedit.exe`;
+> проверки: `ctest` 84/84,
 > `scripts/ci_check.py` exit 0. Актуальная сводка — [`docs/BETA_STATUS.md`](docs/BETA_STATUS.md).
 
 Ремастер классической RTS «Чёрный Ворон» (Black Raven, 1997): цветная 2D-графика,
@@ -55,13 +56,14 @@ run-game.cmd                :: кампания людей, миссия 1
 run-game.cmd --level 5      :: подземелье
 run-game.cmd --campaign kung --level 1
 run-game.cmd --map assets/data/maps/w105_s3.brmap  :: старая карта .brmap
+run-resedit.cmd            :: редактор ресурсов braresedit
 ```
 
 Проверки (окно и звуковое устройство не нужны):
 
 ```powershell
 $env:PATH = "$PWD\toolchain\w64devkit\bin;$env:PATH"
-ctest --test-dir build --output-on-failure        # 83/83
+ctest --test-dir build --output-on-failure        # 84/84
 python scripts/ci_check.py build --no-clean -j 8  # exit 0
 ```
 
@@ -135,6 +137,7 @@ src/render/   — атласы, сцена, камера, звук (SDL3)
 src/ui/       — HUD, миникарта, меню, настройки, исследования
 src/game/     — сессия, ввод, группы, CLI и автотесты
 src/editor/   — редактор карт .brmap
+src/resedit/  — отдельный редактор ресурсов braresedit (тайлы, спрайты, характеристики юнитов, палитры)
 assets/       — manifest.json, data/*.json, levels/*.json, спрайты, музыка
 docs/         — документы ремастера; docs/original/ — исходная игра (главы 01–17)
 tests/        — smoke-проверка SDL
@@ -149,7 +152,7 @@ UI и клавиши читаются из JSON. Кнопки UI не меняю
 
 ## Проверки
 
-`ctest --test-dir build` запускает **83** сценариев: данные, 32 уровня,
+`ctest --test-dir build` запускает **84** сценариев: данные, 32 уровня,
 детерминизм, движение, бой, площадь, ответный удар, оживление, туман,
 оглядывание, технологии, триггеры, группы, экономика, клавиши, стройка, найм,
 очередь, исследования, стопки, звук, меню, миссии, отладка, лимиты, пни,

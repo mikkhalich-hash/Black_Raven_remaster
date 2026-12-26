@@ -51,6 +51,7 @@
 #include "editor/files.h"
 #include "editor/help_overlay.h"
 #include "editor/imgui_shell.h"
+#include "editor/imgui_dialogs.h"
 #include "editor/input.h"
 #include "editor/layout.h"
 #include "editor/minimap.h"
@@ -74,7 +75,9 @@ constexpr int kPalCell = ed::kPaletteCell;
 void rebuildValidTiles(const br::Content& content) {
     gValidTiles.clear();
     for (std::size_t i = 0; i < content.tileRects.byTile.size(); ++i)
-        if (content.tileRects.byTile[i].valid()) gValidTiles.push_back(int(i));
+        if (content.tileRects.byTile[i].valid() &&
+            ed::isTerrainPaintableTile(int(i)))
+            gValidTiles.push_back(int(i));
 }
 
 // Заполняет список зданий из правил.
@@ -188,6 +191,10 @@ int main(int argc, char** argv) {
     int uiModeArg = 0;           // --ui-mode 1..5
     int uiTabArg = 0;            // --ui-tab 1..4
     int selectZoneArg = -1;      // --select-zone N
+    int selectUnitArg = -1;      // --select-unit N
+    int selectBuildingXArg = -1; // --select-building X,Y
+    int selectBuildingYArg = -1;
+    std::string uiDialogArg;     // --ui-dialog help|resize|text
     std::vector<std::string> paintOps;   // --paint X,Y,TILE
     std::vector<std::string> unitOps;    // --unit X,Y,TYPE,SIDE
     std::vector<std::string> buildOps;   // --building X,Y,INDEX
@@ -250,6 +257,21 @@ int main(int argc, char** argv) {
         }
         else if (a == "--select-zone" && i + 1 < argc)
             selectZoneArg = std::atoi(argv[++i]);
+        else if (a == "--select-unit" && i + 1 < argc)
+            selectUnitArg = std::atoi(argv[++i]);
+        else if (a == "--select-building" && i + 1 < argc) {
+            int bx = 0;
+            int by = 0;
+            if (std::sscanf(argv[++i], "%d,%d", &bx, &by) == 2) {
+                selectBuildingXArg = bx;
+                selectBuildingYArg = by;
+            } else {
+                ++cliErrors;
+                std::printf("ошибка: --select-building ожидает X,Y\n");
+            }
+        }
+        else if (a == "--ui-dialog" && i + 1 < argc)
+            uiDialogArg = argv[++i];
         else if (a == "--paint" && i + 1 < argc) paintOps.push_back(argv[++i]);
         else if (a == "--unit" && i + 1 < argc) unitOps.push_back(argv[++i]);
         else if (a == "--building" && i + 1 < argc) buildOps.push_back(argv[++i]);
@@ -344,6 +366,39 @@ int main(int argc, char** argv) {
     if (selectZoneArg >= 0 &&
         selectZoneArg < int(gEdit.doc.mission.zones.size()))
         gEdit.selectedZone = selectZoneArg;
+    if (selectUnitArg >= 0 &&
+        selectUnitArg < int(gEdit.doc.map.units.size())) {
+        gEdit.selectedUnit = selectUnitArg;
+        gEdit.mode = ModeUnits;
+        gEdit.terrainTool = TerrainTool::Select;
+    }
+    if (selectBuildingXArg >= 0) {
+        int bx = 0;
+        int by = 0;
+        if (br::buildingCenterAt(gEdit.doc.map, selectBuildingXArg,
+                                 selectBuildingYArg, &bx, &by)) {
+            gEdit.selectedBuildingX = bx;
+            gEdit.selectedBuildingY = by;
+            gEdit.mode = ModeBuildings;
+            gEdit.terrainTool = TerrainTool::Select;
+        }
+    }
+    if (uiDialogArg == "help") {
+        gEdit.helpOpen = true;
+    } else if (uiDialogArg == "resize") {
+        gEdit.resizeOpen = true;
+        gEdit.resizeW = int(map.width);
+        gEdit.resizeH = int(map.height);
+        gEdit.resizeMessage.clear();
+    } else if (uiDialogArg == "text" && gEdit.selectedZone >= 0 &&
+               gEdit.selectedZone < int(gEdit.doc.mission.zones.size())) {
+        gEdit.textTarget = 0;
+        gEdit.textTitle = "Имя зоны";
+        gEdit.textBuffer =
+            gEdit.doc.mission.zones[std::size_t(gEdit.selectedZone)].name;
+        gEdit.textError.clear();
+        gEdit.textOpen = true;
+    }
 
     std::printf("редактор: %s, %ux%u, юнитов %zu, тайлов %d\n", mapPath.c_str(),
                 map.width, map.height, map.units.size(), tileCount);
@@ -643,6 +698,9 @@ int main(int argc, char** argv) {
         gEdit.unitType = 0;
         gEdit.selectedZone = -1;
         gEdit.selectedTrigger = -1;
+        gEdit.selectedUnit = -1;
+        gEdit.selectedBuildingX = -1;
+        gEdit.selectedBuildingY = -1;
         gEdit.zoneDrag = false;
         gEdit.zoneDragX = -1;
         gEdit.zoneDragY = -1;
@@ -652,6 +710,7 @@ int main(int argc, char** argv) {
         gEdit.problemsOpen = false;
         if (gEdit.textOpen) SDL_StopTextInput(win);
         gEdit.textOpen = false;
+        ed::resetImguiModalState();
         gEdit.textError.clear();
         gEdit.resizeOpen = false;
         gEdit.resizeMessage.clear();
@@ -692,6 +751,10 @@ int main(int argc, char** argv) {
         resetEditorState();
     };
     ed::FileOps files(host);
+    if (uiDialogArg == "confirm") {
+        gEdit.doc.dirty = true;
+        files.requestNew();
+    }
 
     if (!ed::initImguiShell(win, ren)) gEdit.imguiShell = false;
     clampCamera(gCam, map);

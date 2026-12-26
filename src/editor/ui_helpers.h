@@ -18,11 +18,12 @@ int zoomValue(int index);
 int zoomUp(int index);
 int zoomDown(int index);
 int zoomToFit(const br::MapData& map);
+void normalizeToolForMode();
 
 int buildingCount();
 void paletteRect(SDL_FRect& out);
 void mouseToCell(float mx, float my, const br::MapData& map);
-void pickCell(const br::MapData& map, int x, int y);
+bool pickCell(const br::MapData& map, int x, int y);
 
 void applySection(br::MapData& map, std::uint8_t id,
                   const br::json::Value& value);

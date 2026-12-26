@@ -14,6 +14,7 @@
 #include "editor/ui_helpers.h"
 #include "editor/ui_shell.h"
 #include "editor/operations.h"
+#include "editor/selection.h"
 #include "render/atlas.h"
 #include "render/units.h"
 
@@ -508,8 +509,8 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         } else if (gEdit.mode == 0 &&
                                    gEdit.terrainTool == TerrainTool::Pick) {
                             painting = false;
-                            pickCell(map, gCursorX, gCursorY);
-                            gEdit.doc.status = "пипетка: тайл взят";
+                            if (pickCell(map, gCursorX, gCursorY))
+                                gEdit.doc.status = "пипетка: тайл взят";
                             gEdit.doc.endBatch();
                         } else if (gEdit.mode == 0 &&
                                    gEdit.terrainTool == TerrainTool::Select) {
@@ -519,6 +520,17 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                             gEdit.selectStartY = gCursorY;
                             gEdit.doc.status =
                                 "выделение области: отпустите кнопку";
+                        } else if ((gEdit.mode == ModeUnits ||
+                                    gEdit.mode == ModeBuildings) &&
+                                   gEdit.terrainTool == TerrainTool::Select) {
+                            painting = false;
+                            gEdit.doc.endBatch();
+                            if (gCursorX >= 0 && gCursorY >= 0) {
+                                if (gEdit.mode == ModeUnits)
+                                    selectUnitAt(gCursorX, gCursorY);
+                                else
+                                    selectBuildingAt(gCursorX, gCursorY);
+                            }
                         } else if (gEdit.mode == 3) {
                             if (gCursorX < 0 || gCursorY < 0) {
                                 painting = false;
@@ -533,6 +545,8 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         } else if (gEdit.mode == 4) {
                             painting = false;
                             gEdit.doc.endBatch();
+                            if (gCursorX >= 0 && gCursorY >= 0)
+                                selectTriggerAtZoneCell(gCursorX, gCursorY);
                         } else if (gEdit.mode == 0 && gEdit.lockTerrain) {
                             painting = false;
                             gEdit.doc.endBatch();
@@ -568,12 +582,16 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                             else if (!ed::eraseUnit(gEdit.doc, gCursorX,
                                                     gCursorY))
                                 gEdit.doc.status = "здесь нет юнита";
+                            else
+                                clearUnitBuildingSelection();
                         } else if (gEdit.mode == 2) {
                             if (gEdit.lockBuildings)
                                 gEdit.doc.status = "здания заблокированы";
                             else if (!ed::eraseBuilding(gEdit.doc, gCursorX,
                                                         gCursorY))
                                 gEdit.doc.status = "здесь нет здания";
+                            else
+                                clearUnitBuildingSelection();
                         } else if (gEdit.mode == 3) {
                             gEdit.selectedZone = ed::zoneIndexAt(
                                 gEdit.doc.mission, gCursorX, gCursorY);
@@ -628,6 +646,15 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                                     std::max(gEdit.zoneDragX, gCursorX);
                                 const int y1 =
                                     std::max(gEdit.zoneDragY, gCursorY);
+                                if (x0 == x1 && y0 == y1) {
+                                    gEdit.selectedZone = ed::zoneIndexAt(
+                                        gEdit.doc.mission, gCursorX, gCursorY);
+                                    gEdit.selectedTrigger = -1;
+                                    gEdit.doc.status =
+                                        gEdit.selectedZone >= 0
+                                            ? "зона выбрана"
+                                            : "здесь нет зоны";
+                                } else {
                                 std::string err;
                                 if (gEdit.selectedZone >= 0 &&
                                     gEdit.selectedZone <
@@ -668,6 +695,7 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                                         gEdit.doc.status =
                                             "ошибка: " + err;
                                     }
+                                }
                                 }
                             }
                         }

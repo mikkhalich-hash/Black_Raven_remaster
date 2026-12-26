@@ -19,6 +19,9 @@ struct ValidationIssue {
 };
 
 int buildingSizeForTile(int tile);
+// Можно ли выбирать/рисовать тайл в слое местности: без центров/рамок
+// зданий и без кадров анимации (они служебные, не кисти).
+bool isTerrainPaintableTile(int tile);
 bool resizeMap(EditorDocument& doc, int newWidth, int newHeight,
                int fillTile = 1, std::string* error = nullptr);
 

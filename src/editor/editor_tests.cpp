@@ -78,6 +78,25 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
     t.check("внешний файл миссии распознан",
             !doc.missionPath.empty() && !content.mission.sourcePath.empty());
 
+    t.check("палитра местности скрывает здания и кадры анимации",
+            isTerrainPaintableTile(1) && isTerrainPaintableTile(62) &&
+                isTerrainPaintableTile(384) &&
+                !isTerrainPaintableTile(78) &&
+                !isTerrainPaintableTile(112) &&
+                !isTerrainPaintableTile(113) &&
+                !isTerrainPaintableTile(128) &&
+                !isTerrainPaintableTile(382));
+    {
+        EditorDocument paletteDoc;
+        paletteDoc.reset(content.map, content.mission,
+                         content.mission.sourcePath);
+        const int before = int(paletteDoc.map.tile(12, 4));
+        const bool rejected = !paintCell(paletteDoc, 12, 4, 78) &&
+                              !floodFill(paletteDoc, 12, 4, 113);
+        t.check("служебные тайлы не рисуются кистью местности",
+                rejected && int(paletteDoc.map.tile(12, 4)) == before);
+    }
+
     // Геометрия верхней оболочки и правых вкладок не пересекается.
     {
         SDL_FRect tabs[ed::kModeTabCount];

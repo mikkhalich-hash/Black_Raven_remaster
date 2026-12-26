@@ -73,6 +73,7 @@ cmake --build "$root\build" -j 8
 ```
 build\blackraven.exe
 build\braeditor.exe
+build\braresedit.exe
 build\SDL3.dll
 ```
 
