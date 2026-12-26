@@ -10,6 +10,7 @@
 
 #include "core/file_io.h"
 #include "resedit/palette.h"
+#include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
 #include "resedit/tile_metadata_document.h"
 #include "resedit/unit_rules_document.h"
@@ -83,6 +84,12 @@ bool prepareCopy(const std::filesystem::path& root) {
         return false;
     if (!copyFile(source / "assets" / "data" / "effects.json",
                   root / "assets" / "data" / "effects.json"))
+        return false;
+    if (!copyFile(source / "assets" / "data" / "spells.json",
+                  root / "assets" / "data" / "spells.json"))
+        return false;
+    if (!copyFile(source / "assets" / "data" / "unit_menu.json",
+                  root / "assets" / "data" / "unit_menu.json"))
         return false;
     for (const char* name : {"w1land.png", "w2land.png", "w3land.png",
                              "w4land.png"})
@@ -757,6 +764,63 @@ int runReseditTests() {
                   reloaded.redo() &&
                       reloaded.overrideFor(tileForAnimation)->kind == "stone" &&
                       !reloaded.overrideFor(tileForAnimation)->palette);
+        }
+    }
+
+    // 9. Заклинания: загрузка, копия, правка, проверки ссылок и удаление.
+    {
+        SpellBookDocument book;
+        error.clear();
+        check("заклинания: файл загружен",
+              book.load(pathText(root / "assets"), error) &&
+                  book.spells.size() == 12);
+        if (book.spells.size() == 12) {
+            check("заклинания: базовый id 10 используется в unit_menu",
+                  !book.referenceReason(0).empty());
+            const int sourceId = book.spells[0].data.id;
+            const int cloneIndex = book.cloneSpell(0, error);
+            check("заклинания: копия создана со свободным id",
+                  cloneIndex >= 0 &&
+                      book.spells[std::size_t(cloneIndex)].data.id == 0);
+            if (cloneIndex >= 0) {
+                br::SpellDef draft =
+                    book.spells[std::size_t(cloneIndex)].data;
+                draft.name = "Тестовое заклинание";
+                draft.mana = 7;
+                draft.minMana = 7;
+                draft.range = 3;
+                check("заклинания: поля копии изменены",
+                      book.setSpell(cloneIndex, draft, error));
+                check("заклинания: id базового не изменился",
+                      book.spells[0].data.id == sourceId);
+                check("заклинания: копия не ссылается на меню",
+                      book.referenceReason(cloneIndex).empty());
+                check("заклинания: сохранение прошло",
+                      book.save(error) && error.empty());
+                SpellBookDocument saved;
+                error.clear();
+                check("заклинания: файл читается после сохранения",
+                      saved.load(pathText(root / "assets"), error) &&
+                          saved.spells.size() == 13);
+                bool found = false;
+                for (const SpellRecord& record : saved.spells)
+                    if (record.data.id == 0 &&
+                        record.data.name == "Тестовое заклинание" &&
+                        record.data.mana == 7 && record.data.range == 3)
+                        found = true;
+                check("заклинания: правка сохранена", found);
+                check("заклинания: используемый id удалить нельзя",
+                      !saved.eraseSpell(0, error));
+                int cloneInSaved = -1;
+                for (std::size_t i = 0; i < saved.spells.size(); ++i)
+                    if (saved.spells[i].data.id == 0)
+                        cloneInSaved = int(i);
+                check("заклинания: неиспользуемую копию удалить можно",
+                      cloneInSaved >= 0 &&
+                          saved.eraseSpell(cloneInSaved, error));
+                check("заклинания: после удаления сохранение прошло",
+                      saved.save(error) && error.empty());
+            }
         }
     }
 

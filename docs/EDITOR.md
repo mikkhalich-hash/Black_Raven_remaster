@@ -386,7 +386,7 @@ SDL3 (`SDL_ShowOpenFileDialog` / `SDL_ShowSaveFileDialog`) с фильтром
   команды есть в меню «Правка», Ctrl+Z/Y используют их как резерв после
   истории пикселей. История пиксельного Undo очищается при добавлении id
   в конец массива.
-- Проверки: `editor_core_selftest` — 61, `resedit_core_selftest` — 123;
+- Проверки: `editor_core_selftest` — 61, `resedit_core_selftest` — 135;
   полный `ctest` — 84/84. План — `TILE_SYSTEM_PLAN.md`.
 
 ### Подсказки и понятность свойств тайла (2026-12-26)
@@ -402,4 +402,7 @@ SDL3 (`SDL_ShowOpenFileDialog` / `SDL_ShowSaveFileDialog`) с фильтром
 - Кнопки перестановки кадров заменены с текстовых `↑`/`↓` (их не было в
   наборе глифов PT Sans) на `ImGui::ArrowButton` с `ImGuiDir_Up/Down`;
   подсказки объясняют, что первая/последняя позиция недоступна.
-- Проверка `resedit_core_selftest` — 123; полный `ctest` — 84/84.
+- Проверка `resedit_core_selftest` — 135; полный `ctest` — 84/84.
+- Добавлен раздел «Заклинания»: книга маны, 12 заклинаний, поля по
+  эффекту, копирование/удаление с проверкой `unit_menu`, Undo/Redo и
+  сохранение через `loadSpells` с бэкапом.

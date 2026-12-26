@@ -24,6 +24,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "resedit/palette.h"
 #include "resedit/resedit_tests.h"
+#include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
 #include "resedit/tile_metadata_document.h"
 #include "resedit/unit_rules_document.h"
@@ -74,6 +75,7 @@ struct AppState {
     TileMetadataDocument metadata;
     UnitSpriteDocument sprites;
     UnitRulesDocument rules;
+    SpellBookDocument spellbook;
     std::vector<SDL_Texture*> textures;
     std::vector<SDL_Texture*> spriteTextures;
     SDL_Window* window = nullptr;
@@ -93,6 +95,9 @@ struct AppState {
     int ruleIndex = 0;
     UnitRuleData ruleDraft;
     int ruleDraftIndex = -1;
+    int spellIndex = 0;
+    br::SpellDef spellDraft;
+    int spellDraftIndex = -1;
     char ruleRequires[512] = {};
     char ruleImpact[256] = {};
     Tool tool = Tool::Pencil;
@@ -329,6 +334,21 @@ void chooseFirstRule(AppState& state) {
     syncRuleDraft(state);
 }
 
+void syncSpellDraft(AppState& state) {
+    if (state.spellIndex < 0 ||
+        state.spellIndex >= int(state.spellbook.spells.size()))
+        return;
+    state.spellDraft =
+        state.spellbook.spells[std::size_t(state.spellIndex)].data;
+    state.spellDraftIndex = state.spellIndex;
+}
+
+void chooseFirstSpell(AppState& state) {
+    state.spellIndex = state.spellbook.spells.empty() ? -1 : 0;
+    state.spellDraftIndex = -1;
+    syncSpellDraft(state);
+}
+
 bool initImGui(SDL_Window* window, SDL_Renderer* renderer) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -540,7 +560,8 @@ bool saveAll(AppState& state);
 
 void reloadDocument(AppState& state) {
     if (state.doc.dirty() || state.metadata.dirty() ||
-        state.sprites.dirty() || state.rules.dirty()) {
+        state.sprites.dirty() || state.rules.dirty() ||
+        state.spellbook.dirty()) {
         state.status =
             "Есть несохранённые изменения: сохраните их или отмените правки";
         return;
@@ -563,6 +584,10 @@ void reloadDocument(AppState& state) {
         state.status = error.empty() ? "не загрузить правила юнитов" : error;
         return;
     }
+    if (!state.spellbook.load(state.doc.assetsRoot, error)) {
+        state.status = error.empty() ? "не загрузить заклинания" : error;
+        return;
+    }
     destroyTextures(state);
     destroySpriteTextures(state);
     if (!createTextures(state) || !createSpriteTextures(state)) {
@@ -574,9 +599,11 @@ void reloadDocument(AppState& state) {
     chooseFirstTile(state);
     chooseFirstSprite(state);
     chooseFirstRule(state);
+    chooseFirstSpell(state);
     state.rectDraftSet = -1;
     state.spriteMetaDraftUnit = -1;
     state.ruleDraftIndex = -1;
+    state.spellDraftIndex = -1;
     state.issues.clear();
     state.status = "Данные перечитаны с диска";
 }
@@ -673,18 +700,44 @@ void redoRules(AppState& state) {
     state.status = "Повторено";
 }
 
+void undoSpells(AppState& state) {
+    if (!state.spellbook.undo()) {
+        state.status = "Нечего отменить";
+        return;
+    }
+    state.spellIndex = std::clamp(
+        state.spellIndex, 0, std::max(0, int(state.spellbook.spells.size()) - 1));
+    state.spellDraftIndex = -1;
+    syncSpellDraft(state);
+    state.status = "Заклинание: отменено";
+}
+
+void redoSpells(AppState& state) {
+    if (!state.spellbook.redo()) {
+        state.status = "Нечего повторить";
+        return;
+    }
+    state.spellIndex = std::clamp(
+        state.spellIndex, 0, std::max(0, int(state.spellbook.spells.size()) - 1));
+    state.spellDraftIndex = -1;
+    syncSpellDraft(state);
+    state.status = "Заклинание: повторено";
+}
+
 bool canUndoCurrent(const AppState& state) {
     return state.section == 0
                ? (state.doc.canUndo() || state.metadata.canUndo())
          : state.section == 1 ? state.sprites.canUndo()
-         : state.section == 2 ? state.rules.canUndo() : false;
+         : state.section == 2 ? state.rules.canUndo()
+         : state.section == 3 ? state.spellbook.canUndo() : false;
 }
 
 bool canRedoCurrent(const AppState& state) {
     return state.section == 0
                ? (state.doc.canRedo() || state.metadata.canRedo())
          : state.section == 1 ? state.sprites.canRedo()
-         : state.section == 2 ? state.rules.canRedo() : false;
+         : state.section == 2 ? state.rules.canRedo()
+         : state.section == 3 ? state.spellbook.canRedo() : false;
 }
 
 void undoCurrent(AppState& state) {
@@ -700,6 +753,7 @@ void undoCurrent(AppState& state) {
     }
     else if (state.section == 1) undoSprites(state);
     else if (state.section == 2) undoRules(state);
+    else if (state.section == 3) undoSpells(state);
 }
 
 void redoCurrent(AppState& state) {
@@ -715,6 +769,7 @@ void redoCurrent(AppState& state) {
     }
     else if (state.section == 1) redoSprites(state);
     else if (state.section == 2) redoRules(state);
+    else if (state.section == 3) redoSpells(state);
 }
 
 bool saveAll(AppState& state) {
@@ -748,6 +803,13 @@ bool saveAll(AppState& state) {
             return false;
         }
     }
+    if (state.spellbook.dirty()) {
+        std::string error;
+        if (!state.spellbook.save(error)) {
+            state.status = error.empty() ? "не сохранить заклинания" : error;
+            return false;
+        }
+    }
     if (state.paletteDirty &&
         !savePaletteFrom(state, state.palettePath))
         return false;
@@ -756,7 +818,8 @@ bool saveAll(AppState& state) {
 
 void tryExit(AppState& state) {
     if (!state.doc.dirty() && !state.metadata.dirty() &&
-        !state.sprites.dirty() && !state.rules.dirty() && !state.paletteDirty) {
+        !state.sprites.dirty() && !state.rules.dirty() &&
+        !state.spellbook.dirty() && !state.paletteDirty) {
         state.running = false;
         return;
     }
@@ -856,6 +919,9 @@ void validateAll(AppState& state) {
     const std::vector<std::string> ruleIssues = state.rules.validate();
     state.issues.insert(state.issues.end(), ruleIssues.begin(),
                         ruleIssues.end());
+    const std::vector<std::string> spellIssues = state.spellbook.validate();
+    state.issues.insert(state.issues.end(), spellIssues.begin(),
+                        spellIssues.end());
     for (const UnitRuleRecord& rule : state.rules.units) {
         const int spriteIndex = state.sprites.indexById(rule.id);
         if (spriteIndex < 0) {
@@ -1210,7 +1276,7 @@ void drawMenuBar(AppState& state) {
         if (ImGui::MenuItem("Сохранить", "Ctrl+S", false,
                             state.doc.dirty() || state.metadata.dirty() ||
                                 state.sprites.dirty() ||
-                                state.rules.dirty()))
+                                state.rules.dirty() || state.spellbook.dirty()))
             saveDocument(state);
         tooltip("Записать изменённые файлы: тайлы, спрайты, units.json, "
                 "terrain.json и tile_animations.json; создать бэкапы. Ctrl+S.");
@@ -1360,6 +1426,13 @@ void drawMenuBar(AppState& state) {
         }
         tooltip("Перейти в раздел характеристик units.json: бой, экономика, "
                 "требования, звуки и прочее.");
+        if (ImGui::MenuItem("Заклинания", nullptr, state.section == 3)) {
+            state.section = 3;
+            chooseFirstSpell(state);
+            state.status = "Раздел: заклинания";
+        }
+        tooltip("Перейти к редактору книги заклинаний spells.json: поля "
+                "заклинаний, мана и копии.");
         ImGui::Separator();
         const bool hasUnitSelection = selectedUnitId(state) >= 0;
         if (ImGui::MenuItem("Клонировать выбранного юнита", nullptr, false,
@@ -1431,7 +1504,7 @@ void drawToolbar(AppState& state, float y) {
         ImGui::TextColored(kMuted, "%s",
                            state.doc.dirty() || state.metadata.dirty() ||
                                    state.sprites.dirty() ||
-                                   state.rules.dirty()
+                                   state.rules.dirty() || state.spellbook.dirty()
                                ? "assets/  ·  изменено"
                                : "assets/");
         ImGui::SameLine();
@@ -1462,16 +1535,18 @@ void drawLeftRail(AppState& state, float top, float height) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
     if (ImGui::Begin("##left_rail", nullptr, kFixedWindow)) {
         ImGui::TextColored(kMuted, "РАЗДЕЛ");
-        static const char* const sections[] = {"Тайлы", "Спрайты", "Юниты"};
-        if (ImGui::Combo("##section", &state.section, sections, 3)) {
+        static const char* const sections[] = {"Тайлы", "Спрайты", "Юниты",
+                                               "Заклинания"};
+        if (ImGui::Combo("##section", &state.section, sections, 4)) {
             if (state.section == 1 && state.spriteIndex < 0)
                 chooseFirstSprite(state);
             if (state.section == 2 && state.ruleIndex < 0)
                 chooseFirstRule(state);
+            if (state.section == 3) chooseFirstSpell(state);
             state.status = std::string("Раздел: ") + sections[state.section];
         }
-        tooltip("Переключить раздел редактора: тайлы, спрайты юнитов или "
-                "характеристики юнитов.");
+        tooltip("Переключить раздел редактора: тайлы, спрайты юнитов, "
+                "характеристики юнитов или заклинания.");
         ImGui::Separator();
         if (state.section == 0) {
             ImGui::TextColored(kMuted, "НАБОР ТАЙЛОВ");
@@ -1499,9 +1574,16 @@ void drawLeftRail(AppState& state, float top, float height) {
                 state.rules.units[std::size_t(state.ruleIndex)];
             ImGui::TextColored(kMuted, "ВЫБРАННЫЙ ЮНИТ");
             ImGui::TextWrapped("%d — %s", rule.id, rule.data.name.c_str());
+        } else if (state.section == 3 && state.spellIndex >= 0 &&
+                   state.spellIndex < int(state.spellbook.spells.size())) {
+            const SpellRecord& spell =
+                state.spellbook.spells[std::size_t(state.spellIndex)];
+            ImGui::TextColored(kMuted, "ВЫБРАННОЕ ЗАКЛИНАНИЕ");
+            ImGui::TextWrapped("%d — %s", spell.data.id,
+                               spell.data.name.c_str());
         }
         ImGui::Separator();
-        if (state.section != 2) {
+        if (state.section == 0 || state.section == 1) {
             ImGui::TextColored(kMuted, "ИНСТРУМЕНТЫ");
             struct ToolLabel { Tool tool; const char* label; };
             const ToolLabel tools[] = {
@@ -1539,10 +1621,13 @@ void drawLeftRail(AppState& state, float top, float height) {
         }
         ImGui::TextColored(kMuted,
                            state.section == 0 ? "ТАЙЛЫ"
-                           : state.section == 1 ? "ЮНИТЫ" : "НАСТРОЙКИ");
+                           : state.section == 1 ? "ЮНИТЫ"
+                           : state.section == 2 ? "НАСТРОЙКИ"
+                                                : "ЗАКЛИНАНИЯ");
         if (ImGui::BeginChild(state.section == 0 ? "##tile_list"
                               : state.section == 1 ? "##unit_list"
-                                                   : "##rule_list",
+                              : state.section == 2 ? "##rule_list"
+                                                   : "##spell_list",
                               ImVec2(0.0f, 0.0f),
                               ImGuiChildFlags_Borders)) {
             if (state.section == 0) {
@@ -1580,7 +1665,7 @@ void drawLeftRail(AppState& state, float top, float height) {
                     tooltip("Выбрать спрайт этого юнита для просмотра кадров, "
                             "направлений и метаданных.");
                 }
-            } else {
+            } else if (state.section == 2) {
                 for (std::size_t i = 0; i < state.rules.units.size(); ++i) {
                     const UnitRuleRecord& rule = state.rules.units[i];
                     char label[128];
@@ -1595,6 +1680,23 @@ void drawLeftRail(AppState& state, float top, float height) {
                     }
                     tooltip("Выбрать этого юнита для редактирования "
                             "характеристик units.json.");
+                }
+            } else {
+                for (std::size_t i = 0; i < state.spellbook.spells.size(); ++i) {
+                    const SpellRecord& spell = state.spellbook.spells[i];
+                    char label[160];
+                    std::snprintf(label, sizeof label, "%d — %s",
+                                  spell.data.id, spell.data.name.c_str());
+                    const bool selected = state.spellIndex == int(i);
+                    if (ImGui::Selectable(label, selected)) {
+                        state.spellIndex = int(i);
+                        state.spellDraftIndex = -1;
+                        syncSpellDraft(state);
+                        state.status = "Выбрано заклинание " + spell.data.name;
+                    }
+                    tooltip("Выбрать заклинание из spells.json для "
+                            "редактирования. Список содержит все id, включая "
+                            "созданные копии.");
                 }
             }
         }
@@ -2254,6 +2356,312 @@ void drawUnitRulesPanel(AppState& state) {
     ImGui::EndChild();
 }
 
+void drawSpellPanel(AppState& state) {
+    if (ImGui::BeginChild("##spell_panel", ImVec2(0.0f, 0.0f),
+                          ImGuiChildFlags_Borders)) {
+        if (state.spellIndex < 0 ||
+            state.spellIndex >= int(state.spellbook.spells.size())) {
+            ImGui::TextWrapped("Выберите заклинание в списке слева.");
+            ImGui::EndChild();
+            return;
+        }
+        const SpellRecord& record =
+            state.spellbook.spells[std::size_t(state.spellIndex)];
+        const br::SpellDef& spell = record.data;
+        ImGui::TextColored(kAccent, "ЗАКЛИНАНИЕ %d", spell.id);
+        ImGui::TextColored(kMuted, "%s", spell.name.c_str());
+        ImGui::Separator();
+        ImGui::Text("Кастер: %s", spell.caster.c_str());
+        ImGui::Text("Цель: %s   дальность: %d", spell.target.c_str(),
+                    spell.range);
+        ImGui::Text("Мана: %d   минимум: %d", spell.mana, spell.minMana);
+        if (spell.effect == br::SpellEffect::Summon)
+            ImGui::Text("Призыв: тип %d, HP %d, TTL %d", spell.summonType,
+                        spell.summonHp, spell.summonTtl);
+        if (spell.effect == br::SpellEffect::Rain ||
+            spell.effect == br::SpellEffect::Tornado)
+            ImGui::Text("Радиус %d, урон %d (+%d), тиков %d, период %d",
+                        spell.radius, spell.damage, spell.damageRandom,
+                        spell.ticks, spell.period);
+        if (spell.effect == br::SpellEffect::Heal)
+            ImGui::Text("Лечение до %d HP, цена %d маны за HP", spell.healMax,
+                        spell.healCostPerHp);
+        if (spell.effect == br::SpellEffect::Reveal)
+            ImGui::Text("Радиус раскрытия: %d", spell.revealRadius);
+        if (spell.effect == br::SpellEffect::Aura)
+            ImGui::Text("Аура: радиус %d, урон %d, длительность %d",
+                        spell.auraRadius, spell.auraDamage, spell.duration);
+        if (spell.effect == br::SpellEffect::Crystal)
+            ImGui::Text("Длительность: %d тиков", spell.duration);
+        if (spell.effect == br::SpellEffect::Raise)
+            ImGui::Text("Поднятие: тип %d, HP %d, TTL %d, радиус %d, мана %d",
+                        spell.summonType, spell.summonHp, spell.summonTtl,
+                        spell.radius, spell.manaPerSkeleton);
+        ImGui::Separator();
+        ImGui::TextColored(kMuted, "Общие параметры маны");
+        ImGui::Text("Старт: %d   максимум: %d   регенерация: %d",
+                    state.spellbook.startMana, state.spellbook.maxMana,
+                    state.spellbook.regenPeriod);
+        ImGui::TextWrapped("Все правки — в форме справа. Перед записью "
+                           "выполняется штатная проверка loadSpells, "
+                           "затем создаётся резервная копия spells.json.");
+    }
+    ImGui::EndChild();
+}
+
+void drawSpellProperties(AppState& state) {
+    if (state.spellIndex < 0 ||
+        state.spellIndex >= int(state.spellbook.spells.size())) {
+        ImGui::TextWrapped("Заклинание не выбрано.");
+        return;
+    }
+    if (state.spellDraftIndex != state.spellIndex) syncSpellDraft(state);
+    br::SpellDef& draft = state.spellDraft;
+    const SpellRecord& record =
+        state.spellbook.spells[std::size_t(state.spellIndex)];
+    ImGui::TextColored(kAccent, "ЗАКЛИНАНИЕ %d", record.data.id);
+    ImGui::TextColored(kMuted, "%s", draft.name.c_str());
+    if (draft.id != record.data.id)
+        ImGui::TextColored(kAccent, "ID менять нельзя");
+    ImGui::Separator();
+    ImGui::TextColored(kMuted, "КНИГА ЗАКЛИНАНИЙ");
+    auto intField = [&](const char* label, const char* id, int& value,
+                        const char* help) {
+        ImGui::TextColored(kMuted, "%s", label);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputInt(id, &value, 0, 0);
+        tooltip(help);
+    };
+    int startMana = state.spellbook.startMana;
+    int maxMana = state.spellbook.maxMana;
+    int regen = state.spellbook.regenPeriod;
+    intField("Стартовая мана", "##spell_start_mana", startMana,
+             "Сколько маны у юнита в начале миссии.");
+    intField("Максимум маны", "##spell_max_mana", maxMana,
+             "Верхний предел маны; проверяется соответствие mana каждого "
+             "заклинания этому пределу.");
+    intField("Период регенерации", "##spell_regen", regen,
+             "Интервал восстановления маны в тиках 50 Гц.");
+    if (ImGui::Button("Применить параметры маны", ImVec2(-FLT_MIN, 26.0f))) {
+        std::string error;
+        if (state.spellbook.setMana(startMana, maxMana, regen, error)) {
+            state.status = "Параметры маны применены";
+            state.spellDraftIndex = -1;
+            syncSpellDraft(state);
+        } else {
+            state.status = error;
+        }
+    }
+    tooltip("Проверить и записать start_mana, max_mana и regen_period в "
+            "spells.json. Корректность диапазонов проверяется до записи.");
+    ImGui::Separator();
+    ImGui::TextColored(kMuted, "ID (только чтение): %d", draft.id);
+    char nameBuffer[160];
+    copyBuffer(nameBuffer, sizeof nameBuffer, draft.name);
+    ImGui::TextColored(kMuted, "Название");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##spell_name", nameBuffer, sizeof nameBuffer))
+        draft.name = nameBuffer;
+    tooltip("Название заклинания в книге и подсказках интерфейса.");
+    char casterBuffer[96];
+    copyBuffer(casterBuffer, sizeof casterBuffer, draft.caster);
+    ImGui::TextColored(kMuted, "Кастер");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##spell_caster", casterBuffer,
+                         sizeof casterBuffer))
+        draft.caster = casterBuffer;
+    tooltip("Класс/роль владельца заклинания: волшебник, варлок, священник "
+            "или некромант. Строка сохраняется в поле caster.");
+    char targetBuffer[32];
+    copyBuffer(targetBuffer, sizeof targetBuffer, draft.target);
+    ImGui::TextColored(kMuted, "Цель (self / point / unit)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##spell_target", targetBuffer,
+                         sizeof targetBuffer))
+        draft.target = targetBuffer;
+    tooltip("Тип цели: self — на себя, point — точка карты, unit — юнит. "
+            "Неизвестное значение даст предупреждение при сохранении.");
+    intField("Цена маны", "##spell_mana_cost", draft.mana,
+             "Сколько маны стоит применение. Должно быть не больше max_mana.");
+    intField("Минимальная мана", "##spell_min_mana", draft.minMana,
+             "Минимум маны, необходимый для применения; обычно не больше цены.");
+    intField("Дальность", "##spell_range", draft.range,
+             "Максимальная дальность применения в клетках.");
+    struct EffectChoice { br::SpellEffect effect; const char* name; };
+    const EffectChoice effectChoices[] = {
+        {br::SpellEffect::Summon, "summon"},
+        {br::SpellEffect::Rain, "rain"},
+        {br::SpellEffect::Tornado, "tornado"},
+        {br::SpellEffect::Heal, "heal"},
+        {br::SpellEffect::Reveal, "reveal"},
+        {br::SpellEffect::Aura, "aura"},
+        {br::SpellEffect::Crystal, "crystal"},
+        {br::SpellEffect::Raise, "raise"}};
+    const char* effectNames[8];
+    int effectIndex = 0;
+    for (int i = 0; i < 8; ++i) {
+        effectNames[i] = effectChoices[i].name;
+        if (effectChoices[i].effect == draft.effect) effectIndex = i;
+    }
+    ImGui::TextColored(kMuted, "Эффект");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::Combo("##spell_effect", &effectIndex, effectNames, 8))
+        draft.effect = effectChoices[effectIndex].effect;
+    tooltip("Что делает заклинание. Набор дополнительных полей зависит от "
+            "выбранного эффекта; образец raise использует summon-поля.");
+    ImGui::Separator();
+    switch (draft.effect) {
+        case br::SpellEffect::Summon:
+            intField("Тип призываемого", "##spell_summon_type", draft.summonType,
+                     "id юнита из units.json, который появится при применении.");
+            intField("HP призываемого", "##spell_summon_hp", draft.summonHp,
+                     "Здоровье созданного существа; 0 — как у шаблона.");
+            intField("TTL призываемого", "##spell_summon_ttl", draft.summonTtl,
+                     "Время жизни призыва в тиках 50 Гц.");
+            break;
+        case br::SpellEffect::Rain:
+            intField("Радиус", "##spell_radius", draft.radius,
+                     "Радиус области действия в клетках.");
+            intField("Урон", "##spell_damage", draft.damage,
+                     "Базовый урон на цель или за тик.");
+            intField("Разброс урона", "##spell_damage_random", draft.damageRandom,
+                     "Случайная добавка к урону.");
+            intField("Тиков", "##spell_ticks", draft.ticks,
+                     "Общая длительность эффекта в тиках.");
+            intField("Период", "##spell_period", draft.period,
+                     "Интервал срабатывания эффекта в тиках.");
+            break;
+        case br::SpellEffect::Tornado:
+            intField("Радиус", "##spell_radius", draft.radius,
+                     "Радиус смерча в клетках.");
+            intField("Урон", "##spell_damage", draft.damage,
+                     "Урон за одно срабатывание.");
+            intField("Тиков", "##spell_ticks", draft.ticks,
+                     "Длительность смерча в тиках.");
+            intField("Период", "##spell_period", draft.period,
+                     "Интервал срабатывания урона в тиках.");
+            break;
+        case br::SpellEffect::Heal:
+            intField("Максимум лечения", "##spell_heal_max", draft.healMax,
+                     "Сколько здоровья можно восстановить одной целью.");
+            intField("Цена за HP", "##spell_heal_cost", draft.healCostPerHp,
+                     "Сколько маны тратится за единицу здоровья. Должно быть > 0.");
+            break;
+        case br::SpellEffect::Reveal:
+            intField("Радиус раскрытия", "##spell_reveal", draft.revealRadius,
+                     "Радиус раскрытия карты/обзора в клетках.");
+            break;
+        case br::SpellEffect::Aura:
+            intField("Длительность", "##spell_duration", draft.duration,
+                     "Длительность ауры в тиках 50 Гц.");
+            intField("Радиус ауры", "##spell_aura_radius", draft.auraRadius,
+                     "Радиус огненного пояса в клетках.");
+            intField("Урон ауры", "##spell_aura_damage", draft.auraDamage,
+                     "Урон по врагам внутри радиуса.");
+            break;
+        case br::SpellEffect::Crystal:
+            intField("Длительность", "##spell_duration", draft.duration,
+                     "Длительность хрустальной сферы в тиках.");
+            break;
+        case br::SpellEffect::Raise:
+            intField("Тип призываемого", "##spell_summon_type", draft.summonType,
+                     "Тип существа, появляющегося из трупов.");
+            intField("HP призываемого", "##spell_summon_hp", draft.summonHp,
+                     "Здоровье поднятого существа.");
+            intField("TTL призываемого", "##spell_summon_ttl", draft.summonTtl,
+                     "Время жизни поднятого существа в тиках.");
+            intField("Радиус", "##spell_radius", draft.radius,
+                     "Радиус поиска трупов в клетках.");
+            intField("Мана за скелета", "##spell_mana_skeleton",
+                     draft.manaPerSkeleton,
+                     "Сколько маны уходит на каждого поднятого скелета.");
+            break;
+        default:
+            break;
+    }
+    ImGui::Separator();
+    if (ImGui::Button("Применить", ImVec2(122.0f, 30.0f))) {
+        std::string error;
+        if (state.spellbook.setSpell(state.spellIndex, draft, error)) {
+            state.status = "Заклинание применено";
+            state.spellDraftIndex = -1;
+            syncSpellDraft(state);
+        } else {
+            state.status = error.empty() ? "не применить заклинание" : error;
+        }
+    }
+    tooltip("Проверить поля и записать заклинание в spells.json. ID "
+            "существующего заклинания не меняется; применяются только "
+            "допустимые значения.");
+    ImGui::SameLine();
+    if (ImGui::Button("Сбросить", ImVec2(110.0f, 30.0f))) {
+        state.spellDraftIndex = -1;
+        syncSpellDraft(state);
+        state.status = "Поля заклинания сброшены";
+    }
+    tooltip("Вернуть поля выбранного заклинания к последнему сохранённому "
+            "или применённому состоянию.");
+    if (ImGui::Button("Создать копию", ImVec2(-FLT_MIN, 28.0f))) {
+        std::string error;
+        const int index = state.spellbook.cloneSpell(state.spellIndex, error);
+        if (index >= 0) {
+            state.spellIndex = index;
+            state.spellDraftIndex = -1;
+            syncSpellDraft(state);
+            state.status = "Создана копия заклинания: id " +
+                           std::to_string(state.spellDraft.id);
+        } else {
+            state.status = error.empty() ? "не создать копию" : error;
+        }
+    }
+    tooltip("Создать новое заклинание со свободным id 0..255 как копию "
+            "выбранного. Оно не добавляет автоматически кнопку в unit_menu.");
+    if (ImGui::Button("Удалить заклинание", ImVec2(-FLT_MIN, 28.0f))) {
+        const std::string reason =
+            state.spellbook.referenceReason(state.spellIndex);
+        if (!reason.empty()) {
+            state.status = "Нельзя удалить: " + reason;
+        } else {
+            SDL_MessageBoxButtonData buttons[2]{};
+            buttons[0].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+            buttons[0].buttonID = 0;
+            buttons[0].text = "Удалить";
+            buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+            buttons[1].buttonID = 1;
+            buttons[1].text = "Отмена";
+            SDL_MessageBoxData data{};
+            data.flags = SDL_MESSAGEBOX_WARNING;
+            data.window = state.window;
+            data.title = "Удаление заклинания";
+            data.message = "Удалить заклинание из spells.json? Действие "
+                           "войдёт в общую историю и применится при сохранении.";
+            data.numbuttons = 2;
+            data.buttons = buttons;
+            int answer = 1;
+            if (SDL_ShowMessageBox(&data, &answer) && answer == 0) {
+                std::string error;
+                if (state.spellbook.eraseSpell(state.spellIndex, error)) {
+                    state.spellIndex = std::clamp(
+                        state.spellIndex, 0,
+                        std::max(0, int(state.spellbook.spells.size()) - 1));
+                    state.spellDraftIndex = -1;
+                    syncSpellDraft(state);
+                    state.status = "Заклинание удалено";
+                } else {
+                    state.status = error.empty() ? "не удалить заклинание"
+                                                 : error;
+                }
+            }
+        }
+    }
+    tooltip("Удалить созданное заклинание после проверки ссылок в "
+            "unit_menu.json и жёстких id игровой логики. Если кнопка "
+            "найдена, удаление блокируется.");
+    ImGui::Separator();
+    ImGui::TextWrapped("Все поля и неизвестные ключи spells.json, кроме "
+                       "показанных, сохраняются как есть.");
+}
+
 void drawCenter(AppState& state, float top, float height) {
     ImGui::SetNextWindowPos(ImVec2(kLeftW, top));
     ImGui::SetNextWindowSize(
@@ -2268,8 +2676,10 @@ void drawCenter(AppState& state, float top, float height) {
             drawSpriteStripPanel(state);
             ImGui::SameLine(0.0f, 8.0f);
             drawSpriteFramePanel(state);
-        } else {
+        } else if (state.section == 2) {
             drawUnitRulesPanel(state);
+        } else {
+            drawSpellPanel(state);
         }
     }
     ImGui::End();
@@ -3085,7 +3495,8 @@ void drawUnitRuleProperties(AppState& state) {
 void drawProperties(AppState& state) {
     if (state.section == 0) drawTileProperties(state);
     else if (state.section == 1) drawSpriteProperties(state);
-    else drawUnitRuleProperties(state);
+    else if (state.section == 2) drawUnitRuleProperties(state);
+    else drawSpellProperties(state);
 }
 
 void drawValidation(AppState& state) {
@@ -3111,9 +3522,10 @@ void drawValidation(AppState& state) {
 void drawPalettePanel(AppState& state) {
     ImGui::TextColored(kAccent, "ЦВЕТА И ПЕРЕКРАСКА");
     ImGui::TextColored(kMuted, "JSON и GIMP Palette (.gpl)");
-    if (state.section == 2)
+    if (state.section >= 2)
         ImGui::TextWrapped("Палитра применяется к тайлам и спрайтам. "
-                           "В разделе «Юниты» доступны только её файлы.");
+                           "В разделах «Юниты» и «Заклинания» доступны "
+                           "только её файлы.");
     ImGui::Separator();
 
     ImGui::TextColored(kMuted, "НАЗВАНИЕ");
@@ -3177,7 +3589,7 @@ void drawPalettePanel(AppState& state) {
     }
     tooltip("Добавить текущий цвет кисти в палитру, если его ещё нет. "
             "Максимум 256 уникальных образцов.");
-    ImGui::BeginDisabled(state.section == 2);
+    ImGui::BeginDisabled(state.section >= 2);
     if (ImGui::Button(state.section == 0 ? "Собрать цвета тайла"
                       : state.section == 1 ? "Собрать цвета кадра"
                                            : "Собрать цвета (недоступно здесь)",
@@ -3198,7 +3610,7 @@ void drawPalettePanel(AppState& state) {
     }
     ImGui::EndDisabled();
     tooltip("Собрать уникальные цвета выбранного тайла/кадра и добавить "
-            "их в палитру. В разделе юнитов недоступно.");
+            "их в палитру. В разделах юнитов и заклинаний недоступно.");
     ImGui::BeginDisabled(state.selectedSwatch < 0 ||
                          state.selectedSwatch >= int(state.palette.colors.size()));
     if (ImGui::Button("Удалить образец", ImVec2(-FLT_MIN, 28.0f))) {
@@ -3214,13 +3626,13 @@ void drawPalettePanel(AppState& state) {
     tooltip("Удалить выделенный образец из палитры. Сначала выберите "
             "образец нажатием; сам цвет кисти не меняется.");
     ImGui::Separator();
-    ImGui::BeginDisabled(state.palette.colors.empty() || state.section == 2);
+    ImGui::BeginDisabled(state.palette.colors.empty() || state.section >= 2);
     if (ImGui::Button("Перекрасить…", ImVec2(-FLT_MIN, 32.0f)))
         state.recolorModalPending = true;
     ImGui::EndDisabled();
     tooltip("Открыть перекраску: каждый пиксель с A>0 заменяется ближайшим "
             "цветом палитры, альфа сохраняется; отмена — Ctrl+Z. В "
-            "разделе юнитов путь недоступен.");
+            "разделах юнитов и заклинаний путь недоступен.");
     if (state.recolorModalPending) {
         ImGui::OpenPopup("Перекрасить…");
         state.recolorModalPending = false;
@@ -3445,7 +3857,7 @@ void drawStatusBar(AppState& state, float y) {
             ImGui::Text("Спрайт: %d   |   Кадр: %d   |   Инструмент: %s   |   "
                         "Кисть: %d px",
                         unitId, state.spriteFrame, toolName, state.brushSize);
-        } else {
+        } else if (state.section == 2) {
             const int unitId =
                 state.ruleIndex >= 0 &&
                         state.ruleIndex < int(state.rules.units.size())
@@ -3454,11 +3866,22 @@ void drawStatusBar(AppState& state, float y) {
             ImGui::Text("Юнит: %d   |   Раздел: характеристики   |   "
                         "Правка — в форме справа",
                         unitId);
+        } else {
+            const int spellId =
+                state.spellIndex >= 0 &&
+                        state.spellIndex < int(state.spellbook.spells.size())
+                    ? state.spellbook.spells[std::size_t(state.spellIndex)]
+                          .data.id
+                    : -1;
+            ImGui::Text("Заклинание: %d   |   Раздел: заклинания   |   "
+                        "Правка — в форме справа",
+                        spellId);
         }
         ImGui::SameLine();
         const bool anyDirty =
             state.doc.dirty() || state.metadata.dirty() ||
-            state.sprites.dirty() || state.rules.dirty();
+            state.sprites.dirty() || state.rules.dirty() ||
+            state.spellbook.dirty();
         ImGui::TextColored(anyDirty ? kAccent : kMuted, "   |   %s%s",
                            state.status.c_str(),
                            anyDirty ? "   • не сохранено" : "");
@@ -3504,7 +3927,7 @@ void drawHelp(AppState& state) {
 void handleShortcuts(AppState& state) {
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
-    if (state.section != 2) {
+    if (state.section == 0 || state.section == 1) {
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_0))
             state.zoomPreset = 0;
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_1))
@@ -3599,10 +4022,17 @@ int main(int argc, char** argv) {
                                    : error.c_str());
         return 2;
     }
+    if (!state.spellbook.load(assets, error)) {
+        std::fprintf(stderr, "braresedit: %s\n",
+                     error.empty() ? "не загрузить заклинания"
+                                   : error.c_str());
+        return 2;
+    }
     state.setIndex = 0;
     chooseFirstTile(state);
     chooseFirstSprite(state);
     chooseFirstRule(state);
+    chooseFirstSpell(state);
     if (initialTile >= 0 &&
         initialTile < int(state.doc.sets[0].rects.size()) &&
         state.doc.sets[0].rects[std::size_t(initialTile)]) {
@@ -3611,6 +4041,7 @@ int main(int argc, char** argv) {
     }
     if (initialSection == 2) state.section = 1;
     else if (initialSection == 3) state.section = 2;
+    else if (initialSection == 4) state.section = 3;
     if (initialUnit >= 0) {
         const int found = state.sprites.indexById(initialUnit);
         if (found >= 0) {

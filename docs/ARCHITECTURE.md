@@ -67,6 +67,9 @@
   спрайтов юнитов, кадры, метаданные и собственную историю изменений;
 - `resedit/unit_rules_document` ведёт `units.json`: поля юнита, снимки для
   Undo/Redo, проверку диапазонов и запись через штатный `loadRulesFiles`;
+- `resedit/spellbook_document` ведёт `spells.json`: книга, мана, поля
+  заклинаний, копирование и удаление с проверкой `unit_menu`, запись через
+  штатный `loadSpells`;
 - `core/tile_animations` читает `tile_animations.json`, а
   `resedit/tile_metadata_document` ведёт точечные `terrain.json overrides`
   и анимации; `TileAtlas::animatedTile` выбирает кадр по миллисекундам;
