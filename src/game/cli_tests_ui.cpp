@@ -273,6 +273,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     a.commandKeys = {"Q", "E", "R", "T", "F", "G"};
     a.showUnitStanceBadges = false;
     a.showUnselectedStanceBadges = false;
+    a.unitSpriteOffsetY = 15;
     a.cameraKeys = {"I", "K", "J", "L", "F7", "F8"};
     a.mouseSelect = "MIDDLE";
     a.mouseOrder = "RIGHT";
@@ -315,6 +316,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
     if (!br::GameSettings{}.groupAllowDetour ||
         br::GameSettings{}.groupMaxDetour != 12 ||
         br::GameSettings{}.groupWaitTicks != 150 ||
+        br::GameSettings{}.unitSpriteOffsetY != 0 ||
         !br::GameSettings{}.autoAttackBuildings ||
         br::GameSettings{}.siegeBehavior != 0 ||
         br::GameSettings{}.siegeRepositionLimit != 5) {
@@ -328,6 +330,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         b.mouseSelect != a.mouseSelect || b.mouseOrder != a.mouseOrder ||
         b.showUnitStanceBadges != a.showUnitStanceBadges ||
         b.showUnselectedStanceBadges != a.showUnselectedStanceBadges ||
+        b.unitSpriteOffsetY != a.unitSpriteOffsetY ||
         b.fullscreen != a.fullscreen || b.resolution != a.resolution ||
         b.uiScale != a.uiScale ||
         b.fogOfWar != a.fogOfWar ||
@@ -349,6 +352,19 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
         b.peasantWoodRadius != a.peasantWoodRadius) {
         std::printf("настройки: файл не совпал\n");
         return 1;
+    }
+    {
+        br::GameSettings over;
+        over.unitSpriteOffsetY = 99;
+        const std::string clampPath =
+            br::testTempPath("settings_offset_clamp.json");
+        if (!br::saveSettings(clampPath, over)) return 1;
+        br::GameSettings clamped;
+        if (!br::loadSettings(clampPath, clamped).empty() ||
+            clamped.unitSpriteOffsetY != 25) {
+            std::printf("настройки: смещение юнитов не ограничилось\n");
+            return 1;
+        }
     }
 
     // 2. Экран: клик по «>» первой строки и по «Готово».
@@ -385,8 +401,8 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
             SDL_Event fogToggle{};
             fogToggle.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
             fogToggle.button.button = SDL_BUTTON_LEFT;
-            fogToggle.button.x = rows[14].plus.x + 2.0f;
-            fogToggle.button.y = rows[14].plus.y + 2.0f;
+            fogToggle.button.x = rows[15].plus.x + 2.0f;
+            fogToggle.button.y = rows[15].plus.y + 2.0f;
             SDL_PushEvent(&fogToggle);
             const SDL_FRect done = br::settingsDoneRect();
             SDL_Event back{};
@@ -809,6 +825,7 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                 clickPlus(8);  // значки режимов -> выкл
                 clickPlus(8);  // значки режимов -> вкл
                 clickPlus(9);  // значки невыделенных -> выкл
+                clickPlus(10); // смещение юнитов: 0 -> +5 %
                 const SDL_FRect doneR = br::settingsDoneRect();
                 SDL_Event doneEv{};
                 doneEv.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -817,7 +834,8 @@ int run_settings(br::Content& content, std::uint32_t simSeed) {
                 doneEv.button.y = doneR.y + 2.0f;
                 SDL_PushEvent(&doneEv);
                 br::runSettings(ren, font, t, nullptr, nullptr);
-                if (!t.showUnitStanceBadges || t.showUnselectedStanceBadges) {
+                if (!t.showUnitStanceBadges || t.showUnselectedStanceBadges ||
+                    t.unitSpriteOffsetY != 5) {
                     std::printf("настройки: кнопки значков 8/9 не сработали\n");
                     ok = false;
                 }

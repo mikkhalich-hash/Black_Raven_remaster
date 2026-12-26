@@ -602,7 +602,7 @@ void GameSession::render() {
               settings_.showUnitStanceBadges,
               settings_.showUnselectedStanceBadges,
               true, hover.unitId, hover.buildingId,
-              content_.spells.maxMana);
+              content_.spells.maxMana, settings_.unitSpriteOffsetY);
 
     if (app_.selectedBuilding >= 0) {
         if (const br::BuildingState* sb =

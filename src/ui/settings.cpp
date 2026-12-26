@@ -15,19 +15,20 @@ namespace br {
 
 namespace {
 
-constexpr const char* kRows[15] = {
+constexpr const char* kRows[16] = {
     "Громкость музыки", "Громкость эффектов", "Скорость игры",
     "Сложность", "Режим музыки", "Трек плеера", "Клавиши команд",
     "Камера и мышь", "Показывать значки режимов",
     "Показывать значки режимов у невыделенных юнитов",
+    "Смещение юнитов",
     "Экран", "Разрешение окна", "Масштаб интерфейса",
     "Зум карты", "Туман войны"};
-constexpr int kRowCount = 15;
+constexpr int kRowCount = 16;
 constexpr float kRowW = 500.0f;
 constexpr float kRowH = 20.0f;
-constexpr float kRowGap = 2.0f;
+constexpr float kRowGap = 1.0f;
 constexpr float kBtn = 18.0f;
-constexpr float kHeaderH = 15.0f;
+constexpr float kHeaderH = 14.0f;
 constexpr float kDefaultsW = 170.0f;  // кнопка «По умолчанию»
 
 constexpr int kResCount = 6;
@@ -78,14 +79,18 @@ std::string rowValue(const GameSettings& s, int row,
         return s.showUnitStanceBadges ? "Вкл" : "Выкл";
     if (row == 9)
         return s.showUnselectedStanceBadges ? "Вкл" : "Выкл";
-    if (row == 10) return s.fullscreen ? "На весь экран" : "Оконный";
-    if (row == 11) {
+    if (row == 10) {
+        const int off = s.unitSpriteOffsetY;
+        return (off > 0 ? "+" : "") + std::to_string(off) + " %";
+    }
+    if (row == 11) return s.fullscreen ? "На весь экран" : "Оконный";
+    if (row == 12) {
         if (s.fullscreen) return "Рабочий стол";
         return kResNames[std::clamp(s.resolution, 0, kResCount - 1)];
     }
-    if (row == 12) return std::to_string(s.uiScale) + " %";
-    if (row == 13) return std::to_string(s.mapZoom) + "x";
-    if (row == 14) return s.fogOfWar ? "Вкл" : "Выкл";
+    if (row == 13) return std::to_string(s.uiScale) + " %";
+    if (row == 14) return std::to_string(s.mapZoom) + "x";
+    if (row == 15) return s.fogOfWar ? "Вкл" : "Выкл";
     if (tracks.empty()) return "нет треков";
     const int n = int(tracks.size());
     const int idx = ((s.musicTrack % n) + n) % n;
@@ -116,18 +121,21 @@ void changeValue(GameSettings& s, int row, int delta, int step,
     } else if (row == 9 && s.showUnitStanceBadges) {
         s.showUnselectedStanceBadges = !s.showUnselectedStanceBadges;
     } else if (row == 10) {
+        s.unitSpriteOffsetY =
+            SDL_clamp(s.unitSpriteOffsetY + delta * 5, -25, 25);
+    } else if (row == 11) {
         s.fullscreen = !s.fullscreen;
-    } else if (row == 11 && !s.fullscreen) {
+    } else if (row == 12 && !s.fullscreen) {
         s.resolution = (s.resolution + delta + kResCount) % kResCount;
-    } else if (row == 12) {
+    } else if (row == 13) {
         int idx = 1;
         for (int i = 0; i < kScaleCount; ++i)
             if (kScaleVals[i] == s.uiScale) idx = i;
         idx = (idx + delta + kScaleCount) % kScaleCount;
         s.uiScale = kScaleVals[idx];
-    } else if (row == 13) {
-        s.mapZoom = SDL_clamp(s.mapZoom + delta, 1, 4);
     } else if (row == 14) {
+        s.mapZoom = SDL_clamp(s.mapZoom + delta, 1, 4);
+    } else if (row == 15) {
         s.fogOfWar = !s.fogOfWar;
     }
 }
@@ -149,8 +157,8 @@ const char* sectionTitleBefore(int row) {
     if (row == 0) return "ЗВУК И ИГРА";
     if (row == 6) return "УПРАВЛЕНИЕ";
     if (row == 8) return "ВИД ЮНИТОВ";
-    if (row == 10) return "ЭКРАН";
-    if (row == 14) return "КАРТА";
+    if (row == 11) return "ЭКРАН";
+    if (row == 15) return "КАРТА";
     return nullptr;
 }
 
@@ -158,7 +166,7 @@ const char* sectionTitleBefore(int row) {
 
 std::vector<SettingsRowRect> settingsLayout() {
     std::vector<SettingsRowRect> rows;
-    float y = float(kHeight) * 0.10f;
+    float y = float(kHeight) * 0.08f;
     const float x0 = (float(kWidth) - kRowW) / 2.0f;
     for (int i = 0; i < kRowCount; ++i) {
         if (sectionTitleBefore(i)) y += kHeaderH;
@@ -183,10 +191,10 @@ SDL_FRect settingsDoneRect() {
     const float h = 30.0f;
     const float gap = 12.0f;
     const float x0 = (float(kWidth) - (kDefaultsW + gap + w)) / 2.0f;
-    // На 150 % (логическая высота 480) 14 строк доходят до 0.85·H;
-    // сдвигаем кнопки ниже, чтобы не накладывались на последнюю строку.
-    const float rowsEnd = float(kHeight) * 0.1f + 4.0f * kHeaderH +
-                          14.0f * (kRowH + kRowGap);
+    // На 150 % (логическая высота 480) 16 строк и пять заголовков должны
+    // поместиться над кнопками — держим расчёт от фактического kRowCount.
+    const float rowsEnd = float(kHeight) * 0.08f + 5.0f * kHeaderH +
+                          float(kRowCount) * (kRowH + kRowGap);
     const float y = std::max(float(kHeight) * 0.85f, rowsEnd + 4.0f);
     return SDL_FRect{x0 + kDefaultsW + gap, y, w, h};
 }
@@ -246,6 +254,10 @@ std::string loadSettings(const std::string& path, GameSettings& out) {
         out.mapZoom = SDL_clamp(v->asInt(out.mapZoom), 1, 4);
     if (const json::Value* v = root.find("fog_of_war"))
         out.fogOfWar = v->asBool(true);
+    if (const json::Value* v = root.find("unit_sprite_offset_y")) {
+        const int offset = SDL_clamp(v->asInt(0), -25, 25);
+        out.unitSpriteOffsetY = (offset / 5) * 5;
+    }
     if (const json::Value* v = root.find("peasant_mine_search"))
         out.peasantMineSearch = SDL_clamp(v->asInt(1), 0, 3);
     if (const json::Value* v = root.find("peasant_wait_ticks")) {
@@ -362,6 +374,8 @@ bool saveSettings(const std::string& path, const GameSettings& settings) {
         ",\n \"map_zoom\": " + std::to_string(settings.mapZoom) +
         ",\n \"fog_of_war\": " +
         (settings.fogOfWar ? "true" : "false") +
+        ",\n \"unit_sprite_offset_y\": " +
+        std::to_string(settings.unitSpriteOffsetY) +
         ",\n \"peasant_mine_search\": " +
         std::to_string(settings.peasantMineSearch) +
         ",\n \"peasant_wait_ticks\": " +
@@ -502,7 +516,7 @@ void drawSettings(SDL_Renderer* ren, br::FontAtlas& font,
         const bool cur = int(i) == sel;
         const bool rowDisabled =
             (i == 9 && !settings.showUnitStanceBadges) ||
-            (i == 11 && settings.fullscreen);
+            (i == 12 && settings.fullscreen);
         if (cur) {
             SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
             SDL_RenderFillRect(ren, &r.row);
@@ -931,7 +945,7 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
 
     auto syncPlayback = [&](int changedRow, bool playSample = true) {
         applySettings(settings, music, sound);
-        if (changedRow >= 10 && changedRow <= 12)
+        if (changedRow >= 11 && changedRow <= 13)
             applyDisplaySettings(SDL_GetRenderWindow(ren), ren, settings, true);
         if (playSample && changedRow == 1 && sound && sound->ready() &&
             settings.soundVolume > 0) {
@@ -1072,7 +1086,7 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                             settings.showUnselectedStanceBadges =
                                 !settings.showUnselectedStanceBadges;
                             changed = true;
-                        } else if (i >= 10 && i <= 12) {
+                        } else if (i >= 10 && i <= 13) {
                             changeValue(settings, int(i), +1, volStep, tracks);
                             syncPlayback(int(i));
                             changed = true;
@@ -1108,7 +1122,7 @@ bool runSettings(SDL_Renderer* ren, br::FontAtlas& font, GameSettings& settings,
                         settings.showUnselectedStanceBadges =
                             !settings.showUnselectedStanceBadges;
                         changed = true;
-                    } else if (sel >= 10 && sel <= 12 &&
+                    } else if (sel >= 10 && sel <= 13 &&
                                sc != SDL_SCANCODE_ESCAPE &&
                                sc != SDL_SCANCODE_BACKSPACE) {
                         changeValue(settings, sel, +1, volStep, tracks);

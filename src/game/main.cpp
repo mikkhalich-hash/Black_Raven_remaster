@@ -529,7 +529,7 @@ int main(int argc, char** argv) {
                   effectOk ? &effectAtlas : nullptr, &content.effects,
                   &groupBadges,
                   app.selectedBuilding, true, true, true, -1, -1,
-                  content.spells.maxMana);
+                  content.spells.maxMana, settings.unitSpriteOffsetY);
         if (hudFontOk)
             drawHud(ren, hudFont, sim, app.selection, catalog, rules,
                     groupOfSelection(app), playerSide, std::string(),

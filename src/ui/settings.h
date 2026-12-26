@@ -37,6 +37,9 @@ struct GameSettings {
     bool musicLoop = true;       // автоповтор трека / плейлиста
     bool showUnitStanceBadges = true;        // значки режимов под юнитом
     bool showUnselectedStanceBadges = true;  // значки и у невыделенных
+    // Дополнительный вертикальный сдвиг спрайтов юнитов, % размера клетки.
+    // 0 — штатная привязка: обычные снизу, крупные (катапульты) по центру.
+    int unitSpriteOffsetY = 0;               // -25..25, шаг 5
     bool fullscreen = false;     // полноэкранный режим
     int resolution = 2;          // 0:800x600, 1:1024x768, 2:1280x720, 3:1366x768, 4:1600x900, 5:1920x1080
     int uiScale = 100;           // масштаб интерфейса в % (75, 100, 125, 150)

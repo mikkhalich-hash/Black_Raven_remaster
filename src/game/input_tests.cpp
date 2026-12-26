@@ -14,6 +14,7 @@
 #include "game/camera.h"
 #include "game/selection.h"
 #include "game/session.h"
+#include "render/world_view.h"
 #include "ui/hud.h"
 #include "ui/hud_minimap.h"
 #include "ui/settings.h"
@@ -934,12 +935,12 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                     SDL_PushEvent(&up);
                 };
 
-                // Клик по кнопке "+" строки 11 (разрешение: 2 -> 3)
-                pushClick(rows[11].plus.x + rows[11].plus.w * 0.5f,
-                          rows[11].plus.y + rows[11].plus.h * 0.5f);
-                // Клик по кнопке "+" строки 12 (масштаб: 100 -> 125)
+                // Клик по кнопке "+" строки 12 (разрешение: 2 -> 3)
                 pushClick(rows[12].plus.x + rows[12].plus.w * 0.5f,
                           rows[12].plus.y + rows[12].plus.h * 0.5f);
+                // Клик по кнопке "+" строки 13 (масштаб: 100 -> 125)
+                pushClick(rows[13].plus.x + rows[13].plus.w * 0.5f,
+                          rows[13].plus.y + rows[13].plus.h * 0.5f);
                 // Клик по кнопке "Готово" для выхода из цикла runSettings
                 pushClick(doneBtn.x + doneBtn.w * 0.5f,
                           doneBtn.y + doneBtn.h * 0.5f);
@@ -950,7 +951,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             // Возвращаем глобальный kWidth/kHeight в исходное состояние
             applyDisplaySettings(win, ren, settings, false);
             syncGameCameraViewport(ecam, kWidth, kHeight);
-            check("настройки: переключение разрешения (строка 11) и масштаба (строка 12)",
+            check("настройки: переключение разрешения (строка 12) и масштаба (строка 13)",
                   settingsOk);
         }
 
@@ -963,6 +964,7 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
             defSet.difficult = 1;
             defSet.mapZoom = 1;
             defSet.showUnitStanceBadges = false;
+            defSet.unitSpriteOffsetY = 15;
 
             const SDL_FRect defBtn = settingsDefaultsRect();
             SDL_Event click{};
@@ -990,7 +992,8 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                       defSet.difficult == base.difficult &&
                       defSet.mapZoom == base.mapZoom &&
                       defSet.showUnitStanceBadges ==
-                          base.showUnitStanceBadges);
+                          base.showUnitStanceBadges &&
+                      defSet.unitSpriteOffsetY == base.unitSpriteOffsetY);
             check("настройки: зум карты по умолчанию 3x",
                   GameSettings{}.mapZoom == 3);
             check("скорость: 100 % = прежние 50 % темпа",
@@ -999,6 +1002,28 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
 
             applyDisplaySettings(win, ren, settings, false);
             syncGameCameraViewport(ecam, kWidth, kHeight);
+        }
+
+        // 12.2. Геометрия спрайтов: катапульта центрируется по клетке,
+        // обычный юнит остаётся на нижней привязке; настройка сдвигает
+        // оба варианта на заданный процент клетки.
+        {
+            const auto near = [](float a, float b) {
+                return std::abs(a - b) < 0.001f;
+            };
+            const SDL_FRect small =
+                unitSpriteRect(100.0f, 200.0f, 64.0f, false, 0);
+            const SDL_FRect big =
+                unitSpriteRect(100.0f, 200.0f, 64.0f, true, 0);
+            check("спрайт: катапульта центрируется по клетке",
+                  near(big.x + big.w / 2.0f, 132.0f) &&
+                      near(big.y + big.h / 2.0f, 232.0f));
+            check("спрайт: обычный юнит остаётся на нижней границе",
+                  near(small.y + small.h, 264.0f));
+            const SDL_FRect shifted =
+                unitSpriteRect(100.0f, 200.0f, 64.0f, true, 5);
+            check("спрайт: смещение +5 % сдвигает вниз на 0.05 клетки",
+                  near(shifted.y - big.y, 3.2f));
         }
 
         // 13. Перевод экранных координат в клетку (screenToCell) на маленькой
@@ -1199,6 +1224,48 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 if (cb.kind == CmdKind::Research) bowIcon = cb.icon;
             check("лесопилка: иконка лука обновилась после исследования",
                   bowIcon == gUi.buttons.bow + 1);
+        }
+    }
+
+    // Конюшня: после третьего исследования researchLevel == 3, но
+    // иконка должна остаться на третьей лошади (base + 2), а не уехать
+    // на иконку дороги base + 3. Кнопка на максимуме остаётся серой.
+    {
+        SimState ms = initSim(content, simSeed);
+        ms.aiEnabled = 0;
+        const char* stableKey = (side == 1) ? "pen" : "stable";
+        if (const BuildingInfo* stable =
+                content.rules.buildingByKey(stableKey)) {
+            BuildingState b;
+            b.id = ms.nextBuildingId++;
+            b.type = stable->id;
+            b.owner = side;
+            b.size = stable->size;
+            b.hp = stable->health;
+            b.alive = true;
+            b.cx = 12;
+            b.cy = 12;
+            ms.buildings.push_back(b);
+            bool iconsOk = true;
+            bool maxDisabled = false;
+            for (int level = 0; level <= 3; ++level) {
+                ms.research[side].horse = level;
+                UiContext ctx;
+                const std::vector<CmdButton> btns =
+                    buildCommands(ms, content, {}, b.id, side, nullptr, ctx);
+                const CmdButton* horse = nullptr;
+                for (const CmdButton& cb : btns)
+                    if (cb.kind == CmdKind::Research) horse = &cb;
+                const int expected =
+                    gUi.buttons.horse + std::min(level, 2);
+                if (!horse || horse->icon != expected) iconsOk = false;
+                if (level == 3)
+                    maxDisabled = horse && !horse->enabled;
+            }
+            check("конюшня: максимум лошади остаётся на иконке 15",
+                  iconsOk);
+            check("конюшня: исследование на максимуме серое",
+                  maxDisabled);
         }
     }
 

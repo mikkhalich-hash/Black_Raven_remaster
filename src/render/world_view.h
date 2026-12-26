@@ -94,6 +94,12 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
 // (UnitStats::mana == 0) — 0.
 float unitManaFraction(int mana, const br::UnitStats* stats, int maxMana);
 
+// Прямоугольник спрайта юнита на экране. Крупный спрайт (катапульта)
+// центрируется по клетке, обычный остаётся прижат к её низу; offsetPercent
+// дополнительно сдвигает оба варианта по вертикали (в % размера клетки).
+SDL_FRect unitSpriteRect(float px, float py, float scale, bool big,
+                         int offsetPercent);
+
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,
@@ -111,4 +117,4 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                bool showUnselectedStanceBadges = true,
                bool showUnitHealth = true,
                int hoveredUnitId = -1, int hoveredBuildingId = -1,
-               int maxMana = 240);
+               int maxMana = 240, int unitSpriteOffsetYPercent = 0);

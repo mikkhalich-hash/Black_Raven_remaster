@@ -176,7 +176,16 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
                 b.icon = a.iconBase + branchLevel;
             } else if (a.kind == "research") {
                 const int baseIcon = branchIcon(a.branch);
-                if (baseIcon >= 0) b.icon = baseIcon + branchLevel;
+                if (baseIcon >= 0) {
+                    // У лошади три исследования (уровни 1..3), но после
+                    // третьего researchLevel == 3 нельзя прибавлять к 13:
+                    // 16 — это уже иконка дороги. Максимум остаётся на
+                    // третьей иконке лошади (15).
+                    const int iconLevel =
+                        (a.branch == "horse") ? std::min(branchLevel, 2)
+                                              : branchLevel;
+                    b.icon = baseIcon + iconLevel;
+                }
             }
         }
 

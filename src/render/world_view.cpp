@@ -435,6 +435,16 @@ float unitManaFraction(int mana, const br::UnitStats* stats, int maxMana) {
     return std::clamp(float(mana) / float(maxMana), 0.0f, 1.0f);
 }
 
+SDL_FRect unitSpriteRect(float px, float py, float scale, bool big,
+                         int offsetPercent) {
+    const float uh = scale * float(br::UnitAtlas::kCell) /
+                     float(br::kTileSide);
+    const float baseY = big ? py + (scale - uh) / 2.0f
+                            : py + scale - uh;
+    return SDL_FRect{px - (uh - scale) / 2.0f,
+                     baseY + scale * float(offsetPercent) / 100.0f, uh, uh};
+}
+
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,
@@ -452,7 +462,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                bool showUnitStanceBadges,
                bool showUnselectedStanceBadges,
                bool showUnitHealth,
-               int hoveredUnitId, int hoveredBuildingId, int maxMana) {
+               int hoveredUnitId, int hoveredBuildingId, int maxMana,
+               int unitSpriteOffsetYPercent) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
@@ -662,14 +673,15 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         const float px = wx * unitScale - cam.x + offX - scale / 2.0f;
         const float py = wy * unitScale - cam.y + offY - scale / 2.0f;
         if (px + scale < 0 || py + scale < 0 || px > viewW || py > viewH) continue;
+        const br::UnitSprite* desc = catalog.byId(u.type);
 
         // Палитра стороны: бумага (фон клетки) и чернила (тело).
         const br::SidePalette& pal = catalog.paletteOf(u.owner);
         // Ячейка атласа 24×24 при клетке 16: крупные юниты выходят за
-        // клетку, обычные стоят на её нижней границе. Держим низ по клетке.
-        const float uh = scale * float(br::UnitAtlas::kCell) /
-                         float(br::kTileSide);
-        const SDL_FRect dst{px - (uh - scale) / 2.0f, py + scale - uh, uh, uh};
+        // клетку, обычные стоят на её нижней границе. Катапульту
+        // центрируем по клетке; пользовательский сдвиг общий для всех.
+        const SDL_FRect dst = unitSpriteRect(
+            px, py, scale, desc && desc->big, unitSpriteOffsetYPercent);
 
         // Фон клетки юнита — «бумага» из палитры стороны. Для внешних
         // спрайтов фон не заливаем: у них свои цвета и прозрачность.
@@ -723,7 +735,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         }
         // Кадр выбирается по каталогу: направление 0, шаг зависит от типа
         // и от счётчика тиков.
-        const br::UnitSprite* desc = catalog.byId(u.type);
         // Кадр удара показываем только на замахе: если держать его всё время
     // боя, юнит «замирает» и анимации не видно.
     const bool attacking = (u.attackPhase == 1);
@@ -770,7 +781,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                                         : 0.0f;
                 const float barW = scale * 0.9f;
                 const float barX = px + scale * 0.05f;
-                const float barY = py - 5.0f;
+            // У крупного спрайта полоска здоровья идёт над его верхом,
+            // а не над клеткой: после центрирования иначе легла бы на тело.
+            const float barY = ((desc && desc->big) ? dst.y : py) - 5.0f;
                 const SDL_FRect back{barX, barY, barW, 4.0f};
                 SDL_SetRenderDrawColor(ren, 20, 20, 20, 230);
                 SDL_RenderFillRect(ren, &back);

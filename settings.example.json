@@ -4,6 +4,7 @@
  "sound_volume": 80,
  "game_speed": 50,
  "fog_of_war": true,
+ "unit_sprite_offset_y": 0,
  "peasant_mine_search": 1,
  "peasant_wait_ticks": 15,
  "peasant_pass_waiting": false
