@@ -2305,10 +2305,12 @@ void drawSpriteFramePanel(AppState& state) {
         ImGui::SameLine();
         ImGui::Checkbox("Играть", &state.spritePlay);
         tooltip("Включить автоматический показ кадров ходьбы выбранного "
-                "направления. Скорость берётся из step_ticks; правка при этом "
+                "направления. Предпросмотр замедлен в 2 раза относительно "
+                "игры: кадр держится 2 × step_ticks. Правка при этом "
                 "останавливает проигрывание.");
+        ImGui::TextColored(kMuted, "Предпросмотр: ×0.5 к игре");
         if (state.spritePlay) {
-            const double ticks = std::max(1, meta.stepTicks);
+            const double ticks = spritePreviewStepTicks(meta.stepTicks);
             const int step = int(ImGui::GetTime() * 50.0 / ticks) %
                              std::max(1, meta.steps);
             state.spriteFrame = UnitSpriteDocument::frameFor(

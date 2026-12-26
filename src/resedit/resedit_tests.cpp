@@ -968,6 +968,11 @@ int runReseditTests() {
         (void)before;
     }
 
+    check("спрайты: предпросмотр замедлен в 2 раза",
+          spritePreviewStepTicks(4) == 8 && spritePreviewStepTicks(3) == 6 &&
+              spritePreviewStepTicks(8) == 16 &&
+              spritePreviewStepTicks(0) == 2);
+
     std::error_code cleanup;
     std::filesystem::remove_all(root, cleanup);
     std::printf("resedit: проверок %d, ошибок %d\n", checks, failures);

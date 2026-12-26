@@ -29,6 +29,13 @@ inline bool operator==(const UnitSpriteMeta& a, const UnitSpriteMeta& b) {
            a.stepTicks == b.stepTicks && a.attackTicks == b.attackTicks;
 }
 
+// Предпросмотр ходьбы в braresedit идёт в два раза медленнее игры:
+// один кадр держится 2 × step_ticks. Само значение step_ticks в данных
+// и игровая анимация не меняются.
+inline int spritePreviewStepTicks(int stepTicks) {
+    return (stepTicks > 0 ? stepTicks : 1) * 2;
+}
+
 struct UnitSpriteData {
     int jsonIndex = -1;
     int id = 0;
