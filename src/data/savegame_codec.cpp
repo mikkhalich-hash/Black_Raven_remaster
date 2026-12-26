@@ -84,6 +84,10 @@ json::Value unitToJson(const UnitState& u) {
     put(o, "standTicks", jnum(u.standTicks));
     put(o, "autoSupport", jbool(u.autoSupport));
     put(o, "target", jnum(u.targetId));
+    put(o, "groupTarget", jnum(u.groupTargetId));
+    put(o, "groupSlotX", jnum(u.groupSlotX));
+    put(o, "groupSlotY", jnum(u.groupSlotY));
+    put(o, "groupBlockedTicks", jnum(u.groupBlockedTicks));
     put(o, "targetBuilding", jnum(u.targetBuildingId));
     put(o, "autoTarget", jbool(u.autoTarget));
     put(o, "autoIgnoreTarget", jnum(u.autoIgnoreTargetId));

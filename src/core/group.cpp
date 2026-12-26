@@ -38,6 +38,10 @@ int beginGroupOrderImpl(SimState& state, const std::vector<int>& ids) {
         if (!u || !u->alive) continue;
         u->groupMove = true;
         u->squadId = squad;
+        u->groupTargetId = -1;
+        u->groupSlotX = -1;
+        u->groupSlotY = -1;
+        u->groupBlockedTicks = 0;
         resetGroupOrderWait(*u);
         u->stuckTicks = 0;
         u->timer = 0;
@@ -405,7 +409,15 @@ int orderGroupAttackImpl(SimState& state, const std::vector<int>& ids,
         // Групповая атака — обычные персональные приказы на одну цель,
         // без общей/приоритетной цели и без слотов.
         u->autoTarget = false;
-        if (orderAttack(state, id, targetId, force, false, true)) ++given;
+        if (orderAttack(state, id, targetId, force, false, true)) {
+            ++given;
+            if (UnitState* now = state.findUnit(id)) {
+                now->groupTargetId = targetId;
+                now->groupSlotX = -1;
+                now->groupSlotY = -1;
+                now->groupBlockedTicks = 0;
+            }
+        }
         if (UnitState* now = state.findUnit(id)) {
             now->groupMove = true;
             now->squadId = squad;

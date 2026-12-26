@@ -420,6 +420,9 @@ void orderStop(SimState& state, int unitId) {
     u->groupOrderWaiting = false;
     u->queuedMove = false;
     u->targetId = -1;
+    u->groupTargetId = -1;
+    u->groupSlotX = -1;
+    u->groupSlotY = -1;
     u->targetBuildingId = -1;
     u->attackCellX = -1;
     u->attackCellY = -1;
@@ -457,6 +460,9 @@ void applyHoldStance(UnitState& u) {
     u.groupOrderWaiting = false;
     u.queuedMove = false;
     u.targetId = -1;
+    u.groupTargetId = -1;
+    u.groupSlotX = -1;
+    u.groupSlotY = -1;
     u.targetBuildingId = -1;
     u.attackCellX = -1;
     u.attackCellY = -1;

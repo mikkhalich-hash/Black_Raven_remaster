@@ -1572,6 +1572,190 @@ int runSquadCorridorAttackTests(Content& content, std::uint32_t simSeed) {
                     a2->squadId >= 0 && a2->squadId == b2->squadId);
     }
 
+    // 6. Группа 3–8 копейщиков против одного кунга: все должны выйти на
+    // достижимые клетки удара и атаковать одновременно, не теряя цель.
+    {
+        const std::vector<std::pair<int, int>> starts = {
+            {10, 10}, {10, 11}, {11, 10}, {11, 12},
+            {12, 10}, {11, 11}, {12, 11}, {12, 12}};
+        bool allOk = true;
+        for (int n = 3; n <= 8; ++n) {
+            Content tc = content;
+            fillGround(tc, 36, 24);
+            SimState sim = initSim(tc, simSeed + 20000u + unsigned(n));
+            sim.aiEnabled = 0;
+            sim.outcome = MissionOutcome::None;
+            sim.playerSide = 0;
+            sim.units.clear();
+            sim.buildings.clear();
+            std::vector<int> ids;
+            for (int i = 0; i < n; ++i) {
+                const int id = sim.nextUnitId++;
+                UnitState u = makeUnit(id, 4, 0, starts[std::size_t(i)].first,
+                                       starts[std::size_t(i)].second);
+                u.hp = 5000;
+                sim.units.push_back(u);
+                ids.push_back(id);
+            }
+            const int foeId = sim.nextUnitId++;
+            UnitState foe = makeUnit(foeId, 13, 1, 18, 10);
+            foe.hp = 50000;
+            foe.stance = UnitStance::Hold;
+            foe.homeX = 18;
+            foe.homeY = 10;
+            sim.units.push_back(foe);
+            sim.rebuildOccupancy();
+            const int given = orderGroupAttack(sim, tc, ids, foeId);
+            int maxAttack = 0;
+            for (int t = 0; t < 1800; ++t) {
+                stepSim(sim, tc);
+                int attacking = 0;
+                for (int id : ids) {
+                    const UnitState* u = sim.findUnit(id);
+                    if (u && u->alive && u->action == UnitAction::Attack &&
+                        u->targetId == foeId)
+                        ++attacking;
+                }
+                maxAttack = std::max(maxAttack, attacking);
+            }
+            if (given != n || maxAttack != n) allOk = false;
+        }
+        c.check("группа 3–8: все копейщики одновременно бьют одного кунга",
+                allOk);
+    }
+
+    // 7. Два кунга против 3–10 копейщиков. Цель приказа — первый кунг;
+    // если у него нет доступной клетки удара, лишние бойцы временно
+    // переключаются на второго. После освобождения слота возвращаются
+    // к приоритетной цели.
+    {
+        const std::vector<std::pair<int, int>> starts = {
+            {10, 10}, {10, 11}, {11, 10}, {11, 12}, {12, 10},
+            {11, 11}, {12, 11}, {12, 12}, {13, 10}, {13, 11}};
+        bool allFight = true;
+        bool extraUseSecond = true;
+        bool returnToPrimary = true;
+        for (int n = 3; n <= 10; ++n) {
+            Content tc = content;
+            fillGround(tc, 40, 24);
+            SimState sim = initSim(tc, simSeed + 30000u + unsigned(n));
+            sim.aiEnabled = 0;
+            sim.outcome = MissionOutcome::None;
+            sim.playerSide = 0;
+            sim.units.clear();
+            sim.buildings.clear();
+            std::vector<int> ids;
+            for (int i = 0; i < n; ++i) {
+                const int id = sim.nextUnitId++;
+                UnitState u = makeUnit(id, 4, 0, starts[std::size_t(i)].first,
+                                       starts[std::size_t(i)].second);
+                u.hp = 5000;
+                sim.units.push_back(u);
+                ids.push_back(id);
+            }
+            const int primaryId = sim.nextUnitId++;
+            UnitState primary = makeUnit(primaryId, 13, 1, 18, 10);
+            primary.hp = 50000;
+            primary.stance = UnitStance::Hold;
+            primary.homeX = 18;
+            primary.homeY = 10;
+            sim.units.push_back(primary);
+            const int secondaryId = sim.nextUnitId++;
+            UnitState secondary = makeUnit(secondaryId, 13, 1, 21, 10);
+            secondary.hp = 50000;
+            secondary.stance = UnitStance::Hold;
+            secondary.homeX = 21;
+            secondary.homeY = 10;
+            sim.units.push_back(secondary);
+            sim.rebuildOccupancy();
+            const int given = orderGroupAttack(sim, tc, ids, primaryId);
+            int maxTotalAttack = 0;
+            int maxPrimaryAttack = 0;
+            int maxSecondaryAttack = 0;
+            int primaryNow = 0;
+            int killId = -1;
+            for (int t = 0; t < 2200; ++t) {
+                stepSim(sim, tc);
+                int total = 0;
+                int onPrimary = 0;
+                int onSecondary = 0;
+                for (int id : ids) {
+                    const UnitState* u = sim.findUnit(id);
+                    if (!u || !u->alive ||
+                        u->action != UnitAction::Attack)
+                        continue;
+                    const int ux = u->x / kCellUnits;
+                    const int uy = u->y / kCellUnits;
+                    const bool onPrimaryCell =
+                        std::abs(ux - 18) <= 1 && std::abs(uy - 10) <= 1;
+                    const bool onSecondaryCell =
+                        std::abs(ux - 21) <= 1 && std::abs(uy - 10) <= 1;
+                    if (u->targetId == primaryId) {
+                        if (onPrimaryCell) {
+                            ++onPrimary;
+                            ++total;
+                        }
+                        if (killId < 0) killId = id;
+                    } else if (u->targetId == secondaryId) {
+                        if (onSecondaryCell) {
+                            ++onSecondary;
+                            ++total;
+                        }
+                    }
+                }
+                maxTotalAttack = std::max(maxTotalAttack, total);
+                maxPrimaryAttack = std::max(maxPrimaryAttack, onPrimary);
+                maxSecondaryAttack = std::max(maxSecondaryAttack, onSecondary);
+                primaryNow = onPrimary;
+            }
+            if (given != n || maxTotalAttack != n) allFight = false;
+            if (n <= 8) {
+                if (maxPrimaryAttack != n) allFight = false;
+            } else {
+                if (maxPrimaryAttack != 8 || maxSecondaryAttack < n - 8)
+                    extraUseSecond = false;
+            }
+            if (n >= 9 && killId >= 0) {
+                if (UnitState* fallen = sim.findUnit(killId)) {
+                    fallen->alive = false;
+                    fallen->hp = 0;
+                }
+                bool returned = false;
+                for (int t = 0; t < 800; ++t) {
+                    stepSim(sim, tc);
+                    int onPrimary = 0;
+                    int total = 0;
+                    for (int id : ids) {
+                        const UnitState* u = sim.findUnit(id);
+                        if (!u || !u->alive ||
+                            u->action != UnitAction::Attack)
+                            continue;
+                        const int ux = u->x / kCellUnits;
+                        const int uy = u->y / kCellUnits;
+                        if (u->targetId == primaryId &&
+                            std::abs(ux - 18) <= 1 &&
+                            std::abs(uy - 10) <= 1) {
+                            ++onPrimary;
+                            ++total;
+                        }
+                        if (u->targetId == secondaryId &&
+                            std::abs(ux - 21) <= 1 &&
+                            std::abs(uy - 10) <= 1)
+                            ++total;
+                    }
+                    if (onPrimary >= primaryNow && total >= n - 1)
+                        returned = true;
+                }
+                if (!returned) returnToPrimary = false;
+            }
+        }
+        c.check("группа 3–10 и 2 кунга: все копейщики сражаются",
+                allFight && extraUseSecond);
+        c.check("группа 9–10: лишние бойцы бьют второго кунга", extraUseSecond);
+        c.check("группа: освободившийся слот возвращает к приоритетной цели",
+                returnToPrimary);
+    }
+
     std::printf("итог: %s\n", c.fails == 0 ? "групповые приказы ок"
                                            : "ЕСТЬ ОШИБКИ");
     return c.fails == 0 ? 0 : 1;

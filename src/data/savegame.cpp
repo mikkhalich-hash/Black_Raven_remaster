@@ -877,6 +877,10 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.standTicks = getInt(o, "standTicks", 0);
             u.autoSupport = getBool(o, "autoSupport", false);
             u.targetId = getInt(o, "target", -1);
+            u.groupTargetId = getInt(o, "groupTarget", -1);
+            u.groupSlotX = getInt(o, "groupSlotX", -1);
+            u.groupSlotY = getInt(o, "groupSlotY", -1);
+            u.groupBlockedTicks = getInt(o, "groupBlockedTicks", 0);
             u.targetBuildingId = getInt(o, "targetBuilding", -1);
             u.autoTarget = getBool(o, "autoTarget", false);
             u.autoIgnoreTargetId =

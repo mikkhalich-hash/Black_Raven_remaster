@@ -176,9 +176,11 @@ AutoChaseCheck checkAutoChase(const SimState& state, const Content& content,
     return AutoChaseCheck::Stop;
 }
 
-// Достижима ли клетка для подхода. Идущие союзники и участники той же
-// группы приказов при планировании проходимы; стоящие посторонние и
-// враги — нет.
+// Достижима ли клетка для подхода. Идущие союзники при планировании
+// проходимы; стоящие/работающие союзники, включая участников той же
+// группы, и враги — нет. Это не даёт выбрать слот, к которому можно
+// «пройти» только сквозь уже стоящих вокруг цели соратников: иначе
+// последний боец бесконечно перестраивает маршрут к такому слоту.
 bool attackCellReachable(const SimState& state, const UnitState& u,
                          int gx, int gy) {
     const int w = state.grid.width;
@@ -194,16 +196,9 @@ bool attackCellReachable(const SimState& state, const UnitState& u,
         if (!other.alive || other.inside || other.id == u.id) continue;
         if (other.owner == u.owner && other.action == UnitAction::Move)
             continue;
-        if (u.groupMove && u.squadId >= 0) {
-            if (other.owner == u.owner && other.groupMove &&
-                other.squadId == u.squadId)
-                continue;
-        } else if (other.owner == u.owner &&
-                   other.squadId == u.squadId) {
-            // Прежнее поведение одиночных приказов и ИИ: свои юниты с тем
-            // же (обычно -1) номером отряда не мешают выбору клетки атаки.
+        if (!(u.groupMove && u.squadId >= 0) &&
+            other.owner == u.owner && other.squadId == u.squadId)
             continue;
-        }
         const int ox = other.x / kCellUnits;
         const int oy = other.y / kCellUnits;
         if (ox < 0 || oy < 0 || ox >= w || oy >= h) continue;
@@ -933,6 +928,10 @@ bool orderAttack(SimState& state, int attackerId, int targetId, bool force,
     if (!keepGroup) {
         attacker->groupMove = false;
         attacker->squadId = -1;
+        attacker->groupTargetId = -1;
+        attacker->groupSlotX = -1;
+        attacker->groupSlotY = -1;
+        attacker->groupBlockedTicks = 0;
         attacker->groupOrderWait = 0;
         attacker->groupOrderWaitX = -1;
         attacker->groupOrderWaitY = -1;
@@ -988,6 +987,10 @@ bool orderAttackBuilding(SimState& state, int attackerId, int buildingId,
     if (!keepGroup) {
         attacker->groupMove = false;
         attacker->squadId = -1;
+        attacker->groupTargetId = -1;
+        attacker->groupSlotX = -1;
+        attacker->groupSlotY = -1;
+        attacker->groupBlockedTicks = 0;
         attacker->groupOrderWait = 0;
         attacker->groupOrderWaitX = -1;
         attacker->groupOrderWaitY = -1;
@@ -2094,13 +2097,30 @@ void updateCombat(SimState& state, const Content& content) {
     }
 
     for (UnitState& u : state.units) {
-        if (!u.alive || u.targetId < 0 || u.groupOrderWaiting) continue;
+        if (!u.alive) continue;
+        if (u.groupOrderWaiting) {
+            if (!(u.groupMove && u.groupTargetId >= 0 && !u.autoTarget))
+                continue;
+        }
+        if (u.groupTargetId >= 0 && u.owner == state.playerSide &&
+            !u.autoTarget) {
+            const UnitState* primary = state.findUnit(u.groupTargetId);
+            if (!primary || !primary->alive || primary->inside)
+                u.groupTargetId = -1;
+            else if (u.targetId < 0)
+                u.targetId = u.groupTargetId;
+        }
+        if (u.targetId < 0) continue;
 
         UnitState* target = state.findUnit(u.targetId);
         // Для ИИ цель, ушедшая в рудник, становится недоступной; игрок
         // сохраняет прежнее поведение (катапульта может бить по клетке).
         if (!target || !target->alive ||
             (target->inside && u.owner != state.playerSide)) {
+            if (u.groupTargetId == u.targetId) u.groupTargetId = -1;
+            u.groupSlotX = -1;
+            u.groupSlotY = -1;
+            u.groupBlockedTicks = 0;
             if (u.queuedMove) {
                 applyQueuedMove(u);
                 continue;
@@ -2262,6 +2282,18 @@ void updateCombat(SimState& state, const Content& content) {
                             busy = true;
                             break;
                         }
+                        if (other.owner == u.owner &&
+                            other.groupSlotX == nx &&
+                            other.groupSlotY == ny) {
+                            busy = true;
+                            break;
+                        }
+                        if (other.groupOrderWaiting &&
+                            other.groupOrderWaitX == nx &&
+                            other.groupOrderWaitY == ny) {
+                            busy = true;
+                            break;
+                        }
                     }
                     if (busy) continue;
                     if (!attackCellReachable(state, u, nx, ny))
@@ -2282,11 +2314,30 @@ void updateCombat(SimState& state, const Content& content) {
         const bool manualPlayerTarget =
             u.owner == state.playerSide && u.targetId >= 0 &&
             !u.autoTarget;
-        if (dist > range && range == 1 && !manualPlayerTarget) {
-            int dummyX = 0;
-            int dummyY = 0;
-            const bool targetHasSlot =
-                pickAttackCell(tx, ty, dummyX, dummyY);
+        const bool groupPriorityTarget =
+            manualPlayerTarget && u.groupMove && u.groupTargetId >= 0 &&
+            u.groupTargetId == u.targetId;
+        int dummyX = 0;
+        int dummyY = 0;
+        const bool targetHasSlot =
+            dist <= range || pickAttackCell(tx, ty, dummyX, dummyY);
+        if (groupPriorityTarget && range == 1) {
+            if (!targetHasSlot)
+                ++u.groupBlockedTicks;
+            else
+                u.groupBlockedTicks = 0;
+        } else if (u.targetId == u.groupTargetId) {
+            u.groupBlockedTicks = 0;
+        }
+        // Групповая атака на приоритетную цель: если у неё нет
+        // доступной клетки удара, разрешаем временно бить другого
+        // врага. Приоритетная цель остаётся в groupTargetId и будет
+        // восстановлена ниже, как только для неё освободится слот.
+        const bool groupFallback =
+            groupPriorityTarget && range == 1 && !targetHasSlot &&
+            u.groupBlockedTicks >= 30;
+        if (dist > range && range == 1 &&
+            (!manualPlayerTarget || groupFallback)) {
             int altEnemy = -1;
             int altDist = 1 << 30;
 
@@ -2299,15 +2350,29 @@ void updateCombat(SimState& state, const Content& content) {
                     u.targetId = nearFoe.id;
                     target = state.findUnit(u.targetId);
                     dist = nd;
+                    u.groupOrderWaiting = false;
+                    u.groupOrderWait = 0;
+                    u.groupOrderWaitX = -1;
+                    u.groupOrderWaitY = -1;
                     altEnemy = -1;
                     break;
                 }
-                if (!u.groupMove && (!targetHasSlot || u.stuckTicks > 6) &&
-                    nearFoe.id != target->id && nd <= 6 && nd < altDist) {
+                if ((!u.groupMove || groupFallback) &&
+                    (!targetHasSlot || u.stuckTicks > 6) &&
+                    nearFoe.id != target->id &&
+                    nd <= (groupFallback ? (1 << 30) : 6) &&
+                    nd < altDist) {
                     int ax = 0;
                     int ay = 0;
-                    if (pickAttackCell(nearFoe.x / kCellUnits,
-                                       nearFoe.y / kCellUnits, ax, ay)) {
+                    bool usable = pickAttackCell(
+                        nearFoe.x / kCellUnits,
+                        nearFoe.y / kCellUnits, ax, ay);
+                    // Приоритетная цель занята настолько, что подойти
+                    // к ней нельзя: для группового бойца переходим к
+                    // следующему врагу, даже если его слот ещё надо
+                    // выбрать по дороге.
+                    if (!usable && groupFallback) usable = true;
+                    if (usable) {
                         altDist = nd;
                         altEnemy = nearFoe.id;
                     }
@@ -2322,7 +2387,88 @@ void updateCombat(SimState& state, const Content& content) {
                 u.pathIndex = 0;
                 if (u.action == UnitAction::Move)
                     u.action = UnitAction::Idle;
+                u.groupOrderWaiting = false;
+                u.groupOrderWait = 0;
+                u.groupOrderWaitX = -1;
+                u.groupOrderWaitY = -1;
             }
+        }
+        // Вернуться к приоритетной цели, когда для неё снова есть
+        // достижимый слот удара.
+        if (manualPlayerTarget && u.groupMove && u.groupTargetId >= 0 &&
+            u.targetId != u.groupTargetId &&
+            u.action != UnitAction::Move) {
+            const UnitState* primary = state.findUnit(u.groupTargetId);
+            if (primary && primary->alive && !primary->inside) {
+                bool canPrimary = cellChebyshev(u, *primary) <= range;
+                if (!canPrimary && range == 1) {
+                    int px = 0;
+                    int py = 0;
+                    canPrimary = pickAttackCell(
+                        primary->x / kCellUnits,
+                        primary->y / kCellUnits, px, py);
+                }
+                if (canPrimary) {
+                    u.targetId = u.groupTargetId;
+                    u.stuckTicks = 0;
+                    u.path.clear();
+                    u.pathIndex = 0;
+                    u.targetX = -1;
+                    u.targetY = -1;
+                    u.groupOrderWaiting = false;
+                    u.groupOrderWait = 0;
+                    u.groupOrderWaitX = -1;
+                    u.groupOrderWaitY = -1;
+                    u.groupSlotX = -1;
+                    u.groupSlotY = -1;
+                    u.groupBlockedTicks = 0;
+                    if (u.action == UnitAction::Move)
+                        u.action = UnitAction::Idle;
+                    continue;
+                }
+            } else {
+                u.groupTargetId = -1;
+            }
+        }
+        // Не останавливаться в клетке, зарезервированной под approach
+        // другого бойца той же группы: иначе он «украдёт» её у того,
+        // кому она назначена, и владелец слота уйдёт в ожидание.
+        if (dist <= range && u.action == UnitAction::Move &&
+            u.groupMove && u.squadId >= 0) {
+            const int cx = u.x / kCellUnits;
+            const int cy = u.y / kCellUnits;
+            bool reservedByOther = false;
+            for (const UnitState& other : state.units) {
+                if (!other.alive || other.inside || other.id == u.id ||
+                    other.owner != u.owner || !other.groupMove ||
+                    other.squadId != u.squadId)
+                    continue;
+                if ((other.action == UnitAction::Move &&
+                     other.targetX == cx && other.targetY == cy) ||
+                    (other.groupOrderWaiting &&
+                     other.groupOrderWaitX == cx &&
+                     other.groupOrderWaitY == cy) ||
+                    (other.groupSlotX == cx && other.groupSlotY == cy)) {
+                    reservedByOther = true;
+                    break;
+                }
+            }
+            if (reservedByOther) continue;
+        }
+        // Приоритетная цель занята, другой враг пока не найден:
+        // спокойно ждём в Idle, а не идём fallback-маршрутом в её
+        // клетку и не бродим вокруг.
+        if (groupPriorityTarget && !targetHasSlot && u.targetId == u.groupTargetId &&
+            dist > range && range == 1) {
+            if (u.action == UnitAction::Move) {
+                u.path.clear();
+                u.pathIndex = 0;
+                u.targetX = -1;
+                u.targetY = -1;
+                u.action = UnitAction::Idle;
+            }
+            if (u.timer <= 0) u.timer = 15;
+            continue;
         }
 
         // Катапульта (7, 16): мёртвая зона 0..2 клетки.
@@ -2422,6 +2568,9 @@ void updateCombat(SimState& state, const Content& content) {
                         u.attackTicksLeft = 0;
                         continue;
                     }
+                } else if (u.groupMove) {
+                    u.groupSlotX = u.targetX;
+                    u.groupSlotY = u.targetY;
                 }
                 u.targetId = target->id;
             }

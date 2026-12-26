@@ -546,6 +546,13 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
 
 // Публичный приказ движения: отменяет добычу (см. moveOrderInternal).
 bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder) {
+    if (playerOrder) {
+        if (UnitState* u = state.findUnit(unitId)) {
+            u->groupTargetId = -1;
+            u->groupSlotX = -1;
+            u->groupSlotY = -1;
+        }
+    }
     return moveOrderInternal(state, unitId, x, y, false, true, nullptr, false,
                              playerOrder);
 }
@@ -1033,6 +1040,12 @@ void updateMovement(SimState& state, const Content& content) {
                 u.groupOrderWaitY = -1;
                 u.groupOrderWaiting = false;
             } else {
+                // Атакующий с приоритетной целью групповой атаки
+                // управляется из updateCombat: сам выбирает слот/другую
+                // цель и не должен терять цель по таймауту ожидания.
+                // Резервирование клетки (groupOrderWaitX/Y) сохраняется.
+                if (u.groupMove && u.groupTargetId >= 0 && !u.autoTarget)
+                    continue;
                 if (u.groupOrderWait > 0) --u.groupOrderWait;
                 if (u.groupOrderWait <= 0) {
                     if (!tryGroupTimeoutApproach(state, u))
