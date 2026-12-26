@@ -741,6 +741,22 @@ int runReseditTests() {
                       savedAnimation->frames[2] == tileForAnimation + 2);
             check("metadata: кадр 113 остаётся кадром воды",
                   reloaded.animations.isAnimationFrame("w1land", 113));
+            const TileMetadataSnapshot beforeUndo = reloaded.snapshot();
+            br::TerrainRange& changed =
+                reloaded.ensureOverride(tileForAnimation);
+            changed.kind = "stone";
+            changed.palette = false;
+            reloaded.recordUndo(beforeUndo);
+            check("metadata: undo доступен после правки",
+                  reloaded.canUndo());
+            check("metadata: undo вернул тип и палитру",
+                  reloaded.undo() &&
+                      reloaded.overrideFor(tileForAnimation)->kind == "water" &&
+                      reloaded.overrideFor(tileForAnimation)->palette);
+            check("metadata: redo вернул правку",
+                  reloaded.redo() &&
+                      reloaded.overrideFor(tileForAnimation)->kind == "stone" &&
+                      !reloaded.overrideFor(tileForAnimation)->palette);
         }
     }
 

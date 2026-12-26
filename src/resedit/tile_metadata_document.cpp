@@ -89,6 +89,43 @@ bool readBytes(const std::string& path, std::string& out) {
     return !failed;
 }
 
+bool sameRange(const br::TerrainRange& a, const br::TerrainRange& b) {
+    return a.from == b.from && a.to == b.to && a.kind == b.kind &&
+           a.name == b.name && a.ink == b.ink && a.paper == b.paper &&
+           a.passable == b.passable && a.hasPalette == b.hasPalette &&
+           a.palette == b.palette && a.paletteGroup == b.paletteGroup;
+}
+
+bool sameTerrain(const br::TerrainData& a, const br::TerrainData& b) {
+    if (a.defaultPassable != b.defaultPassable || a.goMax != b.goMax ||
+        a.ranges.size() != b.ranges.size() ||
+        a.overrides.size() != b.overrides.size())
+        return false;
+    for (std::size_t i = 0; i < a.ranges.size(); ++i)
+        if (!sameRange(a.ranges[i], b.ranges[i])) return false;
+    for (std::size_t i = 0; i < a.overrides.size(); ++i)
+        if (!sameRange(a.overrides[i], b.overrides[i])) return false;
+    return true;
+}
+
+bool sameAnimation(const br::TileAnimation& a, const br::TileAnimation& b) {
+    return a.base == b.base && a.frames == b.frames &&
+           a.frameMs == b.frameMs && a.loop == b.loop;
+}
+
+bool sameAnimations(const br::TileAnimations& a, const br::TileAnimations& b) {
+    if (a.sets.size() != b.sets.size()) return false;
+    for (std::size_t i = 0; i < a.sets.size(); ++i) {
+        if (a.sets[i].first != b.sets[i].first ||
+            a.sets[i].second.size() != b.sets[i].second.size())
+            return false;
+        for (std::size_t j = 0; j < a.sets[i].second.size(); ++j)
+            if (!sameAnimation(a.sets[i].second[j], b.sets[i].second[j]))
+                return false;
+    }
+    return true;
+}
+
 bool writeWithBackups(const std::string& assetsRoot,
                       const std::vector<std::pair<std::string, std::string>>& files,
                       std::string& error) {
@@ -182,6 +219,8 @@ bool TileMetadataDocument::load(const std::string& root,
     animations = std::move(*loadedAnimations);
     terrainEdited = false;
     animationsEdited = false;
+    undo_.clear();
+    redo_.clear();
     return true;
 }
 
@@ -420,6 +459,51 @@ bool TileMetadataDocument::save(std::string& error,
     if (!writeWithBackups(assetsRoot, files, error)) return false;
     terrainEdited = false;
     animationsEdited = false;
+    undo_.clear();
+    redo_.clear();
+    return true;
+}
+
+TileMetadataSnapshot TileMetadataDocument::snapshot() const {
+    TileMetadataSnapshot snapshot;
+    snapshot.terrain = terrain;
+    snapshot.animations = animations;
+    snapshot.terrainEdited = terrainEdited;
+    snapshot.animationsEdited = animationsEdited;
+    return snapshot;
+}
+
+void TileMetadataDocument::recordUndo(const TileMetadataSnapshot& previous) {
+    if (sameTerrain(previous.terrain, terrain) &&
+        sameAnimations(previous.animations, animations))
+        return;
+    undo_.push_back(previous);
+    if (undo_.size() > 64) undo_.erase(undo_.begin());
+    redo_.clear();
+}
+
+void TileMetadataDocument::restore(const TileMetadataSnapshot& snapshot) {
+    terrain = snapshot.terrain;
+    animations = snapshot.animations;
+    terrainEdited = snapshot.terrainEdited;
+    animationsEdited = snapshot.animationsEdited;
+}
+
+bool TileMetadataDocument::undo() {
+    if (undo_.empty()) return false;
+    redo_.push_back(snapshot());
+    const TileMetadataSnapshot previous = undo_.back();
+    undo_.pop_back();
+    restore(previous);
+    return true;
+}
+
+bool TileMetadataDocument::redo() {
+    if (redo_.empty()) return false;
+    undo_.push_back(snapshot());
+    const TileMetadataSnapshot next = redo_.back();
+    redo_.pop_back();
+    restore(next);
     return true;
 }
 

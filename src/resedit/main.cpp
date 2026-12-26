@@ -660,25 +660,45 @@ void redoRules(AppState& state) {
 }
 
 bool canUndoCurrent(const AppState& state) {
-    return state.section == 0 ? state.doc.canUndo()
+    return state.section == 0
+               ? (state.doc.canUndo() || state.metadata.canUndo())
          : state.section == 1 ? state.sprites.canUndo()
          : state.section == 2 ? state.rules.canUndo() : false;
 }
 
 bool canRedoCurrent(const AppState& state) {
-    return state.section == 0 ? state.doc.canRedo()
+    return state.section == 0
+               ? (state.doc.canRedo() || state.metadata.canRedo())
          : state.section == 1 ? state.sprites.canRedo()
          : state.section == 2 ? state.rules.canRedo() : false;
 }
 
 void undoCurrent(AppState& state) {
-    if (state.section == 0) undoDocument(state);
+    if (state.section == 0) {
+        if (state.doc.canUndo()) {
+            undoDocument(state);
+        } else if (state.metadata.undo()) {
+            state.rectDraftSet = -1;
+            state.status = "Отменено изменение типа/анимации тайла";
+        } else {
+            state.status = "Нечего отменить";
+        }
+    }
     else if (state.section == 1) undoSprites(state);
     else if (state.section == 2) undoRules(state);
 }
 
 void redoCurrent(AppState& state) {
-    if (state.section == 0) redoDocument(state);
+    if (state.section == 0) {
+        if (state.doc.canRedo()) {
+            redoDocument(state);
+        } else if (state.metadata.redo()) {
+            state.rectDraftSet = -1;
+            state.status = "Повторено изменение типа/анимации тайла";
+        } else {
+            state.status = "Нечего повторить";
+        }
+    }
     else if (state.section == 1) redoSprites(state);
     else if (state.section == 2) redoRules(state);
 }
@@ -1185,6 +1205,20 @@ void drawMenuBar(AppState& state) {
         if (ImGui::MenuItem("Повторить", "Ctrl+Y", false,
                             canRedoCurrent(state)))
             redoCurrent(state);
+        if (ImGui::MenuItem("Отменить тип/анимацию тайла", nullptr, false,
+                            state.metadata.canUndo())) {
+            if (state.metadata.undo()) {
+                state.rectDraftSet = -1;
+                state.status = "Отменено изменение типа/анимации тайла";
+            }
+        }
+        if (ImGui::MenuItem("Повторить тип/анимацию тайла", nullptr, false,
+                            state.metadata.canRedo())) {
+            if (state.metadata.redo()) {
+                state.rectDraftSet = -1;
+                state.status = "Повторено изменение типа/анимации тайла";
+            }
+        }
         ImGui::Separator();
         const bool tileSection = state.section == 0;
         if (ImGui::MenuItem("Выделить весь тайл", "Ctrl+A", false,
@@ -2331,6 +2365,7 @@ void drawTileProperties(AppState& state) {
         ImGui::TextWrapped("Тайл не выбран.");
         return;
     }
+    const TileMetadataSnapshot metadataBefore = state.metadata.snapshot();
     if (state.rectDraftSet != state.setIndex ||
         state.rectDraftTile != state.tileIndex)
         syncRectDraft(state);
@@ -2473,6 +2508,7 @@ void drawTileProperties(AppState& state) {
     ImGui::TextColored(kMuted, "В наборе: %d тайлов",
                        int(std::count_if(set.rects.begin(), set.rects.end(),
                                          [](const auto& r) { return r.has_value(); })));
+    state.metadata.recordUndo(metadataBefore);
 }
 
 void drawSpriteProperties(AppState& state) {

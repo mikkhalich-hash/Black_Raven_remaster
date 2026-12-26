@@ -382,5 +382,9 @@ SDL3 (`SDL_ShowOpenFileDialog` / `SDL_ShowSaveFileDialog`) с фильтром
 - «Новый тайл» сначала занимает `null`-слот, затем получает id 385+.
   При нехватке места PNG и `tile_rects` растут вниз на 16 px;
   `TileAtlas`/`hud_minimap`/роли поддерживают новые номера.
-- Проверки: `editor_core_selftest` — 61, `resedit_core_selftest` — 120;
-  полный `ctest` — 84/84. План и оставшийся долг — `TILE_SYSTEM_PLAN.md`.
+- `TileMetadataDocument` хранит Undo/Redo для `terrain`/`animations`;
+  команды есть в меню «Правка», Ctrl+Z/Y используют их как резерв после
+  истории пикселей. История пиксельного Undo очищается при добавлении id
+  в конец массива.
+- Проверки: `editor_core_selftest` — 61, `resedit_core_selftest` — 123;
+  полный `ctest` — 84/84. План — `TILE_SYSTEM_PLAN.md`.

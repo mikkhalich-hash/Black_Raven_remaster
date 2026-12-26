@@ -16,6 +16,13 @@ namespace re {
 
 class TileDocument;
 
+struct TileMetadataSnapshot {
+    br::TerrainData terrain;
+    br::TileAnimations animations;
+    bool terrainEdited = false;
+    bool animationsEdited = false;
+};
+
 class TileMetadataDocument {
 public:
     bool load(const std::string& assetsRoot, std::string& error);
@@ -47,10 +54,20 @@ public:
     br::TileAnimation& ensureAnimation(const std::string& setId, int base);
     bool removeAnimation(const std::string& setId, int base);
     bool validate(const TileDocument& tiles, std::string& error) const;
+    TileMetadataSnapshot snapshot() const;
+    void recordUndo(const TileMetadataSnapshot& previous);
+    bool canUndo() const { return !undo_.empty(); }
+    bool canRedo() const { return !redo_.empty(); }
+    bool undo();
+    bool redo();
 
 private:
     bool syncTerrainDocument();
     bool syncAnimationsDocument();
+    void restore(const TileMetadataSnapshot& snapshot);
+
+    std::vector<TileMetadataSnapshot> undo_;
+    std::vector<TileMetadataSnapshot> redo_;
 };
 
 }  // namespace re
