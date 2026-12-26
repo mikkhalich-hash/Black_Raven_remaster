@@ -232,6 +232,7 @@ add_executable(braeditor
   src/editor/ui_helpers.cpp
   src/editor/ui_shell.cpp
   src/editor/imgui_shell.cpp
+  src/editor/imgui_inspector.cpp
   src/editor/minimap.cpp
   src/editor/persistence.cpp
   src/editor/autosave.cpp

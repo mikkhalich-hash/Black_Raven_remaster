@@ -36,17 +36,6 @@ std::uint64_t minimapHash(const br::TileAtlas& atlas,
     return h;
 }
 
-SDL_FRect minimapRectLocal(const br::MapData& map) {
-    const float maxSide =
-        std::min(168.0f, std::min(gEdit.viewW, gEdit.viewH) * 0.30f);
-    const float aspect = map.height > 0
-        ? float(map.width) / float(map.height) : 1.0f;
-    const float w = aspect >= 1.0f ? maxSide : maxSide * aspect;
-    const float h = aspect >= 1.0f ? maxSide / aspect : maxSide;
-    return SDL_FRect{gEdit.viewW - w - 12.0f,
-                     gEdit.viewH - h - 12.0f, w, h};
-}
-
 }  // namespace
 
 void clearMinimap() {
@@ -112,57 +101,13 @@ void prepareMinimap(SDL_Renderer* ren, br::TileAtlas& atlas,
     sCache.hash = hash;
 }
 
-void drawMinimap(SDL_Renderer* ren, const br::MapData& map,
-                 const Camera& cam) {
-    if (!gEdit.imguiShell || !sCache.texture || sCache.renderer != ren)
-        return;
-    const SDL_FRect r = minimapRectLocal(map);
-    const SDL_FRect outer{r.x - 4.0f, r.y - 4.0f, r.w + 8.0f,
-                          r.h + 8.0f};
-    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(ren, 15, 17, 24, 232);
-    SDL_RenderFillRect(ren, &outer);
-    SDL_RenderTexture(ren, sCache.texture, nullptr, &r);
-    SDL_SetRenderDrawColor(ren, 220, 185, 75, 255);
-    SDL_RenderRect(ren, &outer);
+SDL_Texture* minimapTexture() { return sCache.texture; }
 
-    const float scale = float(cam.zoom) * float(br::kTileSide);
-    if (scale > 0.0f && map.width > 0 && map.height > 0) {
-        const float vx0 = std::clamp(cam.x / scale / float(map.width),
-                                     0.0f, 1.0f);
-        const float vy0 = std::clamp(cam.y / scale / float(map.height),
-                                     0.0f, 1.0f);
-        const float vx1 = std::clamp(
-            (cam.x + gEdit.viewW) / scale / float(map.width), 0.0f, 1.0f);
-        const float vy1 = std::clamp(
-            (cam.y + gEdit.viewH) / scale / float(map.height), 0.0f, 1.0f);
-        const SDL_FRect viewRect{
-            r.x + vx0 * r.w, r.y + vy0 * r.h,
-            std::max(4.0f, (vx1 - vx0) * r.w),
-            std::max(4.0f, (vy1 - vy0) * r.h)};
-        SDL_SetRenderDrawColor(ren, 255, 225, 70, 255);
-        SDL_RenderRect(ren, &viewRect);
-        const SDL_FRect inner{viewRect.x + 1.0f, viewRect.y + 1.0f,
-                              std::max(0.0f, viewRect.w - 2.0f),
-                              std::max(0.0f, viewRect.h - 2.0f)};
-        SDL_RenderRect(ren, &inner);
-    }
-}
-
-bool minimapHit(float x, float y, const br::MapData& map) {
-    if (!gEdit.imguiShell) return false;
-    const SDL_FRect r = minimapRectLocal(map);
-    return x >= gEdit.viewX + r.x - 4.0f &&
-           x < gEdit.viewX + r.x + r.w + 4.0f &&
-           y >= gEdit.viewY + r.y - 4.0f &&
-           y < gEdit.viewY + r.y + r.h + 4.0f;
-}
-
-void minimapCenterAt(float x, float y, const br::MapData& map) {
+void minimapCenterNormalized(float fx, float fy,
+                             const br::MapData& map) {
     if (!gEdit.imguiShell || map.width == 0 || map.height == 0) return;
-    const SDL_FRect r = minimapRectLocal(map);
-    const float fx = std::clamp((x - gEdit.viewX - r.x) / r.w, 0.0f, 1.0f);
-    const float fy = std::clamp((y - gEdit.viewY - r.y) / r.h, 0.0f, 1.0f);
+    fx = std::clamp(fx, 0.0f, 1.0f);
+    fy = std::clamp(fy, 0.0f, 1.0f);
     const float scale = float(gCam.zoom) * float(br::kTileSide);
     gCam.x = fx * float(map.width) * scale - gEdit.viewW * 0.5f;
     gCam.y = fy * float(map.height) * scale - gEdit.viewH * 0.5f;

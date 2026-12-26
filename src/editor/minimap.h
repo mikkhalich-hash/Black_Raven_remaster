@@ -15,14 +15,12 @@ namespace ed {
 // Перерисовать миниатюру в промежуточную текстуру, если карта/атлас изменились.
 void prepareMinimap(SDL_Renderer* ren, br::TileAtlas& atlas,
                     const br::MapData& map);
-// Нарисовать миниатюру в локальных координатах viewport карты.
-void drawMinimap(SDL_Renderer* ren, const br::MapData& map,
-                 const Camera& cam);
+SDL_Texture* minimapTexture();
 // Освободить текстуру миниатюры (до уничтожения renderer-а).
 void clearMinimap();
 
-// Попадание в миниатюру и центрирование камеры по точке экрана.
-bool minimapHit(float x, float y, const br::MapData& map);
-void minimapCenterAt(float x, float y, const br::MapData& map);
+// Центрировать камеру по нормализованной точке миниатюры (0..1).
+void minimapCenterNormalized(float fx, float fy,
+                             const br::MapData& map);
 
 }  // namespace ed

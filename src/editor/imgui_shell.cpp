@@ -11,7 +11,9 @@
 #include "core/content.h"
 #include "editor/editor_state.h"
 #include "editor/files.h"
+#include "editor/imgui_inspector.h"
 #include "editor/layout.h"
+#include "editor/minimap.h"
 #include "editor/operations.h"
 #include "editor/ui_helpers.h"
 #include "editor/ui_shell.h"
@@ -35,7 +37,6 @@ constexpr float kToolbarHeight = 38.0f;
 constexpr float kStatusHeight = 24.0f;
 
 const ImVec4 kAccent(0.96f, 0.82f, 0.26f, 1.0f);
-const ImVec4 kAccentBlue(0.38f, 0.66f, 1.0f, 1.0f);
 const ImVec4 kMuted(0.62f, 0.67f, 0.75f, 1.0f);
 
 constexpr ImGuiWindowFlags kFixedWindow =
@@ -61,9 +62,16 @@ bool textureUv(SDL_Texture* tex, const SDL_FRect& src, ImVec2& uv0,
     return true;
 }
 
-void copyText(char* dst, std::size_t cap, const std::string& text) {
-    if (!dst || cap == 0) return;
-    std::snprintf(dst, cap, "%s", text.c_str());
+void pushNearestSampler() {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImDrawCallback cb = ImGui::GetPlatformIO().DrawCallback_SetSamplerNearest;
+    if (cb) dl->AddCallback(cb);
+}
+
+void popNearestSampler() {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImDrawCallback cb = ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear;
+    if (cb) dl->AddCallback(cb);
 }
 
 const char* layerName(EditorMode mode) { return editorModeLabel(mode); }
@@ -79,6 +87,40 @@ void setMode(EditorMode mode) {
 void applyTop(TopAction action, const ImGuiShellDeps& deps) {
     if (!executeTopAction(action, *deps.files, *deps.content))
         gEdit.doc.status = "действие сейчас недоступно";
+}
+
+void drawHistoryIcon(ImDrawList* dl, const ImVec2& a, const ImVec2& b,
+                     bool redo, ImU32 color) {
+    const float cx = (a.x + b.x) * 0.5f;
+    const float cy = (a.y + b.y) * 0.5f + 0.5f;
+    const auto p = [&](float x, float y) {
+        return ImVec2(cx + (redo ? -x : x), cy + y);
+    };
+    const ImVec2 tail = p(6.5f, 5.5f);
+    const ImVec2 c1 = p(7.5f, -4.5f);
+    const ImVec2 c2 = p(-1.0f, -6.5f);
+    const ImVec2 tip = p(-7.0f, 0.0f);
+    dl->PathLineTo(tail);
+    dl->PathBezierCubicCurveTo(c1, c2, tip, 20);
+    dl->PathStroke(color, ImDrawFlags_None, 2.2f);
+    dl->AddLine(tip, p(-2.5f, -2.5f), color, 2.2f);
+    dl->AddLine(tip, p(-7.5f, -5.0f), color, 2.2f);
+}
+
+bool historyButton(bool redo, bool enabled, const char* tooltip) {
+    ImGui::BeginDisabled(!enabled);
+    const bool pressed = ImGui::Button(redo ? "##redo" : "##undo",
+                                       ImVec2(32.0f, 26.0f));
+    const bool hovered =
+        ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+    const ImVec2 a = ImGui::GetItemRectMin();
+    const ImVec2 b = ImGui::GetItemRectMax();
+    const ImU32 color = enabled ? IM_COL32(225, 230, 243, 255)
+                                : IM_COL32(105, 111, 128, 255);
+    drawHistoryIcon(ImGui::GetWindowDrawList(), a, b, redo, color);
+    ImGui::EndDisabled();
+    if (hovered) ImGui::SetTooltip("%s", tooltip);
+    return pressed && enabled;
 }
 
 void drawMenuBar(const ImGuiShellDeps& deps) {
@@ -159,16 +201,6 @@ void drawToolbar(const ImGuiShellDeps& deps, float y) {
         if (ImGui::Button("Сохранить", btn)) applyTop(TopAction::Save, deps);
         ImGui::PopStyleColor();
         ImGui::SameLine();
-        ImGui::BeginDisabled(!topActionEnabled(TopAction::Undo));
-        if (ImGui::Button("Отменить", ImVec2(104.0f, 26.0f)))
-            applyTop(TopAction::Undo, deps);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!topActionEnabled(TopAction::Redo));
-        if (ImGui::Button("Повторить", ImVec2(104.0f, 26.0f)))
-            applyTop(TopAction::Redo, deps);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
         if (ImGui::Button("Проверить", ImVec2(112.0f, 26.0f)))
             applyTop(TopAction::Problems, deps);
         ImGui::SameLine();
@@ -180,6 +212,17 @@ void drawToolbar(const ImGuiShellDeps& deps, float y) {
             : gEdit.doc.mapPath;
         ImGui::TextColored(kMuted, "%s%s", file.c_str(),
                            gEdit.doc.dirty ? "  • изменено" : "");
+        const float rightWidth =
+            32.0f * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SameLine(ImGui::GetWindowWidth() -
+                        ImGui::GetStyle().WindowPadding.x - rightWidth);
+        if (historyButton(false, topActionEnabled(TopAction::Undo),
+                          "Отменить (Ctrl+Z)"))
+            applyTop(TopAction::Undo, deps);
+        ImGui::SameLine();
+        if (historyButton(true, topActionEnabled(TopAction::Redo),
+                          "Повторить (Ctrl+Y)"))
+            applyTop(TopAction::Redo, deps);
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -257,283 +300,6 @@ void drawLeftRail(float top, float height) {
     ImGui::PopStyleVar();
 }
 
-void drawTilePreview(const ImGuiShellDeps& deps, int tile, float size) {
-    if (!deps.atlas || !deps.atlas->texture()) return;
-    const SDL_FRect src = deps.atlas->srcRect(tile);
-    ImVec2 uv0;
-    ImVec2 uv1;
-    if (!textureUv(deps.atlas->texture(), src, uv0, uv1)) return;
-    ImGui::Image(texRef(deps.atlas->texture()), ImVec2(size, size), uv0, uv1);
-}
-
-struct ZoneDraft {
-    int index = -1;
-    bool dirty = false;
-    char name[128]{};
-    int x = 0;
-    int y = 0;
-    int w = 1;
-    int h = 1;
-    int side = -1;
-    std::string error;
-};
-
-ZoneDraft sZoneDraft;
-
-void loadZoneDraft(const br::Zone& z, int index) {
-    copyText(sZoneDraft.name, sizeof(sZoneDraft.name), z.name);
-    sZoneDraft.index = index;
-    sZoneDraft.x = z.x;
-    sZoneDraft.y = z.y;
-    sZoneDraft.w = z.w;
-    sZoneDraft.h = z.h;
-    sZoneDraft.side = z.side;
-    sZoneDraft.dirty = false;
-    sZoneDraft.error.clear();
-}
-
-void drawZoneInspector() {
-    const auto& zones = gEdit.doc.mission.zones;
-    if (gEdit.selectedZone < 0 || gEdit.selectedZone >= int(zones.size())) {
-        ImGui::TextColored(kMuted, "Зона не выбрана.");
-        ImGui::TextWrapped("Выберите зону на карте или в списке вкладки «Палитра».");
-        return;
-    }
-    const int idx = gEdit.selectedZone;
-    const br::Zone& original = zones[std::size_t(idx)];
-    if (sZoneDraft.index != idx ||
-        (!sZoneDraft.dirty && !ImGui::IsAnyItemActive()))
-        loadZoneDraft(original, idx);
-
-    const int id = original.id;
-    ImGui::TextColored(kAccent, "ЗОНА %d", id);
-    if (zoneIndexAt(gEdit.doc.mission, original.x, original.y) >= 0) {
-        int used = 0;
-        for (const br::Trigger& t : gEdit.doc.mission.triggers)
-            if (t.zone == id) ++used;
-        ImGui::SameLine();
-        ImGui::TextColored(kMuted, "  триггеров: %d", used);
-    }
-    ImGui::Separator();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextWithHint("##zone_name", "Имя зоны", sZoneDraft.name,
-                                 sizeof(sZoneDraft.name)))
-        sZoneDraft.dirty = true;
-    ImGui::Spacing();
-    ImGui::InputInt("X", &sZoneDraft.x);
-    if (ImGui::IsItemDeactivatedAfterEdit()) sZoneDraft.dirty = true;
-    ImGui::InputInt("Y", &sZoneDraft.y);
-    if (ImGui::IsItemDeactivatedAfterEdit()) sZoneDraft.dirty = true;
-    ImGui::InputInt("Ширина", &sZoneDraft.w);
-    if (ImGui::IsItemDeactivatedAfterEdit()) sZoneDraft.dirty = true;
-    ImGui::InputInt("Высота", &sZoneDraft.h);
-    if (ImGui::IsItemDeactivatedAfterEdit()) sZoneDraft.dirty = true;
-    const char* sides[] = {"Любая", "Люди", "Кунги", "Сторона 2",
-                           "Сторона 3"};
-    int sideIdx = std::clamp(sZoneDraft.side + 1, 0, 4);
-    if (ImGui::Combo("Сторона", &sideIdx, sides, 5)) {
-        sZoneDraft.side = sideIdx - 1;
-        sZoneDraft.dirty = true;
-    }
-    if (!sZoneDraft.error.empty())
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.38f, 1.0f), "%s",
-                           sZoneDraft.error.c_str());
-    if (ImGui::Button("Применить", ImVec2(132.0f, 32.0f))) {
-        br::Zone z = original;
-        z.name = sZoneDraft.name;
-        z.x = sZoneDraft.x;
-        z.y = sZoneDraft.y;
-        z.w = sZoneDraft.w;
-        z.h = sZoneDraft.h;
-        z.side = sZoneDraft.side;
-        std::string err;
-        if (updateZone(gEdit.doc, idx, z, &err)) {
-            gEdit.doc.status = "зона обновлена";
-            sZoneDraft.dirty = false;
-            sZoneDraft.error.clear();
-            loadZoneDraft(z, idx);
-        } else {
-            sZoneDraft.error = err;
-        }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Сбросить", ImVec2(108.0f, 32.0f)))
-        loadZoneDraft(original, idx);
-}
-
-struct TriggerDraft {
-    int index = -1;
-    bool dirty = false;
-    char name[96]{};
-    char text[256]{};
-    int when = 1;
-    int then = 0;
-    int zone = -1;
-    int side = -1;
-    int count = 1;
-    int ticks = 0;
-    std::string error;
-};
-
-TriggerDraft sTriggerDraft;
-
-void loadTriggerDraft(const br::Trigger& t, int index) {
-    copyText(sTriggerDraft.name, sizeof(sTriggerDraft.name), t.name);
-    copyText(sTriggerDraft.text, sizeof(sTriggerDraft.text), t.text);
-    sTriggerDraft.index = index;
-    sTriggerDraft.when = int(t.when);
-    sTriggerDraft.then = int(t.then);
-    sTriggerDraft.zone = t.zone;
-    sTriggerDraft.side = t.side;
-    sTriggerDraft.count = t.count;
-    sTriggerDraft.ticks = t.ticks;
-    sTriggerDraft.dirty = false;
-    sTriggerDraft.error.clear();
-}
-
-void drawTriggerInspector() {
-    const auto& triggers = gEdit.doc.mission.triggers;
-    if (gEdit.selectedTrigger < 0 ||
-        gEdit.selectedTrigger >= int(triggers.size())) {
-        ImGui::TextColored(kMuted, "Триггер не выбран.");
-        ImGui::TextWrapped("Создайте триггер кнопкой «Новый» на вкладке «Палитра» "
-                           "или выберите его в списке.");
-        return;
-    }
-    const int idx = gEdit.selectedTrigger;
-    const br::Trigger& original = triggers[std::size_t(idx)];
-    if (sTriggerDraft.index != idx ||
-        (!sTriggerDraft.dirty && !ImGui::IsAnyItemActive()))
-        loadTriggerDraft(original, idx);
-    ImGui::TextColored(kAccent, "ТРИГГЕР %d", original.id);
-    ImGui::Separator();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextWithHint("##tr_name", "Имя триггера",
-                                 sTriggerDraft.name,
-                                 sizeof(sTriggerDraft.name)))
-        sTriggerDraft.dirty = true;
-    const char* whens[] = {"Не задано", "Время", "Вход в зону",
-                           "Юниты в зоне"};
-    const char* thens[] = {"Не задано", "Победа", "Поражение",
-                           "Сообщение"};
-    if (ImGui::Combo("Условие", &sTriggerDraft.when, whens, 4))
-        sTriggerDraft.dirty = true;
-    if (ImGui::Combo("Действие", &sTriggerDraft.then, thens, 4))
-        sTriggerDraft.dirty = true;
-    const br::Zone* zref = nullptr;
-    for (const br::Zone& z : gEdit.doc.mission.zones)
-        if (z.id == sTriggerDraft.zone) zref = &z;
-    const std::string zpreview = zref
-        ? "Зона " + std::to_string(zref->id) +
-              (zref->name.empty() ? std::string() : ": " + zref->name)
-        : std::string("Без зоны");
-    if (ImGui::BeginCombo("Зона", zpreview.c_str())) {
-        if (ImGui::Selectable("Без зоны", sTriggerDraft.zone < 0)) {
-            sTriggerDraft.zone = -1;
-            sTriggerDraft.dirty = true;
-        }
-        for (const br::Zone& z : gEdit.doc.mission.zones) {
-            const std::string text = "Зона " + std::to_string(z.id) +
-                (z.name.empty() ? std::string() : ": " + z.name);
-            if (ImGui::Selectable(text.c_str(), sTriggerDraft.zone == z.id)) {
-                sTriggerDraft.zone = z.id;
-                sTriggerDraft.dirty = true;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    int sideIdx = std::clamp(sTriggerDraft.side + 1, 0, 4);
-    const char* sides[] = {"Любая", "Люди", "Кунги", "Сторона 2",
-                           "Сторона 3"};
-    if (ImGui::Combo("Сторона", &sideIdx, sides, 5)) {
-        sTriggerDraft.side = sideIdx - 1;
-        sTriggerDraft.dirty = true;
-    }
-    if (ImGui::InputInt("Количество", &sTriggerDraft.count))
-        sTriggerDraft.dirty = true;
-    if (ImGui::InputInt("Тики", &sTriggerDraft.ticks))
-        sTriggerDraft.dirty = true;
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextMultiline("##tr_text", sTriggerDraft.text,
-                                  sizeof(sTriggerDraft.text),
-                                  ImVec2(-FLT_MIN, 70.0f)))
-        sTriggerDraft.dirty = true;
-    if (!sTriggerDraft.error.empty())
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.38f, 1.0f), "%s",
-                           sTriggerDraft.error.c_str());
-    if (ImGui::Button("Применить", ImVec2(132.0f, 32.0f))) {
-        br::Trigger t = original;
-        t.name = sTriggerDraft.name;
-        t.text = sTriggerDraft.text;
-        t.when = static_cast<br::TriggerWhen>(sTriggerDraft.when);
-        t.then = static_cast<br::TriggerThen>(sTriggerDraft.then);
-        t.zone = sTriggerDraft.zone;
-        t.side = sTriggerDraft.side;
-        t.count = sTriggerDraft.count;
-        t.ticks = sTriggerDraft.ticks;
-        std::string err;
-        if (updateTrigger(gEdit.doc, idx, t, &err)) {
-            gEdit.doc.status = "триггер обновлён";
-            sTriggerDraft.dirty = false;
-            sTriggerDraft.error.clear();
-            loadTriggerDraft(t, idx);
-        } else {
-            sTriggerDraft.error = err;
-        }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Сбросить", ImVec2(108.0f, 32.0f)))
-        loadTriggerDraft(original, idx);
-}
-
-void drawInspector(const ImGuiShellDeps& deps) {
-    switch (gEdit.mode) {
-        case ModeTerrain:
-            ImGui::TextColored(kAccent, "МЕСТНОСТЬ");
-            drawTilePreview(deps, gEdit.brush, 84.0f);
-            ImGui::Text("Тайл: %d", gEdit.brush);
-            ImGui::TextColored(kMuted, "Кисть: %s",
-                               gEdit.terrainTool == TerrainTool::Brush ? "кисть"
-                               : gEdit.terrainTool == TerrainTool::Fill ? "заливка"
-                               : gEdit.terrainTool == TerrainTool::Pick ? "пипетка"
-                                                                         : "выделение");
-            ImGui::TextWrapped("Колесо — масштаб под курсором. Shift+ЛКМ — выделение области.");
-            break;
-        case ModeUnits: {
-            ImGui::TextColored(kAccent, "ЮНИТЫ");
-            if (const br::UnitSprite* d = deps.catalog->byId(gEdit.unitType)) {
-                ImGui::Text("%s (id %d)", d->name.c_str(), d->id);
-                ImGui::TextColored(kMuted, "Скорость: %d", d->moveSpeed);
-            }
-            const char* sides[] = {"Люди", "Кунги", "Нейтралы"};
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::Combo("Сторона", &gEdit.unitSide, sides, 3))
-                gEdit.doc.status = "сторона юнита: " +
-                    std::to_string(gEdit.unitSide);
-            ImGui::TextWrapped("ЛКМ по карте — поставить выбранного юнита; ПКМ — убрать.");
-            break;
-        }
-        case ModeBuildings:
-            ImGui::TextColored(kAccent, "ЗДАНИЯ");
-            if (gEdit.buildType >= 0 &&
-                gEdit.buildType < int(gBuildings.size())) {
-                const BuildingBrush& b = gBuildings[std::size_t(gEdit.buildType)];
-                ImGui::Text("%s", b.name.c_str());
-                ImGui::TextColored(kMuted, "Размер: %dx%d", b.size, b.size);
-                drawTilePreview(deps, b.center, 84.0f);
-            }
-            ImGui::TextWrapped("ЛКМ по карте — поставить здание; ПКМ — убрать.");
-            break;
-        case ModeZones:
-            drawZoneInspector();
-            break;
-        case ModeTriggers:
-            drawTriggerInspector();
-            break;
-        default:
-            break;
-    }
-}
 
 void drawTilePalette(const ImGuiShellDeps& deps) {
     if (!deps.atlas || !deps.atlas->texture()) return;
@@ -550,8 +316,11 @@ void drawTilePalette(const ImGuiShellDeps& deps) {
             if (tile == gEdit.brush)
                 ImGui::PushStyleColor(ImGuiCol_Button,
                                       ImVec4(0.34f, 0.30f, 0.12f, 1.0f));
-            if (ImGui::ImageButton("##tile", texRef(tex), ImVec2(36.0f, 36.0f),
-                                   uv0, uv1)) {
+            pushNearestSampler();
+            const bool picked = ImGui::ImageButton(
+                "##tile", texRef(tex), ImVec2(36.0f, 36.0f), uv0, uv1);
+            popNearestSampler();
+            if (picked) {
                 gEdit.brush = tile;
                 gEdit.doc.status = "тайл: " + std::to_string(tile);
             }
@@ -580,8 +349,11 @@ void drawUnitPalette(const ImGuiShellDeps& deps) {
             if (us.id == gEdit.unitType)
                 ImGui::PushStyleColor(ImGuiCol_Button,
                                       ImVec4(0.34f, 0.30f, 0.12f, 1.0f));
-            if (ImGui::ImageButton("##unit", texRef(tex), ImVec2(36.0f, 36.0f),
-                                   uv0, uv1)) {
+            pushNearestSampler();
+            const bool picked = ImGui::ImageButton(
+                "##unit", texRef(tex), ImVec2(36.0f, 36.0f), uv0, uv1);
+            popNearestSampler();
+            if (picked) {
                 gEdit.unitType = us.id;
                 gEdit.doc.status = "юнит: " + us.name;
             }
@@ -610,8 +382,11 @@ void drawBuildingPalette(const ImGuiShellDeps& deps) {
             if (b == gEdit.buildType)
                 ImGui::PushStyleColor(ImGuiCol_Button,
                                       ImVec4(0.34f, 0.30f, 0.12f, 1.0f));
-            if (ImGui::ImageButton("##building", texRef(tex),
-                                   ImVec2(36.0f, 36.0f), uv0, uv1)) {
+            pushNearestSampler();
+            const bool picked = ImGui::ImageButton(
+                "##building", texRef(tex), ImVec2(36.0f, 36.0f), uv0, uv1);
+            popNearestSampler();
+            if (picked) {
                 gEdit.buildType = b;
                 gEdit.doc.status = "здание: " + brush.name;
             }
@@ -725,6 +500,59 @@ void drawProblems(const ImGuiShellDeps& deps) {
     }
 }
 
+void drawDockMinimap(float width) {
+    const br::MapData& map = gEdit.doc.map;
+    const float maxSide = std::min(184.0f, width);
+    const float aspect = map.height > 0
+        ? float(map.width) / float(map.height) : 1.0f;
+    const float w = aspect >= 1.0f ? maxSide : maxSide * aspect;
+    const float h = aspect >= 1.0f ? maxSide / aspect : maxSide;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (width - w) * 0.5f);
+    ImGui::InvisibleButton("##minimap", ImVec2(w, h),
+                           ImGuiButtonFlags_MouseButtonLeft);
+    const bool hovered = ImGui::IsItemHovered();
+    const bool active = ImGui::IsItemActive();
+    const ImVec2 a = ImGui::GetItemRectMin();
+    const ImVec2 b = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    SDL_Texture* tex = minimapTexture();
+    if (tex) {
+        dl->AddImage(texRef(tex), a, b);
+    } else {
+        dl->AddRectFilled(a, b, IM_COL32(15, 17, 24, 255));
+        dl->AddText(ImVec2(a.x + 8.0f, a.y + 8.0f), IM_COL32(160, 170, 185, 255),
+                    "нет миникарты");
+    }
+    dl->AddRect(a, b, IM_COL32(220, 185, 75, 255));
+
+    const float scale = float(gCam.zoom) * float(br::kTileSide);
+    if (scale > 0.0f && map.width > 0 && map.height > 0) {
+        const float vx0 = std::clamp(gCam.x / scale / float(map.width),
+                                     0.0f, 1.0f);
+        const float vy0 = std::clamp(gCam.y / scale / float(map.height),
+                                     0.0f, 1.0f);
+        const float vx1 = std::clamp(
+            (gCam.x + gEdit.viewW) / scale / float(map.width), 0.0f, 1.0f);
+        const float vy1 = std::clamp(
+            (gCam.y + gEdit.viewH) / scale / float(map.height), 0.0f, 1.0f);
+        const ImVec2 va(a.x + vx0 * w, a.y + vy0 * h);
+        const ImVec2 vb(a.x + std::max(vx1, vx0) * w,
+                        a.y + std::max(vy1, vy0) * h);
+        dl->AddRect(va, vb, IM_COL32(255, 225, 70, 255), 0.0f, 0, 1.8f);
+    }
+    if (hovered || active)
+        dl->AddRect(ImVec2(a.x - 1.0f, a.y - 1.0f),
+                    ImVec2(b.x + 1.0f, b.y + 1.0f),
+                    hovered ? IM_COL32(255, 240, 180, 255)
+                            : IM_COL32(95, 169, 255, 255));
+    if (active) {
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        minimapCenterNormalized((mouse.x - a.x) / std::max(1.0f, w),
+                                (mouse.y - a.y) / std::max(1.0f, h), map);
+        gEdit.doc.status = "камера: миникарта";
+    }
+}
+
 void drawRightDock(const ImGuiShellDeps& deps, float top, float height) {
     ImGui::SetNextWindowPos(ImVec2(float(kCanvasWidth) - kRightWidth, top));
     ImGui::SetNextWindowSize(ImVec2(kRightWidth, height));
@@ -749,12 +577,26 @@ void drawRightDock(const ImGuiShellDeps& deps, float top, float height) {
             if (i < 3) ImGui::SameLine();
         }
         ImGui::Separator();
-        switch (gEdit.rightTab) {
-            case RightTab::Inspector: drawInspector(deps); break;
-            case RightTab::Layers: drawLayers(); break;
-            case RightTab::Palette: drawPalette(deps); break;
-            case RightTab::Problems: drawProblems(deps); break;
+        const ImVec2 avail = ImGui::GetContentRegionAvail();
+        const br::MapData& map = gEdit.doc.map;
+        const float aspect = map.height > 0
+            ? float(map.width) / float(map.height) : 1.0f;
+        const float maxSide = std::min(184.0f, avail.x);
+        const float mapH = aspect >= 1.0f ? maxSide / aspect : maxSide;
+        const float blockH = ImGui::GetTextLineHeight() + 6.0f + mapH + 8.0f;
+        const float contentH = std::max(80.0f, avail.y - blockH);
+        if (ImGui::BeginChild("##tab_content", ImVec2(0.0f, contentH), false)) {
+            switch (gEdit.rightTab) {
+                case RightTab::Inspector: drawInspectorDock(deps); break;
+                case RightTab::Layers: drawLayers(); break;
+                case RightTab::Palette: drawPalette(deps); break;
+                case RightTab::Problems: drawProblems(deps); break;
+            }
         }
+        ImGui::EndChild();
+        ImGui::Separator();
+        ImGui::TextColored(kMuted, "КАРТА");
+        drawDockMinimap(avail.x);
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -892,6 +734,8 @@ void drawImguiShell(const ImGuiShellDeps& deps) {
     if (gEdit.helpOpen || gEdit.resizeOpen || gEdit.textOpen ||
         deps.files->modalOpen())
         return;
+    if (deps.atlas && deps.renderer)
+        prepareMinimap(deps.renderer, *deps.atlas, gEdit.doc.map);
     drawMenuBar(deps);
     const float top = ImGui::GetFrameHeight() + kToolbarHeight;
     drawToolbar(deps, ImGui::GetFrameHeight());

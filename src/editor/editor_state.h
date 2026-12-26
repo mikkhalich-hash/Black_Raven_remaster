@@ -94,7 +94,6 @@ struct EditorState {
     bool lockTerrain = false;
     bool lockUnits = false;
     bool lockBuildings = false;
-    bool minimapDrag = false;
     int selectStartX = -1;
     int selectStartY = -1;
     bool hasSelection = false;

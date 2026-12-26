@@ -11,7 +11,6 @@
 #include "editor/editor_state.h"
 #include "editor/files.h"
 #include "editor/layout.h"
-#include "editor/minimap.h"
 #include "editor/ui_helpers.h"
 #include "editor/ui_shell.h"
 #include "editor/operations.h"
@@ -187,18 +186,11 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                     painting = false;
                     gEdit.doc.endBatch();
                     gOverPalette = false;
-                    gEdit.minimapDrag = false;
                     break;
 
                 case SDL_EVENT_MOUSE_MOTION: {
                     if (files.modalOpen() || ed::dialogPending())
                         break;
-                    if (gEdit.minimapDrag) {
-                        minimapCenterAt(ev.motion.x, ev.motion.y, map);
-                        gCursorX = -1;
-                        gCursorY = -1;
-                        break;
-                    }
                     gEdit.hoverTopAction = hitTopAction(ev.motion.x,
                                                          ev.motion.y);
                     gEdit.hoverModeTab = hitModeTab(ev.motion.x,
@@ -297,17 +289,6 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                     if (ed::dialogPending()) {
                         painting = false;
                         gEdit.doc.endBatch();
-                        break;
-                    }
-                    if (gEdit.imguiShell && ev.button.button == SDL_BUTTON_LEFT &&
-                        minimapHit(ev.button.x, ev.button.y, map)) {
-                        painting = false;
-                        gEdit.doc.endBatch();
-                        gEdit.selecting = false;
-                        gEdit.zoneDrag = false;
-                        gEdit.minimapDrag = true;
-                        minimapCenterAt(ev.button.x, ev.button.y, map);
-                        gEdit.doc.status = "камера: миникарта";
                         break;
                     }
                     if (ev.button.button == SDL_BUTTON_LEFT) {
@@ -610,11 +591,6 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                 }
 
                 case SDL_EVENT_MOUSE_BUTTON_UP:
-                    if (ev.button.button == SDL_BUTTON_LEFT &&
-                        gEdit.minimapDrag) {
-                        gEdit.minimapDrag = false;
-                        break;
-                    }
                     if (ev.button.button == SDL_BUTTON_LEFT) {
                         if (gEdit.selecting) {
                             gEdit.selecting = false;

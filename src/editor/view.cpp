@@ -9,7 +9,6 @@
 #include "editor/files.h"
 #include "editor/help_overlay.h"
 #include "editor/layout.h"
-#include "editor/minimap.h"
 #include "editor/ui_shell.h"
 #include "render/atlas.h"
 #include "render/font.h"
@@ -122,7 +121,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                const ed::FileOps& files) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
-    if (gEdit.imguiShell) prepareMinimap(ren, atlas, map);
 
     SDL_Rect mapViewport{0, 0, kWidth, kHeight};
     if (gEdit.imguiShell)
@@ -325,8 +323,6 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     for (int side = 0; side < 4; ++side)
         if (SDL_Texture* t = units.texture(side))
             SDL_SetTextureColorMod(t, 255, 255, 255);
-
-    if (gEdit.imguiShell) drawMinimap(ren, map, cam);
 
     if (gEdit.imguiShell) {
         SDL_SetRenderViewport(ren, nullptr);

@@ -648,7 +648,6 @@ int main(int argc, char** argv) {
         gEdit.zoneDragY = -1;
         gEdit.selecting = false;
         gEdit.hasSelection = false;
-        gEdit.minimapDrag = false;
         gEdit.helpOpen = false;
         gEdit.problemsOpen = false;
         if (gEdit.textOpen) SDL_StopTextInput(win);
