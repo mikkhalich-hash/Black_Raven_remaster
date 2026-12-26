@@ -1154,6 +1154,64 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         }
     }
 
+    // 37а. Цены исследования коней по оригиналу: 350 / 750 / 1500.
+    {
+        const int horseBranch = 3;
+        const int expectedCost[3] = {350, 750, 1500};
+        const int expectedTime[3] = {100, 150, 200};
+        const int moneyIdx = content.resources.moneyIndex;
+        SimState horseSim = initSim(content, simSeed);
+        horseSim.pools[0].add(0, moneyIdx, 5000);
+        horseSim.research[0].horse = 0;
+        if (horseSim.researchTicks.size() < 14)
+            horseSim.researchTicks.assign(14, 0);
+        horseSim.researchTicks[std::size_t(horseBranch)] = 0;
+        bool sequenceOk = true;
+        for (int lvl = 0; lvl < 3; ++lvl) {
+            const int before =
+                horseSim.pools[0].amount(0, moneyIdx);
+            std::string why;
+            const bool started = requestResearch(
+                horseSim, content, 0, horseBranch, &why);
+            const int after = horseSim.pools[0].amount(0, moneyIdx);
+            if (!started || before - after != expectedCost[lvl] ||
+                horseSim.researchTicks[std::size_t(horseBranch)] !=
+                    expectedTime[lvl])
+                sequenceOk = false;
+            // Завершаем уровень сразу, чтобы проверить следующий тариф.
+            horseSim.researchTicks[std::size_t(horseBranch)] = 0;
+            ++horseSim.research[0].horse;
+        }
+        runner.check("кони: цена исследований 350/750/1500", sequenceOk);
+        const int fullBefore =
+            horseSim.pools[0].amount(0, moneyIdx);
+        std::string fullWhy;
+        const bool fullStarted = requestResearch(
+            horseSim, content, 0, horseBranch, &fullWhy);
+        runner.check(
+            "кони: после третьего уровня новый приказ отклоняется",
+            !fullStarted &&
+                horseSim.pools[0].amount(0, moneyIdx) == fullBefore);
+
+        SimState poor = initSim(content, simSeed);
+        poor.research[0].horse = 1;
+        if (poor.researchTicks.size() < 14)
+            poor.researchTicks.assign(14, 0);
+        poor.researchTicks[std::size_t(horseBranch)] = 0;
+        const int balance = poor.pools[0].amount(0, moneyIdx);
+        if (balance > 0) poor.pools[0].add(0, moneyIdx, -balance);
+        poor.pools[0].add(0, moneyIdx, 749);
+        std::string poorWhy;
+        const bool poorStarted = requestResearch(
+            poor, content, 0, horseBranch, &poorWhy);
+        runner.check(
+            "кони: нехватка денег не запускает исследование",
+            !poorStarted &&
+                poor.pools[0].amount(0, moneyIdx) == 749 &&
+                poor.researchTicks[std::size_t(horseBranch)] == 0 &&
+                poor.research[0].horse == 1);
+    }
+
     // 40b. Лимиты исследований: максимум ветки и лимит миссии.
     {
         Content capContent = content;
