@@ -374,10 +374,20 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 }
                 // Катапульты могут стрелять по пустой клетке/частоколу.
                 int catapults = 0;
+                std::vector<int> others;
                 for (int id : app_.selection)
                     if (br::orderAttackArea(sim_, content_, id, cx, cy, true))
                         ++catapults;
+                    else
+                        others.push_back(id);
                 if (catapults > 0) {
+                    // Смешанная группа: катапульты получили огневой приказ,
+                    // остальные идут к точке обычным движением, а не молча
+                    // остаются без приказа.
+                    if (others.size() == 1)
+                        br::orderMove(sim_, others.front(), cx, cy, true);
+                    else if (!others.empty())
+                        br::orderGroupMove(sim_, content_, others, cx, cy);
                     std::printf("катапульта: огонь по площади (%d,%d)\n", cx,
                                 cy);
                     return;

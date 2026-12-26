@@ -2249,8 +2249,10 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         orderAttack(deadSim, deadCat, deadFoe);
         for (int t = 0; t < 100; ++t) stepSim(deadSim, flat);
         const UnitState* deadFoeAfter = deadSim.findUnit(deadFoe);
-        runner.check("катапульта: мёртвая зона 0..2 не стреляет",
-                     deadFoeAfter && deadFoeAfter->hp == 500);
+        const UnitState* deadCatAfter = deadSim.findUnit(deadCat);
+        runner.check("катапульта: из мёртвой зоны отходит и стреляет",
+                     deadFoeAfter && deadFoeAfter->hp < 500 &&
+                         deadCatAfter && deadCatAfter->x / kCellUnits < 5);
 
         // Враг выбирает ближайшего переднего бойца, а не лучника сзади.
         SimState targetSim = makeSim();

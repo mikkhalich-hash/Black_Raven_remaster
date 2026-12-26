@@ -1141,7 +1141,8 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
             }
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
-            if (u.owner != state.playerSide && u.action != UnitAction::Move) {
+            if (u.action != UnitAction::Move &&
+                u.stance != UnitStance::Hold) {
                 const int tx = target->cx;
                 const int ty = target->cy;
                 const int rdx = (ux >= tx) ? 1 : -1;
@@ -1151,7 +1152,11 @@ void updateBuildingAttacks(SimState& state, const Content& content) {
                 const int rx = std::clamp(ux + rdx * 3, 1, w - 2);
                 const int ry = std::clamp(uy + rdy * 3, 1, h - 2);
                 const int saved = target->id;
-                if (orderMove(state, u.id, rx, ry)) u.targetBuildingId = saved;
+                const bool savedForced = u.siegeForced;
+                if (orderMove(state, u.id, rx, ry)) {
+                    u.targetBuildingId = saved;
+                    u.siegeForced = savedForced;
+                }
             }
             continue;
         }
@@ -2317,6 +2322,49 @@ void updateCombat(SimState& state, const Content& content) {
             return found;
         };
 
+        // Для стрелков и катапульт цель может быть занята: идём не в её
+        // клетку, а на достижимую огневую позицию в пределах дальности.
+        auto pickRangedAttackCell = [&](int enemyCx, int enemyCy,
+                                        int& outX, int& outY) -> bool {
+            const int minRange = isSiegeUnit(content, u.type) ? 3 : 1;
+            const int ux = u.x / kCellUnits;
+            const int uy = u.y / kCellUnits;
+            int bestDist = 1 << 30;
+            bool found = false;
+            for (int dy = -range; dy <= range; ++dy) {
+                for (int dx = -range; dx <= range; ++dx) {
+                    const int d = std::max(std::abs(dx), std::abs(dy));
+                    if (d < minRange || d > range) continue;
+                    const int nx = enemyCx + dx;
+                    const int ny = enemyCy + dy;
+                    if (nx < 0 || ny < 0 || nx >= state.grid.width ||
+                        ny >= state.grid.height)
+                        continue;
+                    bool occupied = false;
+                    for (const UnitState& other : state.units) {
+                        if (!other.alive || other.inside || other.id == u.id)
+                            continue;
+                        if (other.x / kCellUnits == nx &&
+                            other.y / kCellUnits == ny) {
+                            occupied = true;
+                            break;
+                        }
+                    }
+                    if (occupied) continue;
+                    if (!attackCellReachable(state, u, nx, ny)) continue;
+                    const int approach = std::max(std::abs(nx - ux),
+                                                  std::abs(ny - uy));
+                    if (approach < bestDist) {
+                        bestDist = approach;
+                        outX = nx;
+                        outY = ny;
+                        found = true;
+                    }
+                }
+            }
+            return found;
+        };
+
         const bool manualPlayerTarget =
             u.owner == state.playerSide && u.targetId >= 0 &&
             !u.autoTarget;
@@ -2485,7 +2533,8 @@ void updateCombat(SimState& state, const Content& content) {
             }
             u.attackPhase = 0;
             u.attackTicksLeft = 0;
-            if (u.owner != state.playerSide && u.action != UnitAction::Move) {
+            if (u.action != UnitAction::Move &&
+                u.stance != UnitStance::Hold) {
                 const int ux = u.x / kCellUnits;
                 const int uy = u.y / kCellUnits;
                 const int tx = target->x / kCellUnits;
@@ -2497,7 +2546,11 @@ void updateCombat(SimState& state, const Content& content) {
                 const int rx = std::clamp(ux + dx * 3, 1, w - 2);
                 const int ry = std::clamp(uy + dy * 3, 1, h - 2);
                 const int saved = target->id;
-                if (orderMove(state, u.id, rx, ry)) u.targetId = saved;
+                const bool savedForced = u.siegeForced;
+                if (orderMove(state, u.id, rx, ry)) {
+                    u.targetId = saved;
+                    u.siegeForced = savedForced;
+                }
             }
             continue;
         }
@@ -2544,6 +2597,20 @@ void updateCombat(SimState& state, const Content& content) {
                             continue;
                         }
                     }
+                } else if (!pickRangedAttackCell(curTx, curTy, goalX,
+                                                 goalY)) {
+                    u.action = UnitAction::Idle;
+                    u.path.clear();
+                    u.pathIndex = 0;
+                    u.targetX = -1;
+                    u.targetY = -1;
+                    u.timer = 15;
+                    if (u.owner != state.playerSide || u.autoTarget) {
+                        u.targetId = -1;
+                        u.attackPhase = 0;
+                        u.attackTicksLeft = 0;
+                    }
+                    continue;
                 }
                 auto orderExact = [&](int gx, int gy) -> bool {
                     const bool ok = moveOrderInternal(

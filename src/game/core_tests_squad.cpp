@@ -124,6 +124,106 @@ void runCoreSquadTests(Content& content, std::uint32_t simSeed,
                          c && c->x / kCellUnits == 5 &&
                              c->y / kCellUnits == 10 && f && f->hp == 500);
         }
+        {
+            SimState sim;
+            Content flat = flatSim(sim);
+            const int cat = addUnit(sim, 7, 0, 4, 10, 200,
+                                    UnitStance::Normal);
+            const int foe = addUnit(sim, 13, 1, 16, 10, 500,
+                                    UnitStance::Hold);
+            sim.rebuildOccupancy();
+            orderAttack(sim, cat, foe, true);
+            for (int t = 0; t < 500; ++t) stepSim(sim, flat);
+            const UnitState* c = sim.findUnit(cat);
+            const UnitState* f = sim.findUnit(foe);
+            runner.check("катапульта: ручной приказ по юниту вне дальности — подход и выстрел",
+                         c && c->x / kCellUnits > 4 &&
+                             (!f || f->hp < 500));
+        }
+        {
+            SimState sim;
+            Content flat = flatSim(sim);
+            const int archer = addUnit(sim, 3, 0, 3, 10, 100,
+                                       UnitStance::Normal);
+            const int foe = addUnit(sim, 13, 1, 15, 10, 500,
+                                    UnitStance::Hold);
+            sim.rebuildOccupancy();
+            orderAttack(sim, archer, foe, true);
+            for (int t = 0; t < 600; ++t) stepSim(sim, flat);
+            const UnitState* a = sim.findUnit(archer);
+            const UnitState* f = sim.findUnit(foe);
+            runner.check("лучник: ручной приказ по юниту вне дальности — подход и выстрел",
+                         a && a->x / kCellUnits > 3 &&
+                             (!f || f->hp < 500));
+        }
+        {
+            SimState sim;
+            Content flat = flatSim(sim);
+            const int cat = addUnit(sim, 7, 0, 3, 10, 200,
+                                    UnitStance::Normal);
+            const int archer = addUnit(sim, 3, 0, 3, 14, 100,
+                                       UnitStance::Normal);
+            const int foe = addUnit(sim, 13, 1, 16, 12, 500,
+                                    UnitStance::Hold);
+            sim.rebuildOccupancy();
+            orderGroupAttack(sim, flat, std::vector<int>{cat, archer},
+                             foe, true);
+            for (int t = 0; t < 600; ++t) stepSim(sim, flat);
+            const UnitState* c = sim.findUnit(cat);
+            const UnitState* a = sim.findUnit(archer);
+            const UnitState* f = sim.findUnit(foe);
+            runner.check("смешанная группа: катапульта и лучник атакуют цель вне дальности",
+                         c && c->x / kCellUnits > 3 && a &&
+                             (a->x != 3 * kCellUnits + kCellUnits / 2 ||
+                              a->y != 14 * kCellUnits + kCellUnits / 2) &&
+                             (!f || f->hp < 500));
+        }
+        {
+            SimState sim;
+            Content flat = flatSim(sim);
+            BuildingState bld;
+            bld.id = sim.nextBuildingId++;
+            bld.type = 0;
+            bld.owner = 1;
+            bld.cx = 9;
+            bld.cy = 10;
+            bld.size = 2;
+            bld.hp = 500;
+            bld.alive = true;
+            sim.buildings.push_back(bld);
+            const int cat = addUnit(sim, 7, 0, 7, 10, 200,
+                                    UnitStance::Normal);
+            sim.rebuildOccupancy();
+            orderAttackBuilding(sim, cat, bld.id);
+            for (int t = 0; t < 500; ++t) stepSim(sim, flat);
+            const UnitState* c = sim.findUnit(cat);
+            const BuildingState* b = sim.findBuilding(bld.id);
+            runner.check("катапульта: по зданию в мёртвой зоне отходит и стреляет",
+                         c && c->x / kCellUnits < 7 && b && b->hp < 500);
+        }
+        {
+            SimState sim;
+            Content flat = flatSim(sim);
+            BuildingState bld;
+            bld.id = sim.nextBuildingId++;
+            bld.type = 0;
+            bld.owner = 1;
+            bld.cx = 16;
+            bld.cy = 10;
+            bld.size = 2;
+            bld.hp = 500;
+            bld.alive = true;
+            sim.buildings.push_back(bld);
+            const int cat = addUnit(sim, 7, 0, 4, 10, 200,
+                                    UnitStance::Normal);
+            sim.rebuildOccupancy();
+            orderAttackBuilding(sim, cat, bld.id);
+            for (int t = 0; t < 500; ++t) stepSim(sim, flat);
+            const UnitState* c = sim.findUnit(cat);
+            const BuildingState* b = sim.findBuilding(bld.id);
+            runner.check("катапульта: по зданию вне дальности подходит и стреляет",
+                         c && c->x / kCellUnits > 4 && b && b->hp < 500);
+        }
         // 71.11. Диагональные углы зданий 2x2 и 3x3 поражаются из текущей
         // клетки, без перестановки.
         for (int size : {2, 3}) {
