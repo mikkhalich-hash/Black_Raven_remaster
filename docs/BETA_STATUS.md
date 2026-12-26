@@ -389,6 +389,8 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 
 > **Типы и анимации тайлов (2026-12-26):** добавлены `tile_animations.json` и `core/tile_animations`; вода 56..60 перенесена в data-driven таблицу (`frame_ms=200`), игра/меню/`braeditor` используют общий `TileAtlas::animatedTile` по миллисекундам. `terrain.json` получил необязательные точечные `overrides` (`kind`/`passable`/`palette`/`palette_group`/цвета); `terrainFor()` проверяет override раньше диапазонов. `isTerrainPaintableTile()` учитывает override и всегда скрывает кадры анимаций. `braresedit` получил свойства «Тип и палитра» и «Анимация», новые id 385+ и рост PNG/`tile_rects` вниз при нехватке места. `kTileAtlasHeight` больше не 576, роли и мини-карта поддерживают новые id. Undo/Redo метаданных тайлов добавлен в `TileMetadataDocument`. Self-test: `resedit` — 123 проверки, `braeditor` — 61; ctest — 84/84. План — `docs/TILE_SYSTEM_PLAN.md`.
 
+> **`braresedit`: подсказки и понятность (2026-12-26):** добавлен отложенный hover-тултип для меню, кнопок, полей, списков и вкладок (включая отключённые элементы). Для кадров анимации поля override типа скрыты; кнопка называется «Задать индивидуальный тип и палитру». Стрелки перестановки кадров заменены на `ImGui::ArrowButton`. Self-test `resedit` — 123; ctest — 84/84.
+
 ## 7. Карта документации
 
 | Документ | Статус |

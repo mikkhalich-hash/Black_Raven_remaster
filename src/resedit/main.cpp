@@ -46,6 +46,20 @@ const ImVec4 kError(1.0f, 0.44f, 0.38f, 1.0f);
 const ImVec4 kGood(0.44f, 0.82f, 0.55f, 1.0f);
 const ImVec4 kActive(0.25f, 0.30f, 0.40f, 1.0f);
 
+// Подсказка для последнего нарисованного элемента. Показывается после
+// короткой задержки, в том числе для отключённых контролов.
+void tooltip(const char* text) {
+    if (ImGui::IsItemActive() ||
+        !ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
+                              ImGuiHoveredFlags_AllowWhenDisabled))
+        return;
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
 constexpr ImGuiWindowFlags kFixedWindow =
     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
@@ -1187,24 +1201,38 @@ void deleteSelectedUnit(AppState& state) {
 void drawMenuBar(AppState& state) {
     if (!ImGui::BeginMainMenuBar()) return;
     if (ImGui::BeginMenu("Файл")) {
+        tooltip("Меню файла: перечитать ресурсы, сохранить изменения или "
+                "выйти из braresedit.");
         if (ImGui::MenuItem("Перечитать с диска")) reloadDocument(state);
+        tooltip("Загрузить assets заново, отбросив несохранённые изменения. "
+                "Доступно только когда все документы сохранены.");
         ImGui::Separator();
         if (ImGui::MenuItem("Сохранить", "Ctrl+S", false,
                             state.doc.dirty() || state.metadata.dirty() ||
                                 state.sprites.dirty() ||
                                 state.rules.dirty()))
             saveDocument(state);
+        tooltip("Записать изменённые файлы: тайлы, спрайты, units.json, "
+                "terrain.json и tile_animations.json; создать бэкапы. Ctrl+S.");
         ImGui::Separator();
         if (ImGui::MenuItem("Выход")) tryExit(state);
+        tooltip("Выйти из braresedit. При несохранённых изменениях "
+                "предложит сохранить, не сохранять или отменить выход.");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Правка")) {
+        tooltip("Отмена и повтор, буфер пикселей тайла и сброс выбранного "
+                "объекта к сохранённому состоянию.");
         if (ImGui::MenuItem("Отменить", "Ctrl+Z", false,
                             canUndoCurrent(state)))
             undoCurrent(state);
+        tooltip("Отменить последнее действие текущего раздела. В тайлах "
+                "сначала отменяются пиксели и прямоугольники, затем "
+                "изменения типа и анимации.");
         if (ImGui::MenuItem("Повторить", "Ctrl+Y", false,
                             canRedoCurrent(state)))
             redoCurrent(state);
+        tooltip("Повторить отменённое действие текущего раздела; Ctrl+Y.");
         if (ImGui::MenuItem("Отменить тип/анимацию тайла", nullptr, false,
                             state.metadata.canUndo())) {
             if (state.metadata.undo()) {
@@ -1212,6 +1240,8 @@ void drawMenuBar(AppState& state) {
                 state.status = "Отменено изменение типа/анимации тайла";
             }
         }
+        tooltip("Отменить только последнюю правку override типа/палитры "
+                "или анимации. История метаданных отделена от пикселей.");
         if (ImGui::MenuItem("Повторить тип/анимацию тайла", nullptr, false,
                             state.metadata.canRedo())) {
             if (state.metadata.redo()) {
@@ -1219,20 +1249,30 @@ void drawMenuBar(AppState& state) {
                 state.status = "Повторено изменение типа/анимации тайла";
             }
         }
+        tooltip("Повторить отменённую правку override типа/палитры или "
+                "анимации.");
         ImGui::Separator();
         const bool tileSection = state.section == 0;
         if (ImGui::MenuItem("Выделить весь тайл", "Ctrl+A", false,
                             tileSection && selectedRect(state) != nullptr))
             selectWholeTile(state);
+        tooltip("Выделить весь выбранный тайл для копирования, вырезания "
+                "или вставки. Работает только в разделе тайлов; Ctrl+A.");
         if (ImGui::MenuItem("Копировать пиксели", "Ctrl+C", false,
                             tileSection && state.hasTileSel))
             copyTileSelection(state);
+        tooltip("Скопировать выделенные пиксели тайла в буфер. Требуется "
+                "выделение; Ctrl+C.");
         if (ImGui::MenuItem("Вырезать пиксели", "Ctrl+X", false,
                             tileSection && state.hasTileSel))
             cutTileSelection(state);
+        tooltip("Скопировать выделение и стереть его в прозрачность. "
+                "Требуется выделение; Ctrl+X.");
         if (ImGui::MenuItem("Вставить пиксели", "Ctrl+V", false,
                             tileSection && !state.clipboard.empty()))
             pasteTileSelection(state);
+        tooltip("Вставить скопированный фрагмент в выбранный тайл от левого "
+                "верхнего угла выделения; Ctrl+V. Не вправе выйти за границы.");
         ImGui::Separator();
         if (ImGui::MenuItem("Сбросить выбранный объект", nullptr, false,
                             (state.section == 0 &&
@@ -1256,35 +1296,55 @@ void drawMenuBar(AppState& state) {
                 state.status = "Характеристики сброшены";
             }
         }
+        tooltip("Сбросить выбранный объект к последнему сохранённому: "
+                "прямоугольник/пиксели тайла, спрайт или поле формы юнита.");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Вид")) {
+        tooltip("Переключение вкладок правого дока и масштаба холста.");
         if (ImGui::MenuItem("Свойства", nullptr,
                             state.rightTab == RightTab::Properties))
             state.rightTab = RightTab::Properties;
+        tooltip("Открыть правый док со свойствами выбранного объекта: "
+                "тайл, спрайт или характеристики юнита.");
         if (ImGui::MenuItem("Палитра", nullptr,
                             state.rightTab == RightTab::Palette))
             state.rightTab = RightTab::Palette;
+        tooltip("Открыть док пользовательской палитры: файлы JSON/GPL, "
+                "образцы, перекраска и импорт/экспорт.");
         if (ImGui::MenuItem("Проверка", nullptr,
                             state.rightTab == RightTab::Check))
             state.rightTab = RightTab::Check;
+        tooltip("Открыть вкладку результатов проверки ресурсов.");
         ImGui::Separator();
         if (ImGui::BeginMenu("Масштаб холста")) {
+            tooltip("Выбрать масштаб холста: вписать, 100%, 200% или 400%. "
+                    "Горячие клавиши Ctrl+0..3.");
             if (ImGui::MenuItem("Вписать", nullptr, state.zoomPreset == 0))
                 state.zoomPreset = 0;
+            tooltip("Масштабировать холст тайла/кадра так, чтобы он помещался "
+                    "в окно (не более 16×). Ctrl+0.");
             if (ImGui::MenuItem("100%", nullptr, state.zoomPreset == 1))
                 state.zoomPreset = 1;
+            tooltip("Показывать пиксели холста один-к-одному (100%). Ctrl+1.");
             if (ImGui::MenuItem("200%", nullptr, state.zoomPreset == 2))
                 state.zoomPreset = 2;
+            tooltip("Показывать холст с двойным увеличением (200%). Ctrl+2.");
             if (ImGui::MenuItem("400%", nullptr, state.zoomPreset == 3))
                 state.zoomPreset = 3;
+            tooltip("Показывать холст с четырёхкратным увеличением (400%). "
+                    "Ctrl+3.");
             ImGui::EndMenu();
         }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Ресурсы")) {
+        tooltip("Разделы тайлов, спрайтов и юнитов, а также команды "
+                "клонирования, удаления и синхронизации имени юнита.");
         if (ImGui::MenuItem("Тайлы", nullptr, state.section == 0))
             state.section = 0;
+        tooltip("Перейти в раздел тайлов: атлас, свойства тайла, тип, "
+                "палитра и анимация.");
         if (ImGui::MenuItem("Спрайты юнитов", nullptr, state.section == 1)) {
             state.section = 1;
             if (state.spriteIndex < 0) chooseFirstSprite(state);
@@ -1292,32 +1352,50 @@ void drawMenuBar(AppState& state) {
                 "Раздел: спрайты юнитов (" +
                 std::to_string(state.sprites.units.size()) + ")";
         }
+        tooltip("Перейти в раздел спрайтов юнитов: полоса кадров, кадр, "
+                "направление и метаданные.");
         if (ImGui::MenuItem("Юниты", nullptr, state.section == 2)) {
             state.section = 2;
             state.status = "Раздел: характеристики юнитов";
         }
+        tooltip("Перейти в раздел характеристик units.json: бой, экономика, "
+                "требования, звуки и прочее.");
         ImGui::Separator();
         const bool hasUnitSelection = selectedUnitId(state) >= 0;
         if (ImGui::MenuItem("Клонировать выбранного юнита", nullptr, false,
                             hasUnitSelection))
             cloneSelectedUnit(state);
+        tooltip("Создать новый тип юнита в свободном id 0..63: копия записи "
+                "units.json, units_sprites.json и PNG; имя получит «(копия)».");
         if (ImGui::MenuItem("Удалить созданного юнита", nullptr, false,
                             hasUnitSelection))
             deleteSelectedUnit(state);
+        tooltip("Удалить созданный тип (id≥28) из units.json и "
+                "units_sprites.json. Проверяются ссылки в buildings и "
+                "unit_menu; базовые типы 0..27 защищены.");
         if (ImGui::MenuItem("Синхронизировать имя юнита из units.json",
                             nullptr, false, hasUnitSelection))
             syncUnitName(state);
+        tooltip("Скопировать имя из units.json в запись units_sprites.json "
+                "для выбранного типа.");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Проверка")) {
+        tooltip("Запуск проверки всех загруженных ресурсов и переход к "
+                "списку замечаний.");
         if (ImGui::MenuItem("Проверить", "F8")) {
             validateAll(state);
             state.rightTab = RightTab::Check;
         }
+        tooltip("Запустить все проверки тайлов, спрайтов, юнитов, типов и "
+                "анимаций; F8. Результат — во вкладке «Проверка».");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Справка")) {
+        tooltip("Справка braresedit: горячие клавиши и основные операции.");
         if (ImGui::MenuItem("Горячие клавиши", "F1")) state.helpOpen = true;
+        tooltip("Открыть справку: горячие клавиши, модификаторы мыши и "
+                "назначение разделов; F1.");
         ImGui::EndMenu();
     }
     ImGui::EndMainMenuBar();
@@ -1335,15 +1413,20 @@ void drawToolbar(AppState& state, float y) {
                               ImVec4(0.20f, 0.42f, 0.62f, 1.0f));
         if (ImGui::Button("Сохранить", ImVec2(116.0f, 26.0f)))
             saveDocument(state);
+        tooltip("Проверить и записать только изменённые файлы. Перед заменой "
+                "создаются резервные копии в saves/resedit_backups/. Ctrl+S.");
         ImGui::PopStyleColor();
         ImGui::SameLine();
         if (ImGui::Button("Проверить", ImVec2(104.0f, 26.0f))) {
             validateAll(state);
             state.rightTab = RightTab::Check;
         }
+        tooltip("Проверить тайлы, спрайты, юнитов, типы и анимации. "
+                "Результат открывается во вкладке «Проверка»; F8.");
         ImGui::SameLine();
         if (ImGui::Button("Справка", ImVec2(92.0f, 26.0f)))
             state.helpOpen = true;
+        tooltip("Открыть окно со списком горячих клавиш и разделов.");
         ImGui::SameLine();
         ImGui::TextColored(kMuted, "%s",
                            state.doc.dirty() || state.metadata.dirty() ||
@@ -1359,11 +1442,14 @@ void drawToolbar(AppState& state, float y) {
         ImGui::BeginDisabled(!canUndoCurrent(state));
         if (ImGui::Button("Отменить", ImVec2(92.0f, 26.0f)))
             undoCurrent(state);
+        tooltip("Отменить последнюю операцию текущего раздела. Для тайлов "
+                "сначала отменяются пиксели, затем тип/анимация; Ctrl+Z.");
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(!canRedoCurrent(state));
         if (ImGui::Button("Повтор.", ImVec2(74.0f, 26.0f)))
             redoCurrent(state);
+        tooltip("Повторить отменённую операцию текущего раздела; Ctrl+Y.");
         ImGui::EndDisabled();
     }
     ImGui::End();
@@ -1384,6 +1470,8 @@ void drawLeftRail(AppState& state, float top, float height) {
                 chooseFirstRule(state);
             state.status = std::string("Раздел: ") + sections[state.section];
         }
+        tooltip("Переключить раздел редактора: тайлы, спрайты юнитов или "
+                "характеристики юнитов.");
         ImGui::Separator();
         if (state.section == 0) {
             ImGui::TextColored(kMuted, "НАБОР ТАЙЛОВ");
@@ -1397,6 +1485,8 @@ void drawLeftRail(AppState& state, float top, float height) {
                 state.status = "Набор: " +
                     state.doc.sets[std::size_t(state.setIndex)].key;
             }
+            tooltip("Выбрать набор тайлов (w1land..w4land): его PNG-атлас, "
+                    "прямоугольники и анимации.");
         } else if (state.section == 1 && state.spriteIndex >= 0 &&
                    state.spriteIndex < int(state.sprites.units.size())) {
             const UnitSpriteData& unit =
@@ -1418,14 +1508,31 @@ void drawLeftRail(AppState& state, float top, float height) {
                 {Tool::Pencil, "Карандаш"}, {Tool::Eraser, "Ластик"},
                 {Tool::Fill, "Заливка"}, {Tool::Pick, "Пипетка"},
                 {Tool::Select, "Выделение"}};
-            for (const ToolLabel& item : tools)
+            for (const ToolLabel& item : tools) {
                 if (activeButton(item.label, state.tool == item.tool,
                                  ImVec2(-FLT_MIN, 31.0f))) {
                     state.tool = item.tool;
                     state.status = std::string("Инструмент: ") + item.label;
                 }
+                tooltip(item.tool == Tool::Pencil
+                            ? "Карандаш: ЛКМ рисует текущим цветом; Shift+ЛКМ "
+                              "проводит прямую от прошлой точки."
+                            : item.tool == Tool::Eraser
+                                ? "Ластик: стирает пиксели в прозрачность; "
+                                  "Shift+ЛКМ проводит прямую."
+                                : item.tool == Tool::Fill
+                                    ? "Заливка: заменяет связную область "
+                                      "цвета в кликнутой точке."
+                                    : item.tool == Tool::Pick
+                                        ? "Пипетка: ЛКМ или ПКМ берёт цвет "
+                                          "пикселя в текущий цвет кисти."
+                                        : "Выделение прямоугольной области "
+                                          "тайла; затем Ctrl+C/X/V/A.");
+            }
             ImGui::SetNextItemWidth(-FLT_MIN);
             ImGui::InputInt("##brush_size", &state.brushSize, 1, 1);
+            tooltip("Размер кисти в пикселях, от 1 до 4. Поле зажимает "
+                    "значение при вводе.");
             state.brushSize = std::clamp(state.brushSize, 1, 4);
             ImGui::TextColored(kMuted, "Кисть: %d px", state.brushSize);
             ImGui::Separator();
@@ -1451,6 +1558,8 @@ void drawLeftRail(AppState& state, float top, float height) {
                         syncRectDraft(state);
                         state.status = "Выбран тайл " + std::to_string(i);
                     }
+                    tooltip("Выбрать этот тайл для редактирования. Номер — "
+                            "это значение, которое хранится в карте.");
                 }
             } else if (state.section == 1) {
                 for (std::size_t i = 0; i < state.sprites.units.size(); ++i) {
@@ -1468,6 +1577,8 @@ void drawLeftRail(AppState& state, float top, float height) {
                         syncSpriteMetaDraft(state);
                         state.status = "Выбран спрайт " + unit.name;
                     }
+                    tooltip("Выбрать спрайт этого юнита для просмотра кадров, "
+                            "направлений и метаданных.");
                 }
             } else {
                 for (std::size_t i = 0; i < state.rules.units.size(); ++i) {
@@ -1482,6 +1593,8 @@ void drawLeftRail(AppState& state, float top, float height) {
                         syncRuleDraft(state);
                         state.status = "Выбран юнит " + rule.data.name;
                     }
+                    tooltip("Выбрать этого юнита для редактирования "
+                            "характеристик units.json.");
                 }
             }
         }
@@ -1510,6 +1623,9 @@ void drawAtlasPanel(AppState& state) {
             const ImVec2 origin = ImGui::GetCursorScreenPos();
             ImGui::InvisibleButton("##atlas_canvas", ImVec2(w, h),
                                    ImGuiButtonFlags_MouseButtonLeft);
+            tooltip("Атлас набора. ЛКМ по тайлу выбирает его для правки. "
+                    "Сетка 16×16 показывает границы пикселей; прокрутка — "
+                    "если лист вырос.");
             const bool hovered = ImGui::IsItemHovered();
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             if (SDL_Texture* texture = state.textures[std::size_t(state.setIndex)])
@@ -1604,6 +1720,8 @@ void drawTilePanel(AppState& state) {
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("##pixel_canvas", ImVec2(canvasW, canvasH),
                                ImGuiButtonFlags_MouseButtonLeft);
+        tooltip("Холст тайла. ЛКМ рисует выбранным инструментом, ПКМ — "
+                "пипетка; Shift+ЛКМ проводит прямую. Масштаб — в меню «Вид».");
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         drawImageRegion(drawList, origin, set.image, rect, scale, true);
 
@@ -1814,6 +1932,9 @@ void drawSpriteStripPanel(AppState& state) {
             const ImVec2 origin = ImGui::GetCursorScreenPos();
             ImGui::InvisibleButton("##strip_canvas", ImVec2(w, h),
                                    ImGuiButtonFlags_MouseButtonLeft);
+            tooltip("Полоса кадров спрайта. ЛКМ выбирает кадр; красная "
+                    "рамка показывает текущий. Ширина кадра задаётся в "
+                    "метаданных справа.");
             const bool hovered = ImGui::IsItemHovered();
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             if (SDL_Texture* texture =
@@ -1893,8 +2014,13 @@ void drawSpriteFramePanel(AppState& state) {
             state.spriteFrame = UnitSpriteDocument::frameFor(
                 unit, state.spriteDirection, 0, false);
         }
+        tooltip("Выбрать направление взгляда для просмотра/правки кадров. "
+                "У типа с directions=2 доступны только два направления.");
         ImGui::SameLine();
         ImGui::Checkbox("Играть", &state.spritePlay);
+        tooltip("Включить автоматический показ кадров ходьбы выбранного "
+                "направления. Скорость берётся из step_ticks; правка при этом "
+                "останавливает проигрывание.");
         if (state.spritePlay) {
             const double ticks = std::max(1, meta.stepTicks);
             const int step = int(ImGui::GetTime() * 50.0 / ticks) %
@@ -1905,12 +2031,16 @@ void drawSpriteFramePanel(AppState& state) {
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::SliderInt("##frame_slider", &state.spriteFrame, 0,
                          frames - 1, "Кадр %d");
+        tooltip("Ползунок номера кадра в полосе спрайта: от 0 до frames−1. "
+                "Красная рамка на полосе соответствует выбранному кадру.");
         if (meta.attackFrames > 0) {
             if (ImGui::Button("Кадр удара", ImVec2(112.0f, 24.0f))) {
                 state.spritePlay = false;
                 state.spriteFrame = UnitSpriteDocument::frameFor(
                     unit, state.spriteDirection, 0, true);
             }
+            tooltip("Перейти к первому кадру фазы удара выбранного "
+                    "направления. Доступно, если attack_frames больше нуля.");
             ImGui::SameLine();
             ImGui::TextColored(kMuted, "удар: %d кадр(ов)",
                                meta.attackFrames);
@@ -1933,6 +2063,8 @@ void drawSpriteFramePanel(AppState& state) {
         ImGui::InvisibleButton("##sprite_pixel_canvas",
                                ImVec2(canvasW, canvasH),
                                ImGuiButtonFlags_MouseButtonLeft);
+        tooltip("Холст выбранного кадра спрайта. ЛКМ рисует, ПКМ — пипетка; "
+                "Shift+ЛКМ проводит прямую.");
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         drawImageRegion(drawList, origin, unit.image, rect, scale, true);
         const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -2156,6 +2288,22 @@ void drawTileTypeUi(AppState& state) {
     const int tile = state.tileIndex;
     ImGui::Separator();
     ImGui::TextColored(kMuted, "ТИП И ПАЛИТРА");
+    if (state.setIndex >= 0 && state.setIndex < int(state.doc.sets.size())) {
+        const std::string& setId =
+            state.doc.sets[std::size_t(state.setIndex)].key;
+        if (state.metadata.animations.isAnimationFrame(setId, tile)) {
+            ImGui::TextWrapped(
+                "Это кадр анимации. Его тип, проходимость и палитра "
+                "определяются базовым тайлом; этот кадр не рисуется в карте "
+                "напрямую.");
+            return;
+        }
+        if (state.metadata.findAnimation(setId, tile)) {
+            ImGui::TextWrapped(
+                "Анимированный базовый тайл. Override меняет его тип, "
+                "проходимость и палитру, но не список кадров.");
+        }
+    }
     br::TerrainRange* overrideRange = state.metadata.overrideFor(tile);
     if (!overrideRange) {
         const br::TerrainRange* current =
@@ -2166,11 +2314,14 @@ void drawTileTypeUi(AppState& state) {
                            current && current->passable ? "да" : "нет");
         ImGui::TextColored(kMuted, "В палитре: %s",
                            state.metadata.effectivePalette(tile) ? "да" : "нет");
-        if (ImGui::Button("Сделать override для тайла",
+        if (ImGui::Button("Задать индивидуальный тип и палитру",
                           ImVec2(-FLT_MIN, 28.0f))) {
             (void)state.metadata.ensureOverride(tile);
             state.status = "Создан override типа тайла";
         }
+        tooltip("Создать личную запись terrain.json для выбранного тайла: "
+                "скопировать текущие тип, проходимость, цвета и затем "
+                "менять их только у него. Не меняет кадры анимации.");
         return;
     }
     bool changed = false;
@@ -2182,6 +2333,8 @@ void drawTileTypeUi(AppState& state) {
         overrideRange->kind = kindBuffer;
         changed = true;
     }
+    tooltip("Смысловой тип местности из terrain.json (например water, "
+            "grass, forest). Влияет на подпись и правила для этого тайла.");
     char nameBuffer[160];
     copyBuffer(nameBuffer, sizeof nameBuffer, overrideRange->name);
     ImGui::TextColored(kMuted, "Название");
@@ -2190,9 +2343,15 @@ void drawTileTypeUi(AppState& state) {
         overrideRange->name = nameBuffer;
         changed = true;
     }
+    tooltip("Человекочитаемое название типа тайла из terrain.json. "
+            "Показывается в описаниях и подсказках браузера карты.");
     if (ImGui::Checkbox("Проходим", &overrideRange->passable)) changed = true;
+    tooltip("Разрешает юнитам ходить по этому тайлу. Влияет на поиск пути "
+            "и симуляцию сразу после сохранения terrain.json.");
     ImGui::SameLine();
     if (ImGui::Checkbox("В палитре", &overrideRange->palette)) changed = true;
+    tooltip("Показывать ли тайл в палитре braeditor. Кадры анимаций "
+            "скрываются принудительно, независимо от этого флага.");
     char groupBuffer[96];
     copyBuffer(groupBuffer, sizeof groupBuffer, overrideRange->paletteGroup);
     ImGui::TextColored(kMuted, "Группа палитры");
@@ -2202,6 +2361,8 @@ void drawTileTypeUi(AppState& state) {
         overrideRange->paletteGroup = groupBuffer;
         changed = true;
     }
+    tooltip("Необязательная группа для будущей сортировки в палитре. "
+            "Сейчас сохраняется в override и не влияет на карту.");
     char inkBuffer[16];
     char paperBuffer[16];
     std::snprintf(inkBuffer, sizeof inkBuffer, "%s",
@@ -2217,6 +2378,8 @@ void drawTileTypeUi(AppState& state) {
             changed = true;
         }
     }
+    tooltip("Цвет «чернил» в формате #RRGGBB: используется описанием типа "
+            "и оформлением. Альфа-канал здесь не хранится.");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::InputText("##tile_paper", paperBuffer, sizeof paperBuffer)) {
@@ -2227,6 +2390,8 @@ void drawTileTypeUi(AppState& state) {
             changed = true;
         }
     }
+    tooltip("Цвет «бумаги» в формате #RRGGBB: фоновый цвет типа для "
+            "мини-карты и описания.");
     if (changed) {
         state.metadata.terrainEdited = true;
         state.status = "Override типа тайла изменён";
@@ -2235,6 +2400,8 @@ void drawTileTypeUi(AppState& state) {
         state.metadata.removeOverride(tile);
         state.status = "Override типа удалён";
     }
+    tooltip("Удалить личную запись выбранного тайла из overrides. "
+            "Снова действует общий диапазон из terrain.json.");
 }
 
 void drawTileAnimationUi(AppState& state) {
@@ -2263,6 +2430,9 @@ void drawTileAnimationUi(AppState& state) {
             (void)state.metadata.ensureAnimation(setId, tile);
             state.status = "Анимация создана; добавьте кадры";
         }
+        tooltip("Добавить в tile_animations.json новую анимацию с этим "
+                "тайлом как базовым. После создания добавьте кадры и задайте "
+                "скорость; база останется номером в карте.");
         return;
     }
     ImGui::TextColored(kMuted, "База: %d", animation->base);
@@ -2274,10 +2444,15 @@ void drawTileAnimationUi(AppState& state) {
             state.status = "Скорость анимации изменена";
         }
     }
+    tooltip("Сколько миллисекунд показывается один кадр. 200 мс — пять "
+            "кадров в секунду. Значение общее для игры и braeditor, "
+            "не зависит от FPS.");
     if (ImGui::Checkbox("Зациклить", &animation->loop)) {
         state.metadata.animationsEdited = true;
         state.status = "Зацикливание изменено";
     }
+    tooltip("Если включено, после последнего кадра анимация снова "
+            "начинается с первого. Если выключено — остаётся последний кадр.");
     ImGui::TextColored(kMuted, "Кадры (%d):", int(animation->frames.size()));
     int removeIndex = -1;
     int moveUp = -1;
@@ -2289,14 +2464,19 @@ void drawTileAnimationUi(AppState& state) {
         ImGui::BeginDisabled(animation->frames[std::size_t(i)] == tile ||
                              animation->frames.size() <= 1);
         if (ImGui::SmallButton("×")) removeIndex = i;
+        tooltip("Удалить этот кадр из последовательности. Базовый кадр и "
+                "единственный оставшийся кадр удалить нельзя; саму "
+                "анимацию удаляет кнопка ниже.");
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(i == 0);
-        if (ImGui::SmallButton("↑")) moveUp = i;
+        if (ImGui::ArrowButton("##animation_up", ImGuiDir_Up)) moveUp = i;
+        tooltip("Переместить кадр на одну позицию выше в порядке показа.");
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(i + 1 == int(animation->frames.size()));
-        if (ImGui::SmallButton("↓")) moveDown = i;
+        if (ImGui::ArrowButton("##animation_down", ImGuiDir_Down)) moveDown = i;
+        tooltip("Переместить кадр на одну позицию ниже в порядке показа.");
         ImGui::EndDisabled();
         ImGui::PopID();
     }
@@ -2322,6 +2502,8 @@ void drawTileAnimationUi(AppState& state) {
     ImGui::SetNextItemWidth(150.0f);
     ImGui::InputInt("##animation_add_frame", &state.animationFrameInput,
                     0, 0);
+    tooltip("Номер тайла текущего набора, который нужно добавить в конец "
+            "показа. Тайл должен существовать в tile_rects.");
     ImGui::SameLine();
     if (ImGui::Button("Добавить кадр", ImVec2(130.0f, 26.0f))) {
         const int frame = state.animationFrameInput;
@@ -2338,7 +2520,14 @@ void drawTileAnimationUi(AppState& state) {
             state.status = "Кадр добавлен";
         }
     }
-    if (ImGui::Button("Удалить анимацию", ImVec2(-FLT_MIN, 26.0f))) {
+    tooltip("Добавить введённый номер тайла в конец последовательности "
+            "кадров. Повторный кадр и номер вне текущего набора отклоняются.");
+    const bool deleteAnimation =
+        ImGui::Button("Удалить анимацию", ImVec2(-FLT_MIN, 26.0f));
+    tooltip("Удалить запись анимации для этого базового тайла из "
+            "tile_animations.json. Сами пиксели тайлов не удаляются; "
+            "базовый тайл снова рисуется статически.");
+    if (deleteAnimation) {
         state.metadata.removeAnimation(setId, tile);
         state.status = "Анимация удалена";
         return;
@@ -2378,15 +2567,19 @@ void drawTileProperties(AppState& state) {
     ImGui::TextColored(kMuted, "X");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputInt("##rect_x", &state.rectDraft[0], 0, 0);
+    tooltip("Левый край прямоугольника тайла в пикселях атласа.");
     ImGui::TextColored(kMuted, "Y");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputInt("##rect_y", &state.rectDraft[1], 0, 0);
+    tooltip("Верхний край прямоугольника тайла в пикселях атласа.");
     ImGui::TextColored(kMuted, "Ширина");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputInt("##rect_w", &state.rectDraft[2], 0, 0);
+    tooltip("Ширина прямоугольника тайла в пикселях PNG.");
     ImGui::TextColored(kMuted, "Высота");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputInt("##rect_h", &state.rectDraft[3], 0, 0);
+    tooltip("Высота прямоугольника тайла в пикселях PNG.");
     if (ImGui::Button("Применить", ImVec2(122.0f, 30.0f))) {
         std::string error;
         if (state.doc.setTileRect(
@@ -2400,6 +2593,9 @@ void drawTileProperties(AppState& state) {
             state.status = error.empty() ? "не применить прямоугольник" : error;
         }
     }
+    tooltip("Применить введённые X/Y/ширину/высоту к выбранному тайлу. "
+            "Прямоугольник должен помещаться в PNG и не перекрывать другие "
+            "тайлы; изменение входит в историю.");
     ImGui::SameLine();
     if (ImGui::Button("Сбросить", ImVec2(110.0f, 30.0f))) {
         if (state.doc.resetTile(state.setIndex, state.tileIndex)) {
@@ -2407,6 +2603,8 @@ void drawTileProperties(AppState& state) {
             syncRectDraft(state);
         }
     }
+    tooltip("Вернуть прямоугольник и пиксели выбранного тайла к последней "
+            "сохранённой версии.");
 
     drawTileTypeUi(state);
     drawTileAnimationUi(state);
@@ -2446,6 +2644,8 @@ void drawTileProperties(AppState& state) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputText("##tile_png_path", state.tilePngPath,
                      sizeof state.tilePngPath);
+    tooltip("Путь для экспорта/импорта PNG одного тайла. Относительный путь "
+            "считается от текущего каталога braresedit.");
     if (ImGui::Button("Экспорт PNG", ImVec2(122.0f, 30.0f))) {
         RgbaImage cropped;
         cropped.width = selected.w;
@@ -2468,6 +2668,8 @@ void drawTileProperties(AppState& state) {
         else
             state.status = error.empty() ? "не сохранить PNG тайла" : error;
     }
+    tooltip("Записать выделенный прямоугольник тайла отдельным PNG-файлом "
+            "по пути выше. Атлас при этом не меняется.");
     ImGui::SameLine();
     if (ImGui::Button("Импорт PNG", ImVec2(110.0f, 30.0f))) {
         RgbaImage source;
@@ -2481,6 +2683,8 @@ void drawTileProperties(AppState& state) {
             state.status = error.empty() ? "не импортировать PNG тайла" : error;
         }
     }
+    tooltip("Загрузить PNG по пути выше и заменить им пиксели выбранного "
+            "тайла. Размер PNG должен совпадать с его прямоугольником.");
     if (ImGui::Button("Новый тайл / новый ID",
                       ImVec2(-FLT_MIN, 30.0f))) {
         int newIndex = -1;
@@ -2501,6 +2705,9 @@ void drawTileProperties(AppState& state) {
             state.status = error.empty() ? "не создать тайл" : error;
         }
     }
+    tooltip("Создать новый прозрачный тайл: сначала в свободном null-слоте, "
+            "затем новым id 385+ в свободной области 16×16. Если места нет, "
+            "PNG и tile_rects вырастут вниз на 16 px. Undo пикселей очищается.");
 
     ImGui::Separator();
     ImGui::TextColored(kMuted, "ЛИСТ  %d × %d px", set.image.width,
@@ -2533,13 +2740,27 @@ void drawSpriteProperties(AppState& state) {
         ImGui::InputInt(id, &value, 0, 0);
     };
     field("Ширина", "##meta_width", draft.width);
+    tooltip("Ширина одного кадра PNG в пикселях (обычно 16). Ширина полосы "
+            "должна делиться на frames.");
     field("Высота", "##meta_height", draft.height);
+    tooltip("Высота кадра и PNG-полосы в пикселях.");
     field("Кадров (frames)", "##meta_frames", draft.frames);
+    tooltip("Общее число кадров в полосе: ходьба и кадры удара. "
+            "Ширина кадра = ширина PNG / frames.");
     field("Направлений", "##meta_directions", draft.directions);
+    tooltip("Число направлений (обычно 8 или 2). Кадры ходьбы = steps × "
+            "directions и идут перед кадрами удара.");
     field("Шагов", "##meta_steps", draft.steps);
+    tooltip("Число кадров в одном шаге для каждого направления.");
     field("Кадров удара", "##meta_attack_frames", draft.attackFrames);
+    tooltip("Сколько последних кадров полосы относятся к фазе удара. "
+            "0 — отдельной анимации удара нет.");
     field("step_ticks", "##meta_step_ticks", draft.stepTicks);
+    tooltip("Длительность одного шага в тиках 50 Гц; задаёт скорость "
+            "проигрывания ходьбы.");
     field("attack_ticks", "##meta_attack_ticks", draft.attackTicks);
+    tooltip("Длительность фазы удара в тиках; используется при выборе "
+            "кадра удара.");
     if (ImGui::Button("Применить", ImVec2(122.0f, 30.0f))) {
         std::string error;
         if (state.sprites.setMeta(state.spriteIndex, draft, error)) {
@@ -2552,6 +2773,9 @@ void drawSpriteProperties(AppState& state) {
                                          : error;
         }
     }
+    tooltip("Проверить и применить метаданные units_sprites.json для "
+            "выбранного юнита: размеры, directions, steps и attack_frames "
+            "относительно PNG.");
     ImGui::SameLine();
     if (ImGui::Button("Сбросить", ImVec2(110.0f, 30.0f))) {
         if (state.sprites.resetUnit(state.spriteIndex)) {
@@ -2560,11 +2784,15 @@ void drawSpriteProperties(AppState& state) {
             syncSpriteMetaDraft(state);
         }
     }
+    tooltip("Вернуть метаданные и пиксели спрайта к последнему "
+            "сохранённому состоянию.");
     ImGui::Separator();
     ImGui::TextColored(kMuted, "PNG ПОЛОСЫ");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputText("##sprite_png_path", state.spritePngPath,
                      sizeof state.spritePngPath);
+    tooltip("Путь для экспорта или импорта горизонтальной PNG-полосы "
+            "выбранного спрайта.");
     if (ImGui::Button("Экспорт полосы", ImVec2(-FLT_MIN, 28.0f))) {
         std::error_code ec;
         const std::filesystem::path path(state.spritePngPath);
@@ -2577,6 +2805,8 @@ void drawSpriteProperties(AppState& state) {
         else
             state.status = error.empty() ? "не сохранить PNG полосы" : error;
     }
+    tooltip("Сохранить текущую полосу выбранного спрайта отдельным PNG "
+            "по пути выше; размеры берутся из текущего изображения.");
     if (ImGui::Button("Импорт полосы", ImVec2(-FLT_MIN, 28.0f))) {
         RgbaImage image;
         std::string error;
@@ -2595,6 +2825,8 @@ void drawSpriteProperties(AppState& state) {
             state.status = error.empty() ? "не импортировать PNG полосы" : error;
         }
     }
+    tooltip("Заменить пиксели выбранного спрайта PNG-полосой по пути выше. "
+            "Ширина PNG должна делиться на frames, высота совпадать с height.");
     ImGui::Separator();
     ImGui::TextColored(kMuted, "PNG: %d × %d px  ·  кадр %d × %d",
                        unit.image.width, unit.image.height, unit.frameWidth(),
@@ -2622,30 +2854,37 @@ void drawUnitRuleProperties(AppState& state) {
     ImGui::Separator();
 
     auto textField = [&](const char* label, const char* id,
-                         std::string& value) {
+                         std::string& value, const char* help) {
         char buffer[512];
         copyBuffer(buffer, sizeof buffer, value);
         ImGui::TextColored(kMuted, "%s", label);
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (ImGui::InputText(id, buffer, sizeof buffer)) value = buffer;
+        tooltip(help);
     };
-    auto intField = [&](const char* label, const char* id, int& value) {
+    auto intField = [&](const char* label, const char* id, int& value,
+                        const char* help) {
         ImGui::TextColored(kMuted, "%s", label);
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputInt(id, &value, 0, 0);
+        tooltip(help);
     };
     auto optionalIntField = [&](const char* label, const char* id, bool& has,
-                                int& value) {
+                                int& value, const char* help) {
         ImGui::Checkbox(label, &has);
+        tooltip(help);
         ImGui::SameLine();
         ImGui::BeginDisabled(!has);
         ImGui::SetNextItemWidth(92.0f);
         ImGui::InputInt(id, &value, 0, 0);
+        tooltip(help);
         ImGui::EndDisabled();
     };
 
     ImGui::TextColored(kAccent, "ОСНОВНОЕ");
-    textField("Имя", "##rule_name", draft.name);
+    textField("Имя", "##rule_name", draft.name,
+              "Отображаемое имя юнита в units.json. После сохранения его "
+              "можно синхронизировать в units_sprites.json командой меню.");
     const char* roles[] = {"worker", "warrior", "archer", "cavalry",
                            "priest", "wizard", "siege", "creature", "hero"};
     int roleIndex = 0;
@@ -2655,6 +2894,8 @@ void drawUnitRuleProperties(AppState& state) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::Combo("##rule_role", &roleIndex, roles, 9))
         draft.role = roles[roleIndex];
+    tooltip("Роль юнита (worker, warrior, archer, ...): определяет "
+            "поведение ИИ, производство и часть правил.");
     const char* attackTypes[] = {"none", "melee", "bow", "siege", "spell"};
     int attackTypeIndex = 0;
     for (int i = 0; i < 5; ++i)
@@ -2663,78 +2904,131 @@ void drawUnitRuleProperties(AppState& state) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::Combo("##rule_attack_type", &attackTypeIndex, attackTypes, 5))
         draft.attackType = attackTypes[attackTypeIndex];
+    tooltip("Тип атаки: none, melee, bow, siege или spell. Определяет, как "
+            "юнит применяет оружие и какой код боя используется.");
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "БОЙ");
-    intField("Здоровье", "##rule_health", draft.health);
-    intField("Мана", "##rule_mana", draft.mana);
-    intField("Атака", "##rule_attack", draft.attack);
-    intField("Защита (0..4)", "##rule_defense", draft.defense);
-    intField("Дальность атаки", "##rule_attack_range", draft.attackRange);
-    intField("strike_ticks (−1 = нет)", "##rule_strike", draft.strikeTicks);
+    intField("Здоровье", "##rule_health", draft.health,
+             "Максимальное здоровье юнита.");
+    intField("Мана", "##rule_mana", draft.mana,
+             "Максимальная мана; 0 — у юнита нет магического ресурса.");
+    intField("Атака", "##rule_attack", draft.attack,
+             "Урон ближнего удара; 0 — юнит не атакует вблизи.");
+    intField("Защита (0..4)", "##rule_defense", draft.defense,
+             "Защита 0..4; уменьшает входящий урон по правилам движка.");
+    intField("Дальность атаки", "##rule_attack_range", draft.attackRange,
+             "Дальность атаки в клетках карты.");
+    intField("strike_ticks (−1 = нет)", "##rule_strike", draft.strikeTicks,
+             "Задержка до удара в тиках 50 Гц. −1 — у типа нет ближней "
+             "фазы удара (например, стрелок бьёт снарядом).");
     intField("after_strike_ticks", "##rule_after_strike",
-             draft.afterStrikeTicks);
+             draft.afterStrikeTicks,
+             "Задержка после удара до следующего действия, тики 50 Гц. "
+             "Вместе со strike_ticks образует цикл атаки.");
     optionalIntField("shot_damage", "##rule_shot_damage", draft.hasShotDamage,
-                     draft.shotDamage);
+                     draft.shotDamage,
+                     "Включите и задайте урон выстрела/снаряда. Нужно "
+                     "лукам, катапультам и магическим стрелкам.");
     optionalIntField("attack_projectile", "##rule_projectile",
-                     draft.hasAttackProjectile, draft.attackProjectile);
+                     draft.hasAttackProjectile, draft.attackProjectile,
+                     "Включите и задайте тип снаряда из effects.json "
+                     "(projectiles[].type) для дальнобойной атаки.");
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "ОБЗОР И НАЙМ");
-    intField("sight", "##rule_sight", draft.sight);
-    intField("scan", "##rule_scan", draft.scan);
-    intField("guard_scan", "##rule_guard_scan", draft.guardScan);
-    intField("vision", "##rule_vision", draft.vision);
-    intField("hire_cost", "##rule_hire_cost", draft.hireCost);
-    intField("hire_ticks", "##rule_hire_ticks", draft.hireTicks);
+    intField("sight", "##rule_sight", draft.sight,
+             "Базовый радиус обзора в клетках.");
+    intField("scan", "##rule_scan", draft.scan,
+             "Радиус сканирования целей для атаки/ИИ.");
+    intField("guard_scan", "##rule_guard_scan", draft.guardScan,
+             "Радиус реакции в режиме охраны.");
+    intField("vision", "##rule_vision", draft.vision,
+             "Радиус видимости: что раскрывает туман войны.");
+    intField("hire_cost", "##rule_hire_cost", draft.hireCost,
+             "Цена найма в золоте.");
+    intField("hire_ticks", "##rule_hire_ticks", draft.hireTicks,
+             "Длительность найма в тиках 50 Гц.");
     optionalIntField("hire_wood", "##rule_hire_wood", draft.hasHireWood,
-                     draft.hireWood);
+                     draft.hireWood,
+                     "Включите, если для найма дополнительно нужно дерево; "
+                     "рядом укажите количество.");
     ImGui::TextColored(kMuted, "requires (ключи через запятую)");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputText("##rule_requires", state.ruleRequires,
                      sizeof state.ruleRequires);
+    tooltip("Ключи зданий/условий для найма через запятую (requiredBuildings). "
+            "Пусто — дополнительных требований нет.");
     ImGui::Checkbox("hire_cost_source", &draft.hasHireCostSource);
-    if (draft.hasHireCostSource)
+    tooltip("Включить дополнительный источник цены найма (hire_cost_source). "
+            "В форме этот ключ только сохраняется в data.");
+    if (draft.hasHireCostSource) {
         textField("Источник цены", "##rule_hire_source",
-                  draft.hireCostSource);
+                  draft.hireCostSource,
+                  "Необязательный строковый ключ источника цены найма; "
+                  "хранится в units.json как есть.");
+    }
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "ТРУП И ГРУЗ");
-    intField("corpse_view", "##rule_corpse_view", draft.corpseView);
-    intField("corpse_rot_ticks", "##rule_corpse_rot", draft.corpseRotTicks);
+    intField("corpse_view", "##rule_corpse_view", draft.corpseView,
+             "Вид трупа из corpses.json; проверка предупреждает, если вид "
+             "не существует или не совпадает с type_to_view.");
+    intField("corpse_rot_ticks", "##rule_corpse_rot", draft.corpseRotTicks,
+             "Через сколько тиков 50 Гц труп полностью сгнивает.");
     ImGui::Checkbox("leaves_corpse", &draft.leavesCorpse);
+    tooltip("Оставляет ли юнит труп после смерти. Выключите для "
+            "исчезающих/призываемых существ.");
     optionalIntField("carry_wood", "##rule_carry_wood", draft.hasCarryWood,
-                     draft.carryWood);
+                     draft.carryWood,
+                     "Включите и укажите id типа юнита, в которого "
+                     "превращается носитель после доставки дерева.");
     optionalIntField("carry_money", "##rule_carry_money", draft.hasCarryMoney,
-                     draft.carryMoney);
+                     draft.carryMoney,
+                     "Включите и укажите id типа юнита, в которого "
+                     "превращается носитель после доставки золота.");
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "ЗВУКИ");
     ImGui::Checkbox("sounds.attack", &draft.sounds.hasAttack);
+    tooltip("Включить звук обычной атаки; рядом задаётся id эффекта "
+            "из sounds.json.");
     ImGui::SameLine();
     ImGui::BeginDisabled(!draft.sounds.hasAttack);
     ImGui::SetNextItemWidth(92.0f);
     ImGui::InputInt("##rule_sound_attack", &draft.sounds.attack, 0, 0);
+    tooltip("id звука attacks/sounds.json для обычного удара. Доступно "
+            "после включения sounds.attack.");
     ImGui::EndDisabled();
     ImGui::Checkbox("sounds.shot", &draft.sounds.hasShot);
+    tooltip("Включить звук выстрела; рядом задаётся id эффекта из "
+            "sounds.json.");
     ImGui::SameLine();
     ImGui::BeginDisabled(!draft.sounds.hasShot);
     ImGui::SetNextItemWidth(92.0f);
     ImGui::InputInt("##rule_sound_shot", &draft.sounds.shot, 0, 0);
+    tooltip("id звука выстрела из sounds.json. Доступно после включения "
+            "sounds.shot.");
     ImGui::EndDisabled();
     ImGui::TextColored(kMuted, "sounds.impact (номера через запятую)");
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputText("##rule_impact", state.ruleImpact, sizeof state.ruleImpact);
+    tooltip("Список id impact-эффектов из sounds.json через запятую. "
+            "Проверяется при «Применить»; неизвестные id дают предупреждение.");
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "ОЖИВЛЕНИЕ");
     ImGui::Checkbox("raise_dead", &draft.hasRaiseDead);
+    tooltip("Разрешает этому типу поднимать скелета из ближнего трупа. "
+            "Параметры — мана и дальность ниже.");
     ImGui::BeginDisabled(!draft.hasRaiseDead);
     ImGui::SetNextItemWidth(92.0f);
     ImGui::InputInt("мана", &draft.raiseMana, 0, 0);
+    tooltip("Сколько маны тратит поднятие скелета.");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(92.0f);
     ImGui::InputInt("дальность", &draft.raiseRange, 0, 0);
+    tooltip("С какого расстояния в клетках юнит может поднять скелета.");
     ImGui::EndDisabled();
 
     ImGui::Separator();
@@ -2746,6 +3040,8 @@ void drawUnitRuleProperties(AppState& state) {
                                       ImVec2(-FLT_MIN, 70.0f)))
             draft.note = note;
     }
+    tooltip("Свободное примечание к типу юнита; сохраняется в note "
+            "в units.json.");
     ImGui::TextWrapped("Поле cost сохраняется как есть: загрузчик его не "
                        "использует.");
 
@@ -2767,6 +3063,8 @@ void drawUnitRuleProperties(AppState& state) {
             }
         }
     }
+    tooltip("Проверить и применить форму к units.json. Ошибки диапазонов "
+            "и ссылок показываются в статусе; изменения входят в Undo.");
     ImGui::SameLine();
     if (ImGui::Button("Сбросить", ImVec2(110.0f, 30.0f))) {
         if (state.rules.resetUnit(state.ruleIndex)) {
@@ -2775,6 +3073,8 @@ void drawUnitRuleProperties(AppState& state) {
             syncRuleDraft(state);
         }
     }
+    tooltip("Сбросить поля выбранного юнита к последнему сохранённому "
+            "состоянию units.json.");
 
     ImGui::Separator();
     ImGui::TextColored(kMuted, "Цикл атаки: strike %d + after %d",
@@ -2792,6 +3092,8 @@ void drawValidation(AppState& state) {
     if (ImGui::Button("Проверить", ImVec2(-FLT_MIN, 30.0f))) {
         validateAll(state);
     }
+    tooltip("Повторно выполнить проверки и обновить список ошибок и "
+            "предупреждений.");
     ImGui::Separator();
     if (state.issues.empty()) {
         ImGui::TextWrapped("Нажмите «Проверить», чтобы проверить границы "
@@ -2821,12 +3123,16 @@ void drawPalettePanel(AppState& state) {
         state.palette.name = state.paletteName;
         state.paletteDirty = true;
     }
+    tooltip("Название пользовательской палитры. Попадает в JSON/GPL и "
+            "используется только как подпись.");
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::ColorEdit4("##brush_color", state.color,
                           ImGuiColorEditFlags_AlphaBar |
                               ImGuiColorEditFlags_AlphaPreviewHalf |
                               ImGuiColorEditFlags_NoInputs))
         state.status = "Цвет кисти: " + colorToHex(currentColor(state));
+    tooltip("Текущий цвет кисти RGBA: нажмите, чтобы выбрать цвет или "
+            "изменить альфа-канал. Этим цветом рисуют карандаш/заливка.");
     ImGui::TextColored(kMuted, "Текущий цвет: %s", colorToHex(currentColor(state)).c_str());
     ImGui::Separator();
     ImGui::TextColored(kMuted, "ОБРАЗЦЫ");
@@ -2853,7 +3159,9 @@ void drawPalettePanel(AppState& state) {
                 state.status = "Цвет: " + colorToHex(c);
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", colorToHex(c).c_str());
+                ImGui::SetTooltip("Образец палитры: %s. Нажмите, чтобы "
+                                  "сделать цвет текущим.",
+                                  colorToHex(c).c_str());
             ImGui::PopID();
         }
     }
@@ -2867,6 +3175,8 @@ void drawPalettePanel(AppState& state) {
             state.status = "Такой цвет уже есть (или достигнут лимит 256)";
         }
     }
+    tooltip("Добавить текущий цвет кисти в палитру, если его ещё нет. "
+            "Максимум 256 уникальных образцов.");
     ImGui::BeginDisabled(state.section == 2);
     if (ImGui::Button(state.section == 0 ? "Собрать цвета тайла"
                       : state.section == 1 ? "Собрать цвета кадра"
@@ -2887,6 +3197,8 @@ void drawPalettePanel(AppState& state) {
         }
     }
     ImGui::EndDisabled();
+    tooltip("Собрать уникальные цвета выбранного тайла/кадра и добавить "
+            "их в палитру. В разделе юнитов недоступно.");
     ImGui::BeginDisabled(state.selectedSwatch < 0 ||
                          state.selectedSwatch >= int(state.palette.colors.size()));
     if (ImGui::Button("Удалить образец", ImVec2(-FLT_MIN, 28.0f))) {
@@ -2899,11 +3211,16 @@ void drawPalettePanel(AppState& state) {
         }
     }
     ImGui::EndDisabled();
+    tooltip("Удалить выделенный образец из палитры. Сначала выберите "
+            "образец нажатием; сам цвет кисти не меняется.");
     ImGui::Separator();
     ImGui::BeginDisabled(state.palette.colors.empty() || state.section == 2);
     if (ImGui::Button("Перекрасить…", ImVec2(-FLT_MIN, 32.0f)))
         state.recolorModalPending = true;
     ImGui::EndDisabled();
+    tooltip("Открыть перекраску: каждый пиксель с A>0 заменяется ближайшим "
+            "цветом палитры, альфа сохраняется; отмена — Ctrl+Z. В "
+            "разделе юнитов путь недоступен.");
     if (state.recolorModalPending) {
         ImGui::OpenPopup("Перекрасить…");
         state.recolorModalPending = false;
@@ -2913,12 +3230,17 @@ void drawPalettePanel(AppState& state) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputText("##palette_path", state.palettePath,
                      sizeof state.palettePath);
+    tooltip("Путь к файлу палитры (.json или .gpl). Формат определяется "
+            "расширением; можно ввести вручную или выбрать диалогом.");
     ImGui::TextColored(kMuted, "Формат определяется расширением");
     if (ImGui::Button("Выбрать файл…", ImVec2(134.0f, 28.0f)))
         openPaletteDialog(state, 1);
+    tooltip("Открыть системный диалог выбора JSON/GPL-палитры.");
     ImGui::SameLine();
     if (ImGui::Button("Сохранить как…", ImVec2(134.0f, 28.0f)))
         openPaletteDialog(state, 2);
+    tooltip("Открыть системный диалог сохранения палитры как JSON/GPL; "
+            "при существующем файле спросит перезапись.");
     if (ImGui::Button("Загрузить по пути", ImVec2(-FLT_MIN, 28.0f))) {
         const std::string path = state.palettePath;
         if (state.paletteDirty) {
@@ -2929,8 +3251,12 @@ void drawPalettePanel(AppState& state) {
             refreshPaletteFiles(state);
         }
     }
+    tooltip("Загрузить палитру из файла по введённому пути. Если палитра "
+            "изменена, сначала сохраните её.");
     if (ImGui::Button("Сохранить палитру", ImVec2(-FLT_MIN, 28.0f)))
         savePaletteWithConfirmation(state, state.palettePath);
+    tooltip("Сохранить палитру по введённому пути. При перезаписи "
+            "существующего файла появится подтверждение.");
     if (!state.paletteFiles.empty()) {
         ImGui::TextColored(kMuted, "В saves/resedit_palettes:");
         if (ImGui::BeginChild("##palette_files", ImVec2(0.0f, 76.0f),
@@ -2941,6 +3267,8 @@ void drawPalettePanel(AppState& state) {
                                "saves/resedit_palettes/" + file);
                     state.status = "Выбран файл: " + file;
                 }
+            tooltip("Выбрать файл палитры из каталога saves/resedit_palettes "
+                    "и подставить его путь.");
         }
         ImGui::EndChild();
     }
@@ -2954,13 +3282,19 @@ void drawPalettePanel(AppState& state) {
         if (state.section == 0) {
             ImGui::RadioButton("Только выбранный тайл",
                                &state.recolorWholeSet, 0);
+            tooltip("Перекрасить только текущий выбранный тайл. Остальные "
+                    "тайлы набора не меняются.");
             ImGui::RadioButton("Весь набор тайлов",
                                &state.recolorWholeSet, 1);
+            tooltip("Перекрасить все тайлы текущего набора w?land по "
+                    "выбранной палитре; операция входит в историю.");
         } else {
             ImGui::RadioButton("Только выбранный кадр",
                                &state.recolorWholeSet, 0);
+            tooltip("Перекрасить только текущий кадр выбранного спрайта.");
             ImGui::RadioButton("Весь спрайт (все кадры)",
                                &state.recolorWholeSet, 1);
+            tooltip("Перекрасить все кадры и направления выбранного спрайта.");
         }
         int changed = 0;
         RgbaImage preview;
@@ -3030,9 +3364,13 @@ void drawPalettePanel(AppState& state) {
                 : "Перекраска не изменила ни одного пикселя";
             ImGui::CloseCurrentPopup();
         }
+        tooltip("Выполнить перекраску выбранной области по палитре. "
+                "Каждый пиксель с A>0 заменяется ближайшим цветом; "
+                "отменить можно одной командой Ctrl+Z.");
         ImGui::SameLine();
         if (ImGui::Button("Отмена", ImVec2(98.0f, 30.0f)))
             ImGui::CloseCurrentPopup();
+        tooltip("Закрыть перекраску без изменения пикселей.");
         ImGui::EndPopup();
     }
 }
@@ -3056,6 +3394,13 @@ void drawRightDock(AppState& state, float top, float height) {
             }
             if (ImGui::Button(tabs[i].label, ImVec2(tabs[i].width, 28.0f)))
                 state.rightTab = tabs[i].tab;
+            tooltip(i == 0
+                        ? "Свойства выбранного объекта и элементы его правки."
+                        : i == 1
+                            ? "Панель пользовательской палитры: файлы, цвета, "
+                              "перекраска."
+                            : "Результаты проверок тайлов, спрайтов, юнитов, "
+                              "типов и анимаций.");
             if (active) ImGui::PopStyleColor(2);
             if (i < 2) ImGui::SameLine();
         }
@@ -3134,9 +3479,10 @@ void drawHelp(AppState& state) {
         ImGui::Text("Ctrl+S — сохранить изменённые файлы");
         ImGui::Text("Ctrl+Z / Ctrl+Y — отменить / повторить");
         ImGui::Text("Ctrl+0..3 — масштаб холста: вписать / 100 / 200 / 400%%");
-        ImGui::Text("F8 — проверить тайлы, спрайты и юнитов");
+        ImGui::Text("F8 — проверить тайлы, спрайты, юнитов, типы и анимации");
         ImGui::Text("ЛКМ — активный инструмент; ПКМ — пипетка");
-        ImGui::Text("Shift+ЛКМ — прямая (в плане следующего этапа)");
+        ImGui::Text("Shift+ЛКМ — прямая");
+        ImGui::Text("Задержите курсор над элементом — появится подсказка");
         ImGui::Separator();
         ImGui::TextWrapped(
             "Палитра: вкладка «Палитра» справа. Файлы .json и .gpl читаются и "
