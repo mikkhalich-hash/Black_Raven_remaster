@@ -15,7 +15,9 @@ TileAtlas::~TileAtlas() { destroy(); }
 
 TileAtlas::TileAtlas(TileAtlas&& other) noexcept
     : tex_(other.tex_), count_(other.count_),
-      rects_(std::move(other.rects_)) {
+      rects_(std::move(other.rects_)),
+      animations_(std::move(other.animations_)),
+      tilesetId_(std::move(other.tilesetId_)) {
     other.tex_ = nullptr;
     other.count_ = 0;
 }
@@ -26,6 +28,8 @@ TileAtlas& TileAtlas::operator=(TileAtlas&& other) noexcept {
         tex_ = other.tex_;
         count_ = other.count_;
         rects_ = std::move(other.rects_);
+        animations_ = std::move(other.animations_);
+        tilesetId_ = std::move(other.tilesetId_);
         other.tex_ = nullptr;
         other.count_ = 0;
     }
@@ -39,11 +43,15 @@ void TileAtlas::destroy() {
     }
     count_ = 0;
     rects_ = TileRects{};
+    animations_ = TileAnimations{};
+    tilesetId_.clear();
 }
 
 // Собирает текстуру из PNG. Подробное описание — в atlas.h.
 bool TileAtlas::build(SDL_Renderer* ren, const std::string& png,
-                      const TileRects& rects) {
+                      const TileRects& rects,
+                      const TileAnimations* animations,
+                      const std::string& tilesetId) {
     destroy();
     if (!ren || png.empty() || rects.byTile.empty()) return false;
 
@@ -76,10 +84,18 @@ bool TileAtlas::build(SDL_Renderer* ren, const std::string& png,
     if (!tex_) return false;
 
     rects_ = rects;
+    if (animations) animations_ = *animations;
+    else animations_ = TileAnimations{};
+    tilesetId_ = tilesetId;
     count_ = int(rects.byTile.size());
     SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_NEAREST);
     SDL_SetTextureBlendMode(tex_, SDL_BLENDMODE_BLEND);
     return true;
+}
+
+int TileAtlas::animatedTile(int tile, std::uint64_t timeMs) const {
+    if (tilesetId_.empty()) return tile;
+    return animations_.frameFor(tilesetId_, tile, timeMs);
 }
 
 // Область тайла в атласе. Подробное описание — в atlas.h.

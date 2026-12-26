@@ -38,6 +38,22 @@ tl::expected<TerrainData, LoadError> loadTerrain(const std::string& path) {
     if (const json::Value* def = root.find("default_passable"))
         out.defaultPassable = def->asBool(false);
 
+    auto readPalette = [&](const json::Value& item,
+                           TerrainRange& r) -> std::string {
+        if (const json::Value* palette = item.find("palette")) {
+            if (palette->type != json::Value::Type::Bool)
+                return "поле palette должно быть bool";
+            r.hasPalette = true;
+            r.palette = palette->asBool(true);
+        }
+        if (const json::Value* group = item.find("palette_group")) {
+            if (group->type != json::Value::Type::String)
+                return "поле palette_group должно быть строкой";
+            r.paletteGroup = group->asString();
+        }
+        return {};
+    };
+
     const json::Value* ranges = root.find("ranges");
     if (!ranges || !ranges->isArray()) return bad("нет массива ranges");
 
@@ -62,16 +78,57 @@ tl::expected<TerrainData, LoadError> loadTerrain(const std::string& path) {
             return bad("диапазон " + r.kind + " с неверными границами");
         if (!out.ranges.empty() && r.from <= out.ranges.back().to)
             return bad("диапазоны пересекаются (" + r.kind + ")");
+        if (const std::string problem = readPalette(item, r); !problem.empty())
+            return bad("ranges[" + std::to_string(out.ranges.size()) +
+                       "] " + r.kind + ": " + problem);
 
         out.ranges.push_back(std::move(r));
     }
 
     if (out.ranges.empty()) return bad("пустой список диапазонов");
+
+    if (const json::Value* overrides = root.find("overrides")) {
+        if (!overrides->isArray()) return bad("overrides должен быть массивом");
+        for (std::size_t i = 0; i < overrides->items().size(); ++i) {
+            const json::Value& item = overrides->items()[i];
+            if (!item.isObject())
+                return bad("overrides[" + std::to_string(i) +
+                           "] должен быть объектом");
+            TerrainRange r;
+            const int tile = fieldInt(item, "tile", -1);
+            if (tile < 0 || tile > 65535)
+                return bad("overrides[" + std::to_string(i) +
+                           "]: tile должен быть целым 0..65535");
+            for (const TerrainRange& existing : out.overrides)
+                if (existing.from == tile)
+                    return bad("overrides: повторяется tile " +
+                               std::to_string(tile));
+            r.from = tile;
+            r.to = tile;
+            r.kind = fieldStr(item, "kind");
+            if (r.kind.empty())
+                return bad("overrides[" + std::to_string(i) +
+                           "] пустой kind");
+            r.name = fieldStr(item, "name");
+            r.ink = parseColor(fieldStr(item, "ink"), 0x808080);
+            r.paper = parseColor(fieldStr(item, "paper"), 0x000000);
+            r.passable = item.find("passable")
+                             ? item.find("passable")->asBool(false)
+                             : out.defaultPassable;
+            if (const std::string problem = readPalette(item, r);
+                !problem.empty())
+                return bad("overrides[" + std::to_string(i) + "] " + r.kind +
+                           ": " + problem);
+            out.overrides.push_back(std::move(r));
+        }
+    }
     return out;
 }
 
 
 const TerrainRange* terrainFor(const TerrainData& data, int tile) {
+    for (const TerrainRange& r : data.overrides)
+        if (tile == r.from) return &r;
     for (const TerrainRange& r : data.ranges)
         if (tile >= r.from && tile <= r.to) return &r;
     return nullptr;

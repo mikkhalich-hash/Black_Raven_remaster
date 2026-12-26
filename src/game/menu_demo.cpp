@@ -63,7 +63,8 @@ void configureDemoSim(br::SimState& sim) {
 
 bool buildTileAtlas(SDL_Renderer* ren, br::TileAtlas& atlas,
                     const br::Content& content) {
-    return atlas.build(ren, content.tilesetPath, content.tileRects);
+    return atlas.build(ren, content.tilesetPath, content.tileRects,
+                       &content.tileAnimations, content.tilesetId);
 }
 
 void applyDebugOptions(LaunchOptions& o, AppState& app, br::SimState& sim,
@@ -359,9 +360,8 @@ void MenuDemoBattle::updateAndDraw(SDL_Renderer* ren,
             configureDemoSim(sim_);
         }
     }
-    const int waterPhase = (sim_.tick / 12) % br::kWaterPhases;
     drawScene(ren, atlas_, unitAtlas_, content_.catalog, content_.map, sim_, {},
-              cam_, waterPhase, sim_.tick, content_.rules,
+              cam_, SDL_GetTicks(), sim_.tick, content_.rules,
               corpses, content_.corpses, &fog_,
               false, content_.buildings, content_.buildingMask,
               content_.buildingFrames, nullptr,

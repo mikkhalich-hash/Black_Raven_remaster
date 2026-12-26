@@ -28,11 +28,19 @@ struct TerrainRange {
     std::uint32_t ink = 0;    // цвет «чернил», 0xRRGGBB
     std::uint32_t paper = 0;  // цвет «бумаги», 0xRRGGBB
     bool passable = false;    // можно ли пройти по этой местности
+    // Необязательные метаданные редактора карт. Если hasPalette == false,
+    // используется историческое правило палитры (см. editor/operations).
+    bool hasPalette = false;
+    bool palette = true;
+    std::string paletteGroup;
 };
 
 // Все данные о местности.
 struct TerrainData {
     std::vector<TerrainRange> ranges;   // отсортированы по from
+    // Точечные переопределения (from == to == tile). Имеют приоритет над
+    // ranges; порядок не обязан быть отсортированным.
+    std::vector<TerrainRange> overrides;
     bool defaultPassable = false;       // для тайлов вне всех диапазонов
     int goMax = 0;                      // справочно: порог из оригинала
 };

@@ -42,13 +42,13 @@
 | `src/ui/` | HUD, миникарта, меню, настройки, исследования, отладочное меню |
 | `src/game/` | сессия (`session*.cpp`), ввод, группы, CLI, автотесты |
 | `src/editor/` | редактор `.brmap`: `main.cpp` (точка входа/CLI/цикл), `state`+`editor_state`, `ui_model`/`ui_theme`/`ui_shell` (режимы, тема, верхняя оболочка), `view`, `input`/`input_key`/`input_mouse`, `ui_helpers`, `document`, `operations`, `persistence`, `autosave`, `layout`, `help_overlay`, `files`, `editor_tests` |
-| `src/resedit/` | отдельный `braresedit`: `main.cpp` (SDL3/ImGui), `tile_document` — тайлы, `unit_sprite_document` — полосы и кадры юнитов, `unit_rules_document` — `units.json`; общие пиксели/Undo; `palette` — JSON/GPL-палитры; `resedit_tests` — self-test |
+| `src/resedit/` | отдельный `braresedit`: `main.cpp` (SDL3/ImGui), `tile_document` — тайлы, `tile_metadata_document` — `terrain.json overrides` и анимации, `unit_sprite_document` — полосы и кадры юнитов, `unit_rules_document` — `units.json`; общие пиксели/Undo; `palette` — JSON/GPL-палитры; `resedit_tests` — self-test |
 
 ## `assets/`
 
 | Каталог | Содержимое |
 |---|---|
-| `assets/data/` | `units.json`, `buildings.json`, `tech.json`, `spells.json`, `resources.json`, `tracks.json`, `sounds.json`, `ui.json`, `keys.json`, `*_sprites.json`, `wfont.png`, `tile_rects.json` |
+| `assets/data/` | `units.json`, `buildings.json`, `tech.json`, `spells.json`, `resources.json`, `tracks.json`, `sounds.json`, `ui.json`, `keys.json`, `*_sprites.json`, `wfont.png`, `tile_rects.json`, `tile_animations.json`, `terrain.json` |
 | `assets/levels/` | 32 JSON-уровня `level_<campaign>_<NN>.json` (карта, юниты, лимиты, задание) |
 | `assets/data/maps/` | 34 старых `.brmap` (v2/v3) для редактора и совместимости |
 | `assets/sprites/` | юниты, тайлы, снаряды, трупы, курсоры, UI, иконки |
@@ -99,10 +99,12 @@
 
 | `src/resedit/palette.{h,cpp}` | пользовательские палитры JSON и GIMP Palette, цвет и ближайшее совпадение |
 | `src/resedit/tile_document.{h,cpp}` | `tile_rects.json` + PNG-тайлы, правка пикселей, перекраска, история и запись с бэкапами |
+| `src/resedit/tile_metadata_document.{h,cpp}` | `terrain.json overrides` (тип, палитра) и `tile_animations.json`: загрузка, проверка, запись с бэкапами |
 | `src/resedit/unit_sprite_document.{h,cpp}` | `units_sprites.json` + PNG-полосы юнитов, кадры, метаданные, перекраска и история |
 | `src/resedit/unit_rules_document.{h,cpp}` | `units.json`: характеристики, снимки Undo/Redo, проверка штатным загрузчиком и атомарная запись |
 | `src/resedit/main.cpp` | отдельное окно `braresedit` на SDL3 + ImGui: редактор тайлов и вкладка палитр |
 | `docs/RESEDITOR_PLAN.md` | план и фактический статус редактора ресурсов |
+| `docs/TILE_SYSTEM_PLAN.md` | план типов, палитры и анимаций тайлов; фактическая реализация |
 | `docs/mockups/resedit_*.png` | макеты меню и экрана редактора ресурсов |
 
 | `src/editor/selection.{h,cpp}` | выбор юнита/здания/зоны/триггера и удаление выбранного (кнопка «Удалить»/Del) |

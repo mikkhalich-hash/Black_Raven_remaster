@@ -612,10 +612,6 @@ bool TileDocument::addTile(int setIndex, int& newTileIndex,
             emptySlot = int(i);
             break;
         }
-    if (emptySlot < 0) {
-        error = "нет пустых слотов: загрузчик требует лист 256×576";
-        return false;
-    }
     constexpr int kSize = 16;
     std::optional<TileRect> candidate;
     for (int y = 0; y + kSize <= set.image.height && !candidate; y += kSize) {
@@ -635,12 +631,34 @@ bool TileDocument::addTile(int setIndex, int& newTileIndex,
             if (!overlap) candidate = rect;
         }
     }
+    bool grew = false;
     if (!candidate) {
-        error = "в листе нет свободного участка 16×16";
-        return false;
+        if (set.image.width != 256 || set.image.height > 65535 - kSize) {
+            error = "в листе нет свободного участка 16×16 и его нельзя расширить";
+            return false;
+        }
+        const int oldHeight = set.image.height;
+        set.image.height += kSize;
+        set.image.pixels.resize(std::size_t(set.image.width) *
+                                    std::size_t(set.image.height) * 4u,
+                                0);
+        candidate = TileRect{0, oldHeight, kSize, kSize};
+        grew = true;
+    }
+    const bool append = emptySlot < 0;
+    if (append) {
+        if (set.rects.size() >= 65535) {
+            error = "достигнут предел id тайла 65534";
+            return false;
+        }
+        emptySlot = int(set.rects.size());
+        set.rects.push_back(std::nullopt);
+        undo_.clear();
+        redo_.clear();
+        lastHistorySet_ = -1;
     }
     const bool started = !gestureActive_ || gestureSet_ != setIndex;
-    if (started) beginGesture(setIndex, "Новый тайл");
+    if (!append && started) beginGesture(setIndex, "Новый тайл");
     for (int y = 0; y < kSize; ++y)
         for (int x = 0; x < kSize; ++x)
             setPixelRgba(set.image, candidate->x + x, candidate->y + y,
@@ -648,9 +666,10 @@ bool TileDocument::addTile(int setIndex, int& newTileIndex,
     set.rects[std::size_t(emptySlot)] = candidate;
     set.imageDirty = true;
     set.rectsDirty = true;
-    gestureChanged_ = true;
+    if (!append) gestureChanged_ = true;
+    if (grew) set.imageDirty = true;
     newTileIndex = emptySlot;
-    if (started) endGesture();
+    if (!append && started) endGesture();
     return true;
 }
 
@@ -658,7 +677,7 @@ bool TileDocument::resetTile(int setIndex, int tileIndex) {
     if (setIndex < 0 || setIndex >= int(sets.size())) return false;
     TileSetData& set = sets[std::size_t(setIndex)];
     if (tileIndex < 0 || tileIndex >= int(set.rects.size())) return false;
-    if (set.savedRects.size() != set.rects.size()) return false;
+    if (tileIndex >= int(set.savedRects.size())) return false;
     const bool started =
         !gestureActive_ || gestureSet_ != setIndex;
     if (started) beginGesture(setIndex, "Сбросить тайл");
@@ -667,9 +686,7 @@ bool TileDocument::resetTile(int setIndex, int tileIndex) {
     gestureChanged_ = true;
     const auto& current = set.rects[std::size_t(tileIndex)];
     const auto& saved = set.savedRects[std::size_t(tileIndex)];
-    if (current && saved &&
-        set.savedImage.width == set.image.width &&
-        set.savedImage.height == set.image.height) {
+    if (current && saved && set.savedImage.valid() && set.image.valid()) {
         for (int y = 0; y < saved->h; ++y)
             for (int x = 0; x < saved->w; ++x)
                 setPixelRgba(set.image, saved->x + x, saved->y + y,

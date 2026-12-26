@@ -96,6 +96,36 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
         t.check("служебные тайлы не рисуются кистью местности",
                 rejected && int(paletteDoc.map.tile(12, 4)) == before);
     }
+    {
+        // Override палитры: разрешаем ранее скрытый тайл, но кадр анимации
+        // остаётся скрытым даже при явном palette=true.
+        br::TerrainRange visible;
+        visible.from = 78;
+        visible.to = 78;
+        visible.kind = "mine";
+        visible.name = "шахта";
+        visible.passable = false;
+        visible.hasPalette = true;
+        visible.palette = true;
+        br::TerrainRange frame;
+        frame.from = 113;
+        frame.to = 113;
+        frame.kind = "water_anim";
+        frame.name = "кадр воды";
+        frame.passable = false;
+        frame.hasPalette = true;
+        frame.palette = true;
+        content.terrain.overrides.push_back(visible);
+        content.terrain.overrides.push_back(frame);
+        setTerrainPaletteContext(&content);
+        const bool included = isTerrainPaintableTile(78);
+        const bool frameHidden = !isTerrainPaintableTile(113);
+        content.terrain.overrides.pop_back();
+        content.terrain.overrides.pop_back();
+        setTerrainPaletteContext(nullptr);
+        t.check("override палитры: тип 78 включён, кадр 113 скрыт",
+                included && frameHidden);
+    }
 
     // Геометрия верхней оболочки и правых вкладок не пересекается.
     {

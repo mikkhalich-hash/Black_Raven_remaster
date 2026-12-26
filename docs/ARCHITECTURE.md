@@ -67,6 +67,11 @@
   спрайтов юнитов, кадры, метаданные и собственную историю изменений;
 - `resedit/unit_rules_document` ведёт `units.json`: поля юнита, снимки для
   Undo/Redo, проверку диапазонов и запись через штатный `loadRulesFiles`;
+- `core/tile_animations` читает `tile_animations.json`, а
+  `resedit/tile_metadata_document` ведёт точечные `terrain.json overrides`
+  и анимации; `TileAtlas::animatedTile` выбирает кадр по миллисекундам;
+- палитра `braeditor` использует установленный Content: override
+  `palette`/`palette_group` и автоматическое скрытие кадров анимаций;
 - `resedit/main` — окно SDL3 + ImGui, редактор тайлов, вкладка палитр и
   проверка; `--resedit-test` запускает доменный self-test.
 

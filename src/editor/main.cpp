@@ -74,6 +74,7 @@ constexpr int kPalCell = ed::kPaletteCell;
 
 void rebuildValidTiles(const br::Content& content) {
     gValidTiles.clear();
+    ed::setTerrainPaletteContext(&content);
     for (std::size_t i = 0; i < content.tileRects.byTile.size(); ++i)
         if (content.tileRects.byTile[i].valid() &&
             ed::isTerrainPaintableTile(int(i)))
@@ -129,7 +130,8 @@ bool applyTilesetSwitch(SDL_Renderer* ren, br::TileAtlas& atlas,
     }
 
     br::TileAtlas nextAtlas;
-    if (!nextAtlas.build(ren, png, newRects)) {
+    if (!nextAtlas.build(ren, png, newRects, &content.tileAnimations,
+                         tilesetId)) {
         std::printf("набор: не удалось собрать атлас %s\n", png.c_str());
         return false;
     }
@@ -433,7 +435,8 @@ int main(int argc, char** argv) {
 
     br::TileAtlas atlas;
     // Тайлы — только PNG-лист набора; старые .dat больше не читаются.
-    if (!atlas.build(ren, content.tilesetPath, content.tileRects)) {
+    if (!atlas.build(ren, content.tilesetPath, content.tileRects,
+                     &content.tileAnimations, content.tilesetId)) {
         std::printf("атлас: %s\n", SDL_GetError());
         SDL_DestroyRenderer(ren);
         SDL_DestroyWindow(win);
@@ -849,13 +852,12 @@ int main(int argc, char** argv) {
             }
         }
 
-        const int waterPhase = int(frames / 12) % br::kWaterPhases;
         if (gEdit.imguiShell) {
             ed::beginImguiShellFrame();
             ed::drawImguiShell(imguiDeps);
         }
         ed::drawEditorScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map,
-                  gCam, waterPhase, int(frames), files);
+                  gCam, SDL_GetTicks(), int(frames), files);
         if (gEdit.imguiShell) ed::renderImguiShell(ren);
         SDL_RenderPresent(ren);
         ++frames;

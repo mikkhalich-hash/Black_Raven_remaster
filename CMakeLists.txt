@@ -90,6 +90,7 @@ src/core/content_validate.cpp
   src/core/corpses.cpp
   src/core/building_frames.cpp
   src/core/tile_rects.cpp
+  src/core/tile_animations.cpp
   src/core/unit_menu.cpp
   src/core/building_menu.cpp
   src/core/fog.cpp
@@ -245,6 +246,7 @@ add_executable(braresedit
   src/resedit/main.cpp
   src/resedit/palette.cpp
   src/resedit/tile_document.cpp
+  src/resedit/tile_metadata_document.cpp
   src/resedit/unit_sprite_document.cpp
   src/resedit/unit_rules_document.cpp
   src/resedit/resedit_tests.cpp)

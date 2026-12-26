@@ -584,7 +584,6 @@ UiContext GameSession::buildUiContext() const {
 
 void GameSession::render() {
     applyFogMode_();
-    const int waterPhase = int(frames_ / 12) % br::kWaterPhases;
 
     // Номера контрольных групп по id юнита — для бейджа на спрайте.
     // Считаем перед отрисовкой: слой render не должен знать про app_
@@ -592,7 +591,8 @@ void GameSession::render() {
 
     const HoverTarget hover = findHoverTarget();
     drawScene(ren_, atlas_, unitAtlas_, catalog_, map_, sim_, app_.selection, cam_,
-              waterPhase, sim_.tick, rules_, corpseOk_ ? &corpses_ : nullptr,
+              SDL_GetTicks(), sim_.tick, rules_,
+              corpseOk_ ? &corpses_ : nullptr,
               content_.corpses, &fog_, fogEnabled_,
               content_.buildings, content_.buildingMask,
               content_.buildingFrames, hudFontOk_ ? &hudFont_ : nullptr,

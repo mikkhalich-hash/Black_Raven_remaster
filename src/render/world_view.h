@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstdint>
 #include <utility>
 #include <vector>
 
@@ -87,7 +88,7 @@ void drawBuildPreview(SDL_Renderer* ren, const BuildPreview& preview,
 //
 // Вход: ren; atlas — атлас тайлов; units — атлас спрайтов; catalog — описание
 // юнитов; map; sim; selection — выделенные (рамка и полоска здоровья); cam;
-// waterPhase — кадр анимации воды; ticks — счётчик для шага анимации; rules;
+// animationMs — время общей анимации тайлов в миллисекундах; ticks — счётчик для шага анимации; rules;
 // corpseAtlas/corpseTable — трупы; fog/fogEnabled — туман; blocks/buildingMask
 // — здания и занятые ими клетки; hudFont — для номера группы.
 // Доля маны для полоски над юнитом: u.mana / maxMana; у типа без маны
@@ -103,7 +104,7 @@ SDL_FRect unitSpriteRect(float px, float py, float scale, bool big,
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,
-               const Camera& cam, int waterPhase, int ticks,
+               const Camera& cam, std::uint64_t animationMs, int ticks,
                const br::Rules& rules, br::CorpseAtlas* corpseAtlas,
                const br::CorpseTable& corpseTable, const br::FogState* fog,
                bool fogEnabled, const std::vector<br::BuildingBlock>& blocks,

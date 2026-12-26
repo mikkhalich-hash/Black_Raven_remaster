@@ -11,6 +11,7 @@
 #include "core/file_io.h"
 #include "resedit/palette.h"
 #include "resedit/tile_document.h"
+#include "resedit/tile_metadata_document.h"
 #include "resedit/unit_rules_document.h"
 #include "resedit/unit_sprite_document.h"
 
@@ -58,6 +59,12 @@ bool prepareCopy(const std::filesystem::path& root) {
     const std::filesystem::path source = std::filesystem::current_path();
     if (!copyFile(source / "assets" / "data" / "tile_rects.json",
                   root / "assets" / "data" / "tile_rects.json"))
+        return false;
+    if (!copyFile(source / "assets" / "data" / "terrain.json",
+                  root / "assets" / "data" / "terrain.json"))
+        return false;
+    if (!copyFile(source / "assets" / "data" / "tile_animations.json",
+                  root / "assets" / "data" / "tile_animations.json"))
         return false;
     if (!copyFile(source / "assets" / "data" / "units_sprites.json",
                   root / "assets" / "data" / "units_sprites.json"))
@@ -653,6 +660,88 @@ int runReseditTests() {
             importTiles.sets[std::size_t(w3Index)].rects.end(),
             [](const auto& r) { return !r.has_value(); }));
         check("тайлы: Undo вернул пустой слот", nullAfter == nullBefore);
+    }
+
+    // 8. Новые id и рост атласа, затем метаданные типа/палитры и анимации.
+    if (importSet >= 0) {
+        const int oldCount =
+            int(importTiles.sets[std::size_t(importSet)].rects.size());
+        int newTile = -1;
+        error.clear();
+        check("тайлы: новый id добавлен в конец",
+              importTiles.addTile(importSet, newTile, error) &&
+                  newTile == oldCount);
+        int appended = newTile >= 0 ? 1 : 0;
+        while (appended < 260 &&
+               importTiles.sets[std::size_t(importSet)].image.height <= 576) {
+            int next = -1;
+            error.clear();
+            if (!importTiles.addTile(importSet, next, error)) break;
+            newTile = next;
+            ++appended;
+        }
+        check("тайлы: новый id виден после добавления",
+              newTile >= oldCount &&
+                  importTiles.sets[std::size_t(importSet)]
+                      .rects[std::size_t(newTile)].has_value());
+        check("тайлы: атлас вырос вниз на 16 px",
+              importTiles.sets[std::size_t(importSet)].image.height == 592);
+        bool tileErrors = false;
+        for (const std::string& issue : importTiles.validate())
+            if (issue.rfind("Ошибка:", 0) == 0) tileErrors = true;
+        check("тайлы: новые прямоугольники валидны",
+              !tileErrors &&
+                  importTiles.sets[std::size_t(importSet)].rects.size() >
+                      std::size_t(oldCount));
+        const int tileForAnimation = oldCount;
+        TileMetadataDocument metadata;
+        error.clear();
+        check("metadata: типы и анимации загружены",
+              metadata.load(pathText(root / "assets"), error));
+        br::TerrainRange& overrideRange =
+            metadata.ensureOverride(tileForAnimation);
+        overrideRange.kind = "water";
+        overrideRange.name = "Новая вода";
+        overrideRange.passable = true;
+        overrideRange.palette = true;
+        overrideRange.paletteGroup = "Тест";
+        check("metadata: override типа создан",
+              metadata.overrideFor(tileForAnimation) &&
+                  metadata.effectivePalette(tileForAnimation));
+        if (uint32_t(tileForAnimation) + 2u <
+            importTiles.sets[std::size_t(importSet)].rects.size()) {
+            br::TileAnimation& animation =
+                metadata.ensureAnimation("w1land", tileForAnimation);
+            animation.frames = {tileForAnimation, tileForAnimation + 1,
+                                tileForAnimation + 2};
+            animation.frameMs = 150;
+            animation.loop = false;
+            metadata.animationsEdited = true;
+            error.clear();
+            check("metadata: типы и анимации сохранены",
+                  metadata.save(error, &importTiles) && error.empty());
+            check("metadata: файл анимации читается после сохранения",
+                  !metadata.dirty());
+            TileMetadataDocument reloaded;
+            error.clear();
+            check("metadata: файлы перечитаны",
+                  reloaded.load(pathText(root / "assets"), error));
+            const br::TerrainRange* savedOverride =
+                reloaded.overrideFor(tileForAnimation);
+            const br::TileAnimation* savedAnimation =
+                reloaded.findAnimation("w1land", tileForAnimation);
+            check("metadata: override сохранился",
+                  savedOverride && savedOverride->kind == "water" &&
+                      savedOverride->passable && savedOverride->palette &&
+                      savedOverride->paletteGroup == "Тест");
+            check("metadata: анимация сохранилась",
+                  savedAnimation && savedAnimation->frameMs == 150 &&
+                      !savedAnimation->loop &&
+                      savedAnimation->frames.size() == 3 &&
+                      savedAnimation->frames[2] == tileForAnimation + 2);
+            check("metadata: кадр 113 остаётся кадром воды",
+                  reloaded.animations.isAnimationFrame("w1land", 113));
+        }
     }
 
     std::error_code cleanup;

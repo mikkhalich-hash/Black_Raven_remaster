@@ -114,11 +114,11 @@ void drawZoneLabel(SDL_Renderer* ren, br::FontAtlas& font, const SDL_FRect& r,
 //   2. Сетка при зуме ≥ 2, подсветка клетки под курсором, юниты.
 //   3. Панель: выбранный тайл, палитра, подсказка, состояние.
 //
-// Вход: ren, atlas, units, catalog, map, cam, waterPhase, ticks, files.
+// Вход: ren, atlas, units, catalog, map, cam, animationMs, ticks, files.
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                const br::BuildingFrames& frames, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
-               const Camera& cam, int waterPhase, int ticks,
+               const Camera& cam, std::uint64_t animationMs, int ticks,
                const ed::FileOps& files) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
@@ -155,8 +155,8 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                 buildingMask[std::size_t(cy) * map.width + cx] != 0;
             const SDL_FRect dst{float(cx) * scale - cam.x + offX,
                                 float(cy) * scale - cam.y + offY, scale, scale};
-            const int t = underBuilding ? 1
-                : br::terrainAnimatedTile(br::resolveTile(map, cx, cy), waterPhase);
+            const int t = underBuilding ? 1 : atlas.animatedTile(
+                br::resolveTile(map, cx, cy), animationMs);
             const SDL_FRect src = atlas.srcRect(t);
             SDL_RenderTexture(ren, atlas.texture(), &src, &dst);
         }
@@ -289,7 +289,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     for (const Item& it : items) {
         if (it.kind == 0) {
             br::drawBuilding(ren, map, atlas, frames, blocks[it.index], view,
-                             waterPhase);
+                             0);
             continue;
         }
         const auto& u = map.units[it.index];
@@ -635,9 +635,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
 void drawEditorScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                      const br::BuildingFrames& frames, br::UnitAtlas& units,
                      const br::UnitCatalog& catalog, const br::MapData& map,
-                     const Camera& cam, int waterPhase, int ticks,
+                     const Camera& cam, std::uint64_t animationMs, int ticks,
                      const FileOps& files) {
-    drawScene(ren, atlas, frames, units, catalog, map, cam, waterPhase, ticks,
+    drawScene(ren, atlas, frames, units, catalog, map, cam, animationMs, ticks,
               files);
 }
 

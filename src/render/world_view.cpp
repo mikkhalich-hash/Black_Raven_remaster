@@ -449,7 +449,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,
                const Camera& cam,
-               int waterPhase, int ticks, const br::Rules& rules,
+               std::uint64_t animationMs, int ticks, const br::Rules& rules,
                br::CorpseAtlas* corpseAtlas, const br::CorpseTable& corpseTable,
                const br::FogState* fog, bool fogEnabled,
                const std::vector<br::BuildingBlock>& blocks,
@@ -503,9 +503,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             const float dx = float(cx) * scale - cam.x + offX;
             if (dx > viewW || dx + scale < 0) continue;
             const SDL_FRect dst = tileDstRect(dx, dy, scale, outTr);
-            // Вода анимируется: базовые тайлы 56..60 заменяются кадрами.
-            const int t = underBuilding ? 1 : br::terrainAnimatedTile(
-                br::resolveTile(map, cx, cy), waterPhase);
+            // Кадр анимированного тайла выбирает общая таблица Content.
+            const int t = underBuilding ? 1 : atlas.animatedTile(
+                br::resolveTile(map, cx, cy), animationMs);
             const SDL_FRect src = atlas.srcRect(t);
             SDL_RenderTexture(ren, atlas.texture(), &src, &dst);
         }
@@ -536,7 +536,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         if (bx0 + bw < 0.0f || by0 + bh < 0.0f || bx0 > viewW ||
             by0 > viewH)
             continue;
-        br::drawBuilding(ren, map, atlas, buildingFrames, b, view, waterPhase);
+        br::drawBuilding(ren, map, atlas, buildingFrames, b, view, 0);
     }
 
     // Выделенное здание: золотистая рамка вокруг блока и полоска прочности.

@@ -1,0 +1,34 @@
+{
+ "version": 1,
+ "note": "Базовый тайл хранится в карте; frames — порядок показа, включая base. frame_ms — длительность кадра.",
+ "sets": {
+  "w1land": [
+   {"base": 56, "frames": [56, 113, 118, 123], "frame_ms": 200},
+   {"base": 57, "frames": [57, 114, 119, 124], "frame_ms": 200},
+   {"base": 58, "frames": [58, 115, 120, 125], "frame_ms": 200},
+   {"base": 59, "frames": [59, 116, 121, 126], "frame_ms": 200},
+   {"base": 60, "frames": [60, 117, 122, 127], "frame_ms": 200}
+  ],
+  "w2land": [
+   {"base": 56, "frames": [56, 113, 118, 123], "frame_ms": 200},
+   {"base": 57, "frames": [57, 114, 119, 124], "frame_ms": 200},
+   {"base": 58, "frames": [58, 115, 120, 125], "frame_ms": 200},
+   {"base": 59, "frames": [59, 116, 121, 126], "frame_ms": 200},
+   {"base": 60, "frames": [60, 117, 122, 127], "frame_ms": 200}
+  ],
+  "w3land": [
+   {"base": 56, "frames": [56, 113, 118, 123], "frame_ms": 200},
+   {"base": 57, "frames": [57, 114, 119, 124], "frame_ms": 200},
+   {"base": 58, "frames": [58, 115, 120, 125], "frame_ms": 200},
+   {"base": 59, "frames": [59, 116, 121, 126], "frame_ms": 200},
+   {"base": 60, "frames": [60, 117, 122, 127], "frame_ms": 200}
+  ],
+  "w4land": [
+   {"base": 56, "frames": [56, 113, 118, 123], "frame_ms": 200},
+   {"base": 57, "frames": [57, 114, 119, 124], "frame_ms": 200},
+   {"base": 58, "frames": [58, 115, 120, 125], "frame_ms": 200},
+   {"base": 59, "frames": [59, 116, 121, 126], "frame_ms": 200},
+   {"base": 60, "frames": [60, 117, 122, 127], "frame_ms": 200}
+  ]
+ }
+}

@@ -34,6 +34,7 @@
 #include "core/tasks.h"
 #include "core/terrain.h"
 #include "core/building_menu.h"
+#include "core/tile_animations.h"
 #include "core/tile_rects.h"
 #include "core/unit_menu.h"
 #include "core/units.h"
@@ -82,10 +83,12 @@ struct Content {
     std::string tilesetId;        // идентификатор набора тайлов
     std::string tilesetPath;      // PNG-лист набора (16×16 тайлы)
     std::string tileRectsPath;    // таблица «тайл -> прямоугольник»
+    std::string tileAnimationsPath;
 
     // Цветные рамки зданий для текущего набора (может быть пусто).
     BuildingFrames buildingFrames;
     TileRects tileRects;
+    TileAnimations tileAnimations;
     UnitMenu unitMenu;
     // Кнопки зданий: ключ из building_menu.json имеет приоритет над
     // базовым меню BuildingInfo из buildings.json (см. building_menu.h).

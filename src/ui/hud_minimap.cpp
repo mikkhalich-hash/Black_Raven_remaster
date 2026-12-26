@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "core/terrain.h"
 #include "core/map.h"
@@ -27,7 +28,7 @@ SDL_Color sideColor(int owner, int playerSide) {
 
 struct MinimapPaletteCache {
     std::string key;
-    std::array<SDL_Color, 385> tileColors{};
+    std::vector<SDL_Color> tileColors;
     SDL_Color fogColor{14, 16, 20, 255};
 };
 
@@ -52,7 +53,10 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
     if (cache.key == fullKey) return cache;
 
     cache.key = fullKey;
-    for (int t = 0; t < 385; ++t)
+    const int colorCount =
+        std::max(385, int(content.tileRects.byTile.size()));
+    cache.tileColors.assign(std::size_t(colorCount), SDL_Color{});
+    for (int t = 0; t < colorCount; ++t)
         cache.tileColors[std::size_t(t)] =
             fallbackRangeColor(content.terrain, t);
 
@@ -63,8 +67,7 @@ const MinimapPaletteCache& minimapPalette(const br::Content& content) {
     if (surf && (!SDL_MUSTLOCK(surf) || SDL_LockSurface(surf))) {
         const SDL_PixelFormatDetails* fmt =
             SDL_GetPixelFormatDetails(surf->format);
-        const int nRects =
-            std::min(385, int(content.tileRects.byTile.size()));
+        const int nRects = int(content.tileRects.byTile.size());
         for (int t = 0; t < nRects; ++t) {
             const br::TileRect& r = content.tileRects.byTile[std::size_t(t)];
             if (!r.valid() || r.x < 0 || r.y < 0 || r.x + r.w > surf->w ||
@@ -246,7 +249,10 @@ void drawMinimap(SDL_Renderer* ren, const MinimapLayoutConfig& config,
                 for (int x = 0; x < map.width; ++x) {
                     const int tile = br::resolveTile(map, x, y);
                     const SDL_Color base =
-                        pal.tileColors[std::size_t((tile >= 0 && tile < 385) ? tile : 0)];
+                        pal.tileColors[std::size_t(
+                            (tile >= 0 && tile < int(pal.tileColors.size()))
+                                ? tile
+                                : 0)];
                     const Uint32 basePx = packAbgr(base);
                     for (int dy = 0; dy < br::kFogSubDiv; ++dy) {
                         const int sy = y * br::kFogSubDiv + dy;

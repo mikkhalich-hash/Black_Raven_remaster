@@ -19,6 +19,7 @@
 #include "core/sim_internal.h"
 #include "core/spells.h"
 #include "core/terrain.h"
+#include "core/tile_animations.h"
 #include "core/tile_rects.h"
 #include "core/unit_menu.h"
 #include "data/level_json.h"
@@ -282,6 +283,64 @@ void runCoreDataTests(Content& content, std::uint32_t simSeed,
         runner.check("вода: фаза 3", terrainAnimatedTile(60, 3) == 127);
         runner.check("вода: фаза 4 снова базовая",
               terrainAnimatedTile(56, 4) == 56);
+    }
+
+    // 1к2. Общая таблица анимаций: вода 56..60 и миллисекундный отсчёт.
+    {
+        auto animations = loadTileAnimations("assets/data/tile_animations.json");
+        runner.check("анимации тайлов: файл загружен", animations.has_value());
+        if (animations) {
+            runner.check("анимации тайлов: вода 56..60 во всех наборах",
+                         animations->find("w1land", 56) &&
+                             animations->find("w2land", 60) &&
+                             animations->find("w3land", 59) &&
+                             animations->find("w4land", 57));
+            runner.check("анимации тайлов: кадр 0 — база",
+                         animations->frameFor("w1land", 56, 0) == 56);
+            runner.check("анимации тайлов: 200 мс — кадр 1",
+                         animations->frameFor("w1land", 56, 200) == 113);
+            runner.check("анимации тайлов: 600 мс — кадр 3",
+                         animations->frameFor("w1land", 60, 600) == 127);
+            runner.check("анимации тайлов: 800 мс — снова база",
+                         animations->frameFor("w1land", 56, 800) == 56);
+            runner.check("анимации тайлов: 113 — кадр, не база",
+                         animations->isAnimationFrame("w1land", 113) &&
+                             !animations->isAnimationFrame("w1land", 56));
+            runner.check("анимации тайлов: нет анимации — исходный тайл",
+                         animations->frameFor("w1land", 1, 400) == 1);
+        }
+    }
+
+    // 1к3. Точечный override типа и палитры в terrain.json.
+    {
+        const std::string path = testTempPath("core_test_terrain_overrides.json");
+        TempPathGuard tempGuardTerrain(path, false);
+        std::FILE* f = openFileUtf8(path, "wb");
+        if (f) {
+            const std::string text =
+                "{\"ranges\":[{\"from\":0,\"to\":0,\"kind\":\"border\","
+                "\"name\":\"граница\",\"passable\":false}],"
+                "\"default_passable\":false,"
+                "\"overrides\":[{\"tile\":385,\"kind\":\"water\","
+                "\"name\":\"тестовая вода\",\"ink\":\"#000060\","
+                "\"paper\":\"#0000CD\",\"passable\":true,"
+                "\"palette\":true,\"palette_group\":\"Тест\"}]}";
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+        }
+        auto terrain = loadTerrain(path);
+        runner.check("terrain overrides: файл загружен", terrain.has_value());
+        if (terrain) {
+            const TerrainRange* range = terrainFor(*terrain, 385);
+            runner.check("terrain overrides: тип 385 — вода",
+                         range && range->kind == "water" &&
+                             range->hasPalette && range->palette &&
+                             range->paletteGroup == "Тест");
+            runner.check("terrain overrides: passable override применён",
+                         tilePassable(*terrain, 385) &&
+                             !tilePassable(*terrain, 0));
+        }
+        std::filesystem::remove(utf8Path(path));
     }
 
     // 1к. dumpMission экранирует кавычки и не теряет поля.

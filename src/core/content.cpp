@@ -33,6 +33,7 @@ const char* const kRequired[] = {
     "tiles_semantics", "tasks", "sounds", "effects", "corpses",
     // PNG-листы тайлов всех биомов и таблица координат: .dat не читаются.
     "tileset_w1", "tileset_w2", "tileset_w3", "tileset_w4", "tile_rects",
+    "tile_animations",
 };
 
 // Имя PNG-листа набора тайлов по идентификатору из карты.
@@ -77,11 +78,11 @@ tl::expected<TileRoles, LoadError> loadTileRoles(const std::string& path) {
                     LoadError::Code::InvalidData, path, key,
                     std::string("roles.") + key + ": ожидалось число"});
             }
-            if (!json::intInRange(v, 0, kTileCount - 1, tile)) {
+            if (!json::intInRange(v, 0, 65535, tile)) {
                 return tl::unexpected(LoadError{
                     LoadError::Code::InvalidData, path, key,
                     std::string("roles.") + key + ": тайл вне 0.." +
-                        std::to_string(kTileCount - 1)});
+                        std::to_string(65535)});
             }
             dst.push_back(tile);
         }
@@ -283,6 +284,24 @@ tl::expected<Content, LoadError> loadContent(
         auto r = loadTileRects(out.tileRectsPath, out.tilesetId);
         if (!r) return fromErr(r.error(), "координаты тайлов");
         out.tileRects = std::move(*r);
+    }
+    out.tileAnimationsPath = resolveAsset(out.manifest, "tile_animations");
+    if (out.tileAnimationsPath.empty() ||
+        !assetExists(out.tileAnimationsPath)) {
+        return tl::unexpected(LoadError{
+            LoadError::Code::NotFound, out.mapPath, "tile_animations",
+            "нет tile_animations.json", "анимации тайлов"});
+    }
+    {
+        auto r = loadTileAnimations(out.tileAnimationsPath);
+        if (!r) return fromErr(r.error(), "анимации тайлов");
+        std::string animationError;
+        if (!validateTileAnimations(*r, out.tilesetId, out.tileRects,
+                                    animationError))
+            return tl::unexpected(LoadError{
+                LoadError::Code::InvalidData, out.tileAnimationsPath,
+                "tile_animations", animationError, "анимации тайлов"});
+        out.tileAnimations = std::move(*r);
     }
 
     // Меню юнитов: тип -> список кнопок.

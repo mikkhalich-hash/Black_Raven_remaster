@@ -261,7 +261,8 @@ bool FileOps::openMap(const std::string& path) {
         return false;
     }
     br::TileAtlas nextAtlas;
-    if (!nextAtlas.build(host_.ren, next.tilesetPath, next.tileRects)) {
+    if (!nextAtlas.build(host_.ren, next.tilesetPath, next.tileRects,
+                         &next.tileAnimations, next.tilesetId)) {
         host_.doc->status = "ошибка: не удалось собрать атлас тайлов";
         std::printf("%s\n", host_.doc->status.c_str());
         return false;

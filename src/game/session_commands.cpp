@@ -329,7 +329,8 @@ void GameSession::applyLoadedState(const std::string& oldTileset,
                                    const std::string& label) {
     // Смена биома требует пересборки атласа тайлов из PNG-листа.
     if (content_.tilesetId != oldTileset) {
-        atlas_.build(ren_, content_.tilesetPath, content_.tileRects);
+        atlas_.build(ren_, content_.tilesetPath, content_.tileRects,
+                     &content_.tileAnimations, content_.tilesetId);
     }
     br::applyNewBuildings(sim_, content_);
     br::applyDestroyedBuildings(sim_, content_);

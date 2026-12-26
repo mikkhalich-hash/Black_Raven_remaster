@@ -29,9 +29,11 @@ struct TileRects {
     std::vector<TileRect> byTile;   // обычно 385 (0..384)
 };
 
-// Размер исходного атласа W?LAND: 256×576 px (16×16 тайлов).
+// Ширина листа фиксирована (16 колонок тайлов). Высота может расти вниз
+// при создании новых тайлов; исходные W?LAND имели 576 px, фактическая
+// высота PNG проверяется TileAtlas::build.
 constexpr int kTileAtlasWidth = 256;
-constexpr int kTileAtlasHeight = 576;
+constexpr int kTileAtlasHeight = 65535;
 
 // Читает таблицу для указанного набора (w1land..w4land).
 //

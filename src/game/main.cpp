@@ -521,7 +521,10 @@ int main(int argc, char** argv) {
         if (o.showFog && !o.noFog && !settings.fogOfWar)
             br::fogUseExploredAsVisible(fog);
         drawScene(ren, atlas, unitAtlas, catalog, map, sim, app.selection, cam,
-                  o.dbgWater < 0 ? 0 : o.dbgWater, o.dbgStep < 0 ? 0 : o.dbgStep,
+                  o.dbgWater < 0
+                      ? SDL_GetTicks()
+                      : std::uint64_t(o.dbgWater) * 200u,
+                  o.dbgStep < 0 ? 0 : o.dbgStep,
                   rules, corpseOk ? &corpses : nullptr, content.corpses,
                   &fog, o.showFog && !o.noFog,
                   content.buildings, content.buildingMask, content.buildingFrames,

@@ -13,6 +13,8 @@ namespace ed {
 
 namespace {
 
+const br::Content* gPaletteContent = nullptr;
+
 bool inside(const br::MapData& map, int x, int y) {
     return x >= 0 && y >= 0 && x < map.width && y < map.height;
 }
@@ -58,10 +60,22 @@ int buildingSizeForTile(int tile) {
 
 bool isTerrainPaintableTile(int tile) {
     if (tile < 0 || tile > 65535) return false;
+    if (gPaletteContent) {
+        const br::Content& content = *gPaletteContent;
+        if (content.tileAnimations.isAnimationFrame(content.tilesetId, tile))
+            return false;
+        const br::TerrainRange* range =
+            br::terrainFor(content.terrain, tile);
+        if (range && range->hasPalette) return range->palette;
+    }
     if (tile >= 78 && tile <= 112) return false;   // центры зданий
     if (tile >= 113 && tile <= 127) return false;  // кадры анимации/кайма
     if (tile >= 128 && tile <= 382) return false;  // кадры зданий
     return true;
+}
+
+void setTerrainPaletteContext(const br::Content* content) {
+    gPaletteContent = content;
 }
 
 bool resizeMap(EditorDocument& doc, int newWidth, int newHeight, int fillTile,

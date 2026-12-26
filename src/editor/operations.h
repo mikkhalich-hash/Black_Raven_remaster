@@ -22,6 +22,9 @@ int buildingSizeForTile(int tile);
 // Можно ли выбирать/рисовать тайл в слое местности: без центров/рамок
 // зданий и без кадров анимации (они служебные, не кисти).
 bool isTerrainPaintableTile(int tile);
+// Устанавливает данные для палитры текущего набора (nullptr — вернуть
+// историческое правило по номерам). Вызывается после загрузки Content.
+void setTerrainPaletteContext(const br::Content* content);
 bool resizeMap(EditorDocument& doc, int newWidth, int newHeight,
                int fillTile = 1, std::string* error = nullptr);
 

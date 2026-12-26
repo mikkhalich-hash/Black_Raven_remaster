@@ -14,8 +14,10 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstdint>
 #include <string>
 
+#include "core/tile_animations.h"
 #include "core/tile_rects.h"
 
 namespace br {
@@ -48,7 +50,9 @@ public:
     // Вход: ren — рендерер; png — путь к листу; rects — координаты тайлов.
     // Выход: true при успехе; false при ошибке файла, размера или SDL.
     bool build(SDL_Renderer* ren, const std::string& png,
-               const TileRects& rects);
+               const TileRects& rects,
+               const TileAnimations* animations = nullptr,
+               const std::string& tilesetId = {});
 
     // Возвращает область тайла в атласе.
     //
@@ -56,6 +60,9 @@ public:
     // Выход: прямоугольник-источник для SDL_RenderTexture; при неизвестном
     //   тайле или пустой записи — пустой прямоугольник (ничего не рисуется).
     SDL_FRect srcRect(int tile) const;
+    // Текущий кадр анимации для номера, хранящегося в карте. Если анимации
+    // нет — возвращает tile. Время в миллисекундах, общее для игры и редактора.
+    int animatedTile(int tile, std::uint64_t timeMs) const;
 
     // Текстура атласа; nullptr, если build не вызывался или не удался.
     SDL_Texture* texture() const { return tex_; }
@@ -70,6 +77,8 @@ private:
     SDL_Texture* tex_ = nullptr;
     int count_ = 0;
     TileRects rects_;
+    TileAnimations animations_;
+    std::string tilesetId_;
 };
 
 }  // namespace br

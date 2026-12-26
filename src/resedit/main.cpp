@@ -25,6 +25,7 @@
 #include "resedit/palette.h"
 #include "resedit/resedit_tests.h"
 #include "resedit/tile_document.h"
+#include "resedit/tile_metadata_document.h"
 #include "resedit/unit_rules_document.h"
 #include "resedit/unit_sprite_document.h"
 
@@ -56,6 +57,7 @@ enum class RightTab { Properties = 0, Palette, Check };
 
 struct AppState {
     TileDocument doc;
+    TileMetadataDocument metadata;
     UnitSpriteDocument sprites;
     UnitRulesDocument rules;
     std::vector<SDL_Texture*> textures;
@@ -87,6 +89,7 @@ struct AppState {
     int rectDraft[4] = {0, 0, 0, 0};
     int rectDraftSet = -1;
     int rectDraftTile = -1;
+    int animationFrameInput = 385;
     int hoverTile = -1;
     int hoverPixelX = -1;
     int hoverPixelY = -1;
@@ -522,7 +525,8 @@ void processPaletteDialog(AppState& state) {
 bool saveAll(AppState& state);
 
 void reloadDocument(AppState& state) {
-    if (state.doc.dirty() || state.sprites.dirty() || state.rules.dirty()) {
+    if (state.doc.dirty() || state.metadata.dirty() ||
+        state.sprites.dirty() || state.rules.dirty()) {
         state.status =
             "Есть несохранённые изменения: сохраните их или отмените правки";
         return;
@@ -530,6 +534,11 @@ void reloadDocument(AppState& state) {
     std::string error;
     if (!state.doc.load(state.doc.assetsRoot, error)) {
         state.status = error.empty() ? "не загрузить тайлы" : error;
+        return;
+    }
+    if (!state.metadata.load(state.doc.assetsRoot, error)) {
+        state.status = error.empty() ? "не загрузить типы и анимации тайлов"
+                                     : error;
         return;
     }
     if (!state.sprites.load(state.doc.assetsRoot, error)) {
@@ -682,6 +691,14 @@ bool saveAll(AppState& state) {
             return false;
         }
     }
+    if (state.metadata.dirty()) {
+        std::string error;
+        if (!state.metadata.save(error, &state.doc)) {
+            state.status = error.empty() ? "не сохранить типы и анимации тайлов"
+                                         : error;
+            return false;
+        }
+    }
     if (state.sprites.dirty()) {
         std::string error;
         if (!state.sprites.save(error)) {
@@ -704,8 +721,8 @@ bool saveAll(AppState& state) {
 }
 
 void tryExit(AppState& state) {
-    if (!state.doc.dirty() && !state.sprites.dirty() && !state.rules.dirty() &&
-        !state.paletteDirty) {
+    if (!state.doc.dirty() && !state.metadata.dirty() &&
+        !state.sprites.dirty() && !state.rules.dirty() && !state.paletteDirty) {
         state.running = false;
         return;
     }
@@ -835,6 +852,11 @@ void validateAll(AppState& state) {
             state.issues.push_back(
                 "Предупреждение: спрайт " + std::to_string(sprite.id) +
                 " не имеет записи в units.json");
+    }
+    {
+        std::string metadataError;
+        if (!state.metadata.validate(state.doc, metadataError))
+            state.issues.push_back("Ошибка: " + metadataError);
     }
     state.status = state.issues.empty() ? "Проблем не найдено" : "Есть замечания";
 }
@@ -1148,7 +1170,8 @@ void drawMenuBar(AppState& state) {
         if (ImGui::MenuItem("Перечитать с диска")) reloadDocument(state);
         ImGui::Separator();
         if (ImGui::MenuItem("Сохранить", "Ctrl+S", false,
-                            state.doc.dirty() || state.sprites.dirty() ||
+                            state.doc.dirty() || state.metadata.dirty() ||
+                                state.sprites.dirty() ||
                                 state.rules.dirty()))
             saveDocument(state);
         ImGui::Separator();
@@ -1289,7 +1312,8 @@ void drawToolbar(AppState& state, float y) {
             state.helpOpen = true;
         ImGui::SameLine();
         ImGui::TextColored(kMuted, "%s",
-                           state.doc.dirty() || state.sprites.dirty() ||
+                           state.doc.dirty() || state.metadata.dirty() ||
+                                   state.sprites.dirty() ||
                                    state.rules.dirty()
                                ? "assets/  ·  изменено"
                                : "assets/");
@@ -2086,6 +2110,221 @@ void drawCenter(AppState& state, float top, float height) {
     ImGui::PopStyleVar();
 }
 
+std::string canonicalHex6(std::uint32_t value) {
+    char text[8];
+    std::snprintf(text, sizeof text, "#%06X",
+                  unsigned(value & 0xFFFFFFu));
+    return text;
+}
+
+void drawTileTypeUi(AppState& state) {
+    if (state.tileIndex < 0) return;
+    const int tile = state.tileIndex;
+    ImGui::Separator();
+    ImGui::TextColored(kMuted, "ТИП И ПАЛИТРА");
+    br::TerrainRange* overrideRange = state.metadata.overrideFor(tile);
+    if (!overrideRange) {
+        const br::TerrainRange* current =
+            br::terrainFor(state.metadata.terrain, tile);
+        ImGui::TextColored(kMuted, "Тип: %s",
+                           current ? current->kind.c_str() : "не задан");
+        ImGui::TextColored(kMuted, "Проходим: %s",
+                           current && current->passable ? "да" : "нет");
+        ImGui::TextColored(kMuted, "В палитре: %s",
+                           state.metadata.effectivePalette(tile) ? "да" : "нет");
+        if (ImGui::Button("Сделать override для тайла",
+                          ImVec2(-FLT_MIN, 28.0f))) {
+            (void)state.metadata.ensureOverride(tile);
+            state.status = "Создан override типа тайла";
+        }
+        return;
+    }
+    bool changed = false;
+    char kindBuffer[80];
+    copyBuffer(kindBuffer, sizeof kindBuffer, overrideRange->kind);
+    ImGui::TextColored(kMuted, "Тип (kind)");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##tile_kind", kindBuffer, sizeof kindBuffer)) {
+        overrideRange->kind = kindBuffer;
+        changed = true;
+    }
+    char nameBuffer[160];
+    copyBuffer(nameBuffer, sizeof nameBuffer, overrideRange->name);
+    ImGui::TextColored(kMuted, "Название");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##tile_name", nameBuffer, sizeof nameBuffer)) {
+        overrideRange->name = nameBuffer;
+        changed = true;
+    }
+    if (ImGui::Checkbox("Проходим", &overrideRange->passable)) changed = true;
+    ImGui::SameLine();
+    if (ImGui::Checkbox("В палитре", &overrideRange->palette)) changed = true;
+    char groupBuffer[96];
+    copyBuffer(groupBuffer, sizeof groupBuffer, overrideRange->paletteGroup);
+    ImGui::TextColored(kMuted, "Группа палитры");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##tile_palette_group", groupBuffer,
+                         sizeof groupBuffer)) {
+        overrideRange->paletteGroup = groupBuffer;
+        changed = true;
+    }
+    char inkBuffer[16];
+    char paperBuffer[16];
+    std::snprintf(inkBuffer, sizeof inkBuffer, "%s",
+                  canonicalHex6(overrideRange->ink).c_str());
+    std::snprintf(paperBuffer, sizeof paperBuffer, "%s",
+                  canonicalHex6(overrideRange->paper).c_str());
+    ImGui::SetNextItemWidth(126.0f);
+    if (ImGui::InputText("##tile_ink", inkBuffer, sizeof inkBuffer)) {
+        Color color;
+        if (parseHexColor(inkBuffer, color)) {
+            overrideRange->ink = (std::uint32_t(color.r) << 16) |
+                                 (std::uint32_t(color.g) << 8) | color.b;
+            changed = true;
+        }
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##tile_paper", paperBuffer, sizeof paperBuffer)) {
+        Color color;
+        if (parseHexColor(paperBuffer, color)) {
+            overrideRange->paper = (std::uint32_t(color.r) << 16) |
+                                   (std::uint32_t(color.g) << 8) | color.b;
+            changed = true;
+        }
+    }
+    if (changed) {
+        state.metadata.terrainEdited = true;
+        state.status = "Override типа тайла изменён";
+    }
+    if (ImGui::Button("Убрать override типа", ImVec2(-FLT_MIN, 26.0f))) {
+        state.metadata.removeOverride(tile);
+        state.status = "Override типа удалён";
+    }
+}
+
+void drawTileAnimationUi(AppState& state) {
+    if (state.tileIndex < 0 || state.setIndex < 0 ||
+        state.setIndex >= int(state.doc.sets.size()))
+        return;
+    TileSetData& set = state.doc.sets[std::size_t(state.setIndex)];
+    const int tile = state.tileIndex;
+    const std::string& setId = set.key;
+    ImGui::Separator();
+    ImGui::TextColored(kMuted, "АНИМАЦИЯ");
+    br::TileAnimation* animation =
+        state.metadata.findAnimation(setId, tile);
+    if (!animation) {
+        if ((tile >= 61 && tile <= 63) || (tile >= 120 && tile <= 127)) {
+            ImGui::TextWrapped(
+                "Этот номер занят специальной логикой карты (лес/кайма).");
+            return;
+        }
+        if (state.metadata.animations.isAnimationFrame(setId, tile)) {
+            ImGui::TextWrapped("Тайл занят как кадр другой анимации.");
+            return;
+        }
+        if (ImGui::Button("Создать анимацию для тайла",
+                          ImVec2(-FLT_MIN, 28.0f))) {
+            (void)state.metadata.ensureAnimation(setId, tile);
+            state.status = "Анимация создана; добавьте кадры";
+        }
+        return;
+    }
+    ImGui::TextColored(kMuted, "База: %d", animation->base);
+    int frameMs = animation->frameMs;
+    if (ImGui::InputInt("мс/кадр", &frameMs, 10, 100)) {
+        if (frameMs > 0) {
+            animation->frameMs = frameMs;
+            state.metadata.animationsEdited = true;
+            state.status = "Скорость анимации изменена";
+        }
+    }
+    if (ImGui::Checkbox("Зациклить", &animation->loop)) {
+        state.metadata.animationsEdited = true;
+        state.status = "Зацикливание изменено";
+    }
+    ImGui::TextColored(kMuted, "Кадры (%d):", int(animation->frames.size()));
+    int removeIndex = -1;
+    int moveUp = -1;
+    int moveDown = -1;
+    for (int i = 0; i < int(animation->frames.size()); ++i) {
+        ImGui::PushID(i);
+        ImGui::Text("%d", animation->frames[std::size_t(i)]);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(animation->frames[std::size_t(i)] == tile ||
+                             animation->frames.size() <= 1);
+        if (ImGui::SmallButton("×")) removeIndex = i;
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i == 0);
+        if (ImGui::SmallButton("↑")) moveUp = i;
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i + 1 == int(animation->frames.size()));
+        if (ImGui::SmallButton("↓")) moveDown = i;
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    if (removeIndex >= 0 && removeIndex < int(animation->frames.size()) &&
+        animation->frames[std::size_t(removeIndex)] != tile &&
+        animation->frames.size() > 1) {
+        animation->frames.erase(animation->frames.begin() + removeIndex);
+        state.metadata.animationsEdited = true;
+        state.status = "Кадр удалён";
+    } else if (moveUp > 0 && moveUp < int(animation->frames.size())) {
+        std::swap(animation->frames[std::size_t(moveUp)],
+                  animation->frames[std::size_t(moveUp - 1)]);
+        state.metadata.animationsEdited = true;
+        state.status = "Порядок кадров изменён";
+    } else if (moveDown >= 0 &&
+               moveDown + 1 < int(animation->frames.size())) {
+        std::swap(animation->frames[std::size_t(moveDown)],
+                  animation->frames[std::size_t(moveDown + 1)]);
+        state.metadata.animationsEdited = true;
+        state.status = "Порядок кадров изменён";
+    }
+    ImGui::TextColored(kMuted, "ID кадра для добавления");
+    ImGui::SetNextItemWidth(150.0f);
+    ImGui::InputInt("##animation_add_frame", &state.animationFrameInput,
+                    0, 0);
+    ImGui::SameLine();
+    if (ImGui::Button("Добавить кадр", ImVec2(130.0f, 26.0f))) {
+        const int frame = state.animationFrameInput;
+        if (frame < 0 || frame >= int(set.rects.size()) ||
+            !set.rects[std::size_t(frame)]) {
+            state.status = "Нет такого тайла в текущем наборе";
+        } else if (std::find(animation->frames.begin(),
+                             animation->frames.end(), frame) !=
+                   animation->frames.end()) {
+            state.status = "Кадр уже есть в анимации";
+        } else {
+            animation->frames.push_back(frame);
+            state.metadata.animationsEdited = true;
+            state.status = "Кадр добавлен";
+        }
+    }
+    if (ImGui::Button("Удалить анимацию", ImVec2(-FLT_MIN, 26.0f))) {
+        state.metadata.removeAnimation(setId, tile);
+        state.status = "Анимация удалена";
+        return;
+    }
+    // Небольшой предпросмотр текущего кадра по общему времени.
+    const int previewFrame = state.metadata.animations.frameFor(
+        setId, tile, SDL_GetTicks());
+    if (previewFrame >= 0 && previewFrame < int(set.rects.size()) &&
+        set.rects[std::size_t(previewFrame)]) {
+        const TileRect& r = *set.rects[std::size_t(previewFrame)];
+        const float scale =
+            std::max(1.0f, std::min(4.0f, 64.0f / float(std::max(r.w, r.h))));
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const ImVec2 size(float(r.w) * scale, float(r.h) * scale);
+        ImGui::Dummy(size);
+        drawImageRegion(ImGui::GetWindowDrawList(), origin, set.image, r,
+                        scale, true);
+    }
+}
+
 void drawTileProperties(AppState& state) {
     const auto* rect = selectedRect(state);
     if (!rect || !*rect) {
@@ -2133,6 +2372,9 @@ void drawTileProperties(AppState& state) {
             syncRectDraft(state);
         }
     }
+
+    drawTileTypeUi(state);
+    drawTileAnimationUi(state);
 
     const TileSetData& set = state.doc.sets[std::size_t(state.setIndex)];
     const TileRect selected = **rect;
@@ -2204,11 +2446,7 @@ void drawTileProperties(AppState& state) {
             state.status = error.empty() ? "не импортировать PNG тайла" : error;
         }
     }
-    bool hasEmptySlot = false;
-    for (const auto& value : set.rects)
-        if (!value) hasEmptySlot = true;
-    ImGui::BeginDisabled(!hasEmptySlot);
-    if (ImGui::Button("Новый тайл в пустом слоте",
+    if (ImGui::Button("Новый тайл / новый ID",
                       ImVec2(-FLT_MIN, 30.0f))) {
         int newIndex = -1;
         std::string error;
@@ -2216,15 +2454,18 @@ void drawTileProperties(AppState& state) {
             state.tileIndex = newIndex;
             state.rectDraftSet = -1;
             syncRectDraft(state);
+            br::TerrainRange& range = state.metadata.ensureOverride(newIndex);
+            range.kind = "unused";
+            range.name = "Тайл " + std::to_string(newIndex);
+            range.passable = false;
+            range.palette = true;
+            range.paletteGroup.clear();
+            state.metadata.terrainEdited = true;
             state.status = "Создан тайл " + std::to_string(newIndex);
         } else {
             state.status = error.empty() ? "не создать тайл" : error;
         }
     }
-    ImGui::EndDisabled();
-    if (!hasEmptySlot)
-        ImGui::TextColored(kMuted,
-                           "Пустых слотов нет: загрузчик требует лист 256×576.");
 
     ImGui::Separator();
     ImGui::TextColored(kMuted, "ЛИСТ  %d × %d px", set.image.width,
@@ -2835,7 +3076,8 @@ void drawStatusBar(AppState& state, float y) {
         }
         ImGui::SameLine();
         const bool anyDirty =
-            state.doc.dirty() || state.sprites.dirty() || state.rules.dirty();
+            state.doc.dirty() || state.metadata.dirty() ||
+            state.sprites.dirty() || state.rules.dirty();
         ImGui::TextColored(anyDirty ? kAccent : kMuted, "   |   %s%s",
                            state.status.c_str(),
                            anyDirty ? "   • не сохранено" : "");
@@ -2955,6 +3197,12 @@ int main(int argc, char** argv) {
     if (!state.doc.load(assets, error)) {
         std::fprintf(stderr, "braresedit: %s\n",
                      error.empty() ? "не загрузить assets" : error.c_str());
+        return 2;
+    }
+    if (!state.metadata.load(assets, error)) {
+        std::fprintf(stderr, "braresedit: %s\n",
+                     error.empty() ? "не загрузить типы и анимации тайлов"
+                                   : error.c_str());
         return 2;
     }
     if (!state.sprites.load(assets, error)) {
