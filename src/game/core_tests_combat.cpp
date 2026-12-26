@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "core/group.h"
@@ -10,6 +11,7 @@
 #include "core/sim_ai.h"
 #include "core/sim_internal.h"
 #include "render/world_view.h"
+#include "data/game_content.h"
 #include "ui/hud.h"
 #include "ui/ui_config.h"
 
@@ -975,6 +977,148 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                   joined->targetId < 0 && rescue.led[4] > 0 &&
                   rescue.ledX[4] == 12 && rescue.ledY[4] == 10 &&
                   !rescue.soundEvents.empty());
+    }
+
+    // 59.1. Пленные крестьяне (owner == 2) не подчиняются панике рабочих:
+    // ни близость врага, ни удар, ни заклинание не должны их разгонять.
+    {
+        Content flat = content;
+        flat.map.width = 24;
+        flat.map.height = 24;
+        flat.map.tiles.assign(24 * 24, 1);
+        SimState sim = initSim(flat, simSeed + 59191u);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        sim.buildings.clear();
+
+        UnitState prisoner;
+        prisoner.id = sim.nextUnitId++;
+        prisoner.type = 0;
+        prisoner.owner = 2;
+        prisoner.x = 10 * kCellUnits + kCellUnits / 2;
+        prisoner.y = 10 * kCellUnits + kCellUnits / 2;
+        prisoner.hp = 5000;
+        prisoner.alive = true;
+        const int prisonerId = prisoner.id;
+        const int prisonerX = prisoner.x;
+        const int prisonerY = prisoner.y;
+
+        UnitState guard;
+        guard.id = sim.nextUnitId++;
+        guard.type = 13;
+        guard.owner = 1;
+        guard.x = 10 * kCellUnits + kCellUnits / 2;
+        guard.y = 12 * kCellUnits + kCellUnits / 2;
+        guard.hp = 5000;
+        guard.alive = true;
+        guard.stance = UnitStance::Hold;
+        const int guardId = guard.id;
+
+        sim.units.push_back(prisoner);
+        sim.units.push_back(guard);
+        sim.rebuildOccupancy();
+        for (int t = 0; t < 24; ++t) stepSim(sim, flat);
+        const UnitState* p = sim.findUnit(prisonerId);
+        runner.check("пленные: крестьянин рядом с врагом не убегает",
+              p && p->owner == 2 && p->action == UnitAction::Idle &&
+                  p->x == prisonerX && p->y == prisonerY &&
+                  p->path.empty() && p->targetX < 0 &&
+                  p->targetBuildingId < 0);
+
+        if (UnitState* hit = sim.findUnit(prisonerId)) {
+            damageUnit(sim, *hit, 1, guardId, false);
+        }
+        updateCombat(sim, flat);
+        p = sim.findUnit(prisonerId);
+        runner.check("пленные: прямой удар не запускает побег",
+              p && p->action == UnitAction::Idle &&
+                  p->x == prisonerX && p->y == prisonerY &&
+                  p->path.empty() && p->targetX < 0);
+
+        bool spellMoved = false;
+        for (int i = 0; i < 32; ++i) {
+            UnitState* spellTarget = sim.findUnit(prisonerId);
+            if (!spellTarget) break;
+            spellTarget->action = UnitAction::Idle;
+            spellTarget->path.clear();
+            spellTarget->pathIndex = 0;
+            spellTarget->targetX = -1;
+            spellTarget->targetY = -1;
+            spellTarget->retaliateId = -1;
+            spellTarget->x = prisonerX;
+            spellTarget->y = prisonerY;
+            spellTarget->hp = 5000;
+            damageUnit(sim, *spellTarget, 1, guardId, true);
+            spellTarget = sim.findUnit(prisonerId);
+            if (spellTarget &&
+                (spellTarget->action == UnitAction::Move ||
+                 spellTarget->targetX >= 0))
+                spellMoved = true;
+        }
+        runner.check("пленные: заклинательный урон не разгоняет пленников",
+              !spellMoved);
+
+        // Спасение обычным юнитом игрока по-прежнему работает; после
+        // освобождения это уже рабочий игрока.
+        if (UnitState* foe = sim.findUnit(guardId)) {
+            foe->alive = false;
+            foe->hp = 0;
+        }
+        UnitState rescuer;
+        rescuer.id = sim.nextUnitId++;
+        rescuer.type = 4;
+        rescuer.owner = flat.mission.human;
+        rescuer.x = 12 * kCellUnits + kCellUnits / 2;
+        rescuer.y = 10 * kCellUnits + kCellUnits / 2;
+        rescuer.hp = 500;
+        rescuer.alive = true;
+        sim.units.push_back(rescuer);
+        sim.aiEnabled = 1;
+        sim.rebuildOccupancy();
+        stepSim(sim, flat);
+        p = sim.findUnit(prisonerId);
+        runner.check("пленные: после спасения переходят игроку",
+              p && p->owner == flat.mission.human);
+    }
+
+    // 59.2. Реальный уровень 9: шесть нейтральных крестьян в окружении
+    // кунгов остаются на стартовых клетках, пока их не освободит игрок.
+    {
+        Content m9;
+        const std::string loadErr = data::loadGameContent(
+            "assets/manifest.json", "assets/levels/level_human_09.json", m9);
+        runner.check("миссия 9: данные загружены для проверки пленников",
+              loadErr.empty());
+        if (loadErr.empty()) {
+            SimState sim = initSim(m9, simSeed + 59292u);
+            sim.aiEnabled = 1;
+            sim.outcome = MissionOutcome::None;
+            struct Start {
+                int id;
+                int x;
+                int y;
+            };
+            std::vector<Start> starts;
+            for (const UnitState& u : sim.units) {
+                if (u.alive && u.owner == 2 && u.type == 0)
+                    starts.push_back({u.id, u.x, u.y});
+            }
+            runner.check("миссия 9: шесть пленных крестьян на старте",
+                  starts.size() == 6);
+            for (int t = 0; t < 120; ++t) stepSim(sim, m9);
+            bool stay = starts.size() == 6;
+            for (const Start& s : starts) {
+                const UnitState* u = sim.findUnit(s.id);
+                if (!u || !u->alive || u->owner != 2 ||
+                    u->action == UnitAction::Move || u->x != s.x ||
+                    u->y != s.y || !u->path.empty()) {
+                    stay = false;
+                }
+            }
+            runner.check("миссия 9: пленные не разбегаются под стражей",
+                  stay);
+        }
     }
 
     // 60. Путевые точки: последовательное прохождение цепочки.

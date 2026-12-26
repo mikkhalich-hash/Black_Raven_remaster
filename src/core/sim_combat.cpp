@@ -338,6 +338,9 @@ bool chooseWorkerFleeCell(const SimState& state, const Content& content,
 // Уводит рабочего от угрозы. Явный приказ атаки не перебивает.
 bool fleeWorkerFrom(SimState& state, const Content& content, UnitState& worker,
                     int threatId) {
+    // Пленные (owner == 2) — нейтральные SLAVE, а не рабочие стороны.
+    // Они не подчиняются панике и не должны разбегаться от охраны.
+    if (worker.owner == 2) return false;
     const UnitState* threat = state.findUnit(threatId);
     if (!threat || !threat->alive || threat->inside) return false;
     if (worker.targetId >= 0 || worker.targetBuildingId >= 0) return false;
@@ -398,7 +401,8 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
     // Прямое попадание разрешает панику рабочему даже при ручной рубке.
     // 5 тиков перекрывают шаг проверки паники ((tick + id) & 3) == 0.
     target.hitRecentlyTicks = 5;
-    if (byId >= 0 && target.owner != state.playerSide)
+    if (byId >= 0 && target.owner != state.playerSide &&
+        target.owner != 2)
         triggerHelpMe(state, target.owner, target.x / kCellUnits,
                       target.y / kCellUnits, byId, 6, state.aiLevTyp);
     if (target.hp <= 0) {
@@ -480,7 +484,7 @@ int hitUnit(SimState& state, UnitState& target, int force, int byId,
     }
 
     // От заклинания в половине случаев убегают (WLIH.A80, IMPACT: RRCA).
-    if (bySpell && randomBelow(state, 2) == 0) {
+    if (bySpell && target.owner != 2 && randomBelow(state, 2) == 0) {
         if (const UnitState* attacker = state.findUnit(byId)) {
             // Бежим в сторону от обидчика на 4 клетки.
             const int ax = attacker->x / kCellUnits;
@@ -1846,6 +1850,7 @@ void updateCombat(SimState& state, const Content& content) {
     // всех врагов на большом хозяйстве; прямой удар обрабатывается ниже.
     for (UnitState& u : state.units) {
         if (!u.alive || u.inside) continue;
+        if (u.owner == 2) continue;
         if (unitRole(content, u.type) != "worker") continue;
         if (u.targetId >= 0 || u.targetBuildingId >= 0) continue;
         if (u.action == UnitAction::Move || u.timer > 0) continue;
@@ -2076,7 +2081,8 @@ void updateCombat(SimState& state, const Content& content) {
         // Рабочий не отвечает ударом, а убегает; явный приказ атаки
         // (targetId/targetBuildingId) остаётся в силе.
         if (unitRole(content, u.type) == "worker") {
-            if (u.targetId < 0 && u.targetBuildingId < 0 &&
+            if (u.owner != 2 && u.targetId < 0 &&
+                u.targetBuildingId < 0 &&
                 u.stance != UnitStance::MoveOnly)
                 fleeWorkerFrom(state, content, u, foe);
             continue;
