@@ -202,6 +202,15 @@ bool nearestReachableStop(const SimState& state, const PathGrid& grid,
     return choose(true);
 }
 
+// Повторный приказ движения не должен отменять активную работу рабочего:
+// добычу/доставку (в том числе с грузом), стройку, ремонт или атаку здания.
+bool workOrderActive(const UnitState& u) {
+    return u.harvestX >= 0 || u.harvestPhase != 0 ||
+           isCarryingCargo(u) || u.carryKind >= 0 || u.carryAmount > 0 ||
+           u.buildType >= 0 || u.repairBuildingId >= 0 ||
+           u.targetBuildingId >= 0;
+}
+
 // Повторный приказ движения с сохранением признака группового приказа.
 bool reissueMove(SimState& state, UnitState& u, int x, int y, bool keep,
                  bool clearWaypoints) {
@@ -1097,11 +1106,8 @@ void updateMovement(SimState& state, const Content& content) {
                 state.rebuildOccupancy();
                 if (u.action == UnitAction::Move && u.targetX >= 0 &&
                     u.targetY >= 0) {
-                    const bool keep =
-                        (u.harvestX >= 0 || u.buildType >= 0 ||
-                         u.repairBuildingId >= 0 ||
-                         u.targetBuildingId >= 0);
-                    reissueMove(state, u, u.targetX, u.targetY, keep, false);
+                    reissueMove(state, u, u.targetX, u.targetY,
+                                workOrderActive(u), false);
                 }
             }
         }
@@ -1141,7 +1147,8 @@ void updateMovement(SimState& state, const Content& content) {
                         if (dist < bestDist) { bestDist = dist; bestX = ax; bestY = ay; }
                     }
                     if (bestX >= 0) {
-                        reissueMove(state, u, bestX, bestY, false, true);
+                        reissueMove(state, u, bestX, bestY,
+                                    workOrderActive(u), true);
                         continue;
                     }
                 }
@@ -1322,10 +1329,8 @@ void updateMovement(SimState& state, const Content& content) {
                     continue;
                 }
                 if (u.targetX >= 0 && u.targetY >= 0) {
-                    const bool keep = (u.harvestX >= 0 || u.buildType >= 0 ||
-                                       u.repairBuildingId >= 0 ||
-                                       u.targetBuildingId >= 0);
-                    if (reissueMove(state, u, u.targetX, u.targetY, keep,
+                    if (reissueMove(state, u, u.targetX, u.targetY,
+                                    workOrderActive(u),
                                     false)) {
                         u.stuckTicks = 0;
                     } else if (!blockedByEnemy && u.stuckTicks <= 100) {
@@ -1363,10 +1368,8 @@ void updateMovement(SimState& state, const Content& content) {
             // Если сглаженный отрезок упёрся в угол препятствия — перестраиваем
             // маршрут на 4-м тике, не дожидаясь паузы в 50 тиков (1 сек).
             if (u.stuckTicks == 4 && u.targetX >= 0 && u.targetY >= 0) {
-                const bool keep = (u.harvestX >= 0 || u.buildType >= 0 ||
-                                   u.repairBuildingId >= 0 ||
-                                   u.targetBuildingId >= 0);
-                if (reissueMove(state, u, u.targetX, u.targetY, keep, false)) {
+                if (reissueMove(state, u, u.targetX, u.targetY,
+                                workOrderActive(u), false)) {
                     u.stuckTicks = 5;
                     continue;
                 }
@@ -1499,7 +1502,11 @@ void resolveRestingOverlaps(SimState& state) {
         const int savedAttackPhase = u.attackPhase;
         const int savedAttackTicks = u.attackTicksLeft;
         const bool savedSiegeForced = u.siegeForced;
-        const bool ok = moveOrderInternal(state, u.id, gx, gy, false, true,
+        // Отход из-за совпавшей клетки не должен отменять добычу или
+        // доставку: иначе груз остаётся в руках, а harvest-цикл уже сброшен.
+        // Для рабочего с активным циклом сохраняем harvest-состояние.
+        const bool ok = moveOrderInternal(state, u.id, gx, gy,
+                                          workOrderActive(u), true,
                                           nullptr, u.groupMove);
         if (UnitState* now = state.findUnit(u.id)) {
             now->targetId = savedTargetId;

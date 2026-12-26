@@ -1433,6 +1433,133 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
             runner.check(
                 "золото: старый сейв без памяти идёт в ближайший рудник",
                 oldOrder && oldReturned);
+
+            // 43г. Разведение остановившихся юнитов в одной клетке не должно
+            // отменять добычу или доставку: иначе груз остаётся в руках без
+            // harvest-цикла, и крестьянин замирает у склада/рудника.
+            auto addLowerIdCompanion = [&](SimState& s, UnitState carrier,
+                                           int newCarrierId) {
+                const int companionId = s.units.front().id;
+                const int carrierX = carrier.x;
+                const int carrierY = carrier.y;
+                carrier.id = newCarrierId;
+                UnitState companion;
+                companion.id = companionId;
+                companion.type = 0;
+                companion.owner = 0;
+                companion.x = carrierX;
+                companion.y = carrierY;
+                companion.hp = 50;
+                companion.alive = true;
+                companion.action = UnitAction::Idle;
+                s.units.clear();
+                s.units.push_back(carrier);
+                s.units.push_back(companion);
+                s.rebuildOccupancy();
+            };
+
+            {
+                SimState overlap = makeGoldSim();
+                UnitState carrier = overlap.units.front();
+                const int carrierId = overlap.nextUnitId++;
+                carrier.type = 2;
+                carrier.baseType = 0;
+                carrier.harvestPhase = 2;
+                carrier.harvestX = 8;
+                carrier.harvestY = 8;
+                carrier.harvestMine = true;
+                carrier.harvestManual = true;
+                carrier.cargoMineX = 8;
+                carrier.cargoMineY = 8;
+                carrier.carryKind = goldContent.resources.moneyIndex;
+                carrier.carryAmount = goldContent.resources.moneyPerTrip;
+                carrier.action = UnitAction::Idle;
+                addLowerIdCompanion(overlap, carrier, carrierId);
+                const int goldBefore = overlap.pools[0].amount(
+                    0, goldContent.resources.moneyIndex);
+                resolveRestingOverlaps(overlap);
+                const UnitState* moved = overlap.findUnit(carrierId);
+                const bool preserved =
+                    moved && moved->harvestPhase == 2 &&
+                    moved->harvestX == 8 && moved->harvestY == 8 &&
+                    isCarryingCargo(*moved) && moved->action == UnitAction::Move;
+                for (int t = 0; t < 600; ++t)
+                    stepSim(overlap, goldContent);
+                const int goldAfter = overlap.pools[0].amount(
+                    0, goldContent.resources.moneyIndex);
+                runner.check(
+                    "золото: разведение остановившихся не отменяет доставку с грузом",
+                    preserved && goldAfter > goldBefore);
+            }
+
+            {
+                // Точный сценарий из быстрого сейва: цель-клетка склада занята
+                // другим юнитом, и подход перенаправляется на соседнюю клетку.
+                SimState blocked = makeGoldSim();
+                UnitState carrier = blocked.units.front();
+                const int carrierId = blocked.nextUnitId++;
+                carrier.type = 2;
+                carrier.baseType = 0;
+                carrier.harvestPhase = 2;
+                carrier.harvestX = 8;
+                carrier.harvestY = 8;
+                carrier.harvestMine = true;
+                carrier.harvestManual = true;
+                carrier.cargoMineX = 8;
+                carrier.cargoMineY = 8;
+                carrier.carryKind = goldContent.resources.moneyIndex;
+                carrier.carryAmount = goldContent.resources.moneyPerTrip;
+                carrier.action = UnitAction::Move;
+                carrier.targetX = 14;
+                carrier.targetY = 5;
+                carrier.path.clear();
+                carrier.pathIndex = 0;
+                addLowerIdCompanion(blocked, carrier, carrierId);
+                const int goldBefore = blocked.pools[0].amount(
+                    0, goldContent.resources.moneyIndex);
+                stepSim(blocked, goldContent);
+                for (int t = 0; t < 600; ++t)
+                    stepSim(blocked, goldContent);
+                const int goldAfter = blocked.pools[0].amount(
+                    0, goldContent.resources.moneyIndex);
+                runner.check(
+                    "золото: занятая клетка склада не отменяет доставку при перенаправлении",
+                    goldAfter > goldBefore);
+            }
+
+            {
+                SimState overlap = makeGoldSim();
+                UnitState miner = overlap.units.front();
+                const int minerId = overlap.nextUnitId++;
+                miner.type = 0;
+                miner.baseType = -1;
+                miner.carryKind = -1;
+                miner.carryAmount = 0;
+                miner.cargoMineX = -1;
+                miner.cargoMineY = -1;
+                miner.harvestPhase = 0;
+                miner.harvestX = 8;
+                miner.harvestY = 8;
+                miner.harvestMine = true;
+                miner.harvestManual = true;
+                miner.action = UnitAction::Idle;
+                addLowerIdCompanion(overlap, miner, minerId);
+                resolveRestingOverlaps(overlap);
+                const UnitState* moved = overlap.findUnit(minerId);
+                const bool preserved =
+                    moved && moved->harvestPhase == 0 &&
+                    moved->harvestX == 8 && moved->harvestY == 8 &&
+                    moved->action == UnitAction::Move;
+                bool enteredMine = false;
+                for (int t = 0; t < 600 && !enteredMine; ++t) {
+                    stepSim(overlap, goldContent);
+                    const UnitState* w = overlap.findUnit(minerId);
+                    if (w && w->inside) enteredMine = true;
+                }
+                runner.check(
+                    "добыча: разведение остановившихся у рудника сохраняет путь",
+                    preserved && enteredMine);
+            }
         }
     }
 
