@@ -17,6 +17,7 @@
 | [RESEDITOR_PLAN.md](RESEDITOR_PLAN.md) | план и статус `braresedit`: реализованы тайлы, спрайты юнитов и палитры; настройки юнитов впереди |
 | [TILE_SYSTEM_PLAN.md](TILE_SYSTEM_PLAN.md) | план типов тайлов, палитры, новых тайлов и общих анимаций для игры и `braeditor` |
 | [RESOURCE_EDITOR_PLAN.md](RESOURCE_EDITOR_PLAN.md) | согласованный план полного редактора ресурсов и состояние этапов |
+| [RESOURCE_COVERAGE.md](RESOURCE_COVERAGE.md) | что уже редактируется, где и какие ограничения остаются |
 
 ## Запуск, сборка, окружение
 

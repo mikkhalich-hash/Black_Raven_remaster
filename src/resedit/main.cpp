@@ -25,6 +25,7 @@
 #include "resedit/palette.h"
 #include "resedit/resedit_tests.h"
 #include "resedit/effects_document.h"
+#include "resedit/json_text_document.h"
 #include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
 #include "resedit/tile_metadata_document.h"
@@ -78,6 +79,7 @@ struct AppState {
     UnitRulesDocument rules;
     SpellBookDocument spellbook;
     EffectDocument effects;
+    JsonTextDocument jsonText;
     std::vector<SDL_Texture*> textures;
     std::vector<SDL_Texture*> spriteTextures;
     SDL_Window* window = nullptr;
@@ -603,7 +605,8 @@ bool saveAll(AppState& state);
 void reloadDocument(AppState& state) {
     if (state.doc.dirty() || state.metadata.dirty() ||
         state.sprites.dirty() || state.rules.dirty() ||
-        state.spellbook.dirty() || state.effects.dirty()) {
+        state.spellbook.dirty() || state.effects.dirty() ||
+        state.jsonText.dirty()) {
         state.status =
             "Есть несохранённые изменения: сохраните их или отмените правки";
         return;
@@ -632,6 +635,10 @@ void reloadDocument(AppState& state) {
     }
     if (!state.effects.load(state.doc.assetsRoot, error)) {
         state.status = error.empty() ? "не загрузить эффекты и снаряды" : error;
+        return;
+    }
+    if (!state.jsonText.load(state.doc.assetsRoot, error)) {
+        state.status = error.empty() ? "не загрузить JSON-ресурсы" : error;
         return;
     }
     destroyTextures(state);
@@ -867,6 +874,13 @@ bool saveAll(AppState& state) {
             return false;
         }
     }
+    if (state.jsonText.dirty()) {
+        std::string error;
+        if (!state.jsonText.save(error)) {
+            state.status = error.empty() ? "не сохранить JSON-ресурсы" : error;
+            return false;
+        }
+    }
     if (state.paletteDirty &&
         !savePaletteFrom(state, state.palettePath))
         return false;
@@ -877,7 +891,7 @@ void tryExit(AppState& state) {
     if (!state.doc.dirty() && !state.metadata.dirty() &&
         !state.sprites.dirty() && !state.rules.dirty() &&
         !state.spellbook.dirty() && !state.effects.dirty() &&
-        !state.paletteDirty) {
+        !state.jsonText.dirty() && !state.paletteDirty) {
         state.running = false;
         return;
     }
@@ -983,6 +997,9 @@ void validateAll(AppState& state) {
     const std::vector<std::string> effectIssues = state.effects.validate();
     state.issues.insert(state.issues.end(), effectIssues.begin(),
                         effectIssues.end());
+    std::string jsonIssue;
+    if (!state.jsonText.validate(jsonIssue))
+        state.issues.push_back("Ошибка: " + jsonIssue);
     for (const UnitRuleRecord& rule : state.rules.units) {
         const int spriteIndex = state.sprites.indexById(rule.id);
         if (spriteIndex < 0) {
@@ -1338,7 +1355,7 @@ void drawMenuBar(AppState& state) {
                             state.doc.dirty() || state.metadata.dirty() ||
                                 state.sprites.dirty() ||
                                 state.rules.dirty() || state.spellbook.dirty() ||
-                                state.effects.dirty()))
+                                state.effects.dirty() || state.jsonText.dirty()))
             saveDocument(state);
         tooltip("Записать изменённые файлы: тайлы, спрайты, units.json, "
                 "terrain.json и tile_animations.json; создать бэкапы. Ctrl+S.");
@@ -1503,6 +1520,13 @@ void drawMenuBar(AppState& state) {
         }
         tooltip("Перейти к редактору effects.json: PNG-полосы эффектов, "
                 "стрелы, снаряды и их типы.");
+        if (ImGui::MenuItem("JSON-ресурсы", nullptr, state.section == 5)) {
+            state.section = 5;
+            state.status = "Раздел: JSON-ресурсы";
+        }
+        tooltip("Открыть текстовый редактор для оставшихся JSON-ресурсов: "
+                "здания, рамки, технологии, экономика, звуки, трупы, меню, "
+                "роли, цвета, UI и музыка.");
         ImGui::Separator();
         const bool hasUnitSelection = selectedUnitId(state) >= 0;
         if (ImGui::MenuItem("Клонировать выбранного юнита", nullptr, false,
@@ -1575,7 +1599,7 @@ void drawToolbar(AppState& state, float y) {
                            state.doc.dirty() || state.metadata.dirty() ||
                                    state.sprites.dirty() ||
                                    state.rules.dirty() || state.spellbook.dirty() ||
-                                   state.effects.dirty()
+                                   state.effects.dirty() || state.jsonText.dirty()
                                ? "assets/  ·  изменено"
                                : "assets/");
         ImGui::SameLine();
@@ -1607,8 +1631,9 @@ void drawLeftRail(AppState& state, float top, float height) {
     if (ImGui::Begin("##left_rail", nullptr, kFixedWindow)) {
         ImGui::TextColored(kMuted, "РАЗДЕЛ");
         static const char* const sections[] = {"Тайлы", "Спрайты", "Юниты",
-                                               "Заклинания", "Эффекты"};
-        if (ImGui::Combo("##section", &state.section, sections, 5)) {
+                                               "Заклинания", "Эффекты",
+                                               "JSON-ресурсы"};
+        if (ImGui::Combo("##section", &state.section, sections, 6)) {
             if (state.section == 1 && state.spriteIndex < 0)
                 chooseFirstSprite(state);
             if (state.section == 2 && state.ruleIndex < 0)
@@ -1618,7 +1643,8 @@ void drawLeftRail(AppState& state, float top, float height) {
             state.status = std::string("Раздел: ") + sections[state.section];
         }
         tooltip("Переключить раздел редактора: тайлы, спрайты юнитов, "
-                "характеристики юнитов, заклинания или эффекты и снаряды.");
+                "характеристики юнитов, заклинания, эффекты и снаряды или "
+                "JSON-ресурсы.");
         ImGui::Separator();
         if (state.section == 0) {
             ImGui::TextColored(kMuted, "НАБОР ТАЙЛОВ");
@@ -1661,6 +1687,11 @@ void drawLeftRail(AppState& state, float top, float height) {
             ImGui::TextWrapped("%s — %dx%d, %d кадр(ов)", sprite.data.id.c_str(),
                                sprite.data.width, sprite.data.height,
                                sprite.data.frames);
+        } else if (state.section == 5 && !state.jsonText.path.empty()) {
+            ImGui::TextColored(kMuted, "JSON-ДОКУМЕНТ");
+            ImGui::TextWrapped("%s", state.jsonText.path.c_str());
+            if (state.jsonText.dirty())
+                ImGui::TextColored(kAccent, "изменён в памяти");
         }
         ImGui::Separator();
         if (state.section == 0 || state.section == 1) {
@@ -1699,17 +1730,42 @@ void drawLeftRail(AppState& state, float top, float height) {
             ImGui::TextColored(kMuted, "Кисть: %d px", state.brushSize);
             ImGui::Separator();
         }
+        if (state.section == 5) {
+            std::vector<const char*> names;
+            for (const std::string& label : state.jsonText.labels)
+                names.push_back(label.c_str());
+            int selectedFile = state.jsonText.fileIndex;
+            if (ImGui::Combo("##json_file", &selectedFile, names.data(),
+                             int(names.size()))) {
+                if (state.jsonText.dirty()) {
+                    state.status = "Сохраните текущий JSON перед сменой файла";
+                } else {
+                    std::string error;
+                    if (state.jsonText.open(selectedFile, error))
+                        state.status = "Открыт " +
+                                       state.jsonText.paths[
+                                           std::size_t(state.jsonText.fileIndex)];
+                    else
+                        state.status = error;
+                }
+            }
+            tooltip("Выбрать оставшийся JSON-ресурс: здания, рамки, "
+                    "технологии, экономику, звуки, трупы, меню, роли, цвета, "
+                    "UI, клавиши, иконки или треки.");
+        }
         ImGui::TextColored(kMuted,
                            state.section == 0 ? "ТАЙЛЫ"
                            : state.section == 1 ? "ЮНИТЫ"
                            : state.section == 2 ? "НАСТРОЙКИ"
                            : state.section == 3 ? "ЗАКЛИНАНИЯ"
-                                                : "ЭФФЕКТЫ");
+                           : state.section == 4 ? "ЭФФЕКТЫ"
+                                                : "JSON-ФАЙЛ");
         if (ImGui::BeginChild(state.section == 0 ? "##tile_list"
                               : state.section == 1 ? "##unit_list"
                               : state.section == 2 ? "##rule_list"
                               : state.section == 3 ? "##spell_list"
-                                                   : "##effect_list",
+                              : state.section == 4 ? "##effect_list"
+                                                   : "##json_list",
                               ImVec2(0.0f, 0.0f),
                               ImGuiChildFlags_Borders)) {
             if (state.section == 0) {
@@ -1780,7 +1836,7 @@ void drawLeftRail(AppState& state, float top, float height) {
                             "редактирования. Список содержит все id, включая "
                             "созданные копии.");
                 }
-            } else {
+            } else if (state.section == 4) {
                 for (std::size_t i = 0; i < state.effects.sprites.size(); ++i) {
                     const EffectSpriteRecord& sprite = state.effects.sprites[i];
                     char label[160];
@@ -1799,6 +1855,15 @@ void drawLeftRail(AppState& state, float top, float height) {
                             "редактирования полей и пикселей. Стрелы — "
                             "arrow_hum и arrow_kung.");
                 }
+            } else {
+                ImGui::TextWrapped("Редактирование JSON выполняется в центре. "
+                                   "Выберите файл сверху. Изменения проверяются "
+                                   "парсером JSON при сохранении.");
+                ImGui::Separator();
+                ImGui::TextWrapped("Оставшиеся ресурсы: здания, рамки, "
+                                   "технологии, экономика, звуки, трупы, меню, "
+                                   "роли тайлов, цвета, UI, клавиши, иконки и "
+                                   "музыка.");
             }
         }
         ImGui::EndChild();
@@ -3092,6 +3157,61 @@ void drawEffectProperties(AppState& state) {
             "(attack_projectile).");
 }
 
+void drawJsonTextPanel(AppState& state) {
+    if (state.jsonText.buffer.empty()) {
+        ImGui::TextWrapped("JSON-документ не загружен.");
+        return;
+    }
+    ImGui::TextColored(kMuted, "%s", state.jsonText.path.c_str());
+    ImGui::InputTextMultiline("##json_text", state.jsonText.buffer.data(),
+                              state.jsonText.buffer.size(),
+                              ImVec2(-FLT_MIN, -FLT_MIN),
+                              ImGuiInputTextFlags_AllowTabInput);
+    tooltip("Полный JSON-текст файла. Правьте поля, массивы и объекты; "
+            "Tab вставляет табуляцию. Глобальная кнопка «Сохранить» "
+            "проверит синтаксис через JSON-парсер и сделает бэкап.");
+}
+
+void drawJsonProperties(AppState& state) {
+    ImGui::TextColored(kAccent, "JSON-РЕСУРС");
+    if (state.jsonText.path.empty()) {
+        ImGui::TextWrapped("Файл не выбран.");
+        return;
+    }
+    ImGui::TextWrapped("%s", state.jsonText.path.c_str());
+    ImGui::Separator();
+    ImGui::Text("Файл: %s",
+                state.jsonText.paths[std::size_t(state.jsonText.fileIndex)]
+                    .c_str());
+    ImGui::TextColored(state.jsonText.dirty() ? kAccent : kMuted,
+                       state.jsonText.dirty() ? "изменён в памяти"
+                                             : "совпадает с диском");
+    if (ImGui::Button("Проверить JSON", ImVec2(-FLT_MIN, 28.0f))) {
+        std::string error;
+        state.status = state.jsonText.validate(error)
+                           ? "JSON синтаксически корректен"
+                           : error;
+    }
+    tooltip("Разобрать текущий текст JSON-парсером без записи на диск.");
+    if (ImGui::Button("Открыть заново", ImVec2(-FLT_MIN, 28.0f))) {
+        std::string error;
+        if (state.jsonText.reopenCurrent(error))
+            state.status = "JSON-файл перечитан с диска";
+        else
+            state.status = error;
+    }
+    tooltip("Перечитать выбранный файл с диска. Доступно только без "
+            "несохранённых изменений.");
+    ImGui::Separator();
+    ImGui::TextWrapped("Этот раздел покрывает оставшиеся JSON-ресурсы. "
+                       "Неизвестные и новые поля доступны без ограничений; "
+                       "сохранение проверяет только синтаксис JSON. Для "
+                       "ссылочных полей ориентируйтесь на id из других "
+                       "редакторов.");
+    ImGui::TextWrapped("Перед заменой файла создаётся резервная копия в "
+                       "saves/resedit_backups/.");
+}
+
 void drawCenter(AppState& state, float top, float height) {
     ImGui::SetNextWindowPos(ImVec2(kLeftW, top));
     ImGui::SetNextWindowSize(
@@ -3110,8 +3230,10 @@ void drawCenter(AppState& state, float top, float height) {
             drawUnitRulesPanel(state);
         } else if (state.section == 3) {
             drawSpellPanel(state);
-        } else {
+        } else if (state.section == 4) {
             drawEffectsPanel(state);
+        } else {
+            drawJsonTextPanel(state);
         }
     }
     ImGui::End();
@@ -3929,7 +4051,8 @@ void drawProperties(AppState& state) {
     else if (state.section == 1) drawSpriteProperties(state);
     else if (state.section == 2) drawUnitRuleProperties(state);
     else if (state.section == 3) drawSpellProperties(state);
-    else drawEffectProperties(state);
+    else if (state.section == 4) drawEffectProperties(state);
+    else drawJsonProperties(state);
 }
 
 void drawValidation(AppState& state) {
@@ -4309,7 +4432,7 @@ void drawStatusBar(AppState& state, float y) {
             ImGui::Text("Заклинание: %d   |   Раздел: заклинания   |   "
                         "Правка — в форме справа",
                         spellId);
-        } else {
+        } else if (state.section == 4) {
             const char* spriteId =
                 state.effectSpriteIndex >= 0 &&
                         state.effectSpriteIndex <
@@ -4328,12 +4451,24 @@ void drawStatusBar(AppState& state, float y) {
             ImGui::Text("Эффект: %s   |   Снаряд: %d   |   Пиксели — в "
                         "центре, поля — справа",
                         spriteId, projectileType);
+        } else {
+            const char* jsonName =
+                state.jsonText.fileIndex >= 0 &&
+                        state.jsonText.fileIndex <
+                            int(state.jsonText.paths.size())
+                    ? state.jsonText.paths[std::size_t(
+                                                  state.jsonText.fileIndex)]
+                          .c_str()
+                    : "—";
+            ImGui::Text("JSON: %s   |   Редактирование текста — в центре",
+                        jsonName);
         }
         ImGui::SameLine();
         const bool anyDirty =
             state.doc.dirty() || state.metadata.dirty() ||
             state.sprites.dirty() || state.rules.dirty() ||
-            state.spellbook.dirty() || state.effects.dirty();
+            state.spellbook.dirty() || state.effects.dirty() ||
+            state.jsonText.dirty();
         ImGui::TextColored(anyDirty ? kAccent : kMuted, "   |   %s%s",
                            state.status.c_str(),
                            anyDirty ? "   • не сохранено" : "");
@@ -4486,6 +4621,12 @@ int main(int argc, char** argv) {
                                    : error.c_str());
         return 2;
     }
+    if (!state.jsonText.load(assets, error)) {
+        std::fprintf(stderr, "braresedit: %s\n",
+                     error.empty() ? "не загрузить JSON-ресурсы"
+                                   : error.c_str());
+        return 2;
+    }
     state.setIndex = 0;
     chooseFirstTile(state);
     chooseFirstSprite(state);
@@ -4502,6 +4643,7 @@ int main(int argc, char** argv) {
     else if (initialSection == 3) state.section = 2;
     else if (initialSection == 4) state.section = 3;
     else if (initialSection == 5) state.section = 4;
+    else if (initialSection == 6) state.section = 5;
     if (initialUnit >= 0) {
         const int found = state.sprites.indexById(initialUnit);
         if (found >= 0) {

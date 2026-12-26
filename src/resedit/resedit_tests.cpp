@@ -11,6 +11,7 @@
 #include "core/file_io.h"
 #include "resedit/palette.h"
 #include "resedit/effects_document.h"
+#include "resedit/json_text_document.h"
 #include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
 #include "resedit/tile_metadata_document.h"
@@ -905,6 +906,35 @@ int runReseditTests() {
         check("эффекты: используемый снаряд type 1 удалить нельзя",
               !effects.eraseProjectile(0, error));
         std::filesystem::current_path(previousCwd, cwdEc);
+    }
+
+    // 11. JSON-редактор для оставшихся ресурсов.
+    {
+        JsonTextDocument json;
+        error.clear();
+        check("json: оставшиеся файлы открыты",
+              json.load(pathText(root / "assets"), error) &&
+                  json.paths.size() >= 14 && !json.dirty());
+        std::string text = json.text();
+        const std::string from = "\"health\": 200";
+        const std::string to = "\"health\": 201";
+        const std::size_t pos = text.find(from);
+        if (pos != std::string::npos) {
+            text.replace(pos, from.size(), to);
+            std::copy(text.begin(), text.end(), json.buffer.begin());
+            json.buffer[text.size()] = '\0';
+        }
+        check("json: правка текста помечает dirty",
+              pos != std::string::npos && json.dirty());
+        std::string validateError;
+        check("json: изменённый JSON синтаксически корректен",
+              json.validate(validateError));
+        check("json: сохранение проходит", json.save(error) && error.empty());
+        JsonTextDocument reloaded;
+        error.clear();
+        check("json: правка прочитана после повторной загрузки",
+              reloaded.load(pathText(root / "assets"), error) &&
+                  reloaded.text().find(to) != std::string::npos);
     }
 
     std::error_code cleanup;

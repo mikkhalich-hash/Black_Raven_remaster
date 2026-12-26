@@ -201,7 +201,7 @@
 > **Сборка:** `build/blackraven.exe`, `build/braeditor.exe`,
 > `build/braresedit.exe`, `build/SDL3.dll`.
 > **Проверки:** `ctest` — **84/84 passed**; `scripts/ci_check.py` — exit 0
-> (UTF-8 268 файлов, сборка, T8, ctest).
+> (UTF-8 270 файлов, сборка, T8, ctest).
 >
 > Это основной документ о текущем состоянии. Если другой документ
 > противоречит этому — актуален этот (бета), а тот помечен как исторический
@@ -345,7 +345,7 @@ P2 (№98–107) и P3 (№108–111). Открытых находок ауди�
 
 ```
 ctest --test-dir build --output-on-failure   -> 84/84 passed, 0 failed
-python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 268 файлов
+python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 270 файлов
 cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 ```
 
@@ -393,13 +393,15 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 
 > **Редактор (2026-12-26, дополнение 2):** палитра местности очищена от тайлов зданий и кадров анимации (`isTerrainPaintableTile`), базовые анимированные тайлы 56..60 остаются и проигрываются через `terrainAnimatedTile`. Добавлены выбор юнита/здания/зоны/триггера и удаление выбранного кнопкой «Удалить»/Del (`editor/selection`); в местности удаление неактивно. Self-test — 60 проверок.
 
-> **Типы и анимации тайлов (2026-12-26):** добавлены `tile_animations.json` и `core/tile_animations`; вода 56..60 перенесена в data-driven таблицу (`frame_ms=200`), игра/меню/`braeditor` используют общий `TileAtlas::animatedTile` по миллисекундам. `terrain.json` получил необязательные точечные `overrides` (`kind`/`passable`/`palette`/`palette_group`/цвета); `terrainFor()` проверяет override раньше диапазонов. `isTerrainPaintableTile()` учитывает override и всегда скрывает кадры анимаций. `braresedit` получил свойства «Тип и палитра» и «Анимация», новые id 385+ и рост PNG/`tile_rects` вниз при нехватке места. `kTileAtlasHeight` больше не 576, роли и мини-карта поддерживают новые id. Undo/Redo метаданных тайлов добавлен в `TileMetadataDocument`. Self-test: `resedit` — 149 проверок, `braeditor` — 61; ctest — 84/84. План — `docs/TILE_SYSTEM_PLAN.md`.
+> **Типы и анимации тайлов (2026-12-26):** добавлены `tile_animations.json` и `core/tile_animations`; вода 56..60 перенесена в data-driven таблицу (`frame_ms=200`), игра/меню/`braeditor` используют общий `TileAtlas::animatedTile` по миллисекундам. `terrain.json` получил необязательные точечные `overrides` (`kind`/`passable`/`palette`/`palette_group`/цвета); `terrainFor()` проверяет override раньше диапазонов. `isTerrainPaintableTile()` учитывает override и всегда скрывает кадры анимаций. `braresedit` получил свойства «Тип и палитра» и «Анимация», новые id 385+ и рост PNG/`tile_rects` вниз при нехватке места. `kTileAtlasHeight` больше не 576, роли и мини-карта поддерживают новые id. Undo/Redo метаданных тайлов добавлен в `TileMetadataDocument`. Self-test: `resedit` — 154 проверки, `braeditor` — 61; ctest — 84/84. План — `docs/TILE_SYSTEM_PLAN.md`.
 
-> **`braresedit`: подсказки и понятность (2026-12-26):** добавлен отложенный hover-тултип для меню, кнопок, полей, списков и вкладок (включая отключённые элементы). Для кадров анимации поля override типа скрыты; кнопка называется «Задать индивидуальный тип и палитру». Стрелки перестановки кадров заменены на `ImGui::ArrowButton`. Self-test `resedit` — 149; ctest — 84/84.
+> **`braresedit`: подсказки и понятность (2026-12-26):** добавлен отложенный hover-тултип для меню, кнопок, полей, списков и вкладок (включая отключённые элементы). Для кадров анимации поля override типа скрыты; кнопка называется «Задать индивидуальный тип и палитру». Стрелки перестановки кадров заменены на `ImGui::ArrowButton`. Self-test `resedit` — 154; ctest — 84/84.
 
 > **`braresedit`: редактор заклинаний (2026-12-26):** добавлен раздел «Заклинания»: параметры `start_mana`/`max_mana`/`regen_period`, все поля `SpellDef`, поля по эффекту (`summon`, `rain`, `tornado`, `heal`, `reveal`, `aura`, `crystal`, `raise`), копирование со свободным id, редактирование и удаление с проверкой `unit_menu` и жёстких id 16/19. Сохранение идёт через `loadSpells`, временную проверку и бэкап. Согласованный план полного редактора — `docs/RESOURCE_EDITOR_PLAN.md`.
 
-> **`braresedit`: эффекты и снаряды (2026-12-26):** добавлен раздел «Эффекты»: 16 PNG-полос, пиксельная кисть и пипетка, поля `width/height/frames/directional/directions/png`, 14 снарядов (`type/name/sprite`), копирование, удаление с проверкой ссылок и жёстких id, сохранение PNG и `effects.json` с бэкапами. Стрелы `arrow_hum`/`arrow_kung` редактируются здесь; `EffectAtlas` требует ширину PNG `frames × width`. Self-test `resedit` — 149; ctest — 84/84.
+> **`braresedit`: эффекты и снаряды (2026-12-26):** добавлен раздел «Эффекты»: 16 PNG-полос, пиксельная кисть и пипетка, поля `width/height/frames/directional/directions/png`, 14 снарядов (`type/name/sprite`), копирование, удаление с проверкой ссылок и жёстких id, сохранение PNG и `effects.json` с бэкапами. Стрелы `arrow_hum`/`arrow_kung` редактируются здесь; `EffectAtlas` требует ширину PNG `frames × width`. Self-test `resedit` — 154; ctest — 84/84.
+
+> **`braresedit`: полный доступ к JSON-ресурсам (2026-12-26):** добавлен раздел «JSON-ресурсы» с текстовым редактированием оставшихся файлов (`buildings.json`, `building_frames.json`, `tech.json`, `resources.json`, `sounds.json`, `corpses.json`, `unit_menu.json`, `building_menu.json`, `tiles_semantics.json`, `unit_colors.json`, `ui.json`, `keys.json`, `ui_buttons.json`, `tracks.json`), проверкой синтаксиса JSON и бэкапами. Пиксельная правка трупов (PNG) и специализированные формы зданий/технологий пока отсутствуют; их покрытие — в `docs/RESOURCE_COVERAGE.md`.
 
 ## 7. Карта документации
 
@@ -411,7 +413,7 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 | `docs/PROGRESS.md` | актуализирован; исторические детали помечены |
 | `docs/WORKING_BUILD.md` | актуален: сборка и запуск |
 | `docs/ARCHITECTURE.md`, `docs/SPEC_COMPLIANCE.md` | актуализированы |
-| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 84/84, 268 файлов) |
+| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 84/84, 270 файлов) |
 | `docs/INVARIANTS.md` | инварианты поведения (вынесено из `AGENTS.md` §6) |
 | `docs/TILE_SYSTEM_PLAN.md` | типы, палитра и анимации тайлов; фактические результаты и ограничения |
 | `docs/BETA_HISTORY.md` | исторический журнал исправлений и снятых ограничений (бывший §4) |

@@ -73,6 +73,8 @@
 - `resedit/effects_document` ведёт `effects.json` и PNG-полосы: спрайты
   эффектов/снарядов, пиксельная правка, копирование/удаление, запись с
   бэкапами и проверкой `loadEffects`;
+- `resedit/json_text_document` редактирует оставшиеся JSON-ресурсы полным
+  текстом, проверяет синтаксис парсером и сохраняет с бэкапом;
 - `core/tile_animations` читает `tile_animations.json`, а
   `resedit/tile_metadata_document` ведёт точечные `terrain.json overrides`
   и анимации; `TileAtlas::animatedTile` выбирает кадр по миллисекундам;
