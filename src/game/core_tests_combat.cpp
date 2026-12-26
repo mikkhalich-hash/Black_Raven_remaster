@@ -214,6 +214,7 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         sc.map.width = 20;
         sc.map.height = 20;
         sc.map.tiles.assign(20 * 20, 1);
+        placeBuildingTiles(sc.map, 78, 2, 10, 10);
 
         SimState sim = initSim(sc, simSeed);
         sim.units.clear();
@@ -263,6 +264,134 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         runner.check("катапульта: сплеш по зданию задевает соседнего врага",
                      afterB && afterB->alive && afterB->hp < 500 &&
                          afterF && afterF->hp < 200);
+    }
+
+    // 25.1b. Катапульта по зданиям: прямой урон — два слагаемых по ≈19 HP,
+    // а площадной/соседний урон считается один раз на здание и с делителем 8.
+    {
+        const BuildingInfo* hutInfo = content.rules.buildingByKey("hut");
+        const BuildingInfo* mainInfo = content.rules.buildingByKey("main");
+        if (hutInfo && mainInfo) {
+            auto addCatapult = [&](SimState& sim, int cx, int cy) {
+                UnitState cat;
+                cat.id = sim.nextUnitId++;
+                cat.type = 7;
+                cat.owner = 0;
+                cat.x = cx * kCellUnits + kCellUnits / 2;
+                cat.y = cy * kCellUnits + kCellUnits / 2;
+                cat.hp = 200;
+                cat.alive = true;
+                sim.units.push_back(cat);
+                return cat.id;
+            };
+            auto addBuilding = [&](SimState& sim, const BuildingInfo& info,
+                                   int cx, int cy, int hp) {
+                BuildingState b;
+                b.id = sim.nextBuildingId++;
+                b.type = info.id;
+                b.owner = 1;
+                b.cx = cx;
+                b.cy = cy;
+                b.size = info.size;
+                b.hp = hp;
+                b.alive = true;
+                sim.buildings.push_back(b);
+                return b.id;
+            };
+            auto freshContent = [&]() {
+                Content c = content;
+                c.map.width = 20;
+                c.map.height = 20;
+                c.map.tiles.assign(20 * 20, 1);
+                return c;
+            };
+
+            {
+                Content c = freshContent();
+                placeBuildingTiles(c.map, 78, hutInfo->size, 12, 12);
+                SimState sim = initSim(c, simSeed);
+                sim.units.clear();
+                sim.buildings.clear();
+                sim.aiEnabled = 0;
+                const int bld = addBuilding(sim, *hutInfo, 12, 12,
+                                            hutInfo->health);
+                const int cat = addCatapult(sim, 6, 12);
+                sim.rebuildOccupancy();
+                orderAttackBuilding(sim, cat, bld);
+                const int before = hutInfo->health;
+                for (int t = 0; t < 240; ++t) {
+                    stepSim(sim, c);
+                    const BuildingState* b = sim.findBuilding(bld);
+                    if (!b || b->hp != before) break;
+                }
+                const BuildingState* after = sim.findBuilding(bld);
+                const int dealt = before - (after ? after->hp : 0);
+                runner.check("катапульта: прямое попадание в избу снимает 18–20 HP и не убивает её",
+                             after && after->alive && dealt >= 18 &&
+                                 dealt <= 20);
+            }
+
+            {
+                Content c = freshContent();
+                placeBuildingTiles(c.map, 78, mainInfo->size, 12, 12);
+                SimState sim = initSim(c, simSeed);
+                sim.units.clear();
+                sim.buildings.clear();
+                sim.aiEnabled = 0;
+                const int bld = addBuilding(sim, *mainInfo, 12, 12,
+                                            mainInfo->health);
+                const int cat = addCatapult(sim, 6, 12);
+                sim.rebuildOccupancy();
+                const int before = mainInfo->health;
+                const bool ordered =
+                    orderAttackArea(sim, c, cat, 14, 12, true);
+                for (int t = 0; t < 300 && ordered; ++t) {
+                    stepSim(sim, c);
+                    const BuildingState* b = sim.findBuilding(bld);
+                    if (!b || b->hp != before) break;
+                }
+                const BuildingState* after = sim.findBuilding(bld);
+                const int dealt = before - (after ? after->hp : 0);
+                runner.check("катапульта: огонь по площади рядом с главным домом бьёт его один раз на 9–10 HP",
+                             ordered && after && after->alive &&
+                                 dealt >= 9 && dealt <= 10);
+            }
+
+            {
+                Content c = freshContent();
+                placeBuildingTiles(c.map, 78, hutInfo->size, 12, 12);
+                placeBuildingTiles(c.map, 78, mainInfo->size, 14, 13);
+                SimState sim = initSim(c, simSeed);
+                sim.units.clear();
+                sim.buildings.clear();
+                sim.aiEnabled = 0;
+                const int primary = addBuilding(sim, *hutInfo, 12, 12,
+                                                hutInfo->health);
+                const int neighbour = addBuilding(sim, *mainInfo, 14, 13,
+                                                  mainInfo->health);
+                const int cat = addCatapult(sim, 6, 12);
+                sim.rebuildOccupancy();
+                orderAttackBuilding(sim, cat, primary);
+                const int primaryBefore = hutInfo->health;
+                const int neighbourBefore = mainInfo->health;
+                for (int t = 0; t < 240; ++t) {
+                    stepSim(sim, c);
+                    const BuildingState* b = sim.findBuilding(primary);
+                    if (!b || b->hp != primaryBefore) break;
+                }
+                const BuildingState* bp = sim.findBuilding(primary);
+                const BuildingState* bn = sim.findBuilding(neighbour);
+                const int primaryDealt =
+                    primaryBefore - (bp ? bp->hp : 0);
+                const int neighbourDealt =
+                    neighbourBefore - (bn ? bn->hp : 0);
+                runner.check("катапульта: соседнее здание при сплеше получает один удар 2–3 HP",
+                             bp && bp->alive && primaryDealt >= 18 &&
+                                 primaryDealt <= 20 && bn && bn->alive &&
+                                 neighbourDealt >= 2 &&
+                                 neighbourDealt <= 3);
+            }
+        }
     }
 
     // 25.1a. Рабочий убегает от врага и прячется за своим бойцом.

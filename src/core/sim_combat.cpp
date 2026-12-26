@@ -3075,6 +3075,10 @@ void updateEffects(SimState& state, const Content& content) {
                                        (dx == 0 && dy == 0) ? 3 : 1);
                 // Осколки задевают и соседние здания. Основную цель
                 // пропускаем: её урон уже нанесён ветвью impactBuilding.
+                // Одно здание может занимать несколько клеток 3×3: бьём
+                // каждое уникальное здание один раз и только делителем 8
+                // (`_uPACT`), а не полным BFORCE за каждую клетку.
+                std::vector<int> areaBuildingIds;
                 for (int dy = -1; dy <= 1; ++dy) {
                     for (int dx = -1; dx <= 1; ++dx) {
                         int bcx = 0;
@@ -3088,8 +3092,16 @@ void updateEffects(SimState& state, const Content& content) {
                             if (e.impactBuilding &&
                                 b.id == e.impactBuildingId)
                                 continue;
+                            if (std::find(areaBuildingIds.begin(),
+                                          areaBuildingIds.end(),
+                                          b.id) != areaBuildingIds.end())
+                                continue;
+                            areaBuildingIds.push_back(b.id);
+                            const int buildingDamage =
+                                std::max(0, (e.impactForce +
+                                             randomBelow(state, 8)) >> 3);
                             damageBuildingById(state, content, b.id,
-                                               e.impactForce);
+                                               buildingDamage);
                         }
                     }
                 }
