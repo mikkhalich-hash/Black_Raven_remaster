@@ -258,7 +258,7 @@ Override имеет приоритет над `ranges`; обычные диап�
   добавляет id в конец массива (385+), а при отсутствии свободных мест
   увеличивает высоту PNG на 16 px. `kTileAtlasHeight` больше не ограничен
   576; мини-карта и проверка ролей работают с новыми id.
-- Проверки: `resedit_core_selftest` — 135 проверок; `editor_core_selftest`
+- Проверки: `resedit_core_selftest` — 149 проверок; `editor_core_selftest`
   — 61 проверка; полный `ctest` — 84/84.
 
 Undo/Redo изменений метаданных тайлов добавлен в `TileMetadataDocument`

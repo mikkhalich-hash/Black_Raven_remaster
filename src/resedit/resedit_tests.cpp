@@ -10,6 +10,7 @@
 
 #include "core/file_io.h"
 #include "resedit/palette.h"
+#include "resedit/effects_document.h"
 #include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
 #include "resedit/tile_metadata_document.h"
@@ -102,12 +103,19 @@ bool prepareCopy(const std::filesystem::path& root) {
                               std::filesystem::copy_options::overwrite_existing,
                           ec);
     if (ec) return false;
+    std::filesystem::copy(source / "assets" / "sprites" / "projectiles",
+                          root / "assets" / "sprites" / "projectiles",
+                          std::filesystem::copy_options::recursive |
+                              std::filesystem::copy_options::overwrite_existing,
+                          ec);
+    if (ec) return false;
     return true;
 }
 
 }  // namespace
 
 int runReseditTests() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     failures = 0;
     checks = 0;
     std::printf("resedit: автономные проверки\n");
@@ -822,6 +830,81 @@ int runReseditTests() {
                       saved.save(error) && error.empty());
             }
         }
+    }
+
+    // 10. Эффекты и снаряды: PNG-полоса, пиксель, копия и проверка ссылок.
+    {
+        const std::filesystem::path previousCwd =
+            std::filesystem::current_path();
+        std::error_code cwdEc;
+        std::filesystem::current_path(root, cwdEc);
+        EffectDocument effects;
+        error.clear();
+        check("эффекты: файл и PNG загружены",
+              effects.load(pathText(root / "assets"), error) &&
+                  effects.sprites.size() == 16 &&
+                  effects.projectiles.size() == 14);
+        int arrowIndex = -1;
+        for (std::size_t i = 0; i < effects.sprites.size(); ++i)
+            if (effects.sprites[i].data.id == "arrow_hum") arrowIndex = int(i);
+        check("эффекты: стрела arrow_hum 8x8, 4 кадра, 4 направления",
+              arrowIndex >= 0 &&
+                  effects.sprites[std::size_t(arrowIndex)].data.width == 8 &&
+                  effects.sprites[std::size_t(arrowIndex)].data.height == 8 &&
+                  effects.sprites[std::size_t(arrowIndex)].data.frames == 4 &&
+                  effects.sprites[std::size_t(arrowIndex)].data.directional &&
+                  effects.sprites[std::size_t(arrowIndex)].data.directions == 4);
+        if (arrowIndex >= 0) {
+            check("эффекты: arrow_hum защищён ссылками",
+                  !effects.spriteReferenceReason(arrowIndex).empty());
+            check("эффекты: пиксель стрелы изменяется",
+                  effects.paintBrush(arrowIndex, 0, 0, Color{255, 0, 0, 255}, 1));
+            check("эффекты: изменение пикселя помечает dirty",
+                  effects.dirty());
+            check("эффекты: сохранение PNG и JSON проходит",
+                  effects.save(error) && error.empty());
+            EffectDocument reloaded;
+            error.clear();
+            bool pixelSaved = false;
+            if (reloaded.load(pathText(root / "assets"), error) &&
+                arrowIndex < int(reloaded.sprites.size())) {
+                const Color c = pixelAt(
+                    reloaded.sprites[std::size_t(arrowIndex)].image, 0, 0);
+                pixelSaved = c.r == 255 && c.g == 0 && c.b == 0 && c.a == 255;
+            }
+            check("эффекты: пиксель стрелы прочитан после сохранения",
+                  pixelSaved);
+        }
+        const int cloneSprite = effects.cloneSprite(0, error);
+        check("эффекты: копия спрайта создана с новым id",
+              cloneSprite >= 0 &&
+                  effects.sprites[std::size_t(cloneSprite)].data.id !=
+                      effects.sprites[0].data.id);
+        if (cloneSprite >= 0) {
+            const std::string clonePng =
+                effects.sprites[std::size_t(cloneSprite)].data.png;
+            check("эффекты: новый PNG записан при сохранении",
+                  effects.save(error) && error.empty() &&
+                      std::filesystem::exists(root / clonePng));
+            check("эффекты: неиспользуемую копию спрайта удалить можно",
+                  effects.eraseSprite(cloneSprite, error));
+            check("эффекты: удалённый PNG переносится в бэкап",
+                  effects.save(error) && error.empty() &&
+                      !std::filesystem::exists(root / clonePng));
+        }
+        const int cloneProjectile = effects.cloneProjectile(0, error);
+        check("эффекты: копия снаряда создана с новым type",
+              cloneProjectile >= 0 &&
+                  effects.projectiles[std::size_t(cloneProjectile)].data.type !=
+                      effects.projectiles[0].data.type);
+        if (cloneProjectile >= 0) {
+            check("эффекты: неиспользуемую копию снаряда удалить можно",
+                  effects.eraseProjectile(cloneProjectile, error) &&
+                      effects.save(error) && error.empty());
+        }
+        check("эффекты: используемый снаряд type 1 удалить нельзя",
+              !effects.eraseProjectile(0, error));
+        std::filesystem::current_path(previousCwd, cwdEc);
     }
 
     std::error_code cleanup;

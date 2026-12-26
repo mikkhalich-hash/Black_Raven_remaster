@@ -24,6 +24,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "resedit/palette.h"
 #include "resedit/resedit_tests.h"
+#include "resedit/effects_document.h"
 #include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
 #include "resedit/tile_metadata_document.h"
@@ -76,6 +77,7 @@ struct AppState {
     UnitSpriteDocument sprites;
     UnitRulesDocument rules;
     SpellBookDocument spellbook;
+    EffectDocument effects;
     std::vector<SDL_Texture*> textures;
     std::vector<SDL_Texture*> spriteTextures;
     SDL_Window* window = nullptr;
@@ -98,6 +100,14 @@ struct AppState {
     int spellIndex = 0;
     br::SpellDef spellDraft;
     int spellDraftIndex = -1;
+    int effectSpriteIndex = 0;
+    int effectProjectileIndex = 0;
+    br::EffectSprite effectSpriteDraft;
+    br::EffectProjectile effectProjectileDraft;
+    int effectSpriteDraftIndex = -1;
+    int effectProjectileDraftIndex = -1;
+    char effectPngPath[256] = {};
+    char effectProjectileName[160] = {};
     char ruleRequires[512] = {};
     char ruleImpact[256] = {};
     Tool tool = Tool::Pencil;
@@ -349,6 +359,38 @@ void chooseFirstSpell(AppState& state) {
     syncSpellDraft(state);
 }
 
+void syncEffectSpriteDraft(AppState& state) {
+    if (state.effectSpriteIndex < 0 ||
+        state.effectSpriteIndex >= int(state.effects.sprites.size()))
+        return;
+    state.effectSpriteDraft =
+        state.effects.sprites[std::size_t(state.effectSpriteIndex)].data;
+    state.effectSpriteDraftIndex = state.effectSpriteIndex;
+    copyBuffer(state.effectPngPath, sizeof state.effectPngPath,
+               state.effectSpriteDraft.png);
+}
+
+void syncEffectProjectileDraft(AppState& state) {
+    if (state.effectProjectileIndex < 0 ||
+        state.effectProjectileIndex >= int(state.effects.projectiles.size()))
+        return;
+    state.effectProjectileDraft =
+        state.effects.projectiles[std::size_t(state.effectProjectileIndex)].data;
+    state.effectProjectileDraftIndex = state.effectProjectileIndex;
+    copyBuffer(state.effectProjectileName, sizeof state.effectProjectileName,
+               state.effectProjectileDraft.name);
+}
+
+void chooseFirstEffect(AppState& state) {
+    state.effectSpriteIndex = state.effects.sprites.empty() ? -1 : 0;
+    state.effectProjectileIndex =
+        state.effects.projectiles.empty() ? -1 : 0;
+    state.effectSpriteDraftIndex = -1;
+    state.effectProjectileDraftIndex = -1;
+    syncEffectSpriteDraft(state);
+    syncEffectProjectileDraft(state);
+}
+
 bool initImGui(SDL_Window* window, SDL_Renderer* renderer) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -561,7 +603,7 @@ bool saveAll(AppState& state);
 void reloadDocument(AppState& state) {
     if (state.doc.dirty() || state.metadata.dirty() ||
         state.sprites.dirty() || state.rules.dirty() ||
-        state.spellbook.dirty()) {
+        state.spellbook.dirty() || state.effects.dirty()) {
         state.status =
             "Есть несохранённые изменения: сохраните их или отмените правки";
         return;
@@ -588,6 +630,10 @@ void reloadDocument(AppState& state) {
         state.status = error.empty() ? "не загрузить заклинания" : error;
         return;
     }
+    if (!state.effects.load(state.doc.assetsRoot, error)) {
+        state.status = error.empty() ? "не загрузить эффекты и снаряды" : error;
+        return;
+    }
     destroyTextures(state);
     destroySpriteTextures(state);
     if (!createTextures(state) || !createSpriteTextures(state)) {
@@ -600,10 +646,13 @@ void reloadDocument(AppState& state) {
     chooseFirstSprite(state);
     chooseFirstRule(state);
     chooseFirstSpell(state);
+    chooseFirstEffect(state);
     state.rectDraftSet = -1;
     state.spriteMetaDraftUnit = -1;
     state.ruleDraftIndex = -1;
     state.spellDraftIndex = -1;
+    state.effectSpriteDraftIndex = -1;
+    state.effectProjectileDraftIndex = -1;
     state.issues.clear();
     state.status = "Данные перечитаны с диска";
 }
@@ -810,6 +859,14 @@ bool saveAll(AppState& state) {
             return false;
         }
     }
+    if (state.effects.dirty()) {
+        std::string error;
+        if (!state.effects.save(error)) {
+            state.status = error.empty() ? "не сохранить эффекты и снаряды"
+                                         : error;
+            return false;
+        }
+    }
     if (state.paletteDirty &&
         !savePaletteFrom(state, state.palettePath))
         return false;
@@ -819,7 +876,8 @@ bool saveAll(AppState& state) {
 void tryExit(AppState& state) {
     if (!state.doc.dirty() && !state.metadata.dirty() &&
         !state.sprites.dirty() && !state.rules.dirty() &&
-        !state.spellbook.dirty() && !state.paletteDirty) {
+        !state.spellbook.dirty() && !state.effects.dirty() &&
+        !state.paletteDirty) {
         state.running = false;
         return;
     }
@@ -922,6 +980,9 @@ void validateAll(AppState& state) {
     const std::vector<std::string> spellIssues = state.spellbook.validate();
     state.issues.insert(state.issues.end(), spellIssues.begin(),
                         spellIssues.end());
+    const std::vector<std::string> effectIssues = state.effects.validate();
+    state.issues.insert(state.issues.end(), effectIssues.begin(),
+                        effectIssues.end());
     for (const UnitRuleRecord& rule : state.rules.units) {
         const int spriteIndex = state.sprites.indexById(rule.id);
         if (spriteIndex < 0) {
@@ -1276,7 +1337,8 @@ void drawMenuBar(AppState& state) {
         if (ImGui::MenuItem("Сохранить", "Ctrl+S", false,
                             state.doc.dirty() || state.metadata.dirty() ||
                                 state.sprites.dirty() ||
-                                state.rules.dirty() || state.spellbook.dirty()))
+                                state.rules.dirty() || state.spellbook.dirty() ||
+                                state.effects.dirty()))
             saveDocument(state);
         tooltip("Записать изменённые файлы: тайлы, спрайты, units.json, "
                 "terrain.json и tile_animations.json; создать бэкапы. Ctrl+S.");
@@ -1433,6 +1495,14 @@ void drawMenuBar(AppState& state) {
         }
         tooltip("Перейти к редактору книги заклинаний spells.json: поля "
                 "заклинаний, мана и копии.");
+        if (ImGui::MenuItem("Эффекты и снаряды", nullptr,
+                            state.section == 4)) {
+            state.section = 4;
+            chooseFirstEffect(state);
+            state.status = "Раздел: эффекты и снаряды";
+        }
+        tooltip("Перейти к редактору effects.json: PNG-полосы эффектов, "
+                "стрелы, снаряды и их типы.");
         ImGui::Separator();
         const bool hasUnitSelection = selectedUnitId(state) >= 0;
         if (ImGui::MenuItem("Клонировать выбранного юнита", nullptr, false,
@@ -1504,7 +1574,8 @@ void drawToolbar(AppState& state, float y) {
         ImGui::TextColored(kMuted, "%s",
                            state.doc.dirty() || state.metadata.dirty() ||
                                    state.sprites.dirty() ||
-                                   state.rules.dirty() || state.spellbook.dirty()
+                                   state.rules.dirty() || state.spellbook.dirty() ||
+                                   state.effects.dirty()
                                ? "assets/  ·  изменено"
                                : "assets/");
         ImGui::SameLine();
@@ -1536,17 +1607,18 @@ void drawLeftRail(AppState& state, float top, float height) {
     if (ImGui::Begin("##left_rail", nullptr, kFixedWindow)) {
         ImGui::TextColored(kMuted, "РАЗДЕЛ");
         static const char* const sections[] = {"Тайлы", "Спрайты", "Юниты",
-                                               "Заклинания"};
-        if (ImGui::Combo("##section", &state.section, sections, 4)) {
+                                               "Заклинания", "Эффекты"};
+        if (ImGui::Combo("##section", &state.section, sections, 5)) {
             if (state.section == 1 && state.spriteIndex < 0)
                 chooseFirstSprite(state);
             if (state.section == 2 && state.ruleIndex < 0)
                 chooseFirstRule(state);
             if (state.section == 3) chooseFirstSpell(state);
+            if (state.section == 4) chooseFirstEffect(state);
             state.status = std::string("Раздел: ") + sections[state.section];
         }
         tooltip("Переключить раздел редактора: тайлы, спрайты юнитов, "
-                "характеристики юнитов или заклинания.");
+                "характеристики юнитов, заклинания или эффекты и снаряды.");
         ImGui::Separator();
         if (state.section == 0) {
             ImGui::TextColored(kMuted, "НАБОР ТАЙЛОВ");
@@ -1581,6 +1653,14 @@ void drawLeftRail(AppState& state, float top, float height) {
             ImGui::TextColored(kMuted, "ВЫБРАННОЕ ЗАКЛИНАНИЕ");
             ImGui::TextWrapped("%d — %s", spell.data.id,
                                spell.data.name.c_str());
+        } else if (state.section == 4 && state.effectSpriteIndex >= 0 &&
+                   state.effectSpriteIndex < int(state.effects.sprites.size())) {
+            const EffectSpriteRecord& sprite =
+                state.effects.sprites[std::size_t(state.effectSpriteIndex)];
+            ImGui::TextColored(kMuted, "ВЫБРАННЫЙ СПРАЙТ ЭФФЕКТА");
+            ImGui::TextWrapped("%s — %dx%d, %d кадр(ов)", sprite.data.id.c_str(),
+                               sprite.data.width, sprite.data.height,
+                               sprite.data.frames);
         }
         ImGui::Separator();
         if (state.section == 0 || state.section == 1) {
@@ -1623,11 +1703,13 @@ void drawLeftRail(AppState& state, float top, float height) {
                            state.section == 0 ? "ТАЙЛЫ"
                            : state.section == 1 ? "ЮНИТЫ"
                            : state.section == 2 ? "НАСТРОЙКИ"
-                                                : "ЗАКЛИНАНИЯ");
+                           : state.section == 3 ? "ЗАКЛИНАНИЯ"
+                                                : "ЭФФЕКТЫ");
         if (ImGui::BeginChild(state.section == 0 ? "##tile_list"
                               : state.section == 1 ? "##unit_list"
                               : state.section == 2 ? "##rule_list"
-                                                   : "##spell_list",
+                              : state.section == 3 ? "##spell_list"
+                                                   : "##effect_list",
                               ImVec2(0.0f, 0.0f),
                               ImGuiChildFlags_Borders)) {
             if (state.section == 0) {
@@ -1681,7 +1763,7 @@ void drawLeftRail(AppState& state, float top, float height) {
                     tooltip("Выбрать этого юнита для редактирования "
                             "характеристик units.json.");
                 }
-            } else {
+            } else if (state.section == 3) {
                 for (std::size_t i = 0; i < state.spellbook.spells.size(); ++i) {
                     const SpellRecord& spell = state.spellbook.spells[i];
                     char label[160];
@@ -1697,6 +1779,25 @@ void drawLeftRail(AppState& state, float top, float height) {
                     tooltip("Выбрать заклинание из spells.json для "
                             "редактирования. Список содержит все id, включая "
                             "созданные копии.");
+                }
+            } else {
+                for (std::size_t i = 0; i < state.effects.sprites.size(); ++i) {
+                    const EffectSpriteRecord& sprite = state.effects.sprites[i];
+                    char label[160];
+                    std::snprintf(label, sizeof label, "%s — %d×%d, %d к.",
+                                  sprite.data.id.c_str(), sprite.data.width,
+                                  sprite.data.height, sprite.data.frames);
+                    const bool selected = state.effectSpriteIndex == int(i);
+                    if (ImGui::Selectable(label, selected)) {
+                        state.effectSpriteIndex = int(i);
+                        state.effectSpriteDraftIndex = -1;
+                        syncEffectSpriteDraft(state);
+                        state.status = "Выбран спрайт эффекта " +
+                                       sprite.data.id;
+                    }
+                    tooltip("Выбрать PNG-полосу эффекта/снаряда для "
+                            "редактирования полей и пикселей. Стрелы — "
+                            "arrow_hum и arrow_kung.");
                 }
             }
         }
@@ -2662,6 +2763,335 @@ void drawSpellProperties(AppState& state) {
                        "показанных, сохраняются как есть.");
 }
 
+void drawEffectsPanel(AppState& state) {
+    if (ImGui::BeginChild("##effects_panel", ImVec2(0.0f, 0.0f),
+                          ImGuiChildFlags_Borders)) {
+        if (state.effectSpriteIndex < 0 ||
+            state.effectSpriteIndex >= int(state.effects.sprites.size())) {
+            ImGui::TextWrapped("Выберите спрайт эффекта в списке слева.");
+            ImGui::EndChild();
+            return;
+        }
+        EffectSpriteRecord& record =
+            state.effects.sprites[std::size_t(state.effectSpriteIndex)];
+        ImGui::TextColored(kAccent, "ЭФФЕКТ / СНАРЯД: %s",
+                           record.data.id.c_str());
+        ImGui::TextColored(kMuted,
+                           "%d×%d, кадров: %d, направлений: %d, PNG: %s",
+                           record.data.width, record.data.height,
+                           record.data.frames, record.data.directions,
+                           record.data.png.c_str());
+        ImGui::Separator();
+        if (!record.image.valid()) {
+            ImGui::TextWrapped("PNG не загружен или повреждён.");
+        } else {
+            const RgbaImage& image = record.image;
+            const float avail = ImGui::GetContentRegionAvail().x;
+            float scale = std::floor(std::min(
+                (avail - 24.0f) / float(image.width),
+                360.0f / float(image.height)));
+            scale = std::clamp(scale, 1.0f, 20.0f);
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const ImVec2 size(float(image.width) * scale,
+                              float(image.height) * scale);
+            ImGui::InvisibleButton("##effect_pixels", size);
+            const bool hovered = ImGui::IsItemHovered();
+            const bool active = ImGui::IsItemActive();
+            if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                const ImVec2 mouse = ImGui::GetMousePos();
+                const int px = int((mouse.x - origin.x) / scale);
+                const int py = int((mouse.y - origin.y) / scale);
+                if (px >= 0 && py >= 0 && px < image.width &&
+                    py < image.height) {
+                    setCurrentColor(state, pixelAt(image, px, py));
+                    state.status = "Пипетка эффекта: " +
+                                   colorToHex(currentColor(state));
+                }
+            } else if (active && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                const ImVec2 mouse = ImGui::GetMousePos();
+                const int px = int(std::floor((mouse.x - origin.x) / scale));
+                const int py = int(std::floor((mouse.y - origin.y) / scale));
+                if (state.effects.paintBrush(state.effectSpriteIndex, px, py,
+                                             currentColor(state),
+                                             state.brushSize))
+                    state.status = "Пиксель эффекта изменён";
+            }
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            drawList->AddRectFilled(origin - ImVec2(2.0f, 2.0f),
+                                    origin + size + ImVec2(2.0f, 2.0f),
+                                    IM_COL32(20, 22, 28, 255));
+            drawImageRegion(drawList, origin, image,
+                            TileRect{0, 0, image.width, image.height}, scale,
+                            true);
+            if (hovered) tooltip("ЛКМ — рисовать текущим цветом и кистью; "
+                                 "ПКМ — пипетка. Полоса кадров целиком: "
+                                 "первый кадр слева, последний справа.");
+            ImGui::TextColored(kMuted,
+                               "PNG %d×%d px; ожидается %d×%d (ширина = "
+                               "frames × width). Масштаб %.0f×",
+                               image.width, image.height,
+                               record.data.width * record.data.frames,
+                               record.data.height, scale);
+            ImGui::TextWrapped("Пиксели сохраняются отдельно от JSON общим "
+                               "«Сохранить»; перед заменой PNG создаётся "
+                               "резервная копия.");
+        }
+    }
+    ImGui::EndChild();
+}
+
+void drawEffectProperties(AppState& state) {
+    if (state.effectSpriteIndex < 0 ||
+        state.effectSpriteIndex >= int(state.effects.sprites.size())) {
+        ImGui::TextWrapped("Спрайт эффекта не выбран.");
+        return;
+    }
+    if (state.effectSpriteDraftIndex != state.effectSpriteIndex)
+        syncEffectSpriteDraft(state);
+    br::EffectSprite& draft = state.effectSpriteDraft;
+    const EffectSpriteRecord& record =
+        state.effects.sprites[std::size_t(state.effectSpriteIndex)];
+    ImGui::TextColored(kAccent, "СПРАЙТ ЭФФЕКТА");
+    ImGui::TextColored(kMuted, "%s", record.data.id.c_str());
+    ImGui::Separator();
+    ImGui::TextColored(kMuted, "PNG-полоса");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##effect_png_path", state.effectPngPath,
+                         sizeof state.effectPngPath))
+        draft.png = state.effectPngPath;
+    tooltip("Путь к PNG-полосе кадров. Ширина должна быть frames × width, "
+            "высота — height. Можно выбрать любой существующий файл.");
+    auto intField = [&](const char* label, const char* id, int& value,
+                        const char* help) {
+        ImGui::TextColored(kMuted, "%s", label);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputInt(id, &value, 0, 0);
+        tooltip(help);
+    };
+    intField("Ширина кадра", "##effect_width", draft.width,
+             "Ширина одного кадра PNG в пикселях.");
+    intField("Высота кадра", "##effect_height", draft.height,
+             "Высота PNG и одного кадра в пикселях.");
+    intField("Кадров", "##effect_frames", draft.frames,
+             "Число кадров анимации/направлений в полосе. Ширина PNG = "
+             "frames × width.");
+    if (ImGui::Checkbox("Направленный спрайт", &draft.directional))
+        draft.directions = std::max(1, draft.directions);
+    tooltip("Для стрел и снарядов: направление полёта выбирает кадр. "
+            "Обычно true с directions=4 или 8.");
+    intField("Направлений", "##effect_directions", draft.directions,
+             "Число направлений, если спрайт направленный; 4 для стрел, "
+             "8 для камня.");
+    ImGui::TextColored(kMuted, "Служебные поля (не изменяются): file=%s, "
+                       "offset=%d, frame_bytes=%d",
+                       record.data.file.c_str(), record.data.offset,
+                       record.data.frameBytes);
+    ImGui::Separator();
+    if (ImGui::Button("Применить спрайт", ImVec2(138.0f, 30.0f))) {
+        std::string error;
+        if (state.effects.setSprite(state.effectSpriteIndex, draft, error)) {
+            state.status = "Спрайт эффекта применён";
+            state.effectSpriteDraftIndex = -1;
+            syncEffectSpriteDraft(state);
+        } else {
+            state.status = error.empty() ? "не применить спрайт" : error;
+        }
+    }
+    tooltip("Проверить ширину/высоту/кадры/направления и записать поля "
+            "спрайта в effects.json. Размер PNG проверяется при сохранении.");
+    ImGui::SameLine();
+    if (ImGui::Button("Сбросить", ImVec2(100.0f, 30.0f))) {
+        state.effectSpriteDraftIndex = -1;
+        syncEffectSpriteDraft(state);
+        state.status = "Поля спрайта сброшены";
+    }
+    tooltip("Вернуть поля спрайта к последнему применённому состоянию.");
+    if (ImGui::Button("Создать копию спрайта", ImVec2(-FLT_MIN, 28.0f))) {
+        std::string error;
+        const int next = state.effects.cloneSprite(state.effectSpriteIndex,
+                                                   error);
+        if (next >= 0) {
+            state.effectSpriteIndex = next;
+            state.effectSpriteDraftIndex = -1;
+            syncEffectSpriteDraft(state);
+            state.status = "Создан спрайт " + state.effectSpriteDraft.id;
+        } else {
+            state.status = error.empty() ? "не создать спрайт" : error;
+        }
+    }
+    tooltip("Скопировать PNG-полосу и поля спрайта под новым id. Новый PNG "
+            "получит путь assets/sprites/projectiles/<id>.png.");
+    if (ImGui::Button("Удалить спрайт", ImVec2(-FLT_MIN, 28.0f))) {
+        const std::string reason =
+            state.effects.spriteReferenceReason(state.effectSpriteIndex);
+        if (!reason.empty()) state.status = "Нельзя удалить спрайт: " + reason;
+        else {
+            SDL_MessageBoxButtonData buttons[2]{};
+            buttons[0].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+            buttons[0].buttonID = 0;
+            buttons[0].text = "Удалить";
+            buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+            buttons[1].buttonID = 1;
+            buttons[1].text = "Отмена";
+            SDL_MessageBoxData data{};
+            data.flags = SDL_MESSAGEBOX_WARNING;
+            data.window = state.window;
+            data.title = "Удаление спрайта эффекта";
+            data.message = "Удалить спрайт из effects.json? PNG будет "
+                           "перенесён в saves/resedit_backups.";
+            data.numbuttons = 2;
+            data.buttons = buttons;
+            int answer = 1;
+            if (SDL_ShowMessageBox(&data, &answer) && answer == 0) {
+                std::string error;
+                if (state.effects.eraseSprite(state.effectSpriteIndex, error)) {
+                    state.effectSpriteIndex = std::clamp(
+                        state.effectSpriteIndex, 0,
+                        std::max(0, int(state.effects.sprites.size()) - 1));
+                    state.effectSpriteDraftIndex = -1;
+                    syncEffectSpriteDraft(state);
+                    state.status = "Спрайт эффекта удалён";
+                } else {
+                    state.status = error.empty() ? "не удалить спрайт" : error;
+                }
+            }
+        }
+    }
+    tooltip("Удалить спрайт, если он не используется снарядами, игровым "
+            "кодом и жёсткими id. PNG переносится в бэкап при сохранении.");
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "СНАРЯД");
+    if (state.effects.projectiles.empty()) {
+        ImGui::TextWrapped("Снарядов нет.");
+        return;
+    }
+    state.effectProjectileIndex = std::clamp(
+        state.effectProjectileIndex, 0,
+        int(state.effects.projectiles.size()) - 1);
+    if (state.effectProjectileDraftIndex != state.effectProjectileIndex)
+        syncEffectProjectileDraft(state);
+    br::EffectProjectile& projectile = state.effectProjectileDraft;
+    const EffectProjectileRecord& currentProjectile =
+        state.effects.projectiles[std::size_t(state.effectProjectileIndex)];
+    std::string preview = std::to_string(currentProjectile.data.type) +
+                          " — " + currentProjectile.data.name;
+    if (ImGui::BeginCombo("##effect_projectile_select", preview.c_str())) {
+        for (std::size_t i = 0; i < state.effects.projectiles.size(); ++i) {
+            const EffectProjectileRecord& item =
+                state.effects.projectiles[i];
+            std::string label = std::to_string(item.data.type) + " — " +
+                                item.data.name;
+            if (ImGui::Selectable(label.c_str(),
+                                  state.effectProjectileIndex == int(i))) {
+                state.effectProjectileIndex = int(i);
+                state.effectProjectileDraftIndex = -1;
+                syncEffectProjectileDraft(state);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    tooltip("Выбрать снаряд (projectiles[]) для редактирования. Типы "
+            "1 и 2 — стрелы людей и кунгов.");
+    auto pInt = [&](const char* label, const char* id, int& value,
+                    const char* help) {
+        ImGui::TextColored(kMuted, "%s", label);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputInt(id, &value, 0, 0);
+        tooltip(help);
+    };
+    pInt("Тип снаряда", "##effect_projectile_type", projectile.type,
+         "Положительный уникальный type 1..255, на который ссылается "
+         "attack_projectile юнитов.");
+    ImGui::TextColored(kMuted, "Название");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##effect_projectile_name",
+                         state.effectProjectileName,
+                         sizeof state.effectProjectileName))
+        projectile.name = state.effectProjectileName;
+    tooltip("Подпись снаряда для редактора и документации.");
+    ImGui::TextColored(kMuted, "Спрайт");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##effect_projectile_sprite",
+                          projectile.sprite.c_str())) {
+        for (const EffectSpriteRecord& sprite : state.effects.sprites)
+            if (ImGui::Selectable(sprite.data.id.c_str(),
+                                  projectile.sprite == sprite.data.id))
+                projectile.sprite = sprite.data.id;
+        ImGui::EndCombo();
+    }
+    tooltip("id спрайта из списка effects.sprites. После смены спрайта "
+            "нажмите «Применить снаряд».");
+    if (ImGui::Button("Применить снаряд", ImVec2(-FLT_MIN, 28.0f))) {
+        std::string error;
+        if (state.effects.setProjectile(state.effectProjectileIndex,
+                                        projectile, error)) {
+            state.status = "Снаряд применён";
+            state.effectProjectileDraftIndex = -1;
+            syncEffectProjectileDraft(state);
+        } else {
+            state.status = error.empty() ? "не применить снаряд" : error;
+        }
+    }
+    tooltip("Проверить type и sprite и записать снаряд в effects.json.");
+    if (ImGui::Button("Создать копию снаряда", ImVec2(-FLT_MIN, 28.0f))) {
+        std::string error;
+        const int next = state.effects.cloneProjectile(
+            state.effectProjectileIndex, error);
+        if (next >= 0) {
+            state.effectProjectileIndex = next;
+            state.effectProjectileDraftIndex = -1;
+            syncEffectProjectileDraft(state);
+            state.status = "Создана копия снаряда type " +
+                           std::to_string(projectile.type);
+        } else {
+            state.status = error.empty() ? "не создать снаряд" : error;
+        }
+    }
+    tooltip("Создать снаряд со следующим свободным type; name получит "
+            "пометку «(копия)».");
+    if (ImGui::Button("Удалить снаряд", ImVec2(-FLT_MIN, 28.0f))) {
+        const std::string reason =
+            state.effects.projectileReferenceReason(state.effectProjectileIndex);
+        if (!reason.empty())
+            state.status = "Нельзя удалить снаряд: " + reason;
+        else {
+            SDL_MessageBoxButtonData buttons[2]{};
+            buttons[0].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+            buttons[0].buttonID = 0;
+            buttons[0].text = "Удалить";
+            buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+            buttons[1].buttonID = 1;
+            buttons[1].text = "Отмена";
+            SDL_MessageBoxData data{};
+            data.flags = SDL_MESSAGEBOX_WARNING;
+            data.window = state.window;
+            data.title = "Удаление снаряда";
+            data.message = "Удалить снаряд из projectiles[]? Действие "
+                           "войдёт в общую историю и применится при сохранении.";
+            data.numbuttons = 2;
+            data.buttons = buttons;
+            int answer = 1;
+            if (SDL_ShowMessageBox(&data, &answer) && answer == 0) {
+                std::string error;
+                if (state.effects.eraseProjectile(
+                        state.effectProjectileIndex, error)) {
+                    state.effectProjectileIndex = std::clamp(
+                        state.effectProjectileIndex, 0,
+                        std::max(0, int(state.effects.projectiles.size()) - 1));
+                    state.effectProjectileDraftIndex = -1;
+                    syncEffectProjectileDraft(state);
+                    state.status = "Снаряд удалён";
+                } else {
+                    state.status =
+                        error.empty() ? "не удалить снаряд" : error;
+                }
+            }
+        }
+    }
+    tooltip("Удалить снаряд, если на type не ссылается ни один юнит "
+            "(attack_projectile).");
+}
+
 void drawCenter(AppState& state, float top, float height) {
     ImGui::SetNextWindowPos(ImVec2(kLeftW, top));
     ImGui::SetNextWindowSize(
@@ -2678,8 +3108,10 @@ void drawCenter(AppState& state, float top, float height) {
             drawSpriteFramePanel(state);
         } else if (state.section == 2) {
             drawUnitRulesPanel(state);
-        } else {
+        } else if (state.section == 3) {
             drawSpellPanel(state);
+        } else {
+            drawEffectsPanel(state);
         }
     }
     ImGui::End();
@@ -3496,7 +3928,8 @@ void drawProperties(AppState& state) {
     if (state.section == 0) drawTileProperties(state);
     else if (state.section == 1) drawSpriteProperties(state);
     else if (state.section == 2) drawUnitRuleProperties(state);
-    else drawSpellProperties(state);
+    else if (state.section == 3) drawSpellProperties(state);
+    else drawEffectProperties(state);
 }
 
 void drawValidation(AppState& state) {
@@ -3866,7 +4299,7 @@ void drawStatusBar(AppState& state, float y) {
             ImGui::Text("Юнит: %d   |   Раздел: характеристики   |   "
                         "Правка — в форме справа",
                         unitId);
-        } else {
+        } else if (state.section == 3) {
             const int spellId =
                 state.spellIndex >= 0 &&
                         state.spellIndex < int(state.spellbook.spells.size())
@@ -3876,12 +4309,31 @@ void drawStatusBar(AppState& state, float y) {
             ImGui::Text("Заклинание: %d   |   Раздел: заклинания   |   "
                         "Правка — в форме справа",
                         spellId);
+        } else {
+            const char* spriteId =
+                state.effectSpriteIndex >= 0 &&
+                        state.effectSpriteIndex <
+                            int(state.effects.sprites.size())
+                    ? state.effects.sprites[std::size_t(state.effectSpriteIndex)]
+                          .data.id.c_str()
+                    : "—";
+            const int projectileType =
+                state.effectProjectileIndex >= 0 &&
+                        state.effectProjectileIndex <
+                            int(state.effects.projectiles.size())
+                    ? state.effects.projectiles[std::size_t(
+                                                        state.effectProjectileIndex)]
+                          .data.type
+                    : -1;
+            ImGui::Text("Эффект: %s   |   Снаряд: %d   |   Пиксели — в "
+                        "центре, поля — справа",
+                        spriteId, projectileType);
         }
         ImGui::SameLine();
         const bool anyDirty =
             state.doc.dirty() || state.metadata.dirty() ||
             state.sprites.dirty() || state.rules.dirty() ||
-            state.spellbook.dirty();
+            state.spellbook.dirty() || state.effects.dirty();
         ImGui::TextColored(anyDirty ? kAccent : kMuted, "   |   %s%s",
                            state.status.c_str(),
                            anyDirty ? "   • не сохранено" : "");
@@ -4028,11 +4480,18 @@ int main(int argc, char** argv) {
                                    : error.c_str());
         return 2;
     }
+    if (!state.effects.load(assets, error)) {
+        std::fprintf(stderr, "braresedit: %s\n",
+                     error.empty() ? "не загрузить эффекты и снаряды"
+                                   : error.c_str());
+        return 2;
+    }
     state.setIndex = 0;
     chooseFirstTile(state);
     chooseFirstSprite(state);
     chooseFirstRule(state);
     chooseFirstSpell(state);
+    chooseFirstEffect(state);
     if (initialTile >= 0 &&
         initialTile < int(state.doc.sets[0].rects.size()) &&
         state.doc.sets[0].rects[std::size_t(initialTile)]) {
@@ -4042,6 +4501,7 @@ int main(int argc, char** argv) {
     if (initialSection == 2) state.section = 1;
     else if (initialSection == 3) state.section = 2;
     else if (initialSection == 4) state.section = 3;
+    else if (initialSection == 5) state.section = 4;
     if (initialUnit >= 0) {
         const int found = state.sprites.indexById(initialUnit);
         if (found >= 0) {

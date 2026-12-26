@@ -101,6 +101,7 @@
 | `src/resedit/tile_document.{h,cpp}` | `tile_rects.json` + PNG-тайлы, правка пикселей, перекраска, история и запись с бэкапами |
 | `src/resedit/tile_metadata_document.{h,cpp}` | `terrain.json overrides` (тип, палитра) и `tile_animations.json`: загрузка, проверка, запись с бэкапами |
 | `src/resedit/spellbook_document.{h,cpp}` | `spells.json`: книга заклинаний, мана, копирование/удаление с проверками ссылок и Undo/Redo |
+| `src/resedit/effects_document.{h,cpp}` | `effects.json` и PNG-полосы: эффекты, стрелы, снаряды, пиксельная кисть, копирование/удаление и бэкапы |
 | `src/resedit/unit_sprite_document.{h,cpp}` | `units_sprites.json` + PNG-полосы юнитов, кадры, метаданные, перекраска и история |
 | `src/resedit/unit_rules_document.{h,cpp}` | `units.json`: характеристики, снимки Undo/Redo, проверка штатным загрузчиком и атомарная запись |
 | `src/resedit/main.cpp` | отдельное окно `braresedit` на SDL3 + ImGui: редактор тайлов и вкладка палитр |

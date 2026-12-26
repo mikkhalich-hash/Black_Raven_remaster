@@ -245,6 +245,7 @@ target_link_libraries(braeditor PRIVATE brrender brdata imgui)
 add_executable(braresedit
   src/resedit/main.cpp
   src/resedit/palette.cpp
+  src/resedit/effects_document.cpp
   src/resedit/spellbook_document.cpp
   src/resedit/tile_document.cpp
   src/resedit/tile_metadata_document.cpp

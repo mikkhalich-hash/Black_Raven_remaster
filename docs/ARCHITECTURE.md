@@ -70,6 +70,9 @@
 - `resedit/spellbook_document` ведёт `spells.json`: книга, мана, поля
   заклинаний, копирование и удаление с проверкой `unit_menu`, запись через
   штатный `loadSpells`;
+- `resedit/effects_document` ведёт `effects.json` и PNG-полосы: спрайты
+  эффектов/снарядов, пиксельная правка, копирование/удаление, запись с
+  бэкапами и проверкой `loadEffects`;
 - `core/tile_animations` читает `tile_animations.json`, а
   `resedit/tile_metadata_document` ведёт точечные `terrain.json overrides`
   и анимации; `TileAtlas::animatedTile` выбирает кадр по миллисекундам;
