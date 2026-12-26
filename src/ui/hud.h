@@ -154,6 +154,7 @@ struct QueueActionRect {
     SDL_FRect rect{0.0f, 0.0f, 0.0f, 0.0f};
     int waitIndex = -1;   // индекс в BuildingState::queue
     int action = 0;       // 0 — в начало, 1 — в конец, 2 — удалить
+    bool enabled = true;  // ложь — кнопка показана, но действие недоступно
 };
 
 struct HudState {
@@ -174,6 +175,11 @@ struct HudState {
     int queueScroll = 0;
     int queuePage = 1;
     int queueHoverIndex = -1;
+    // Выбранный ЛКМ ожидающий заказ. Индекс действителен только для
+    // queueBuildingId и снимка очереди queueSelectionSnapshot.
+    int queueSelectedIndex = -1;
+    int queueSelectedType = -1;
+    std::vector<int> queueSelectionSnapshot;
 };
 
 // Экранный прямоугольник плашки ресурсов; w<=0 — плашка выключена.

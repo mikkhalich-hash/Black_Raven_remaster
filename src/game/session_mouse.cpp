@@ -29,7 +29,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             return;
         }
 
-        // Кнопки ←/→/× у наведённого ожидающего заказа в полосе очереди.
+        // Кнопки ←/→/× выбранного ЛКМ ожидающего заказа в полосе очереди.
         if (app_.selectedBuilding >= 0) {
             for (const QueueActionRect& qa : hud_.queueActionRects) {
                 if (ev.button.x < qa.rect.x ||
@@ -40,6 +40,17 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 const br::BuildingState* b =
                     sim_.findBuilding(app_.selectedBuilding);
                 if (!b || b->owner != playerSide_ || qa.waitIndex < 0) return;
+                // HUD мог отрисоваться до изменения очереди симуляцией:
+                // не применяем действие к уже другому заказу.
+                if (hud_.queueSelectedIndex >= 0 &&
+                    (hud_.queueBuildingId != app_.selectedBuilding ||
+                     std::size_t(qa.waitIndex) >= b->queue.size() ||
+                     hud_.queueSelectionSnapshot != b->queue))
+                    return;
+                if (!qa.enabled) {
+                    app_.commandClick = true;
+                    return;
+                }
                 std::string why;
                 bool ok = false;
                 if (qa.action == 0)
@@ -54,12 +65,84 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 if (ok) {
                     hud_.queueActionRects.clear();
                     hud_.queueHoverIndex = -1;
+                    if (qa.action == 2) {
+                        hud_.queueSelectedIndex = -1;
+                        hud_.queueSelectedType = -1;
+                        hud_.queueSelectionSnapshot.clear();
+                    } else if (const br::BuildingState* after =
+                                   sim_.findBuilding(app_.selectedBuilding)) {
+                        if (!after->queue.empty()) {
+                            const int nextIndex =
+                                qa.action == 0
+                                    ? 0
+                                    : int(after->queue.size()) - 1;
+                            hud_.queueSelectedIndex = nextIndex;
+                            hud_.queueSelectedType =
+                                after->queue[std::size_t(nextIndex)];
+                            hud_.queueSelectionSnapshot = after->queue;
+                        }
+                    }
                     std::printf("очередь: заказ изменён\n");
                 } else {
                     std::printf("очередь: нельзя: %s\n", why.c_str());
                 }
                 app_.commandClick = true;
                 return;
+            }
+
+            // ЛКМ по ожидающему заказу выбирает его. Повторный клик снимает
+            // выбор; клик по текущему заказу или промежутку тоже сбрасывает
+            // выбор, но не даёт приказов карте.
+            if (hud_.queueBuildingId == app_.selectedBuilding) {
+                br::BuildingState* b =
+                    sim_.findBuilding(app_.selectedBuilding);
+                if (b && b->owner == playerSide_) {
+                    for (std::size_t qi = 0; qi < hud_.queueRects.size(); ++qi) {
+                        const SDL_FRect& qr = hud_.queueRects[qi];
+                        if (ev.button.x < qr.x ||
+                            ev.button.x > qr.x + qr.w ||
+                            ev.button.y < qr.y ||
+                            ev.button.y > qr.y + qr.h)
+                            continue;
+                        const int waitIndex =
+                            qi < hud_.queueRectIndexes.size()
+                                ? hud_.queueRectIndexes[qi]
+                                : -1;
+                        if (waitIndex < 0 ||
+                            std::size_t(waitIndex) >= b->queue.size())
+                            return;
+                        const bool same =
+                            hud_.queueSelectedIndex == waitIndex &&
+                            hud_.queueSelectedType ==
+                                b->queue[std::size_t(waitIndex)];
+                        if (same) {
+                            hud_.queueSelectedIndex = -1;
+                            hud_.queueSelectedType = -1;
+                            hud_.queueSelectionSnapshot.clear();
+                        } else {
+                            hud_.queueSelectedIndex = waitIndex;
+                            hud_.queueSelectedType =
+                                b->queue[std::size_t(waitIndex)];
+                            hud_.queueSelectionSnapshot = b->queue;
+                        }
+                        hud_.queueActionRects.clear();
+                        app_.commandClick = true;
+                        return;
+                    }
+                    const SDL_FRect& strip = hud_.queueStripRect;
+                    if (strip.w > 0.0f && strip.h > 0.0f &&
+                        ev.button.x >= strip.x &&
+                        ev.button.x <= strip.x + strip.w &&
+                        ev.button.y >= strip.y &&
+                        ev.button.y <= strip.y + strip.h) {
+                        hud_.queueSelectedIndex = -1;
+                        hud_.queueSelectedType = -1;
+                        hud_.queueSelectionSnapshot.clear();
+                        hud_.queueActionRects.clear();
+                        app_.commandClick = true;
+                        return;
+                    }
+                }
             }
         }
 

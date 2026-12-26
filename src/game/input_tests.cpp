@@ -842,6 +842,144 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                         cleanup->produceTicksLeft = 0;
                         cleanup->queue.clear();
                     }
+
+                    // 9.2. Выбор ожидающего заказа ЛКМ: кнопки постоянно видны
+                    // и не зависят от наведения на иконку или промежутков
+                    // между кнопками.
+                    if (BuildingState* qb = esim.findBuilding(mainBldId)) {
+                        qb->produceType = 4;
+                        qb->produceTicksLeft = 70;
+                        qb->queue = {3, 8, 3};
+                        ehud.queueSelectedIndex = -1;
+                        ehud.queueSelectedType = -1;
+                        ehud.queueSelectionSnapshot.clear();
+                        session.appState().selectedBuilding = mainBldId;
+
+                        auto drawQueue = [&]() {
+                            drawUi(ren, fontAtlas, esim,
+                                   session.appState().selection,
+                                   content.catalog, content.rules, unitAtlas,
+                                   session.appState().selectedBuilding,
+                                   &content, &tileAtlas, side, ehud, &efog);
+                        };
+                        auto findQueueRect = [&](int waitIndex) {
+                            for (std::size_t i = 0;
+                                 i < ehud.queueRectIndexes.size() &&
+                                 i < ehud.queueRects.size();
+                                 ++i)
+                                if (ehud.queueRectIndexes[i] == waitIndex)
+                                    return ehud.queueRects[i];
+                            return SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
+                        };
+                        auto clickPoint = [&](float x, float y) {
+                            SDL_Event md{};
+                            md.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                            md.button.button = SDL_BUTTON_LEFT;
+                            md.button.clicks = 1;
+                            md.button.x = x;
+                            md.button.y = y;
+                            session.handleEvent(md, running);
+                        };
+                        auto clickQueueIcon = [&](int waitIndex) {
+                            const SDL_FRect r = findQueueRect(waitIndex);
+                            if (r.w > 0.0f && r.h > 0.0f)
+                                clickPoint(r.x + r.w * 0.5f,
+                                           r.y + r.h * 0.5f);
+                        };
+                        auto actionRect = [&](int action) {
+                            for (const QueueActionRect& qa :
+                                 ehud.queueActionRects)
+                                if (qa.action == action) return qa.rect;
+                            return SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
+                        };
+                        auto actionEnabled = [&](int action) {
+                            for (const QueueActionRect& qa :
+                                 ehud.queueActionRects)
+                                if (qa.action == action) return qa.enabled;
+                            return false;
+                        };
+                        auto clickAction = [&](int action) {
+                            const SDL_FRect r = actionRect(action);
+                            if (r.w > 0.0f && r.h > 0.0f)
+                                clickPoint(r.x + r.w * 0.5f,
+                                           r.y + r.h * 0.5f);
+                        };
+
+                        drawQueue();
+                        clickQueueIcon(1);
+                        drawQueue();
+                        const bool selectedOk =
+                            ehud.queueSelectedIndex == 1 &&
+                            ehud.queueSelectedType == 8 &&
+                            ehud.queueActionRects.size() == 3;
+                        // Курсор вне иконок: выбор и кнопки обязаны остаться.
+                        ehud.queueHoverIndex = -1;
+                        drawQueue();
+                        const bool persistentOk =
+                            ehud.queueSelectedIndex == 1 &&
+                            ehud.queueActionRects.size() == 3;
+
+                        clickAction(0);
+                        const BuildingState* afterFrontSel =
+                            esim.findBuilding(mainBldId);
+                        drawQueue();
+                        const bool frontSelOk =
+                            afterFrontSel &&
+                            afterFrontSel->queue ==
+                                std::vector<int>({8, 3, 3}) &&
+                            ehud.queueSelectedIndex == 0 &&
+                            !actionEnabled(0) && actionEnabled(1);
+
+                        clickAction(1);
+                        const BuildingState* afterEndSel =
+                            esim.findBuilding(mainBldId);
+                        drawQueue();
+                        const bool endSelOk =
+                            afterEndSel &&
+                            afterEndSel->queue ==
+                                std::vector<int>({3, 3, 8}) &&
+                            ehud.queueSelectedIndex == 2 &&
+                            actionEnabled(0) && !actionEnabled(1);
+
+                        clickAction(2);
+                        const BuildingState* afterDelSel =
+                            esim.findBuilding(mainBldId);
+                        drawQueue();
+                        const bool deleteSelOk =
+                            afterDelSel &&
+                            afterDelSel->queue == std::vector<int>({3, 3}) &&
+                            ehud.queueSelectedIndex == -1 &&
+                            ehud.queueActionRects.empty();
+
+                        // Клик по первому слоту (текущий produceType) не
+                        // выбирает активный заказ.
+                        const SDL_FRect strip = ehud.queueStripRect;
+                        clickPoint(strip.x + float(gUi.bottom.queueSize) * 0.5f,
+                                   strip.y + float(gUi.bottom.queueSize) * 0.5f);
+                        drawQueue();
+                        const bool activeNotSelectable =
+                            ehud.queueSelectedIndex == -1 &&
+                            ehud.queueActionRects.empty() &&
+                            qb->produceType == 4;
+
+                        clickQueueIcon(0);
+                        drawQueue();
+                        const bool reselected =
+                            ehud.queueSelectedIndex == 0;
+                        qb->queue.push_back(8);
+                        drawQueue();
+                        const bool externalChangeOk =
+                            ehud.queueSelectedIndex == -1 &&
+                            ehud.queueActionRects.empty();
+
+                        check("очередь HUD: ЛКМ выбирает ожидающий заказ и кнопки остаются без наведения",
+                              selectedOk && persistentOk);
+                        check("очередь HUD: выбранный заказ двигается ←/→ и удаляется ×",
+                              frontSelOk && endSelOk && deleteSelOk);
+                        check("очередь HUD: активный заказ не выбирается, внешнее изменение сбрасывает выбор",
+                              activeNotSelectable && reselected &&
+                                  externalChangeOk);
+                    }
                 }
             }
 
