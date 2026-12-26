@@ -25,6 +25,7 @@
 #include "resedit/palette.h"
 #include "resedit/resedit_tests.h"
 #include "resedit/effects_document.h"
+#include "resedit/corpse_images_document.h"
 #include "resedit/json_text_document.h"
 #include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
@@ -80,6 +81,7 @@ struct AppState {
     SpellBookDocument spellbook;
     EffectDocument effects;
     JsonTextDocument jsonText;
+    CorpseImagesDocument corpseImages;
     std::vector<SDL_Texture*> textures;
     std::vector<SDL_Texture*> spriteTextures;
     SDL_Window* window = nullptr;
@@ -104,6 +106,8 @@ struct AppState {
     int spellDraftIndex = -1;
     int effectSpriteIndex = 0;
     int effectProjectileIndex = 0;
+    bool corpseImageOpen = false;
+    int corpseImageIndex = 0;
     br::EffectSprite effectSpriteDraft;
     br::EffectProjectile effectProjectileDraft;
     int effectSpriteDraftIndex = -1;
@@ -606,7 +610,7 @@ void reloadDocument(AppState& state) {
     if (state.doc.dirty() || state.metadata.dirty() ||
         state.sprites.dirty() || state.rules.dirty() ||
         state.spellbook.dirty() || state.effects.dirty() ||
-        state.jsonText.dirty()) {
+        state.jsonText.dirty() || state.corpseImages.dirty()) {
         state.status =
             "Есть несохранённые изменения: сохраните их или отмените правки";
         return;
@@ -639,6 +643,10 @@ void reloadDocument(AppState& state) {
     }
     if (!state.jsonText.load(state.doc.assetsRoot, error)) {
         state.status = error.empty() ? "не загрузить JSON-ресурсы" : error;
+        return;
+    }
+    if (!state.corpseImages.load(state.doc.assetsRoot, error)) {
+        state.status = error.empty() ? "не загрузить PNG трупов" : error;
         return;
     }
     destroyTextures(state);
@@ -881,6 +889,13 @@ bool saveAll(AppState& state) {
             return false;
         }
     }
+    if (state.corpseImages.dirty()) {
+        std::string error;
+        if (!state.corpseImages.save(error)) {
+            state.status = error.empty() ? "не сохранить PNG трупов" : error;
+            return false;
+        }
+    }
     if (state.paletteDirty &&
         !savePaletteFrom(state, state.palettePath))
         return false;
@@ -891,7 +906,8 @@ void tryExit(AppState& state) {
     if (!state.doc.dirty() && !state.metadata.dirty() &&
         !state.sprites.dirty() && !state.rules.dirty() &&
         !state.spellbook.dirty() && !state.effects.dirty() &&
-        !state.jsonText.dirty() && !state.paletteDirty) {
+        !state.jsonText.dirty() && !state.corpseImages.dirty() &&
+        !state.paletteDirty) {
         state.running = false;
         return;
     }
@@ -1355,7 +1371,8 @@ void drawMenuBar(AppState& state) {
                             state.doc.dirty() || state.metadata.dirty() ||
                                 state.sprites.dirty() ||
                                 state.rules.dirty() || state.spellbook.dirty() ||
-                                state.effects.dirty() || state.jsonText.dirty()))
+                                state.effects.dirty() || state.jsonText.dirty() ||
+                                state.corpseImages.dirty()))
             saveDocument(state);
         tooltip("Записать изменённые файлы: тайлы, спрайты, units.json, "
                 "terrain.json и tile_animations.json; создать бэкапы. Ctrl+S.");
@@ -1599,7 +1616,8 @@ void drawToolbar(AppState& state, float y) {
                            state.doc.dirty() || state.metadata.dirty() ||
                                    state.sprites.dirty() ||
                                    state.rules.dirty() || state.spellbook.dirty() ||
-                                   state.effects.dirty() || state.jsonText.dirty()
+                                   state.effects.dirty() || state.jsonText.dirty() ||
+                                   state.corpseImages.dirty()
                                ? "assets/  ·  изменено"
                                : "assets/");
         ImGui::SameLine();
@@ -3157,10 +3175,86 @@ void drawEffectProperties(AppState& state) {
             "(attack_projectile).");
 }
 
+void drawCorpseImagesWindow(AppState& state) {
+    if (!state.corpseImageOpen) return;
+    ImGui::SetNextWindowSize(ImVec2(620.0f, 440.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(330.0f, 150.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Пиксели трупов", &state.corpseImageOpen)) {
+        if (ImGui::Button("corpses.png (16×16)")) {
+            state.corpseImageIndex = 0;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("catapult.png (24×24)"))
+            state.corpseImageIndex = 1;
+        tooltip("Выбрать PNG трупов. corpses.png — полоса кадров 16×16; "
+                "catapult.png — отдельный труп катапульты 24×24.");
+        const int which = std::clamp(state.corpseImageIndex, 0, 1);
+        RgbaImage& image = state.corpseImages.images[which];
+        if (!image.valid()) {
+            ImGui::TextWrapped("PNG не загружен.");
+        } else {
+            const float scale = std::clamp(
+                std::min((ImGui::GetContentRegionAvail().x - 20.0f) /
+                             float(image.width),
+                        260.0f / float(image.height)),
+                1.0f, 16.0f);
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const ImVec2 size(float(image.width) * scale,
+                              float(image.height) * scale);
+            ImGui::InvisibleButton("##corpse_pixels", size);
+            const bool hovered = ImGui::IsItemHovered();
+            if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                const ImVec2 mouse = ImGui::GetMousePos();
+                const int px = int((mouse.x - origin.x) / scale);
+                const int py = int((mouse.y - origin.y) / scale);
+                if (px >= 0 && py >= 0 && px < image.width && py < image.height) {
+                    setCurrentColor(state, pixelAt(image, px, py));
+                    state.status = "Пипетка трупа: " +
+                                   colorToHex(currentColor(state));
+                }
+            } else if (ImGui::IsItemActive() &&
+                       ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                const ImVec2 mouse = ImGui::GetMousePos();
+                const int px = int(std::floor((mouse.x - origin.x) / scale));
+                const int py = int(std::floor((mouse.y - origin.y) / scale));
+                if (state.corpseImages.paintBrush(which, px, py,
+                                                   currentColor(state),
+                                                   state.brushSize))
+                    state.status = "Пиксель трупа изменён";
+            }
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            drawList->AddRectFilled(origin - ImVec2(2.0f, 2.0f),
+                                    origin + size + ImVec2(2.0f, 2.0f),
+                                    IM_COL32(20, 22, 28, 255));
+            drawImageRegion(drawList, origin, image,
+                            TileRect{0, 0, image.width, image.height}, scale,
+                            true);
+            if (hovered) tooltip("ЛКМ — рисовать цветом кисти; ПКМ — "
+                                 "пипетка. Масштаб подбирается по размеру PNG.");
+            ImGui::TextColored(kMuted, "%s: %d×%d px, масштаб %.0f×",
+                               state.corpseImages.paths[which].c_str(),
+                               image.width, image.height, scale);
+            ImGui::TextWrapped("PNG сохраняются общей кнопкой «Сохранить» с "
+                               "резервной копией. Формат: corpses.png — "
+                               "16 кадров по 16×16, catapult.png — 24×24.");
+        }
+    }
+    ImGui::End();
+}
+
 void drawJsonTextPanel(AppState& state) {
     if (state.jsonText.buffer.empty()) {
         ImGui::TextWrapped("JSON-документ не загружен.");
         return;
+    }
+    if (state.jsonText.fileIndex >= 0 &&
+        state.jsonText.fileIndex < int(state.jsonText.paths.size()) &&
+        state.jsonText.paths[std::size_t(state.jsonText.fileIndex)] ==
+            "corpses.json") {
+        if (ImGui::Button("Пиксели трупов…", ImVec2(-FLT_MIN, 28.0f)))
+            state.corpseImageOpen = true;
+        tooltip("Открыть пиксельный редактор PNG трупов: corpses.png и "
+                "catapult.png. Кисть использует текущий цвет и размер кисти.");
     }
     ImGui::TextColored(kMuted, "%s", state.jsonText.path.c_str());
     ImGui::InputTextMultiline("##json_text", state.jsonText.buffer.data(),
@@ -3170,6 +3264,7 @@ void drawJsonTextPanel(AppState& state) {
     tooltip("Полный JSON-текст файла. Правьте поля, массивы и объекты; "
             "Tab вставляет табуляцию. Глобальная кнопка «Сохранить» "
             "проверит синтаксис через JSON-парсер и сделает бэкап.");
+    drawCorpseImagesWindow(state);
 }
 
 void drawJsonProperties(AppState& state) {
@@ -4468,7 +4563,7 @@ void drawStatusBar(AppState& state, float y) {
             state.doc.dirty() || state.metadata.dirty() ||
             state.sprites.dirty() || state.rules.dirty() ||
             state.spellbook.dirty() || state.effects.dirty() ||
-            state.jsonText.dirty();
+            state.jsonText.dirty() || state.corpseImages.dirty();
         ImGui::TextColored(anyDirty ? kAccent : kMuted, "   |   %s%s",
                            state.status.c_str(),
                            anyDirty ? "   • не сохранено" : "");
@@ -4624,6 +4719,12 @@ int main(int argc, char** argv) {
     if (!state.jsonText.load(assets, error)) {
         std::fprintf(stderr, "braresedit: %s\n",
                      error.empty() ? "не загрузить JSON-ресурсы"
+                                   : error.c_str());
+        return 2;
+    }
+    if (!state.corpseImages.load(assets, error)) {
+        std::fprintf(stderr, "braresedit: %s\n",
+                     error.empty() ? "не загрузить PNG трупов"
                                    : error.c_str());
         return 2;
     }

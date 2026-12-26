@@ -103,6 +103,7 @@
 | `src/resedit/spellbook_document.{h,cpp}` | `spells.json`: книга заклинаний, мана, копирование/удаление с проверками ссылок и Undo/Redo |
 | `src/resedit/effects_document.{h,cpp}` | `effects.json` и PNG-полосы: эффекты, стрелы, снаряды, пиксельная кисть, копирование/удаление и бэкапы |
 | `src/resedit/json_text_document.{h,cpp}` | полный текстовый редактор оставшихся JSON-ресурсов, проверка синтаксиса и бэкапы |
+| `src/resedit/corpse_images_document.{h,cpp}` | PNG трупов `corpses.png`/`catapult.png`: загрузка, пиксельная кисть и запись с бэкапами |
 | `src/resedit/unit_sprite_document.{h,cpp}` | `units_sprites.json` + PNG-полосы юнитов, кадры, метаданные, перекраска и история |
 | `src/resedit/unit_rules_document.{h,cpp}` | `units.json`: характеристики, снимки Undo/Redo, проверка штатным загрузчиком и атомарная запись |
 | `src/resedit/main.cpp` | отдельное окно `braresedit` на SDL3 + ImGui: редактор тайлов и вкладка палитр |

@@ -1165,6 +1165,8 @@ P3.4a/P3.4b/P4.2a/P4.2b), кампания (32 миссии), редактор, 
 
 172. **`braresedit`: семантическая проверка JSON-ресурсов (2026-12-26)**: для `buildings.json`, `building_frames.json`, `tech.json`, `resources.json`, `sounds.json`, `corpses.json`, `unit_menu.json`, `building_menu.json` при проверке и сохранении вызываются штатные загрузчики ядра; остальные JSON-файлы проверяются парсером. Self-test — 154 проверки; ctest — 84/84.
 
+173. **`braresedit`: пиксели трупов (2026-12-26)**: добавлен `resedit/corpse_images_document.{h,cpp}` и окно «Пиксели трупов» в разделе `corpses.json`: `corpses.png` (полоса 16×16) и `catapult.png` (24×24), кисть/пипетка, сохранение с бэкапами. Self-test — 158 проверок; ctest — 84/84.
+
 ## 6. Проверки без окна
 
 120. **Esc в главном меню не выходит из игры (2026-12-23)**:

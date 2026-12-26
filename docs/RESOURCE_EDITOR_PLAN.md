@@ -73,3 +73,5 @@
   загрузчиками (`loadRulesFiles`, `loadBuildingFrames`, `loadTech`,
   `loadResources`, `loadSounds`, `loadCorpses`, `loadUnitMenu`,
   `loadBuildingMenus`).
+- Для трупов добавлен `resedit/corpse_images_document.{h,cpp}` и окно
+  «Пиксели трупов»: `corpses.png`, `catapult.png`, кисть/пипетка, бэкапы.

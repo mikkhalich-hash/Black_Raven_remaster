@@ -11,6 +11,7 @@
 #include "core/file_io.h"
 #include "resedit/palette.h"
 #include "resedit/effects_document.h"
+#include "resedit/corpse_images_document.h"
 #include "resedit/json_text_document.h"
 #include "resedit/spellbook_document.h"
 #include "resedit/tile_document.h"
@@ -106,6 +107,12 @@ bool prepareCopy(const std::filesystem::path& root) {
     if (ec) return false;
     std::filesystem::copy(source / "assets" / "sprites" / "projectiles",
                           root / "assets" / "sprites" / "projectiles",
+                          std::filesystem::copy_options::recursive |
+                              std::filesystem::copy_options::overwrite_existing,
+                          ec);
+    if (ec) return false;
+    std::filesystem::copy(source / "assets" / "sprites" / "corpses",
+                          root / "assets" / "sprites" / "corpses",
                           std::filesystem::copy_options::recursive |
                               std::filesystem::copy_options::overwrite_existing,
                           ec);
@@ -935,6 +942,30 @@ int runReseditTests() {
         check("json: правка прочитана после повторной загрузки",
               reloaded.load(pathText(root / "assets"), error) &&
                   reloaded.text().find(to) != std::string::npos);
+    }
+
+    // 12. Пиксели трупов.
+    {
+        CorpseImagesDocument corpses;
+        error.clear();
+        check("трупы: оба PNG загружены",
+              corpses.load(pathText(root / "assets"), error) &&
+                  corpses.images[0].valid() && corpses.images[1].valid());
+        const Color before = pixelAt(corpses.images[0], 0, 0);
+        check("трупы: пиксель изменяется",
+              corpses.paintBrush(0, 0, 0, Color{1, 2, 3, 255}, 1) &&
+                  corpses.dirty());
+        check("трупы: сохранение PNG проходит",
+              corpses.save(error) && error.empty() && !corpses.dirty());
+        CorpseImagesDocument reloaded;
+        error.clear();
+        bool changed = false;
+        if (reloaded.load(pathText(root / "assets"), error)) {
+            const Color c = pixelAt(reloaded.images[0], 0, 0);
+            changed = c.r == 1 && c.g == 2 && c.b == 3 && c.a == 255;
+        }
+        check("трупы: пиксель прочитан после сохранения", changed);
+        (void)before;
     }
 
     std::error_code cleanup;
