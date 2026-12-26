@@ -201,7 +201,7 @@
 > **Сборка:** `build/blackraven.exe`, `build/braeditor.exe`,
 > `build/braresedit.exe`, `build/SDL3.dll`.
 > **Проверки:** `ctest` — **84/84 passed**; `scripts/ci_check.py` — exit 0
-> (UTF-8 264 файлов, сборка, T8, ctest).
+> (UTF-8 268 файлов, сборка, T8, ctest).
 >
 > Это основной документ о текущем состоянии. Если другой документ
 > противоречит этому — актуален этот (бета), а тот помечен как исторический
@@ -345,7 +345,7 @@ P2 (№98–107) и P3 (№108–111). Открытых находок ауди�
 
 ```
 ctest --test-dir build --output-on-failure   -> 84/84 passed, 0 failed
-python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 264 файлов
+python scripts/ci_check.py build --no-clean -j 8 -> ok, UTF-8 268 файлов
 cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 ```
 
@@ -411,7 +411,7 @@ cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
 | `docs/PROGRESS.md` | актуализирован; исторические детали помечены |
 | `docs/WORKING_BUILD.md` | актуален: сборка и запуск |
 | `docs/ARCHITECTURE.md`, `docs/SPEC_COMPLIANCE.md` | актуализированы |
-| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 84/84, 264 файлов) |
+| `docs/AI_FIX_PLAN_STATUS.md` | актуален (ctest 84/84, 268 файлов) |
 | `docs/INVARIANTS.md` | инварианты поведения (вынесено из `AGENTS.md` §6) |
 | `docs/TILE_SYSTEM_PLAN.md` | типы, палитра и анимации тайлов; фактические результаты и ограничения |
 | `docs/BETA_HISTORY.md` | исторический журнал исправлений и снятых ограничений (бывший §4) |
