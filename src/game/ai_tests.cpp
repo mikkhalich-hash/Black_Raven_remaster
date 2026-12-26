@@ -1571,6 +1571,87 @@ int runAIAggressionTests(Content& content, std::uint32_t simSeed) {
               back && back->x / kCellUnits >= 10);
     }
 
+    // 7. Завершение волны поднимает только WaveRecruit, а не весь
+    //    осадный гарнизон. Это регрессия уровня 8: три стартовые
+    //    катапульты-охранника не должны одновременно срываться в атаку.
+    {
+        Content c = content;
+        c.limits.valid = true;
+        c.limits.sides[1].tower = 4;
+        c.limits.levTyp = 0;
+        SimState sim = initSim(c, simSeed + 9101u);
+        sim.aiEnabled = 1;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        const int aiSide = sim.aiSide();
+        const std::vector<std::pair<int, int>> siegePositions = {
+            {20, 20}, {26, 26}, {32, 32}};
+        std::vector<int> guardIds;
+        for (std::size_t i = 0; i < siegePositions.size(); ++i) {
+            const int id = addUnit(sim, aiSide, 16,
+                                   siegePositions[i].first,
+                                   siegePositions[i].second, AiRole::Guard);
+            guardIds.push_back(id);
+            if (UnitState* u = sim.findUnit(id)) {
+                u->homeX = siegePositions[i].first;
+                u->homeY = siegePositions[i].second;
+            }
+        }
+        const int waveId =
+            addUnit(sim, aiSide, 13, 24, 24, AiRole::WaveRecruit);
+        AiState& ai = sim.ai[aiSide & 1];
+        ai.waveRemaining = 1;
+        ai.waveTimer = 0;
+        ai.waveUnitType = 13;
+        const int moneyIdx = c.resources.moneyIndex;
+        if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 2000);
+        sim.tick = 5;
+        sim.rebuildOccupancy();
+        updateAI(sim, c);
+        bool guardsStay = true;
+        for (int id : guardIds) {
+            const UnitState* u = sim.findUnit(id);
+            if (!u || u->aiRole != AiRole::Guard) guardsStay = false;
+        }
+        check("волна: стартовые катапульты-охранники не подняты",
+              guardsStay);
+        const UnitState* wave = sim.findUnit(waveId);
+        check("волна: WaveRecruit переведён в атаку",
+              wave && wave->aiRole == AiRole::Attacker);
+    }
+
+    // 8. Произведённая осадная катапульта по-прежнему сразу Attacker:
+    //    исправление волны не должно отбирать у неё немедленную атаку.
+    {
+        Content c = content;
+        SimState sim = initSim(c, simSeed + 9102u);
+        sim.aiEnabled = 0;
+        sim.outcome = MissionOutcome::None;
+        sim.units.clear();
+        const int aiSide = sim.aiSide();
+        BuildingState* producer = nullptr;
+        for (BuildingState& b : sim.buildings) {
+            if (b.alive && b.owner == aiSide && b.buildProgress <= 0) {
+                producer = &b;
+                break;
+            }
+        }
+        check("производство ИИ: есть готовое здание", producer != nullptr);
+        bool producedSiege = false;
+        if (producer) {
+            const std::uint32_t before = sim.nextUnitId;
+            producer->produceType = 16;
+            producer->produceTicksLeft = 0;
+            updateProduce(sim, c);
+            for (const UnitState& u : sim.units) {
+                if (u.id >= int(before) && u.owner == aiSide &&
+                    u.type == 16 && u.aiRole == AiRole::Attacker)
+                    producedSiege = true;
+            }
+        }
+        check("производство ИИ: катапульта сразу Attacker", producedSiege);
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "агрессивность ИИ сбалансирована"
                                          : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;

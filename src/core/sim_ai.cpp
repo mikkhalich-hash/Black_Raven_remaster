@@ -807,8 +807,11 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
             int waveCount = 0;
             for (UnitState& u : state.units) {
                 if (!u.alive || u.owner != side) continue;
-                if (u.aiRole == AiRole::WaveRecruit ||
-                    isSiegeUnit(content, u.type)) {
+                // pntATA поднимает только собранную волну (WaveRecruit).
+                // Осадные, созданные производством, уже получили Attacker
+                // в момент появления (P1.6) и в волну не входят; стартовые
+                // катапульты-охранники не должны просыпаться все разом.
+                if (u.aiRole == AiRole::WaveRecruit) {
                     if (isPriestUnit(content, u.type)) {
                         const int r = randomBelow(state, 4);
                         u.aiRole = (r == 0) ? AiRole::ClericAttack
