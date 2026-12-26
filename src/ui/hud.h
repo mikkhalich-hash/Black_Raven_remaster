@@ -149,6 +149,13 @@ struct CmdButton {
 bool commandAwaitsTarget(const CmdButton& button,
                          const UiContext& ctx = UiContext{});
 
+// Кнопка управления ожидающим заказом в полосе очереди.
+struct QueueActionRect {
+    SDL_FRect rect{0.0f, 0.0f, 0.0f, 0.0f};
+    int waitIndex = -1;   // индекс в BuildingState::queue
+    int action = 0;       // 0 — в начало, 1 — в конец, 2 — удалить
+};
+
 struct HudState {
     SDL_Texture* panelTex = nullptr;
     SDL_Texture* btnSheet = nullptr;
@@ -157,6 +164,16 @@ struct HudState {
     std::vector<CmdButton> commands;
     std::vector<SDL_FRect> commandRects;
     SDL_FRect resourcesBarRect{0.0f, 0.0f, 0.0f, 0.0f};
+    // Полоса очереди выбранного здания. queueRects/queueRectIndexes — только
+    // ожидающие заказы (не текущий produceType), для наведения и кликов.
+    std::vector<SDL_FRect> queueRects;
+    std::vector<int> queueRectIndexes;
+    std::vector<QueueActionRect> queueActionRects;
+    SDL_FRect queueStripRect{0.0f, 0.0f, 0.0f, 0.0f};
+    int queueBuildingId = -1;
+    int queueScroll = 0;
+    int queuePage = 1;
+    int queueHoverIndex = -1;
 };
 
 // Экранный прямоугольник плашки ресурсов; w<=0 — плашка выключена.

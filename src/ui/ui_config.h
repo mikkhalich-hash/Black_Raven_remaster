@@ -133,6 +133,12 @@ struct UiBottom {
     int hpH = 4;
     int textX = 10;
     float buildingX = 0.45f;   // доля ширины окна
+    // Полоса очереди производства: x — доля ширины окна, остальное в
+    // логических пикселях. Иконки рисуются справа от сведений о здании.
+    float queueX = 0.62f;
+    int queueY = 10;
+    int queueSize = 40;
+    int queueGap = 4;
 };
 
 // Цвета интерфейса.

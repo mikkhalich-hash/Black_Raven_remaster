@@ -768,6 +768,81 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                 }
                 check("заблокированная кнопка найма: повторный клик не снимает выбор здания",
                       keptBuilding);
+
+                // 9.1. Очередь выбранного здания: иконки ожидающих заказов
+                // и клики по кнопкам ←/→/× (активный заказ остаётся первым).
+                if (BuildingState* fb = esim.findBuilding(mainBldId)) {
+                    for (const BuildingInfo& bi : content.rules.buildings) {
+                        if (bi.key == "fort") {
+                            fb->type = bi.id;
+                            fb->size = bi.size;
+                            break;
+                        }
+                    }
+                    fb->produceType = 4;
+                    fb->produceTicksLeft = 70;
+                    fb->queue = {3, 8, 3};
+                    session.appState().selection.clear();
+                    session.appState().selectedBuilding = mainBldId;
+                    drawUi(ren, fontAtlas, esim,
+                           session.appState().selection, content.catalog,
+                           content.rules, unitAtlas,
+                           session.appState().selectedBuilding, &content,
+                           &tileAtlas, side, ehud, &efog);
+                    const bool stripOk =
+                        ehud.queueRects.size() == 3 &&
+                        ehud.queueRectIndexes ==
+                            std::vector<int>({0, 1, 2}) &&
+                        ehud.queueStripRect.w > 0.0f;
+                    auto clickQueueAction = [&](int waitIndex, int action) {
+                        if (waitIndex < 0 ||
+                            std::size_t(waitIndex) >= ehud.queueRects.size())
+                            return;
+                        ehud.queueActionRects = {
+                            QueueActionRect{
+                                ehud.queueRects[std::size_t(waitIndex)],
+                                waitIndex, action}};
+                        const SDL_FRect r = ehud.queueRects[std::size_t(waitIndex)];
+                        SDL_Event md{};
+                        md.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                        md.button.button = SDL_BUTTON_LEFT;
+                        md.button.clicks = 1;
+                        md.button.x = r.x + r.w * 0.5f;
+                        md.button.y = r.y + r.h * 0.5f;
+                        session.handleEvent(md, running);
+                    };
+                    clickQueueAction(1, 0);   // 8 -> в начало очереди
+                    const BuildingState* afterFront =
+                        esim.findBuilding(mainBldId);
+                    const bool frontOk =
+                        afterFront && afterFront->produceType == 4 &&
+                        afterFront->queue ==
+                            std::vector<int>({8, 3, 3});
+                    clickQueueAction(0, 1);   // 8 -> в конец очереди
+                    const BuildingState* afterBack =
+                        esim.findBuilding(mainBldId);
+                    const bool backOk =
+                        afterBack && afterBack->produceType == 4 &&
+                        afterBack->queue ==
+                            std::vector<int>({3, 3, 8});
+                    clickQueueAction(1, 2);   // удалить ожидающий заказ
+                    const BuildingState* afterRemove =
+                        esim.findBuilding(mainBldId);
+                    const bool removeOk =
+                        afterRemove && afterRemove->produceType == 4 &&
+                        afterRemove->queue ==
+                            std::vector<int>({3, 8});
+                    check("очередь HUD: иконки ожидающих заказов видны",
+                          stripOk);
+                    check("очередь HUD: ←/→/× меняют очередь, активный заказ не тронут",
+                          frontOk && backOk && removeOk);
+                    if (BuildingState* cleanup =
+                            esim.findBuilding(mainBldId)) {
+                        cleanup->produceType = -1;
+                        cleanup->produceTicksLeft = 0;
+                        cleanup->queue.clear();
+                    }
+                }
             }
 
         // Тест миникарты: попадание, клики и туман на кнопках HUD.

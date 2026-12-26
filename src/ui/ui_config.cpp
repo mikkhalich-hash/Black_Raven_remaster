@@ -238,6 +238,19 @@ std::string loadUi(const std::string& path, UiConfig& out,
             out.bottom.textX = fieldInt(*b, "text_x", out.bottom.textX);
             if (const br::json::Value* v = b->find("building_x"))
                 out.bottom.buildingX = float(v->asNumber(out.bottom.buildingX));
+            if (const br::json::Value* q = b->find("queue")) {
+                if (q->isObject()) {
+                    if (const br::json::Value* v = q->find("x"))
+                        out.bottom.queueX =
+                            float(v->asNumber(out.bottom.queueX));
+                    out.bottom.queueY =
+                        fieldInt(*q, "y", out.bottom.queueY);
+                    out.bottom.queueSize =
+                        fieldInt(*q, "size", out.bottom.queueSize);
+                    out.bottom.queueGap =
+                        fieldInt(*q, "gap", out.bottom.queueGap);
+                }
+            }
             if (const br::json::Value* sq = b->find("squad")) {
                 if (sq->isObject()) {
                     out.bottom.squadX = fieldInt(*sq, "x", out.bottom.squadX);

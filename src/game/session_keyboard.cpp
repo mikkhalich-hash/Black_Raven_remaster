@@ -326,6 +326,14 @@ void GameSession::handleEvent(const SDL_Event& rawEv, bool& running) {
         // Колесо над нижней панелью листает иконки отряда, если они не
         // помещаются. Зум карты при этом не меняется.
         if (my >= float(kHeight - gUi.bottom.height)) {
+            const SDL_FRect qs = hud_.queueStripRect;
+            if (qs.w > 0.0f && mx >= qs.x && mx <= qs.x + qs.w &&
+                my >= qs.y && my <= qs.y + qs.h) {
+                const int dir = ev.wheel.y > 0.0f ? -1 : 1;
+                hud_.queueScroll = std::max(
+                    0, hud_.queueScroll + dir * std::max(1, hud_.queuePage));
+                return;
+            }
             const SquadView squad =
                 squadView(sim_, app_.selection, kWidth, app_.squadScroll);
             if (squad.liveCount > squad.capacity && squad.capacity > 0) {

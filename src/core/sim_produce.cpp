@@ -297,15 +297,6 @@ bool canQueueProduce(const SimState& state, const Content& content,
         return false;
     }
 
-    // Во время активного заказа (или приостановленной очереди) в очередь
-    // добавляется только текущий/первый ожидающий тип юнита.
-    const int orderType =
-        b->produceType >= 0
-            ? b->produceType
-            : (!b->queue.empty() ? b->queue.front() : -1);
-    if (orderType >= 0 && orderType != unitType)
-        return fail("здание уже готовит другого юнита");
-
     // Глубина очереди на одно здание — до 99 (включая текущего).
     const int queued = (b->produceType >= 0 ? 1 : 0) + int(b->queue.size());
     if (queued >= 99) return fail("очередь заполнена (99)");
@@ -382,6 +373,61 @@ bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
     // prcBLT код 2: отмена текущего производства не возвращает деньги/лес.
     b->produceType = -1;
     b->produceTicksLeft = 0;
+    return true;
+}
+
+namespace {
+
+BuildingState* queueTarget(SimState& state, int buildingId,
+                           std::string* reason) {
+    BuildingState* b = state.findBuilding(buildingId);
+    if (!b || !b->alive) {
+        if (reason) *reason = "здание не найдено";
+        return nullptr;
+    }
+    return b;
+}
+
+bool validateWaitIndex(const BuildingState& b, int index,
+                       std::string* reason) {
+    if (index < 0 || index >= int(b.queue.size())) {
+        if (reason) *reason = "заказ не найден";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool moveQueuedProduceToFront(SimState& state, int buildingId, int index,
+                              std::string* reason) {
+    BuildingState* b = queueTarget(state, buildingId, reason);
+    if (!b || !validateWaitIndex(*b, index, reason)) return false;
+    if (index > 0) {
+        const int order = b->queue[std::size_t(index)];
+        b->queue.erase(b->queue.begin() + std::ptrdiff_t(index));
+        b->queue.insert(b->queue.begin(), order);
+    }
+    return true;
+}
+
+bool moveQueuedProduceToEnd(SimState& state, int buildingId, int index,
+                            std::string* reason) {
+    BuildingState* b = queueTarget(state, buildingId, reason);
+    if (!b || !validateWaitIndex(*b, index, reason)) return false;
+    if (index + 1 < int(b->queue.size())) {
+        const int order = b->queue[std::size_t(index)];
+        b->queue.erase(b->queue.begin() + std::ptrdiff_t(index));
+        b->queue.push_back(order);
+    }
+    return true;
+}
+
+bool removeQueuedProduceAt(SimState& state, int buildingId, int index,
+                           std::string* reason) {
+    BuildingState* b = queueTarget(state, buildingId, reason);
+    if (!b || !validateWaitIndex(*b, index, reason)) return false;
+    b->queue.erase(b->queue.begin() + std::ptrdiff_t(index));
     return true;
 }
 

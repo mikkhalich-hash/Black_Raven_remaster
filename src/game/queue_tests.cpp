@@ -365,6 +365,144 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
                   qpool.amount(qside, qmoney) == cost);
     }
 
+    // 6. Смешанная очередь, перемещение к началу/концу и удаление
+    //    ожидающего заказа (текущий production не меняется).
+    {
+        Content qc = content;
+        qc.limits.valid = true;
+        qc.limits.sides[0].tower = 4;
+        qc.limits.sides[1].tower = 4;
+        SimState qs = initSim(qc, simSeed + 97732u);
+        qs.aiEnabled = 0;
+        qs.outcome = MissionOutcome::None;
+        qs.units.clear();
+        const int qside = qc.mission.human;
+        const int moneyIdx = qc.resources.indexOfRole("money");
+        ResourcePool& pool = qs.pools[std::size_t(qside)];
+        const int have = moneyIdx >= 0 ? pool.amount(qside, moneyIdx) : 0;
+        if (have > 0) {
+            const std::pair<int, int> clear[1] = {{moneyIdx, have}};
+            pool.spend(qside, clear);
+        }
+        pool.add(qside, moneyIdx, 100000);
+
+        const BuildingInfo* fort = nullptr;
+        for (const BuildingInfo& bi : qc.rules.buildings) {
+            bool hasSword = false;
+            bool hasArcher = false;
+            for (int p : bi.produces) {
+                if (p == 4) hasSword = true;
+                if (p == 3) hasArcher = true;
+            }
+            if (hasSword && hasArcher) fort = &bi;
+        }
+        int fortId = -1;
+        if (fort) {
+            for (BuildingState& b : qs.buildings) {
+                if (!b.alive || b.owner != qside || b.buildProgress > 0)
+                    continue;
+                b.type = fort->id;
+                b.size = fort->size;
+                b.produceType = -1;
+                b.produceTicksLeft = 0;
+                b.queue.clear();
+                fortId = b.id;
+                break;
+            }
+            const BuildingInfo* sawmill = nullptr;
+            for (const BuildingInfo& bi : qc.rules.buildings)
+                if (bi.key == "sawmill") sawmill = &bi;
+            if (sawmill) {
+                BuildingState saw;
+                saw.id = qs.nextBuildingId++;
+                saw.type = sawmill->id;
+                saw.owner = qside;
+                saw.size = sawmill->size;
+                saw.hp = sawmill->health;
+                saw.alive = true;
+                saw.cx = 9;
+                saw.cy = 9;
+                qs.buildings.push_back(saw);
+            }
+            const BuildingInfo* hut = nullptr;
+            for (const BuildingInfo& bi : qc.rules.buildings)
+                if (bi.key == "hut" || bi.key == "shack") {
+                    hut = &bi;
+                    break;
+                }
+            if (hut) {
+                for (int i = 0; i < 8; ++i) {
+                    BuildingState h;
+                    h.id = qs.nextBuildingId++;
+                    h.type = hut->id;
+                    h.owner = qside;
+                    h.size = hut->size;
+                    h.hp = hut->health;
+                    h.alive = true;
+                    h.cx = 5 + i * 3;
+                    h.cy = 5;
+                    qs.buildings.push_back(h);
+                }
+            }
+        }
+        bool accepted = fortId >= 0;
+        if (fortId >= 0) {
+            accepted = orderProduce(qs, qc, fortId, 4, nullptr, false) &&
+                       orderProduce(qs, qc, fortId, 3, nullptr, false) &&
+                       orderProduce(qs, qc, fortId, 4, nullptr, false);
+        }
+        const BuildingState* fb = qs.findBuilding(fortId);
+        check("очередь: смешанные типы добавляются при активном заказе",
+              accepted && fb && fb->produceType == 4 &&
+                  fb->queue == std::vector<int>({3, 4}));
+        bool otherTypeEnabled = false;
+        if (fb) {
+            const std::vector<CmdButton> cmds =
+                buildCommands(qs, qc, {}, fortId, qside);
+            for (const CmdButton& cb : cmds) {
+                if (cb.kind == CmdKind::Hire && cb.arg == 3)
+                    otherTypeEnabled =
+                        cb.enabled && cb.disabledReason.empty() &&
+                        cb.queued == 1;
+            }
+        }
+        check("HUD: другой тип доступен для добавления в очередь",
+              otherTypeEnabled);
+        const int moneyAtReorder = pool.amount(qside, moneyIdx);
+        bool reordered = false;
+        if (fb) {
+            const bool front =
+                moveQueuedProduceToFront(qs, fortId, 1);
+            fb = qs.findBuilding(fortId);
+            const bool frontOk =
+                fb && fb->queue == std::vector<int>({4, 3});
+            const bool back = moveQueuedProduceToEnd(qs, fortId, 0);
+            fb = qs.findBuilding(fortId);
+            const bool backOk =
+                fb && fb->queue == std::vector<int>({3, 4});
+            const bool badIndex =
+                !moveQueuedProduceToEnd(qs, fortId, 99) &&
+                !moveQueuedProduceToFront(qs, fortId, -1);
+            fb = qs.findBuilding(fortId);
+            const bool afterBad =
+                fb && fb->queue == std::vector<int>({3, 4});
+            const bool removed =
+                removeQueuedProduceAt(qs, fortId, 0);
+            fb = qs.findBuilding(fortId);
+            const bool removedOk =
+                removed && fb && fb->queue == std::vector<int>({4});
+            const bool badRemove =
+                !removeQueuedProduceAt(qs, fortId, 5);
+            fb = qs.findBuilding(fortId);
+            reordered = front && frontOk && back && backOk && badIndex &&
+                        afterBad && removedOk && badRemove &&
+                        fb && fb->produceType == 4 &&
+                        pool.amount(qside, moneyIdx) == moneyAtReorder;
+        }
+        check("очередь: ← в начало, → в конец, × удалить, активный не меняется",
+              reordered);
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "очередь работает" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }

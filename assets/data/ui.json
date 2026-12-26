@@ -152,8 +152,14 @@
    "hp_y": 41,
    "hp_h": 4
   },
-  "text_x": 10,
-  "building_x": 0.45
+       "text_x": 10,
+       "building_x": 0.45,
+       "queue": {
+         "x": 0.62,
+         "y": 10,
+         "size": 40,
+         "gap": 4
+       }
  },
  "camera": {
   "edge_scroll": true,

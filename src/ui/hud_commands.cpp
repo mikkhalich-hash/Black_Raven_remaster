@@ -670,16 +670,10 @@ std::vector<CmdButton> buildCommands(const br::SimState& sim,
             cb.queued = queued;
         }
 
-        // Во время активного заказа активна только кнопка текущего типа,
-        // остальные кнопки здания блокируются до завершения очереди.
+        // Любые доступные типы юнитов можно добавлять в хвост очереди,
+        // даже пока готовится другой тип (очередь смешанная, FIFO).
         for (CmdButton& cb : out) {
             if (cb.kind == CmdKind::Hire) {
-                if (bstate->produceType >= 0 &&
-                    cb.arg != bstate->produceType) {
-                    cb.enabled = false;
-                    cb.disabledReason = "идёт производство";
-                    continue;
-                }
                 if (cb.enabled) {
                     std::string why;
                     if (!br::canQueueProduce(sim, content, bstate->id, cb.arg,

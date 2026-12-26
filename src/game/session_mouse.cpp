@@ -29,6 +29,40 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             return;
         }
 
+        // Кнопки ←/→/× у наведённого ожидающего заказа в полосе очереди.
+        if (app_.selectedBuilding >= 0) {
+            for (const QueueActionRect& qa : hud_.queueActionRects) {
+                if (ev.button.x < qa.rect.x ||
+                    ev.button.x > qa.rect.x + qa.rect.w ||
+                    ev.button.y < qa.rect.y ||
+                    ev.button.y > qa.rect.y + qa.rect.h)
+                    continue;
+                const br::BuildingState* b =
+                    sim_.findBuilding(app_.selectedBuilding);
+                if (!b || b->owner != playerSide_ || qa.waitIndex < 0) return;
+                std::string why;
+                bool ok = false;
+                if (qa.action == 0)
+                    ok = br::moveQueuedProduceToFront(
+                        sim_, app_.selectedBuilding, qa.waitIndex, &why);
+                else if (qa.action == 1)
+                    ok = br::moveQueuedProduceToEnd(
+                        sim_, app_.selectedBuilding, qa.waitIndex, &why);
+                else
+                    ok = br::removeQueuedProduceAt(
+                        sim_, app_.selectedBuilding, qa.waitIndex, &why);
+                if (ok) {
+                    hud_.queueActionRects.clear();
+                    hud_.queueHoverIndex = -1;
+                    std::printf("очередь: заказ изменён\n");
+                } else {
+                    std::printf("очередь: нельзя: %s\n", why.c_str());
+                }
+                app_.commandClick = true;
+                return;
+            }
+        }
+
         // Клик по плашке ресурсов не должен проваливаться в карту.
         const SDL_FRect resBox = resourcesBarRect(hud_);
         if (resBox.w > 0.0f && resBox.h > 0.0f &&

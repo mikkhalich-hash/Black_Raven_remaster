@@ -333,15 +333,37 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
 
     // Здание.
     const float bx0 = float(ctx.viewW) * bottom.buildingX;
+    auto clearQueueUi = [&]() {
+        hud.queueRects.clear();
+        hud.queueRectIndexes.clear();
+        hud.queueActionRects.clear();
+        hud.queueStripRect = SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
+        hud.queueBuildingId = -1;
+        hud.queueScroll = 0;
+        hud.queuePage = 1;
+        hud.queueHoverIndex = -1;
+    };
     if (selectedBuilding >= 0) {
         const br::BuildingState* b = sim.findBuilding(selectedBuilding);
         if (b && b->alive) {
+            if (hud.queueBuildingId != b->id) {
+                hud.queueScroll = 0;
+                hud.queueHoverIndex = -1;
+                hud.queueActionRects.clear();
+                hud.queueBuildingId = b->id;
+            }
             const br::BuildingInfo* bi = rules.building(b->type);
             const std::string name = bi ? bi->name : ("здание " + std::to_string(b->type));
-            font.draw(ren, bx0, panelY + 6.0f, 1, name, SDL_Color{255, 255, 255, 255});
+            const float queueLeft = float(ctx.viewW) * bottom.queueX;
+            const float infoMaxW =
+                std::max(40.0f, queueLeft - bx0 - 6.0f);
+            font.draw(ren, bx0, panelY + 6.0f, 1,
+                      font.fitText(name, infoMaxW, 1), SDL_Color{255, 255, 255, 255});
             font.draw(ren, bx0, panelY + 22.0f, 1,
-                      "прочность " + std::to_string(b->hp) +
-                          (bi ? " из " + std::to_string(bi->health) : ""),
+                      font.fitText("прочность " + std::to_string(b->hp) +
+                                       (bi ? " из " + std::to_string(bi->health)
+                                           : ""),
+                                   infoMaxW, 1),
                       SDL_Color{200, 200, 120, 255});
             std::string state;
             if (b->buildProgress > 0)
@@ -350,19 +372,227 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                 const br::UnitStats* ust = rules.unit(b->produceType);
                 state = "готовится " + (ust ? ust->name : std::string("юнит")) +
                         ", осталось " + std::to_string(b->produceTicksLeft);
+            } else if (!b->queue.empty()) {
+                state = "очередь ждёт оплаты";
             } else {
                 state = "готово, очередь пуста";
             }
-            font.draw(ren, bx0, panelY + 38.0f, 1, state,
+            font.draw(ren, bx0, panelY + 38.0f, 1,
+                      font.fitText(state, infoMaxW, 1),
                       SDL_Color{150, 200, 255, 255});
             font.draw(ren, bx0, panelY + 52.0f, 1,
                       "ЛКМ — заказ +1, Shift+ЛКМ — +5, ПКМ — отмена",
                       SDL_Color{140, 140, 140, 255});
+
+            // Полоса очереди: текущий заказ (с прогрессом) + ожидающие.
+            const int activeCount = b->produceType >= 0 ? 1 : 0;
+            const int total = activeCount + int(b->queue.size());
+            const std::vector<QueueActionRect> oldActions =
+                hud.queueActionRects;
+            hud.queueRects.clear();
+            hud.queueRectIndexes.clear();
+            hud.queueActionRects.clear();
+            hud.queueStripRect = SDL_FRect{0.0f, 0.0f, 0.0f, 0.0f};
+            if (total > 0) {
+                const float stepQ =
+                    float(bottom.queueSize + bottom.queueGap);
+                const float rightQ =
+                    panelFrame(ctx.viewW, ctx.viewH).x - 6.0f;
+                const int capacity = stepQ > 0.0f
+                                         ? std::max(0, int((rightQ - queueLeft +
+                                                            float(bottom.queueGap)) /
+                                                           stepQ))
+                                         : 0;
+                if (capacity > 0 && bottom.queueSize > 0) {
+                    int slots = capacity;
+                    const bool overflow = total > capacity;
+                    if (overflow && capacity >= 4) --slots;   // место под «+N»
+                    slots = std::max(1, slots);
+                    const int maxScroll = std::max(0, total - slots);
+                    hud.queueScroll = std::clamp(hud.queueScroll, 0, maxScroll);
+                    const int start = hud.queueScroll;
+                    const int visible = std::min(slots, total - start);
+                    hud.queuePage = std::max(1, slots);
+                    hud.queueStripRect =
+                        SDL_FRect{queueLeft, panelY + float(bottom.queueY),
+                                  float(slots) * stepQ - float(bottom.queueGap),
+                                  float(bottom.queueSize)};
+
+                    float mx = 0.0f;
+                    float my = 0.0f;
+                    const bool hasCursor =
+                        br::ui::getMouseRenderCoords(ren, mx, my);
+                    int newHover = -1;
+                    const int oldHover = hud.queueHoverIndex;
+                    if (hasCursor) {
+                        for (int i = 0; i < visible; ++i) {
+                            const int visual = start + i;
+                            if (visual < activeCount) continue;
+                            const SDL_FRect r{
+                                queueLeft + float(i) * stepQ,
+                                panelY + float(bottom.queueY),
+                                float(bottom.queueSize),
+                                float(bottom.queueSize)};
+                            if (mx >= r.x && mx <= r.x + r.w &&
+                                my >= r.y && my <= r.y + r.h)
+                                newHover = visual - activeCount;
+                        }
+                        if (newHover < 0 && oldHover >= 0) {
+                            for (const QueueActionRect& ar : oldActions) {
+                                if (ar.waitIndex == oldHover &&
+                                    mx >= ar.rect.x &&
+                                    mx <= ar.rect.x + ar.rect.w &&
+                                    my >= ar.rect.y &&
+                                    my <= ar.rect.y + ar.rect.h) {
+                                    newHover = oldHover;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    for (int i = 0; i < visible; ++i) {
+                        const int visual = start + i;
+                        const bool active = visual < activeCount;
+                        const int waitIndex = active ? -1 : visual - activeCount;
+                        const int type =
+                            active ? b->produceType
+                                   : b->queue[std::size_t(waitIndex)];
+                        const SDL_FRect r{
+                            queueLeft + float(i) * stepQ,
+                            panelY + float(bottom.queueY),
+                            float(bottom.queueSize),
+                            float(bottom.queueSize)};
+                        SDL_SetRenderDrawColor(ren, 18, 22, 30, 245);
+                        SDL_RenderFillRect(ren, &r);
+                        SDL_SetRenderDrawColor(
+                            ren, active ? 180 : 95,
+                            active ? 150 : 95, active ? 55 : 105, 255);
+                        SDL_RenderRect(ren, &r);
+                        if (type >= 0) {
+                            const SDL_FRect src = units.srcRect(type, 0);
+                            const SDL_FRect iconR{r.x + 2.0f, r.y + 2.0f,
+                                                 r.w - 4.0f, r.h - 4.0f};
+                            SDL_RenderTexture(ren, units.texture(b->owner),
+                                              &src, &iconR);
+                        }
+                        if (active) {
+                            const br::UnitStats* ust = rules.unit(type);
+                            const int totalHire =
+                                (ust && ust->hireTicks > 0) ? ust->hireTicks
+                                                            : 100;
+                            const float prog = std::clamp(
+                                1.0f - float(b->produceTicksLeft) /
+                                           float(totalHire),
+                                0.0f, 1.0f);
+                            const float barY = r.y + r.h - 5.0f;
+                            SDL_SetRenderDrawColor(ren, 25, 25, 28, 255);
+                            const SDL_FRect bg{r.x + 2.0f, barY, r.w - 4.0f,
+                                               3.0f};
+                            SDL_RenderFillRect(ren, &bg);
+                            SDL_SetRenderDrawColor(ren, 70, 220, 90, 255);
+                            const SDL_FRect fill{r.x + 2.0f, barY,
+                                                 (r.w - 4.0f) * prog, 3.0f};
+                            SDL_RenderFillRect(ren, &fill);
+                            SDL_SetRenderDrawColor(ren, 255, 230, 60, 255);
+                            SDL_RenderRect(ren, &r);
+                        } else {
+                            hud.queueRects.push_back(r);
+                            hud.queueRectIndexes.push_back(waitIndex);
+                            if (waitIndex == newHover) {
+                                SDL_SetRenderDrawColor(ren, 255, 230, 60, 255);
+                                SDL_RenderRect(ren, &r);
+                            }
+                        }
+                    }
+
+                    if (overflow && capacity >= 4) {
+                        const int hiddenToRight =
+                            total - start - visible;
+                        if (hiddenToRight > 0) {
+                            const std::string rem =
+                                "+" + std::to_string(hiddenToRight);
+                            const float tx = queueLeft +
+                                             float(visible) * stepQ + 4.0f;
+                            font.draw(ren, tx, panelY + 24.0f, 1, rem,
+                                      SDL_Color{220, 200, 120, 255});
+                        }
+                    }
+
+                    hud.queueHoverIndex = newHover;
+                    if (newHover >= 0) {
+                        const SDL_FRect* icon = nullptr;
+                        for (std::size_t qi = 0; qi < hud.queueRectIndexes.size();
+                             ++qi) {
+                            if (hud.queueRectIndexes[qi] == newHover) {
+                                icon = &hud.queueRects[qi];
+                                break;
+                            }
+                        }
+                        if (icon) {
+                            constexpr float kButton = 18.0f;
+                            constexpr float kGap = 2.0f;
+                            const float totalW =
+                                3.0f * kButton + 2.0f * kGap;
+                            const float ax = std::clamp(
+                                icon->x + (icon->w - totalW) / 2.0f,
+                                queueLeft,
+                                std::max(queueLeft, rightQ - totalW));
+                            const float ay = icon->y - kButton - 4.0f;
+                            const SDL_FRect backdrop{
+                                ax - 2.0f, ay - 2.0f, totalW + 4.0f,
+                                kButton + 4.0f};
+                            SDL_SetRenderDrawColor(ren, 12, 14, 20, 240);
+                            SDL_RenderFillRect(ren, &backdrop);
+                            for (int a = 0; a < 3; ++a) {
+                                const SDL_FRect br{
+                                    ax + float(a) * (kButton + kGap), ay,
+                                    kButton, kButton};
+                                SDL_SetRenderDrawColor(ren, 45, 50, 60, 255);
+                                SDL_RenderFillRect(ren, &br);
+                                SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+                                SDL_RenderRect(ren, &br);
+                                if (a == 2) {
+                                    const SDL_FRect xr{
+                                        br.x + 4.0f, br.y + 4.0f,
+                                        br.w - 8.0f, br.h - 8.0f};
+                                    SDL_RenderLine(ren, xr.x, xr.y,
+                                                   xr.x + xr.w,
+                                                   xr.y + xr.h);
+                                    SDL_RenderLine(ren, xr.x + xr.w, xr.y,
+                                                   xr.x, xr.y + xr.h);
+                                } else {
+                                    const float cy = br.y + br.h / 2.0f;
+                                    const float dir = (a == 0) ? -1.0f : 1.0f;
+                                    const float midx = br.x + br.w / 2.0f;
+                                    SDL_RenderLine(ren, midx - dir * 5.0f,
+                                                   cy, midx + dir * 5.0f,
+                                                   cy);
+                                    SDL_RenderLine(ren, midx + dir * 5.0f,
+                                                   cy, midx + dir * 1.0f,
+                                                   cy - 4.0f);
+                                    SDL_RenderLine(ren, midx + dir * 5.0f,
+                                                   cy, midx + dir * 1.0f,
+                                                   cy + 4.0f);
+                                }
+                                hud.queueActionRects.push_back(
+                                    QueueActionRect{br, newHover, a});
+                            }
+                        }
+                    }
+                } else {
+                    hud.queueHoverIndex = -1;
+                }
+            } else {
+                hud.queueHoverIndex = -1;
+            }
         } else {
+            clearQueueUi();
             font.draw(ren, bx0, panelY + 24.0f, 1, "здание не найдено",
                       SDL_Color{150, 150, 150, 255});
         }
     } else {
+        clearQueueUi();
         font.draw(ren, bx0, panelY + 24.0f, 1, "здание не выбрано",
                   SDL_Color{120, 120, 120, 255});
     }

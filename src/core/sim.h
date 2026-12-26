@@ -934,6 +934,20 @@ std::string missingUnitRequirement(const SimState& state,
 bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
                         std::string* reason = nullptr);
 
+// Перемещает ожидающий заказ queue[index] в начало/конец очереди.
+// Текущий produceType не затрагивается; деньги не списываются и не
+// возвращаются. Индекс относится только к ожидающей очереди (0 — следующий
+// после текущего производства).
+bool moveQueuedProduceToFront(SimState& state, int buildingId, int index,
+                              std::string* reason = nullptr);
+bool moveQueuedProduceToEnd(SimState& state, int buildingId, int index,
+                            std::string* reason = nullptr);
+
+// Удаляет ожидающий заказ queue[index] (неоплаченный; без возврата денег —
+// оплата происходит только при запуске). Текущий produceType не меняет.
+bool removeQueuedProduceAt(SimState& state, int buildingId, int index,
+                           std::string* reason = nullptr);
+
 // Задаёт точку сбора здания. append добавляет точку в цепочку.
 bool setBuildingRallyPoint(SimState& state, const Content& content,
                            int buildingId, int x, int y, bool append);
