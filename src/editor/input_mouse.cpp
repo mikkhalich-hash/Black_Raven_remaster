@@ -11,6 +11,7 @@
 #include "editor/editor_state.h"
 #include "editor/files.h"
 #include "editor/layout.h"
+#include "editor/minimap.h"
 #include "editor/ui_helpers.h"
 #include "editor/ui_shell.h"
 #include "editor/operations.h"
@@ -18,6 +19,150 @@
 #include "render/units.h"
 
 namespace ed {
+
+namespace {
+
+bool runContextAction(ContextAction action, EditorRuntime& rt,
+                      bool& painting) {
+    br::Content& content = *rt.content;
+    auto sendKey = [&](SDL_Keycode key, SDL_Keymod mod = 0) {
+        SDL_Event ke{};
+        ke.type = SDL_EVENT_KEY_DOWN;
+        ke.key.key = key;
+        ke.key.mod = mod;
+        handleEditorKeyEvent(ke, rt);
+    };
+    const int cx = gEdit.lastCellX;
+    const int cy = gEdit.lastCellY;
+    switch (action) {
+        case ContextAction::TerrainBrush:
+            gEdit.terrainTool = TerrainTool::Brush;
+            gEdit.doc.status = "инструмент: кисть";
+            return true;
+        case ContextAction::TerrainFill:
+            gEdit.terrainTool = TerrainTool::Fill;
+            gEdit.doc.status = "инструмент: заливка (ЛКМ по карте)";
+            return true;
+        case ContextAction::TerrainPick:
+            gEdit.terrainTool = TerrainTool::Pick;
+            gEdit.doc.status = "инструмент: пипетка";
+            return true;
+        case ContextAction::TerrainSelect:
+            gEdit.terrainTool = TerrainTool::Select;
+            gEdit.doc.status = "инструмент: выделение (ЛКМ протяжка)";
+            return true;
+        case ContextAction::SelectAll:
+            sendKey(SDLK_A, SDL_KMOD_CTRL);
+            return true;
+        case ContextAction::Copy:
+            sendKey(SDLK_C, SDL_KMOD_CTRL);
+            return true;
+        case ContextAction::Cut:
+            sendKey(SDLK_X, SDL_KMOD_CTRL);
+            return true;
+        case ContextAction::Paste: {
+            if (gClipboard.w <= 0 || cx < 0 || cy < 0) {
+                gEdit.doc.status = "буфер пуст или клетка не выбрана";
+                return true;
+            }
+            std::string err;
+            if (pasteTiles(gEdit.doc, cx, cy, gClipboard.w, gClipboard.h,
+                           gClipboard.tiles, &err))
+                gEdit.doc.status = "вставлено";
+            else
+                gEdit.doc.status = "ошибка: " + err;
+            return true;
+        }
+        case ContextAction::UnitSide:
+            gEdit.unitSide = (gEdit.unitSide + 1) % 3;
+            gEdit.doc.status =
+                "сторона юнита: " + std::to_string(gEdit.unitSide);
+            return true;
+        case ContextAction::UnitLevel:
+        case ContextAction::UnitDirection: {
+            if (cx < 0 || cy < 0) return true;
+            for (const br::UnitRecord& u : gEdit.doc.map.units)
+                if (u.x == cx && u.y == cy) {
+                    int level = u.level;
+                    int dir = u.direction;
+                    if (action == ContextAction::UnitLevel)
+                        level = (level + 1) % 4;
+                    else
+                        dir = (dir + 1) % 8;
+                    std::string err;
+                    if (setUnitProperties(gEdit.doc, cx, cy, level, dir,
+                                          &err))
+                        gEdit.doc.status = "свойства юнита изменены";
+                    else
+                        gEdit.doc.status = "ошибка: " + err;
+                    return true;
+                }
+            gEdit.doc.status = "в клетке нет юнита";
+            return true;
+        }
+        case ContextAction::UnitErase:
+            if (cx < 0 || cy < 0) return true;
+            if (!eraseUnit(gEdit.doc, cx, cy))
+                gEdit.doc.status = "здесь нет юнита";
+            return true;
+        case ContextAction::BuildingErase:
+            if (cx < 0 || cy < 0) return true;
+            if (!eraseBuilding(gEdit.doc, cx, cy))
+                gEdit.doc.status = "здесь нет здания";
+            return true;
+        case ContextAction::ZoneSide:
+            if (gEdit.selectedZone < 0 ||
+                gEdit.selectedZone >= int(gEdit.doc.mission.zones.size())) {
+                gEdit.doc.status = "выберите зону";
+                return true;
+            }
+            sendKey(SDLK_R);
+            return true;
+        case ContextAction::ZoneDelete:
+            sendKey(SDLK_DELETE);
+            return true;
+        case ContextAction::ZoneName:
+            sendKey(SDLK_N);
+            return true;
+        case ContextAction::TriggerAdd:
+            sendKey(SDLK_INSERT);
+            return true;
+        case ContextAction::TriggerWhen:
+        case ContextAction::TriggerThen:
+        case ContextAction::TriggerZone:
+        case ContextAction::TriggerSide:
+        case ContextAction::TriggerCount:
+        case ContextAction::TriggerTicks:
+        case ContextAction::TriggerName:
+        case ContextAction::TriggerText:
+        case ContextAction::TriggerDelete: {
+            if (gEdit.selectedTrigger < 0 ||
+                gEdit.selectedTrigger >=
+                    int(gEdit.doc.mission.triggers.size())) {
+                gEdit.doc.status = "выберите триггер";
+                return true;
+            }
+            SDL_Keycode key = SDLK_Q;
+            if (action == ContextAction::TriggerThen) key = SDLK_E;
+            else if (action == ContextAction::TriggerZone) key = SDLK_Z;
+            else if (action == ContextAction::TriggerSide) key = SDLK_R;
+            else if (action == ContextAction::TriggerCount) key = SDLK_C;
+            else if (action == ContextAction::TriggerTicks) key = SDLK_T;
+            else if (action == ContextAction::TriggerName) key = SDLK_N;
+            else if (action == ContextAction::TriggerText) key = SDLK_M;
+            else if (action == ContextAction::TriggerDelete)
+                key = SDLK_DELETE;
+            sendKey(key);
+            return true;
+        }
+        default:
+            return false;
+    }
+    (void)content;
+    (void)painting;
+}
+
+}  // namespace
 
 void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
     br::MapData& map = gEdit.doc.map;
@@ -42,11 +187,18 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                     painting = false;
                     gEdit.doc.endBatch();
                     gOverPalette = false;
+                    gEdit.minimapDrag = false;
                     break;
 
                 case SDL_EVENT_MOUSE_MOTION: {
                     if (files.modalOpen() || ed::dialogPending())
                         break;
+                    if (gEdit.minimapDrag) {
+                        minimapCenterAt(ev.motion.x, ev.motion.y, map);
+                        gCursorX = -1;
+                        gCursorY = -1;
+                        break;
+                    }
                     gEdit.hoverTopAction = hitTopAction(ev.motion.x,
                                                          ev.motion.y);
                     gEdit.hoverModeTab = hitModeTab(ev.motion.x,
@@ -100,19 +252,25 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                         ev.wheel.mouse_x < pal.x + pal.w &&
                         ev.wheel.mouse_y >= pal.y &&
                         ev.wheel.mouse_y < pal.y + pal.h;
+                    const float viewX = gEdit.imguiShell ? gEdit.viewX : 0.0f;
+                    const float viewY = gEdit.imguiShell ? gEdit.viewY : 0.0f;
+                    const float viewW = gEdit.imguiShell
+                        ? gEdit.viewW : float(kCanvasWidth - kPanelWidth);
+                    const float viewH = gEdit.imguiShell
+                        ? gEdit.viewH : float(kCanvasHeight);
                     const bool overMap =
-                        ev.wheel.mouse_x >= 0.0f &&
-                        ev.wheel.mouse_x <
-                            float(kCanvasWidth - kPanelWidth) &&
-                        ev.wheel.mouse_y >= 0.0f &&
-                        ev.wheel.mouse_y < float(kCanvasHeight);
+                        ev.wheel.mouse_x >= viewX &&
+                        ev.wheel.mouse_x < viewX + viewW &&
+                        ev.wheel.mouse_y >= viewY &&
+                        ev.wheel.mouse_y < viewY + viewH;
                     if (ctrlDown || (overMap && !overPalette)) {
                         // Ctrl+колесо — масштаб; точка под курсором остаётся
                         // на месте, чтобы не терять место правки.
                         gZoomIdx = ev.wheel.y > 0 ? zoomUp(gZoomIdx)
                                                   : zoomDown(gZoomIdx);
-                        zoomCameraAt(gCam, map, ev.wheel.mouse_x,
-                                     ev.wheel.mouse_y, zoomValue(gZoomIdx),
+                        zoomCameraAt(gCam, map, ev.wheel.mouse_x - viewX,
+                                     ev.wheel.mouse_y - viewY,
+                                     zoomValue(gZoomIdx),
                                      1, 8);
                     } else if (overPalette && gEdit.mode == ModeTerrain) {
                         const int delta = ev.wheel.y > 0 ? -kPalCols : kPalCols;
@@ -139,6 +297,17 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                     if (ed::dialogPending()) {
                         painting = false;
                         gEdit.doc.endBatch();
+                        break;
+                    }
+                    if (gEdit.imguiShell && ev.button.button == SDL_BUTTON_LEFT &&
+                        minimapHit(ev.button.x, ev.button.y, map)) {
+                        painting = false;
+                        gEdit.doc.endBatch();
+                        gEdit.selecting = false;
+                        gEdit.zoneDrag = false;
+                        gEdit.minimapDrag = true;
+                        minimapCenterAt(ev.button.x, ev.button.y, map);
+                        gEdit.doc.status = "камера: миникарта";
                         break;
                     }
                     if (ev.button.button == SDL_BUTTON_LEFT) {
@@ -176,6 +345,13 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                                 gEdit.doc.status =
                                     "действие сейчас недоступно";
                             }
+                            break;
+                        }
+                        const int contextHit = hitContextButton(
+                            ev.button.x, ev.button.y);
+                        if (contextHit >= 0) {
+                            runContextAction(contextActionAt(contextHit), rt,
+                                             painting);
                             break;
                         }
                     }
@@ -338,6 +514,30 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                             gEdit.selectStartY = gCursorY;
                             gEdit.doc.status =
                                 "выделение области: отпустите кнопку";
+                        } else if (gEdit.mode == 0 &&
+                                   gEdit.terrainTool == TerrainTool::Fill) {
+                            painting = false;
+                            if (gCursorX >= 0 && gCursorY >= 0 &&
+                                ed::floodFill(gEdit.doc, gCursorX, gCursorY,
+                                              gEdit.brush))
+                                gEdit.doc.status = "заливка выполнена";
+                            else
+                                gEdit.doc.status = "ошибка заливки";
+                            gEdit.doc.endBatch();
+                        } else if (gEdit.mode == 0 &&
+                                   gEdit.terrainTool == TerrainTool::Pick) {
+                            painting = false;
+                            pickCell(map, gCursorX, gCursorY);
+                            gEdit.doc.status = "пипетка: тайл взят";
+                            gEdit.doc.endBatch();
+                        } else if (gEdit.mode == 0 &&
+                                   gEdit.terrainTool == TerrainTool::Select) {
+                            gEdit.selecting = true;
+                            gEdit.hasSelection = false;
+                            gEdit.selectStartX = gCursorX;
+                            gEdit.selectStartY = gCursorY;
+                            gEdit.doc.status =
+                                "выделение области: отпустите кнопку";
                         } else if (gEdit.mode == 3) {
                             if (gCursorX < 0 || gCursorY < 0) {
                                 painting = false;
@@ -410,6 +610,11 @@ void handleEditorOtherEvent(const SDL_Event& ev, EditorRuntime& rt) {
                 }
 
                 case SDL_EVENT_MOUSE_BUTTON_UP:
+                    if (ev.button.button == SDL_BUTTON_LEFT &&
+                        gEdit.minimapDrag) {
+                        gEdit.minimapDrag = false;
+                        break;
+                    }
                     if (ev.button.button == SDL_BUTTON_LEFT) {
                         if (gEdit.selecting) {
                             gEdit.selecting = false;

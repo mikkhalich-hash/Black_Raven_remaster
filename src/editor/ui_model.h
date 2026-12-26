@@ -15,6 +15,8 @@ enum EditorMode {
 
 enum class RightTab { Inspector = 0, Palette, Layers, Problems };
 
+enum class TerrainTool { Brush = 0, Fill, Pick, Select };
+
 inline constexpr int kEditorModeCount = int(ModeCount);
 
 inline const char* editorModeLabel(EditorMode mode) {

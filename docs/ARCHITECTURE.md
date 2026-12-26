@@ -47,6 +47,11 @@
   `editor_core_selftest`), файловые сценарии — `editor_new_map` и
   `editor_cycle_tileset`.
 
+### 1.1. Оболочка редактора на ImGui
+`editor/imgui_shell` — новая компактная оболочка `braeditor`: меню, тулбар, левая панель инструментов, правый док `Свойства/Слои/Палитра/Проблемы` и статус-бар на Dear ImGui (SDL3 + SDLRenderer3 backend, исходники в `third_party/imgui`). `view.cpp` рисует карту в отдельном viewport (`EditorState::viewX/Y/W/H`); `ui_shell`/`layout`/`ui_theme` остаются для диспетчера действий, hit-test и fallback-интерфейса, `input.cpp` передаёт события ImGui и при захвате не пропускает их в старый обработчик карты. Шрифты UI — `assets/fonts/PTSans-*.ttf` (OFL).
+
+`editor/minimap` — кэшированная миниатюра карты (render target из тайлов атласа) и навигация камерой по клику/перетаскиванию. `view.cpp` рисует её в правом нижнем углу viewport карты после восстановления корректного clip-прямоугольника.
+
 ## 2. Симуляция
 
 ### 2.1 Время и координаты

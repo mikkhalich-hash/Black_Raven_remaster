@@ -45,7 +45,7 @@ struct TilesetInfo {
 inline constexpr TilesetInfo kTilesets[] = {
     {"w1land", "Лес"},
     {"w2land", "Равнины"},
-    {"w3land", "Пустыня"},
+    {"w3land", "Подземелье"},
     {"w4land", "Зима"},
 };
 inline constexpr int kTilesetCount =
@@ -55,7 +55,15 @@ struct EditorState {
     int brush = 1;
     int paletteFirst = 0;
     EditorMode mode = ModeTerrain;
-    RightTab rightTab = RightTab::Palette;
+    RightTab rightTab = RightTab::Inspector;
+    bool imguiShell = true;
+    float viewX = 0.0f;
+    float viewY = 0.0f;
+    float viewW = 1020.0f;
+    float viewH = 720.0f;
+    TerrainTool terrainTool = TerrainTool::Brush;
+    int lastCellX = -1;
+    int lastCellY = -1;
     int hoverTopAction = -1;
     int hoverModeTab = -1;
     int hoverRightTab = -1;
@@ -86,6 +94,7 @@ struct EditorState {
     bool lockTerrain = false;
     bool lockUnits = false;
     bool lockBuildings = false;
+    bool minimapDrag = false;
     int selectStartX = -1;
     int selectStartY = -1;
     bool hasSelection = false;

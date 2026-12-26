@@ -20,11 +20,13 @@ int zoomUp(int index) { return index + 1 < kZoomCount ? index + 1 : index; }
 int zoomDown(int index) { return index > 0 ? index - 1 : index; }
 
 int zoomToFit(const br::MapData& map) {
-    const int area = kCanvasWidth - kPanelWidth;
+    const int area = gEdit.imguiShell ? int(gEdit.viewW)
+                                      : kCanvasWidth - kPanelWidth;
+    const int viewH = gEdit.imguiShell ? int(gEdit.viewH) : kCanvasHeight;
     int best = 0;
     for (int i = 0; i < kZoomCount; ++i) {
         const int z = kZoomSteps[i];
-        if (map.width * 16 * z <= area && map.height * 16 * z <= kCanvasHeight)
+        if (map.width * 16 * z <= area && map.height * 16 * z <= viewH)
             best = i;
     }
     return best;
@@ -37,9 +39,15 @@ void paletteRect(SDL_FRect& out) { out = ed::paletteRect(); }
 void mouseToCell(float mx, float my, const br::MapData& map) {
     int cx = -1;
     int cy = -1;
-    screenToCell(mx, my, gCam, map, cx, cy);
+    screenToCell(gEdit.imguiShell ? mx - gEdit.viewX : mx,
+                 gEdit.imguiShell ? my - gEdit.viewY : my,
+                 gCam, map, cx, cy);
     gCursorX = (cx >= 0 && cx < map.width) ? cx : -1;
     gCursorY = (cy >= 0 && cy < map.height) ? cy : -1;
+    if (gCursorX >= 0 && gCursorY >= 0) {
+        gEdit.lastCellX = gCursorX;
+        gEdit.lastCellY = gCursorY;
+    }
 }
 
 void pickCell(const br::MapData& map, int x, int y) {

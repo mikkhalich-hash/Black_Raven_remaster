@@ -65,4 +65,9 @@ void rightTabRects(SDL_FRect out[kRightTabCount]) {
         out[i] = SDL_FRect{x0 + float(i) * 62.0f, 5.0f, 60.0f, 22.0f};
 }
 
+void contextButtonRects(SDL_FRect out[kContextButtonCount]) {
+    for (int i = 0; i < kContextButtonCount; ++i)
+        out[i] = SDL_FRect{8.0f + float(i) * 100.0f, 50.0f, 96.0f, 20.0f};
+}
+
 }  // namespace ed

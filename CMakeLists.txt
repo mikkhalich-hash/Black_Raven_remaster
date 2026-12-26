@@ -206,6 +206,17 @@ if(WIN32)
 endif()
 
 # ---- редактор ----
+add_library(imgui STATIC
+  third_party/imgui/imgui.cpp
+  third_party/imgui/imgui_draw.cpp
+  third_party/imgui/imgui_tables.cpp
+  third_party/imgui/imgui_widgets.cpp
+  third_party/imgui/backends/imgui_impl_sdl3.cpp
+  third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp)
+target_include_directories(imgui PUBLIC
+  third_party/imgui third_party/imgui/backends)
+target_link_libraries(imgui PUBLIC SDL3::SDL3)
+
 add_executable(braeditor
   src/editor/main.cpp
   src/editor/files.cpp
@@ -220,10 +231,12 @@ add_executable(braeditor
   src/editor/input_mouse.cpp
   src/editor/ui_helpers.cpp
   src/editor/ui_shell.cpp
+  src/editor/imgui_shell.cpp
+  src/editor/minimap.cpp
   src/editor/persistence.cpp
   src/editor/autosave.cpp
   src/editor/editor_tests.cpp)
-target_link_libraries(braeditor PRIVATE brrender brdata)
+target_link_libraries(braeditor PRIVATE brrender brdata imgui)
 
 # ---- предупреждения = ошибки для остальных целей ----
 foreach(tgt brdata brrender blackraven braeditor)

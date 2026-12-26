@@ -9,6 +9,7 @@
 #include "editor/files.h"
 #include "editor/help_overlay.h"
 #include "editor/layout.h"
+#include "editor/minimap.h"
 #include "editor/ui_shell.h"
 #include "render/atlas.h"
 #include "render/font.h"
@@ -121,8 +122,17 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
                const ed::FileOps& files) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
+    if (gEdit.imguiShell) prepareMinimap(ren, atlas, map);
 
-    const int area = kWidth - kPanel;
+    SDL_Rect mapViewport{0, 0, kWidth, kHeight};
+    if (gEdit.imguiShell)
+        mapViewport = SDL_Rect{int(gEdit.viewX), int(gEdit.viewY),
+                               int(gEdit.viewW), int(gEdit.viewH)};
+    SDL_SetRenderViewport(ren, &mapViewport);
+    SDL_SetRenderClipRect(ren, nullptr);
+
+    const int area = gEdit.imguiShell ? int(gEdit.viewW) : (kWidth - kPanel);
+    const int viewH = gEdit.imguiShell ? int(gEdit.viewH) : kHeight;
     const float scale = float(cam.zoom) * float(br::kTileSide);
     const float offX = cam.worldToScreenX(0.0f, map) + cam.x;
     const float offY = cam.worldToScreenY(0.0f, map) + cam.y;
@@ -131,7 +141,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     const int cx0 = int((cam.x) / scale);
     const int cy0 = int((cam.y) / scale);
     const int cx1 = SDL_min(int((cam.x + area) / scale) + 1, int(map.width));
-    const int cy1 = SDL_min(int((cam.y + kHeight) / scale) + 1, int(map.height));
+    const int cy1 = SDL_min(int((cam.y + viewH) / scale) + 1, int(map.height));
 
     // Слой 1: фон. Клетки зданий пропускаем — их рисует слой объектов.
     std::vector<char> buildingMask;
@@ -157,7 +167,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 50);
         for (int cx = SDL_max(0, cx0); cx <= cx1; ++cx) {
             const float px = float(cx) * scale - cam.x + offX;
-            SDL_RenderLine(ren, px, 0.0f, px, float(kHeight));
+            SDL_RenderLine(ren, px, 0.0f, px, float(viewH));
         }
         for (int cy = SDL_max(0, cy0); cy <= cy1; ++cy) {
             const float py = float(cy) * scale - cam.y + offY;
@@ -315,6 +325,24 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
     for (int side = 0; side < 4; ++side)
         if (SDL_Texture* t = units.texture(side))
             SDL_SetTextureColorMod(t, 255, 255, 255);
+
+    if (gEdit.imguiShell) drawMinimap(ren, map, cam);
+
+    if (gEdit.imguiShell) {
+        SDL_SetRenderViewport(ren, nullptr);
+        SDL_SetRenderClipRect(ren, nullptr);
+        files.drawModal(ren, gFont);
+        if (gEdit.textOpen)
+            ed::drawTextEditOverlay(ren, gFont, gEdit.textTitle,
+                                    gEdit.textBuffer, gEdit.textError);
+        else if (gEdit.resizeOpen)
+            ed::drawResizeOverlay(ren, gFont, int(map.width),
+                                  int(map.height), gEdit.resizeW,
+                                  gEdit.resizeH, gEdit.resizeMessage);
+        else if (gEdit.helpOpen)
+            ed::drawHelpOverlay(ren, gFont);
+        return;
+    }
 
     // Панель.
     const SDL_FRect panel{float(kWidth - kPanel), 0.0f, float(kPanel), float(kHeight)};

@@ -72,6 +72,100 @@ int hitRightTab(float x, float y) {
     return -1;
 }
 
+namespace {
+
+const ContextAction kTerrainActions[] = {
+    ContextAction::TerrainBrush, ContextAction::TerrainFill,
+    ContextAction::TerrainPick, ContextAction::TerrainSelect,
+    ContextAction::SelectAll, ContextAction::Copy, ContextAction::Cut,
+    ContextAction::Paste};
+const ContextAction kUnitActions[] = {
+    ContextAction::UnitSide, ContextAction::UnitLevel,
+    ContextAction::UnitDirection, ContextAction::UnitErase};
+const ContextAction kBuildingActions[] = {ContextAction::BuildingErase};
+const ContextAction kZoneActions[] = {
+    ContextAction::ZoneSide, ContextAction::ZoneName,
+    ContextAction::ZoneDelete};
+const ContextAction kTriggerActions[] = {
+    ContextAction::TriggerAdd, ContextAction::TriggerWhen,
+    ContextAction::TriggerThen, ContextAction::TriggerZone,
+    ContextAction::TriggerSide, ContextAction::TriggerCount,
+    ContextAction::TriggerTicks, ContextAction::TriggerName,
+    ContextAction::TriggerText, ContextAction::TriggerDelete};
+
+const char* contextLabel(ContextAction action) {
+    switch (action) {
+        case ContextAction::TerrainBrush: return "Кисть";
+        case ContextAction::TerrainFill: return "Заливка";
+        case ContextAction::TerrainPick: return "Пипетка";
+        case ContextAction::TerrainSelect: return "Выделение";
+        case ContextAction::SelectAll: return "Вся карта";
+        case ContextAction::Copy: return "Копировать";
+        case ContextAction::Cut: return "Вырезать";
+        case ContextAction::Paste: return "Вставить";
+        case ContextAction::UnitSide: return "Сторона +";
+        case ContextAction::UnitLevel: return "Уровень +";
+        case ContextAction::UnitDirection: return "Направл. +";
+        case ContextAction::UnitErase: return "Удалить";
+        case ContextAction::BuildingErase: return "Удалить";
+        case ContextAction::ZoneSide: return "Сторона +";
+        case ContextAction::ZoneDelete: return "Удалить";
+        case ContextAction::ZoneName: return "Имя";
+        case ContextAction::TriggerAdd: return "Новый";
+        case ContextAction::TriggerWhen: return "Условие";
+        case ContextAction::TriggerThen: return "Действие";
+        case ContextAction::TriggerZone: return "Зона";
+        case ContextAction::TriggerSide: return "Сторона";
+        case ContextAction::TriggerCount: return "Кол-во";
+        case ContextAction::TriggerTicks: return "Тики";
+        case ContextAction::TriggerName: return "Имя";
+        case ContextAction::TriggerText: return "Текст";
+        case ContextAction::TriggerDelete: return "Удалить";
+        default: return "";
+    }
+}
+
+}  // namespace
+
+int contextActionCount() {
+    switch (gEdit.mode) {
+        case ModeTerrain:
+            return int(sizeof(kTerrainActions) / sizeof(kTerrainActions[0]));
+        case ModeUnits:
+            return int(sizeof(kUnitActions) / sizeof(kUnitActions[0]));
+        case ModeBuildings:
+            return int(sizeof(kBuildingActions) / sizeof(kBuildingActions[0]));
+        case ModeZones:
+            return int(sizeof(kZoneActions) / sizeof(kZoneActions[0]));
+        case ModeTriggers:
+            return int(sizeof(kTriggerActions) / sizeof(kTriggerActions[0]));
+        default: return 0;
+    }
+}
+
+ContextAction contextActionAt(int index) {
+    if (index < 0 || index >= contextActionCount()) return ContextAction::None;
+    switch (gEdit.mode) {
+        case ModeTerrain: return kTerrainActions[index];
+        case ModeUnits: return kUnitActions[index];
+        case ModeBuildings: return kBuildingActions[index];
+        case ModeZones: return kZoneActions[index];
+        case ModeTriggers: return kTriggerActions[index];
+        default: return ContextAction::None;
+    }
+}
+
+int hitContextButton(float x, float y) {
+    SDL_FRect buttons[kContextButtonCount];
+    contextButtonRects(buttons);
+    const int count = contextActionCount();
+    for (int i = 0; i < count; ++i)
+        if (x >= buttons[i].x && x < buttons[i].x + buttons[i].w &&
+            y >= buttons[i].y && y < buttons[i].y + buttons[i].h)
+            return i;
+    return -1;
+}
+
 int hitLayerControl(float x, float y, bool* isLock) {
     SDL_FRect pal = paletteRect();
     for (int row = 0; row < 4; ++row) {
@@ -236,7 +330,12 @@ void refreshProblems(const br::Content& content) {
             issue.text);
     }
     if (gEdit.problems.empty()) gEdit.problems.push_back("Проблем не найдено.");
-    gEdit.problemsOpen = true;
+    if (gEdit.imguiShell) {
+        gEdit.problemsOpen = false;
+        gEdit.rightTab = RightTab::Problems;
+    } else {
+        gEdit.problemsOpen = true;
+    }
 }
 
 bool executeTopAction(TopAction action, FileOps& files,
@@ -323,6 +422,30 @@ void drawTopBar(SDL_Renderer* ren, br::FontAtlas& font) {
         "  Зн:" + (gEdit.showZones ? "вид" : "скр");
     font.draw(ren, 10.0f, 34.0f, 1, font.fitText(layers, 1000.0f, 1),
               ui::kTextMuted);
+
+    SDL_FRect buttonsCtx[kContextButtonCount];
+    contextButtonRects(buttonsCtx);
+    const int count = contextActionCount();
+    for (int i = 0; i < count; ++i) {
+        const ContextAction action = contextActionAt(i);
+        bool active = false;
+        if (action == ContextAction::TerrainBrush)
+            active = gEdit.terrainTool == TerrainTool::Brush;
+        else if (action == ContextAction::TerrainFill)
+            active = gEdit.terrainTool == TerrainTool::Fill;
+        else if (action == ContextAction::TerrainPick)
+            active = gEdit.terrainTool == TerrainTool::Pick;
+        else if (action == ContextAction::TerrainSelect)
+            active = gEdit.terrainTool == TerrainTool::Select;
+        SDL_SetRenderDrawColor(ren, active ? 64 : 40, active ? 82 : 44,
+                               active ? 112 : 58, 255);
+        SDL_RenderFillRect(ren, &buttonsCtx[i]);
+        SDL_SetRenderDrawColor(ren, active ? 255 : 96, active ? 220 : 104,
+                               active ? 40 : 132, 255);
+        SDL_RenderRect(ren, &buttonsCtx[i]);
+        drawCenteredText(ren, font, buttonsCtx[i], contextLabel(action),
+                         active ? ui::kTextPrimary : ui::kTextMuted);
+    }
 }
 
 }  // namespace ed

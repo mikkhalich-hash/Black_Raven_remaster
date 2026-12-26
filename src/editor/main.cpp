@@ -50,8 +50,10 @@
 #include "editor/editor_state.h"
 #include "editor/files.h"
 #include "editor/help_overlay.h"
+#include "editor/imgui_shell.h"
 #include "editor/input.h"
 #include "editor/layout.h"
+#include "editor/minimap.h"
 #include "editor/ui_helpers.h"
 #include "editor/editor_tests.h"
 #include "editor/operations.h"
@@ -184,6 +186,8 @@ int main(int argc, char** argv) {
     int resizeW = 0;             // --resize W,H
     int resizeH = 0;
     int uiModeArg = 0;           // --ui-mode 1..5
+    int uiTabArg = 0;            // --ui-tab 1..4
+    int selectZoneArg = -1;      // --select-zone N
     std::vector<std::string> paintOps;   // --paint X,Y,TILE
     std::vector<std::string> unitOps;    // --unit X,Y,TYPE,SIDE
     std::vector<std::string> buildOps;   // --building X,Y,INDEX
@@ -236,6 +240,16 @@ int main(int argc, char** argv) {
                 uiModeArg = 0;
             }
         }
+        else if (a == "--ui-tab" && i + 1 < argc) {
+            uiTabArg = std::atoi(argv[++i]);
+            if (uiTabArg < 1 || uiTabArg > 4) {
+                ++cliErrors;
+                std::printf("ошибка: --ui-tab ожидает 1..4\n");
+                uiTabArg = 0;
+            }
+        }
+        else if (a == "--select-zone" && i + 1 < argc)
+            selectZoneArg = std::atoi(argv[++i]);
         else if (a == "--paint" && i + 1 < argc) paintOps.push_back(argv[++i]);
         else if (a == "--unit" && i + 1 < argc) unitOps.push_back(argv[++i]);
         else if (a == "--building" && i + 1 < argc) buildOps.push_back(argv[++i]);
@@ -325,6 +339,11 @@ int main(int argc, char** argv) {
     }
     if (uiModeArg > 0)
         gEdit.mode = static_cast<EditorMode>(uiModeArg - 1);
+    if (uiTabArg > 0)
+        gEdit.rightTab = static_cast<RightTab>(uiTabArg - 1);
+    if (selectZoneArg >= 0 &&
+        selectZoneArg < int(gEdit.doc.mission.zones.size()))
+        gEdit.selectedZone = selectZoneArg;
 
     std::printf("редактор: %s, %ux%u, юнитов %zu, тайлов %d\n", mapPath.c_str(),
                 map.width, map.height, map.units.size(), tileCount);
@@ -616,6 +635,10 @@ int main(int argc, char** argv) {
         gEdit.doc.endBatch();
         gEdit.paletteFirst = 0;
         gEdit.mode = ModeTerrain;
+        gEdit.rightTab = RightTab::Inspector;
+        gEdit.terrainTool = TerrainTool::Brush;
+        gEdit.lastCellX = -1;
+        gEdit.lastCellY = -1;
         gEdit.buildType = 0;
         gEdit.unitType = 0;
         gEdit.selectedZone = -1;
@@ -625,6 +648,7 @@ int main(int argc, char** argv) {
         gEdit.zoneDragY = -1;
         gEdit.selecting = false;
         gEdit.hasSelection = false;
+        gEdit.minimapDrag = false;
         gEdit.helpOpen = false;
         gEdit.problemsOpen = false;
         if (gEdit.textOpen) SDL_StopTextInput(win);
@@ -637,6 +661,8 @@ int main(int argc, char** argv) {
         gPendingTileset.clear();
         gZoomIdx = zoomToFit(map);
         gCam.zoom = zoomValue(gZoomIdx);
+        gCam.viewW = gEdit.viewW;
+        gCam.viewH = gEdit.viewH;
         gCam.x = 0.0f;
         gCam.y = 0.0f;
         clampCamera(gCam, map);
@@ -668,12 +694,30 @@ int main(int argc, char** argv) {
     };
     ed::FileOps files(host);
 
+    if (!ed::initImguiShell(win, ren)) gEdit.imguiShell = false;
+    clampCamera(gCam, map);
+    ed::ImGuiShellDeps imguiDeps;
+    imguiDeps.window = win;
+    imguiDeps.renderer = ren;
+    imguiDeps.content = &content;
+    imguiDeps.atlas = &atlas;
+    imguiDeps.unitAtlas = &unitAtlas;
+    imguiDeps.catalog = &catalog;
+    imguiDeps.files = &files;
+
     if (!shotPath.empty()) {
         gCursorX = 12;
         gCursorY = 6;
+        if (gEdit.imguiShell) {
+            ed::beginImguiShellFrame();
+            ed::drawImguiShell(imguiDeps);
+        }
         ed::drawEditorScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map,
                   gCam, 0, 0, files);
+        if (gEdit.imguiShell) ed::renderImguiShell(ren);
         const bool ok = br::saveScreenshot(ren, shotPath);
+        ed::shutdownImguiShell();
+        ed::clearMinimap();
         gFont.destroy();
         unitAtlas.destroy();
         atlas.destroy();
@@ -744,8 +788,13 @@ int main(int argc, char** argv) {
         }
 
         const int waterPhase = int(frames / 12) % br::kWaterPhases;
+        if (gEdit.imguiShell) {
+            ed::beginImguiShellFrame();
+            ed::drawImguiShell(imguiDeps);
+        }
         ed::drawEditorScene(ren, atlas, content.buildingFrames, unitAtlas, catalog, map,
                   gCam, waterPhase, int(frames), files);
+        if (gEdit.imguiShell) ed::renderImguiShell(ren);
         SDL_RenderPresent(ren);
         ++frames;
         const std::uint64_t nowMs = SDL_GetTicks();
@@ -762,6 +811,8 @@ int main(int argc, char** argv) {
     }
 
     ed::clearAutosave(autosaveDir);
+    ed::shutdownImguiShell();
+    ed::clearMinimap();
     gFont.destroy();
     unitAtlas.destroy();
     atlas.destroy();
