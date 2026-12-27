@@ -9,6 +9,7 @@
 #include "core/path.h"
 #include "core/file_io.h"
 #include "core/mission.h"
+#include "core/sim.h"
 #include "data/game_content.h"
 #include "data/level_json.h"
 #include "editor/autosave.h"
@@ -485,9 +486,17 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
         zz.w = 2;
         zz.h = 2;
         const int zi = addZone(draft, zz, &perr);
+        br::Trigger draftTrigger;
+        draftTrigger.id = -1;
+        draftTrigger.name = "черновик-триггер";
+        draftTrigger.when = br::TriggerWhen::Time;
+        draftTrigger.ticks = 7;
+        draftTrigger.then = br::TriggerThen::Win;
+        const int ti = addTrigger(draft, draftTrigger, &perr);
         std::string aerr;
         const bool written =
-            zi >= 0 && writeAutosave(draft, dir.string(), &aerr);
+            zi >= 0 && ti >= 0 &&
+            writeAutosave(draft, dir.string(), &aerr);
         t.check("черновик записан", written && hasAutosave(dir.string()));
         EditorDocument recovered;
         recovered.reset(content.map, content.mission, std::string());
@@ -495,8 +504,15 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
         bool zoneRecovered = false;
         for (const br::Zone& rz : recovered.mission.zones)
             if (rz.name == "черновик") zoneRecovered = true;
+        bool triggerRecovered = false;
+        for (const br::Trigger& rt : recovered.mission.triggers)
+            if (rt.name == "черновик-триггер" &&
+                rt.when == br::TriggerWhen::Time && rt.ticks == 7 &&
+                rt.then == br::TriggerThen::Win)
+                triggerRecovered = true;
     t.check("черновик восстановлен в документ",
                 readOk && recovered.dirty && zoneRecovered &&
+                    triggerRecovered &&
                     recovered.outPath == draft.mapPath);
         clearAutosave(dir.string());
         t.check("очистка удаляет черновик",
@@ -639,6 +655,281 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
                     false);
         }
         std::filesystem::remove_all(dir, ec);
+    }
+
+    // E1: визуальный редактор сценариев — доменные операции, валидация,
+    // сохранение и срабатывание условия в симуляции.
+    {
+        // Копирование триггера и отмена.
+        doc.reset(content.map, content.mission,
+                  content.mission.sourcePath);
+        doc.mission.triggers.clear();
+        br::Trigger base;
+        base.id = -1;
+        base.name = "базовый";
+        base.when = br::TriggerWhen::Time;
+        base.ticks = 10;
+        base.then = br::TriggerThen::Message;
+        base.text = "текст";
+        const int baseIdx = addTrigger(doc, base, &perr);
+        const std::size_t beforeCopy = doc.mission.triggers.size();
+        const int copyIdx = duplicateTrigger(doc, baseIdx, &perr);
+        const bool copyOk =
+            baseIdx >= 0 && copyIdx >= 0 &&
+            doc.mission.triggers.size() == beforeCopy + 1 &&
+            doc.mission.triggers[std::size_t(copyIdx)].id !=
+                doc.mission.triggers[std::size_t(baseIdx)].id &&
+            doc.mission.triggers[std::size_t(copyIdx)].when ==
+                br::TriggerWhen::Time &&
+            doc.mission.triggers[std::size_t(copyIdx)].ticks == 10 &&
+            doc.mission.triggers[std::size_t(copyIdx)].then ==
+                br::TriggerThen::Message &&
+            doc.mission.triggers[std::size_t(copyIdx)].name ==
+                "базовый (копия)";
+        t.check("сценарий: копия триггера получает новый id и поля",
+                copyOk);
+        t.check("сценарий: отмена копии возвращает список",
+                doc.undo() &&
+                    doc.mission.triggers.size() == beforeCopy);
+
+        // Неизвестные типы: предупреждение, а не ошибка; только чтение.
+        doc.reset(content.map, content.mission,
+                  content.mission.sourcePath);
+        doc.mission.triggers.clear();
+        doc.mission.zones.clear();
+        br::Trigger unknownWhen;
+        unknownWhen.id = -1;
+        unknownWhen.name = "будущее условие";
+        unknownWhen.when = br::TriggerWhen::None;
+        unknownWhen.whenRaw = "future_event";
+        unknownWhen.then = br::TriggerThen::Win;
+        br::Trigger unknownThen;
+        unknownThen.id = -1;
+        unknownThen.name = "будущее действие";
+        unknownThen.when = br::TriggerWhen::Time;
+        unknownThen.ticks = 20;
+        unknownThen.then = br::TriggerThen::None;
+        unknownThen.thenRaw = "future_action";
+        const int uwi = addTrigger(doc, unknownWhen, &perr);
+        const int uti = addTrigger(doc, unknownThen, &perr);
+        const std::vector<ValidationIssue> unknownIssues =
+            validateScenario(doc.mission, doc.map);
+        bool unknownWarned = false;
+        bool unknownNoError = true;
+        for (const ValidationIssue& issue : unknownIssues) {
+            if (issue.error) unknownNoError = false;
+            if (!issue.error &&
+                issue.text.find("future_event") != std::string::npos &&
+                issue.text.find("future_action") == std::string::npos)
+                unknownWarned = true;
+        }
+        bool unknownActionWarned = false;
+        for (const ValidationIssue& issue : unknownIssues)
+            if (!issue.error &&
+                issue.text.find("future_action") != std::string::npos)
+                unknownActionWarned = true;
+        t.check("сценарий: неизвестное условие — предупреждение и чтение",
+                uwi >= 0 && unknownNoError && unknownWarned &&
+                    triggerReadOnly(doc.mission.triggers[
+                        std::size_t(uwi)]));
+        t.check("сценарий: неизвестное действие — предупреждение и чтение",
+                uti >= 0 && unknownActionWarned &&
+                    triggerReadOnly(doc.mission.triggers[
+                        std::size_t(uti)]));
+
+        // Дубли, противоречие win/lose, время после завершения и зона без
+        // триггеров — предупреждения, не ошибки.
+        doc.reset(content.map, content.mission,
+                  content.mission.sourcePath);
+        doc.mission.triggers.clear();
+        doc.mission.zones.clear();
+        auto addSimple = [&](int ticks, br::TriggerThen then) {
+            br::Trigger t;
+            t.id = -1;
+            t.when = br::TriggerWhen::Time;
+            t.ticks = ticks;
+            t.then = then;
+            t.text = then == br::TriggerThen::Message ? "текст" : "";
+            return addTrigger(doc, t, &perr);
+        };
+        addSimple(10, br::TriggerThen::Win);
+        addSimple(10, br::TriggerThen::Lose);
+        addSimple(10, br::TriggerThen::Message);
+        addSimple(20, br::TriggerThen::Message);
+        br::Zone unused;
+        unused.id = -1;
+        unused.x = 1;
+        unused.y = 1;
+        unused.w = 2;
+        unused.h = 2;
+        const int unusedIdx = addZone(doc, unused, &perr);
+        const std::vector<ValidationIssue> scenarioIssues =
+            validateScenario(doc.mission, doc.map);
+        bool duplicateWarn = false;
+        bool conflictWarn = false;
+        bool lateWarn = false;
+        bool unusedWarn = false;
+        for (const ValidationIssue& issue : scenarioIssues) {
+            if (issue.error) continue;
+            if (issue.text.find("одинаковое условие") != std::string::npos)
+                duplicateWarn = true;
+            if (issue.text.find("противоречат") != std::string::npos)
+                conflictWarn = true;
+            if (issue.text.find("может не сработать") != std::string::npos)
+                lateWarn = true;
+            if (issue.text.find("не используется") != std::string::npos)
+                unusedWarn = true;
+        }
+        t.check("сценарий: дубли и противоречия — предупреждения",
+                duplicateWarn && conflictWarn);
+        t.check("сценарий: триггер после завершающего времени — предупреждение",
+                lateWarn);
+        t.check("сценарий: неиспользуемая зона — предупреждение",
+                unusedIdx >= 0 && unusedWarn);
+
+        // Сохранение комплекта с созданными триггерами, неизвестные типы
+        // переживают карту и миссию, известное условие срабатывает в игре.
+        {
+            const std::filesystem::path dir =
+                std::filesystem::temp_directory_path() /
+                "braeditor_selftest_scenario_roundtrip";
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+            std::filesystem::create_directories(dir, ec);
+            const std::string tm = (dir / "map.brmap").string();
+            const std::string ms = (dir / "mission.json").string();
+            EditorDocument saved;
+            saved.reset(content.map, content.mission, ms);
+            saved.mapPath = tm;
+            saved.outPath = tm;
+            saved.mission.triggers.clear();
+            saved.mission.zones.clear();
+            br::Trigger win;
+            win.id = -1;
+            win.name = "победа по времени";
+            win.when = br::TriggerWhen::Time;
+            win.ticks = 3;
+            win.then = br::TriggerThen::Win;
+            br::Trigger future;
+            future.id = -1;
+            future.name = "будущее";
+            future.when = br::TriggerWhen::None;
+            future.whenRaw = "future_event";
+            future.then = br::TriggerThen::None;
+            future.thenRaw = "future_action";
+            const int wi = addTrigger(saved, win, &perr);
+            const int fi = addTrigger(saved, future, &perr);
+            std::string saveErr;
+            const bool savedOk =
+                wi >= 0 && fi >= 0 &&
+                saveDocument(saved, content, tm, &saveErr);
+            const auto mapR = br::loadMap(tm);
+            const auto missionR = br::loadMission(ms);
+            bool mapWin = false;
+            bool mapFuture = false;
+            bool missionWin = false;
+            bool missionFuture = false;
+            if (mapR) {
+                for (const br::Trigger& t : mapR->triggers) {
+                    if (t.name == "победа по времени" &&
+                        t.when == br::TriggerWhen::Time &&
+                        t.ticks == 3 &&
+                        t.then == br::TriggerThen::Win)
+                        mapWin = true;
+                    if (t.when == br::TriggerWhen::None &&
+                        t.whenRaw == "future_event" &&
+                        t.then == br::TriggerThen::None &&
+                        t.thenRaw == "future_action")
+                        mapFuture = true;
+                }
+            }
+            if (missionR) {
+                for (const br::Trigger& t : missionR->triggers) {
+                    if (t.name == "победа по времени" && t.ticks == 3 &&
+                        t.then == br::TriggerThen::Win)
+                        missionWin = true;
+                    if (t.when == br::TriggerWhen::None &&
+                        t.whenRaw == "future_event" &&
+                        t.then == br::TriggerThen::None &&
+                        t.thenRaw == "future_action")
+                        missionFuture = true;
+                }
+            }
+            std::string exportedPath;
+            std::string exportErr;
+            const bool exported =
+                exportMission(saved, dir.string(), &exportedPath,
+                              &exportErr);
+            const auto exportedMission =
+                br::loadMission(exportedPath);
+            bool exportWin = false;
+            bool exportFuture = false;
+            if (exportedMission) {
+                for (const br::Trigger& t : exportedMission->triggers) {
+                    if (t.name == "победа по времени" && t.ticks == 3 &&
+                        t.then == br::TriggerThen::Win)
+                        exportWin = true;
+                    if (t.when == br::TriggerWhen::None &&
+                        t.whenRaw == "future_event" &&
+                        t.then == br::TriggerThen::None &&
+                        t.thenRaw == "future_action")
+                        exportFuture = true;
+                }
+            }
+            t.check("сценарий: сохранение и загрузка сохраняют триггеры",
+                    savedOk && mapR && missionR && mapWin && mapFuture &&
+                        missionWin && missionFuture && exported &&
+                        exportedMission && exportWin && exportFuture);
+            bool fired = false;
+            bool simWon = false;
+            if (mapR && missionR) {
+                br::Content game = content;
+                game.map = *mapR;
+                game.mission = *missionR;
+                br::SimState sim = br::initSim(game, 1234u);
+                sim.aiEnabled = 0;
+                for (int i = 0;
+                     i < 10 && sim.outcome == br::MissionOutcome::None;
+                     ++i)
+                    br::stepSim(sim, game);
+                for (const br::Trigger& t : sim.triggers)
+                    if (t.name == "победа по времени" && t.fired)
+                        fired = true;
+                simWon = sim.outcome == br::MissionOutcome::Win;
+            }
+            t.check("сценарий: созданное условие срабатывает в симуляции",
+                    fired && simWon);
+            std::filesystem::remove_all(dir, ec);
+        }
+
+        // Ошибка проверки сценария блокирует сохранение с понятной причиной.
+        {
+            EditorDocument bad;
+            bad.reset(content.map, content.mission,
+                      content.mission.sourcePath);
+            br::Trigger invalid;
+            invalid.id = 999;
+            invalid.when = br::TriggerWhen::Time;
+            invalid.ticks = 0;
+            invalid.then = br::TriggerThen::Message;
+            invalid.text = "битый";
+            bad.mission.triggers.push_back(invalid);
+            bad.missionDirty = true;
+            const std::filesystem::path dir =
+                std::filesystem::temp_directory_path() /
+                "braeditor_selftest_scenario_invalid";
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+            std::filesystem::create_directories(dir, ec);
+            const std::string tm = (dir / "bad.brmap").string();
+            std::string badErr;
+            const bool badSaved =
+                saveDocument(bad, content, tm, &badErr);
+            t.check("сценарий: ошибка проверки блокирует сохранение",
+                    !badSaved && badErr.find("триггер") !=
+                                     std::string::npos);
+            std::filesystem::remove_all(dir, ec);
+        }
     }
     std::printf("editor self-test: %d passed, %d failed\n", t.passed, t.failed);
     return t.failed == 0 ? 0 : 1;

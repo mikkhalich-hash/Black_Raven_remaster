@@ -202,6 +202,32 @@ void drawTriggerInspector() {
     }
     const int idx = gEdit.selectedTrigger;
     const br::Trigger& original = triggers[std::size_t(idx)];
+    if (triggerReadOnly(original)) {
+        ImGui::TextColored(kAccent, "ТРИГГЕР %d", original.id);
+        ImGui::Separator();
+        ImGui::TextWrapped(
+            "Неизвестный тип условия или действия из более нового файла: "
+            "запись доступна только для чтения и сохраняется без изменений.");
+        ImGui::Text("when: %s",
+                    original.whenRaw.empty()
+                        ? "(известный тип не задан)"
+                        : original.whenRaw.c_str());
+        ImGui::Text("then: %s",
+                    original.thenRaw.empty()
+                        ? "(известный тип не задан)"
+                        : original.thenRaw.c_str());
+        ImGui::Text("Имя: %s", original.name.c_str());
+        ImGui::Text("Зона: %d, сторона: %d, количество: %d, тики: %d",
+                    original.zone, original.side, original.count,
+                    original.ticks);
+        if (original.then == br::TriggerThen::Message &&
+            !original.text.empty())
+            ImGui::TextWrapped("Текст: %s", original.text.c_str());
+        ImGui::TextColored(kMuted,
+                           "Неизвестные типы не исполняются текущей "
+                           "версией игры.");
+        return;
+    }
     if (sTriggerDraft.index != idx ||
         (!sTriggerDraft.dirty && !ImGui::IsAnyItemActive()))
         loadTriggerDraft(original, idx);

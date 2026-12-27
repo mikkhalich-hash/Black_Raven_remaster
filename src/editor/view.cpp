@@ -107,6 +107,108 @@ void drawZoneLabel(SDL_Renderer* ren, br::FontAtlas& font, const SDL_FRect& r,
                        : SDL_Color{210, 230, 240, 255});
 }
 
+std::string triggerWhenText(const br::Trigger& t) {
+    if (t.when == br::TriggerWhen::None && !t.whenRaw.empty())
+        return t.whenRaw;
+    return triggerWhenName(t.when);
+}
+
+std::string triggerThenText(const br::Trigger& t) {
+    if (t.then == br::TriggerThen::None && !t.thenRaw.empty())
+        return t.thenRaw;
+    return triggerThenName(t.then);
+}
+
+void drawScenarioBadge(SDL_Renderer* ren, const SDL_FRect& r,
+                       const std::string& text, bool selected,
+                       SDL_Color accent) {
+    if (!gFont.valid() || r.w <= 0.0f || r.h <= 0.0f) return;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 12, 16, 26, 225);
+    SDL_RenderFillRect(ren, &r);
+    SDL_SetRenderDrawColor(ren, accent.r, accent.g, accent.b, accent.a);
+    SDL_RenderRect(ren, &r);
+    if (selected) {
+        const SDL_FRect bar{r.x, r.y, 3.0f, r.h};
+        SDL_SetRenderDrawColor(ren, accent.r, accent.g, accent.b, 255);
+        SDL_RenderFillRect(ren, &bar);
+    }
+    gFont.draw(ren, r.x + (selected ? 6.0f : 4.0f), r.y + 2.0f, 1, text,
+               selected ? SDL_Color{255, 246, 190, 255} : accent);
+}
+
+// Визуальные связи сценария: зона -> бейдж триггера. Бейджи-время
+// (без зоны) перечислены в панели «Сценарий миссии».
+void drawScenarioConnections(SDL_Renderer* ren, const br::Mission& mission,
+                             const Camera& cam, float scale, float offX,
+                             float offY, float viewW, float viewH) {
+    if (!gEdit.scenarioOpen || !gEdit.showZones) return;
+    std::vector<int> slots(mission.zones.size(), 0);
+    for (int i = 0; i < int(mission.triggers.size()); ++i) {
+        const br::Trigger& t = mission.triggers[std::size_t(i)];
+        if (t.zone < 0) continue;
+        int zi = -1;
+        for (int j = 0; j < int(mission.zones.size()); ++j)
+            if (mission.zones[std::size_t(j)].id == t.zone) {
+                zi = j;
+                break;
+            }
+        if (zi < 0) continue;
+        const br::Zone& z = mission.zones[std::size_t(zi)];
+        const SDL_FRect zr{float(z.x) * scale - cam.x + offX,
+                           float(z.y) * scale - cam.y + offY,
+                           float(z.w) * scale, float(z.h) * scale};
+        std::string text = "Т" + std::to_string(t.id) + ": " +
+                           triggerWhenText(t) + " -> " +
+                           triggerThenText(t);
+        text = gFont.fitText(text, 220.0f, 1, 1);
+        const float bw = float(gFont.textWidth(text, 1)) + 11.0f;
+        const float bh = 14.0f;
+        const float slotOffset =
+            float(slots[std::size_t(zi)]) * (bh + 3.0f);
+        ++slots[std::size_t(zi)];
+        // Предпочитаем подпись справа от зоны; если она не помещается —
+        // над зоной, затем под ней, и только потом слева. Это не даёт
+        // подписи уходить под панель сценария у левого края.
+        float bx = zr.x + zr.w + 8.0f;
+        float by = zr.y + 4.0f + slotOffset;
+        if (bx + bw > viewW - 4.0f) {
+            const float centered = std::clamp(
+                zr.x + (zr.w - bw) * 0.5f, 4.0f,
+                std::max(4.0f, viewW - bw - 4.0f));
+            if (zr.y - bh - 4.0f - slotOffset >= 4.0f) {
+                bx = centered;
+                by = zr.y - bh - 4.0f - slotOffset;
+            } else if (zr.y + zr.h + 4.0f + slotOffset + bh <=
+                       viewH - 4.0f) {
+                bx = centered;
+                by = zr.y + zr.h + 4.0f + slotOffset;
+            } else {
+                bx = std::max(4.0f, zr.x - bw - 8.0f);
+                by = std::clamp(zr.y + 4.0f + slotOffset, 4.0f,
+                                std::max(4.0f, viewH - bh - 4.0f));
+            }
+        } else {
+            by = std::clamp(by, 4.0f,
+                            std::max(4.0f, viewH - bh - 4.0f));
+        }
+        const bool selected = i == gEdit.selectedTrigger;
+        const SDL_Color accent =
+            selected ? SDL_Color{255, 225, 60, 255}
+                     : SDL_Color{225, 145, 255, 235};
+        const float midY = by + bh * 0.5f;
+        const float zy = std::clamp(midY, zr.y, zr.y + zr.h);
+        const float zx = bx > zr.x + zr.w ? zr.x + zr.w : zr.x;
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, accent.r, accent.g, accent.b,
+                               selected ? 235 : 175);
+        SDL_RenderLine(ren, zx, zy, bx, midY);
+        if (selected) SDL_RenderLine(ren, zx, zy + 1.0f, bx, midY + 1.0f);
+        drawScenarioBadge(ren, SDL_FRect{bx, by, bw, bh}, text, selected,
+                          accent);
+    }
+}
+
 // Рисует кадр редактора.
 //
 // Логика:
@@ -183,11 +285,13 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
         SDL_RenderRect(ren, &r);
     }
 
-    // Зоны миссии и протягиваемый прямоугольник (режимы 3/4).
-    if (gEdit.mode >= 3 && gEdit.showZones) {
+    // Зоны миссии и протягиваемый прямоугольник (режимы 3/4); при открытой
+    // панели сценария зоны и связи показываются в любом режиме.
+    if ((gEdit.mode >= 3 || gEdit.scenarioOpen) && gEdit.showZones) {
         const br::Mission& mission = gEdit.doc.mission;
         int referencedZone = -1;
-        if (gEdit.mode == ModeTriggers && gEdit.selectedTrigger >= 0 &&
+        if ((gEdit.mode == ModeTriggers || gEdit.scenarioOpen) &&
+            gEdit.selectedTrigger >= 0 &&
             gEdit.selectedTrigger < int(mission.triggers.size()))
             referencedZone = mission.triggers[std::size_t(
                 gEdit.selectedTrigger)].zone;
@@ -220,6 +324,9 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas,
             drawZoneFrame(ren, r, SDL_Color{255, 255, 255, 255}, 3.0f, 36);
         }
     }
+    if (gEdit.scenarioOpen)
+        drawScenarioConnections(ren, gEdit.doc.mission, cam, scale, offX,
+                                offY, float(area), float(viewH));
 
     if (gEdit.hasSelection ||
         (gEdit.selecting && gCursorX >= 0 && gCursorY >= 0)) {

@@ -154,10 +154,21 @@ bool validateTrigger(const br::Mission& mission, const br::Trigger& t,
                      int ignoreIndex, std::string* error) {
     if (t.id < 0 || t.id > 100000)
         return fail(error, "недопустимый id триггера");
-    if (t.when == br::TriggerWhen::None)
+    for (int i = 0; i < int(mission.triggers.size()); ++i) {
+        if (i != ignoreIndex && mission.triggers[std::size_t(i)].id == t.id)
+            return fail(error, "id триггера уже занят");
+    }
+    const bool unknownWhen =
+        t.when == br::TriggerWhen::None && !t.whenRaw.empty();
+    const bool unknownThen =
+        t.then == br::TriggerThen::None && !t.thenRaw.empty();
+    if (t.when == br::TriggerWhen::None && !unknownWhen)
         return fail(error, "не задано условие триггера");
-    if (t.then == br::TriggerThen::None)
+    if (t.then == br::TriggerThen::None && !unknownThen)
         return fail(error, "не задано действие триггера");
+    // Неизвестный тип из более нового файла — только чтение. Не считаем
+    // его ошибкой и не перепроверяем семантику, чтобы не потерять данные.
+    if (unknownWhen || unknownThen) return true;
     if (t.side < -1 || t.side > 3)
         return fail(error, "сторона триггера вне -1..3");
     if (t.count < 1 || t.count > 100000)
@@ -172,10 +183,6 @@ bool validateTrigger(const br::Mission& mission, const br::Trigger& t,
         for (const br::Zone& z : mission.zones)
             if (z.id == t.zone) found = true;
         if (!found) return fail(error, "триггер ссылается на неизвестную зону");
-    }
-    for (int i = 0; i < int(mission.triggers.size()); ++i) {
-        if (i != ignoreIndex && mission.triggers[std::size_t(i)].id == t.id)
-            return fail(error, "id триггера уже занят");
     }
     return true;
 }
@@ -276,6 +283,76 @@ bool removeTrigger(EditorDocument& doc, int index) {
     doc.mission.triggers.erase(doc.mission.triggers.begin() +
                                std::ptrdiff_t(index));
     return true;
+}
+
+bool triggerReadOnly(const br::Trigger& trigger) {
+    return (trigger.when == br::TriggerWhen::None &&
+            !trigger.whenRaw.empty()) ||
+           (trigger.then == br::TriggerThen::None &&
+            !trigger.thenRaw.empty());
+}
+
+std::string triggerConditionText(const br::Trigger& trigger) {
+    switch (trigger.when) {
+        case br::TriggerWhen::Time:
+            return "время " + std::to_string(trigger.ticks);
+        case br::TriggerWhen::ZoneEntered: {
+            std::string text = "вход в зону " +
+                               std::to_string(trigger.zone);
+            if (trigger.side >= 0)
+                text += ", сторона " +
+                        std::to_string(trigger.side);
+            return text;
+        }
+        case br::TriggerWhen::UnitsInZone: {
+            std::string text =
+                "юнитов в зоне " + std::to_string(trigger.zone) +
+                " >= " + std::to_string(trigger.count > 0
+                                              ? trigger.count
+                                              : 1);
+            if (trigger.side >= 0)
+                text += ", сторона " +
+                        std::to_string(trigger.side);
+            return text;
+        }
+        default:
+            return trigger.whenRaw.empty()
+                       ? "не задано"
+                       : "неизвестно: " + trigger.whenRaw;
+    }
+}
+
+std::string triggerActionText(const br::Trigger& trigger) {
+    switch (trigger.then) {
+        case br::TriggerThen::Win: return "победа";
+        case br::TriggerThen::Lose: return "поражение";
+        case br::TriggerThen::Message: return "сообщение";
+        default:
+            return trigger.thenRaw.empty()
+                       ? "не задано"
+                       : "неизвестно: " + trigger.thenRaw;
+    }
+}
+
+std::string triggerSummary(const br::Trigger& trigger) {
+    return triggerConditionText(trigger) + " -> " +
+           triggerActionText(trigger);
+}
+
+int duplicateTrigger(EditorDocument& doc, int index, std::string* error) {
+    if (index < 0 || index >= int(doc.mission.triggers.size())) {
+        if (error) *error = "триггер не выбран";
+        return -1;
+    }
+    const br::Trigger& original =
+        doc.mission.triggers[std::size_t(index)];
+    br::Trigger copy = original;
+    copy.id = -1;
+    copy.name = original.name.empty()
+                    ? "копия триггера " + std::to_string(original.id)
+                    : original.name + " (копия)";
+    copy.fired = false;
+    return addTrigger(doc, copy, error);
 }
 
 bool paintCell(EditorDocument& doc, int x, int y, int tile) {
@@ -454,6 +531,107 @@ bool eraseBuilding(EditorDocument& doc, int x, int y) {
     return true;
 }
 
+std::vector<ValidationIssue> validateScenario(const br::Mission& mission,
+                                               const br::MapData& map) {
+    std::vector<ValidationIssue> issues;
+    auto error = [&](std::string s) {
+        issues.push_back(ValidationIssue{true, std::move(s)});
+    };
+    auto warning = [&](std::string s) {
+        issues.push_back(ValidationIssue{false, std::move(s)});
+    };
+    for (int i = 0; i < int(mission.zones.size()); ++i) {
+        std::string err;
+        if (!validateZone(mission, map, mission.zones[std::size_t(i)], i,
+                          &err))
+            error("зона " + std::to_string(i) + ": " + err);
+    }
+    for (int i = 0; i < int(mission.triggers.size()); ++i) {
+        std::string err;
+        if (!validateTrigger(mission, mission.triggers[std::size_t(i)], i,
+                             &err))
+            error("триггер " + std::to_string(i) + ": " + err);
+    }
+    for (int i = 0; i < int(mission.triggers.size()); ++i) {
+        const br::Trigger& t = mission.triggers[std::size_t(i)];
+        if (t.when == br::TriggerWhen::None && !t.whenRaw.empty())
+            warning("триггер " + std::to_string(i) +
+                    ": неизвестное условие \"" + t.whenRaw +
+                    "\" — только чтение");
+        if (t.then == br::TriggerThen::None && !t.thenRaw.empty())
+            warning("триггер " + std::to_string(i) +
+                    ": неизвестное действие \"" + t.thenRaw +
+                    "\" — только чтение");
+        if (t.then == br::TriggerThen::Message && t.text.empty())
+            warning("триггер " + std::to_string(i) +
+                    ": сообщение без текста");
+    }
+    for (int i = 0; i < int(mission.zones.size()); ++i) {
+        const br::Zone& z = mission.zones[std::size_t(i)];
+        bool used = false;
+        for (const br::Trigger& t : mission.triggers)
+            if (t.zone == z.id) used = true;
+        if (!used)
+            warning("зона " + std::to_string(i) + " (id " +
+                    std::to_string(z.id) +
+                    ") не используется ни одним триггером");
+    }
+    auto sameCondition = [](const br::Trigger& a,
+                            const br::Trigger& b) {
+        if (a.when == br::TriggerWhen::None ||
+            b.when == br::TriggerWhen::None || a.when != b.when)
+            return false;
+        if (a.when == br::TriggerWhen::Time) return a.ticks == b.ticks;
+        if (a.zone != b.zone || a.side != b.side) return false;
+        if (a.when == br::TriggerWhen::UnitsInZone)
+            return a.count == b.count;
+        return true;
+    };
+    for (int i = 0; i < int(mission.triggers.size()); ++i) {
+        for (int j = i + 1; j < int(mission.triggers.size()); ++j) {
+            const br::Trigger& a = mission.triggers[std::size_t(i)];
+            const br::Trigger& b = mission.triggers[std::size_t(j)];
+            if (!sameCondition(a, b)) continue;
+            const bool conflict =
+                (a.then == br::TriggerThen::Win &&
+                 b.then == br::TriggerThen::Lose) ||
+                (a.then == br::TriggerThen::Lose &&
+                 b.then == br::TriggerThen::Win);
+            if (conflict)
+                warning("триггеры " + std::to_string(i) + " и " +
+                        std::to_string(j) +
+                        ": одинаковое условие, но действия «победа» и "
+                        "«поражение» противоречат друг другу");
+            else
+                warning("триггеры " + std::to_string(i) + " и " +
+                        std::to_string(j) + ": одинаковое условие");
+        }
+    }
+    for (int i = 0; i < int(mission.triggers.size()); ++i) {
+        const br::Trigger& end = mission.triggers[std::size_t(i)];
+        if (end.when != br::TriggerWhen::Time ||
+            (end.then != br::TriggerThen::Win &&
+             end.then != br::TriggerThen::Lose))
+            continue;
+        for (int j = 0; j < int(mission.triggers.size()); ++j) {
+            if (j == i) continue;
+            const br::Trigger& later =
+                mission.triggers[std::size_t(j)];
+            if (later.when != br::TriggerWhen::Time ||
+                triggerReadOnly(later) ||
+                later.ticks <= end.ticks)
+                continue;
+            warning("триггер " + std::to_string(j) + ": время " +
+                    std::to_string(later.ticks) +
+                    " наступает позже завершающего триггера " +
+                    std::to_string(i) + " (" +
+                    std::to_string(end.ticks) +
+                    "); он может не сработать");
+        }
+    }
+    return issues;
+}
+
 std::vector<ValidationIssue> validateDocument(const br::Content& content,
                                                const EditorDocument& doc) {
     std::vector<ValidationIssue> issues;
@@ -546,18 +724,10 @@ std::vector<ValidationIssue> validateDocument(const br::Content& content,
                         "," + std::to_string(y) + ")");
         }
     }
-    for (int i = 0; i < int(doc.mission.zones.size()); ++i) {
-        std::string err;
-        if (!validateZone(doc.mission, map, doc.mission.zones[std::size_t(i)],
-                          i, &err))
-            error("зона " + std::to_string(i) + ": " + err);
-    }
-    for (int i = 0; i < int(doc.mission.triggers.size()); ++i) {
-        std::string err;
-        if (!validateTrigger(doc.mission,
-                             doc.mission.triggers[std::size_t(i)], i, &err))
-            error("триггер " + std::to_string(i) + ": " + err);
-    }
+    const std::vector<ValidationIssue> scenarioIssues =
+        validateScenario(doc.mission, map);
+    issues.insert(issues.end(), scenarioIssues.begin(),
+                  scenarioIssues.end());
     return issues;
 }
 

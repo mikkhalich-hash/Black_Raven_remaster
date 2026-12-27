@@ -120,8 +120,18 @@ tl::expected<Mission, LoadError> loadMission(const std::string& path) {
                 Trigger tr;
                 if (const json::Value* v = t.find("id")) tr.id = v->asInt(tr.id);
                 if (const json::Value* v = t.find("name")) tr.name = v->asString();
-                if (const json::Value* v = t.find("when")) tr.when = whenOf(v->asString());
-                if (const json::Value* v = t.find("then")) tr.then = thenOf(v->asString());
+                if (const json::Value* v = t.find("when")) {
+                    const std::string when = v->asString();
+                    tr.when = whenOf(when);
+                    if (tr.when == TriggerWhen::None && !when.empty())
+                        tr.whenRaw = when;
+                }
+                if (const json::Value* v = t.find("then")) {
+                    const std::string then = v->asString();
+                    tr.then = thenOf(then);
+                    if (tr.then == TriggerThen::None && !then.empty())
+                        tr.thenRaw = then;
+                }
                 if (const json::Value* v = t.find("zone")) tr.zone = v->asInt(-1);
                 if (const json::Value* v = t.find("side")) tr.side = v->asInt(-1);
                 if (const json::Value* v = t.find("count")) tr.count = v->asInt(1);
@@ -193,8 +203,16 @@ std::string dumpMission(const Mission& m) {
         item.type = json::Value::Type::Object;
         item.obj.emplace_back("id", num(t.id));
         item.obj.emplace_back("name", str(t.name));
-        item.obj.emplace_back("when", str(whenName(t.when)));
-        item.obj.emplace_back("then", str(thenName(t.then)));
+        item.obj.emplace_back(
+            "when",
+            str(t.when == TriggerWhen::None && !t.whenRaw.empty()
+                    ? t.whenRaw
+                    : whenName(t.when)));
+        item.obj.emplace_back(
+            "then",
+            str(t.then == TriggerThen::None && !t.thenRaw.empty()
+                    ? t.thenRaw
+                    : thenName(t.then)));
         item.obj.emplace_back("zone", num(t.zone));
         item.obj.emplace_back("side", num(t.side));
         item.obj.emplace_back("count", num(t.count));

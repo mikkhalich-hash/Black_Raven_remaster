@@ -94,6 +94,7 @@ struct EditorState {
     bool showUnits = true;
     bool showBuildings = true;
     bool showZones = true;
+    bool scenarioOpen = false;
     bool lockTerrain = false;
     bool lockUnits = false;
     bool lockBuildings = false;

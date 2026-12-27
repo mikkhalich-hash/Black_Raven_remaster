@@ -89,11 +89,17 @@ struct Trigger {
     int id = 0;
     std::string name;
     TriggerWhen when = TriggerWhen::None;
+    // Исходный идентификатор неизвестного условия из более нового файла.
+    // Для известных типов пуст; редактор показывает такой триггер только
+    // для чтения и сохраняет строку без потери.
+    std::string whenRaw;
     int zone = -1;       // номер зоны для условий про зону
     int side = -1;       // чья сторона (-1 — любая)
     int count = 1;       // сколько юнитов требуется
     int ticks = 0;       // для условия Time
     TriggerThen then = TriggerThen::None;
+    // То же для неизвестного действия.
+    std::string thenRaw;
     std::string text;    // для Message
     bool fired = false;  // уже сработал (в рантайме)
 };

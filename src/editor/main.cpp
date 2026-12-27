@@ -192,6 +192,7 @@ int main(int argc, char** argv) {
     int resizeH = 0;
     int uiModeArg = 0;           // --ui-mode 1..5
     int uiTabArg = 0;            // --ui-tab 1..4
+    bool uiScenarioArg = false;  // --ui-scenario: открыть панель сценария
     int selectZoneArg = -1;      // --select-zone N
     int selectUnitArg = -1;      // --select-unit N
     int selectBuildingXArg = -1; // --select-building X,Y
@@ -257,6 +258,7 @@ int main(int argc, char** argv) {
                 uiTabArg = 0;
             }
         }
+        else if (a == "--ui-scenario") uiScenarioArg = true;
         else if (a == "--select-zone" && i + 1 < argc)
             selectZoneArg = std::atoi(argv[++i]);
         else if (a == "--select-unit" && i + 1 < argc)
@@ -365,6 +367,14 @@ int main(int argc, char** argv) {
         gEdit.mode = static_cast<EditorMode>(uiModeArg - 1);
     if (uiTabArg > 0)
         gEdit.rightTab = static_cast<RightTab>(uiTabArg - 1);
+    if (uiScenarioArg) {
+        gEdit.scenarioOpen = true;
+        gEdit.mode = ModeTriggers;
+        gEdit.rightTab = RightTab::Inspector;
+        gEdit.showZones = true;
+        if (!gEdit.doc.mission.triggers.empty())
+            gEdit.selectedTrigger = 0;
+    }
     if (selectZoneArg >= 0 &&
         selectZoneArg < int(gEdit.doc.mission.zones.size()))
         gEdit.selectedZone = selectZoneArg;

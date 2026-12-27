@@ -61,10 +61,27 @@ int addTrigger(EditorDocument& doc, const br::Trigger& trigger,
 bool updateTrigger(EditorDocument& doc, int index, const br::Trigger& trigger,
                    std::string* error = nullptr);
 bool removeTrigger(EditorDocument& doc, int index);
+// Копирует триггер с новым id (имя получает пометку «копия»); новую
+// команду отмены создаёт через addTrigger(). Возвращает новый индекс.
+int duplicateTrigger(EditorDocument& doc, int index,
+                     std::string* error = nullptr);
+
+// Неизвестный when/then из более нового файла: показывается только для
+// чтения и сохраняется через whenRaw/thenRaw без потери.
+bool triggerReadOnly(const br::Trigger& trigger);
+std::string triggerConditionText(const br::Trigger& trigger);
+std::string triggerActionText(const br::Trigger& trigger);
+std::string triggerSummary(const br::Trigger& trigger);
 
 // Проверяет структурную и семантическую целостность карты. Ошибки должны
 // блокировать запись, предупреждения показываются пользователю.
 std::vector<ValidationIssue> validateDocument(const br::Content& content,
                                                const EditorDocument& doc);
+// Проверка только зон и триггеров (без обхода карты). Ошибки блокируют
+// сохранение; предупреждения показывают неизвестные типы, дубли, конфликты,
+// неиспользуемые зоны и время триггеров, которое наступает после
+// завершающего условие по времени.
+std::vector<ValidationIssue> validateScenario(const br::Mission& mission,
+                                               const br::MapData& map);
 
 }  // namespace ed

@@ -90,13 +90,18 @@ std::string parseTriggers(const std::string& text, std::vector<Trigger>& out) {
         if (when == "time") t.when = TriggerWhen::Time;
         else if (when == "zone_entered") t.when = TriggerWhen::ZoneEntered;
         else if (when == "units_in_zone") t.when = TriggerWhen::UnitsInZone;
+        else if (!when.empty()) t.whenRaw = when;
 
         const std::string then = jsonFieldStr(item, "then");
         if (then == "win") t.then = TriggerThen::Win;
         else if (then == "lose") t.then = TriggerThen::Lose;
         else if (then == "message") t.then = TriggerThen::Message;
+        else if (!then.empty()) t.thenRaw = then;
 
-        if (t.id < 0 || t.when == TriggerWhen::None) continue;
+        // Неизвестные редактору условия/действия не выбрасываем: они
+        // остаются в whenRaw/thenRaw и переживают сохранение.
+        if (t.id < 0) continue;
+        if (t.when == TriggerWhen::None && t.whenRaw.empty()) continue;
         out.push_back(t);
     }
     return {};

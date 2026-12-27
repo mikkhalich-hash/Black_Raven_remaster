@@ -182,6 +182,16 @@ void drawMenuBar(const ImGuiShellDeps& deps) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Миссия")) {
+        if (ImGui::MenuItem("Редактор сценария", nullptr,
+                            &gEdit.scenarioOpen)) {
+            if (gEdit.scenarioOpen) {
+                gEdit.mode = ModeTriggers;
+                normalizeToolForMode();
+                gEdit.showZones = true;
+                gEdit.rightTab = RightTab::Inspector;
+                gEdit.doc.status = "редактор сценария";
+            }
+        }
         if (ImGui::MenuItem("Проверить карту", "F8"))
             applyTop(TopAction::Problems, deps);
         ImGui::EndMenu();
@@ -441,23 +451,36 @@ void drawZonesPalette() {
     }
 }
 
+void selectTriggerForEditing(int idx) {
+    gEdit.selectedTrigger = idx;
+    gEdit.selectedZone = -1;
+    gEdit.rightTab = RightTab::Inspector;
+    if (idx >= 0 && idx < int(gEdit.doc.mission.triggers.size()))
+        gEdit.doc.status = "выбран триггер " +
+            std::to_string(gEdit.doc.mission.triggers[
+                std::size_t(idx)].id);
+}
+
+void addDefaultTrigger() {
+    br::Trigger t;
+    t.when = br::TriggerWhen::Time;
+    t.ticks = 1500;
+    t.then = br::TriggerThen::Message;
+    t.text = "Новое сообщение";
+    std::string err;
+    const int idx = addTrigger(gEdit.doc, t, &err);
+    if (idx >= 0) {
+        selectTriggerForEditing(idx);
+        gEdit.doc.status = "триггер добавлен";
+    } else {
+        gEdit.doc.status = "ошибка: " + err;
+    }
+}
+
 void drawTriggersPalette() {
     const auto& triggers = gEdit.doc.mission.triggers;
-    if (ImGui::Button("Новый триггер", ImVec2(-FLT_MIN, 28.0f))) {
-        br::Trigger t;
-        t.ticks = 1500;
-        t.then = br::TriggerThen::Message;
-        t.text = "Новое сообщение";
-        std::string err;
-        const int idx = addTrigger(gEdit.doc, t, &err);
-        if (idx >= 0) {
-            gEdit.selectedTrigger = idx;
-            gEdit.selectedZone = -1;
-            gEdit.doc.status = "триггер добавлен";
-        } else {
-            gEdit.doc.status = "ошибка: " + err;
-        }
-    }
+    if (ImGui::Button("Новый триггер", ImVec2(-FLT_MIN, 28.0f)))
+        addDefaultTrigger();
     ImGui::Separator();
     if (triggers.empty()) ImGui::TextColored(kMuted, "Триггеров пока нет.");
     for (int i = 0; i < int(triggers.size()); ++i) {
@@ -466,11 +489,152 @@ void drawTriggersPalette() {
         if (!t.name.empty()) label += " — " + t.name;
         if (ImGui::Selectable(label.c_str(),
                               gEdit.selectedTrigger == i)) {
-            gEdit.selectedTrigger = i;
-            gEdit.selectedZone = -1;
-            gEdit.doc.status = "выбран триггер " + std::to_string(t.id);
+            selectTriggerForEditing(i);
         }
     }
+}
+
+void drawScenarioPanel(const ImGuiShellDeps& deps) {
+    if (!gEdit.scenarioOpen || !deps.content) return;
+    ImGui::SetNextWindowSize(ImVec2(440.0f, 500.0f),
+                             ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(
+        ImVec2(gEdit.viewX + 12.0f, gEdit.viewY + 12.0f),
+        ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Сценарий миссии", &gEdit.scenarioOpen,
+                     ImGuiWindowFlags_NoSavedSettings)) {
+        auto& mission = gEdit.doc.mission;
+        auto& triggers = mission.triggers;
+        if (gEdit.selectedTrigger >= int(triggers.size()))
+            gEdit.selectedTrigger = -1;
+        ImGui::Text("Зон: %d, триггеров: %d",
+                    int(mission.zones.size()), int(triggers.size()));
+        ImGui::Checkbox("Показывать зоны и связи на карте",
+                        &gEdit.showZones);
+        if (ImGui::Button("Новый триггер", ImVec2(132.0f, 28.0f)))
+            addDefaultTrigger();
+        ImGui::SameLine();
+        const bool hasSel =
+            gEdit.selectedTrigger >= 0 &&
+            gEdit.selectedTrigger < int(triggers.size());
+        ImGui::BeginDisabled(!hasSel);
+        if (ImGui::Button("Копия", ImVec2(72.0f, 28.0f))) {
+            std::string err;
+            const int idx =
+                duplicateTrigger(gEdit.doc, gEdit.selectedTrigger, &err);
+            if (idx >= 0) {
+                selectTriggerForEditing(idx);
+                gEdit.doc.status = "триггер скопирован";
+            } else {
+                gEdit.doc.status = "ошибка: " + err;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Удалить", ImVec2(92.0f, 28.0f))) {
+            const int idx = gEdit.selectedTrigger;
+            if (removeTrigger(gEdit.doc, idx)) {
+                gEdit.selectedTrigger = std::min(
+                    idx, int(gEdit.doc.mission.triggers.size()) - 1);
+                gEdit.selectedZone = -1;
+                gEdit.doc.status = "триггер удалён";
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Проверить", ImVec2(94.0f, 28.0f)))
+            refreshProblems(*deps.content);
+        ImGui::Separator();
+        ImGui::TextColored(kMuted, "СПИСОК: УСЛОВИЕ -> ДЕЙСТВИЕ");
+        if (ImGui::BeginChild("##scenario_trigger_list",
+                              ImVec2(0.0f, 170.0f), true)) {
+            if (triggers.empty())
+                ImGui::TextWrapped(
+                    "Триггеров пока нет. Нажмите «Новый триггер».");
+            for (int i = 0; i < int(triggers.size()); ++i) {
+                const br::Trigger& t = triggers[std::size_t(i)];
+                std::string label = "Т" + std::to_string(t.id);
+                if (!t.name.empty()) label += " · " + t.name;
+                label += " : " + triggerSummary(t);
+                if (triggerReadOnly(t)) label += " [только чтение]";
+                if (ImGui::Selectable(label.c_str(),
+                                      gEdit.selectedTrigger == i))
+                    selectTriggerForEditing(i);
+            }
+        }
+        ImGui::EndChild();
+        ImGui::Separator();
+        const bool selected =
+            gEdit.selectedTrigger >= 0 &&
+            gEdit.selectedTrigger < int(triggers.size());
+        if (selected) {
+            const br::Trigger& t =
+                triggers[std::size_t(gEdit.selectedTrigger)];
+            ImGui::TextColored(kAccent, "ВЫБРАННЫЙ ТРИГГЕР");
+            ImGui::Text("id: %d", t.id);
+            ImGui::TextWrapped("Условие: %s",
+                               triggerConditionText(t).c_str());
+            ImGui::TextWrapped("Действие: %s",
+                               triggerActionText(t).c_str());
+            ImGui::Text("Зона: %d  Сторона: %d  Юнитов: %d  Тики: %d",
+                        t.zone, t.side, t.count, t.ticks);
+            if (t.then == br::TriggerThen::Message && !t.text.empty())
+                ImGui::TextWrapped("Текст: %s", t.text.c_str());
+            if (triggerReadOnly(t))
+                ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.35f, 1.0f),
+                                   "Неизвестный тип: только чтение.");
+            if (ImGui::Button("Редактировать в «Свойствах»",
+                              ImVec2(230.0f, 26.0f))) {
+                gEdit.rightTab = RightTab::Inspector;
+                gEdit.mode = ModeTriggers;
+                normalizeToolForMode();
+                gEdit.doc.status = "свойства триггера";
+            }
+        } else {
+            ImGui::TextColored(
+                kMuted,
+                "Выберите триггер в списке или на карте.");
+        }
+        ImGui::Separator();
+        const std::vector<ValidationIssue> issues =
+            validateScenario(mission, gEdit.doc.map);
+        int errors = 0;
+        int warnings = 0;
+        for (const ValidationIssue& issue : issues) {
+            if (issue.error) ++errors;
+            else ++warnings;
+        }
+        if (errors == 0 && warnings == 0) {
+            ImGui::TextColored(kMuted,
+                               "Проверка сценария: замечаний нет.");
+        } else {
+            if (errors)
+                ImGui::TextColored(
+                    ImVec4(1.0f, 0.44f, 0.38f, 1.0f),
+                    "Ошибки: %d — сохранение заблокировано.", errors);
+            if (warnings)
+                ImGui::TextColored(
+                    ImVec4(0.96f, 0.82f, 0.26f, 1.0f),
+                    "Предупреждения: %d", warnings);
+        }
+        int shown = 0;
+        for (const ValidationIssue& issue : issues) {
+            if (shown >= 6) {
+                ImGui::TextColored(kMuted, "… ещё %d",
+                                   int(issues.size()) - shown);
+                break;
+            }
+            ImGui::PushStyleColor(
+                ImGuiCol_Text,
+                issue.error ? ImVec4(1.0f, 0.44f, 0.38f, 1.0f)
+                            : ImVec4(0.96f, 0.82f, 0.26f, 1.0f));
+            ImGui::TextWrapped("%s%s",
+                               issue.error ? "ОШИБКА: " : "! ",
+                               issue.text.c_str());
+            ImGui::PopStyleColor();
+            ++shown;
+        }
+    }
+    ImGui::End();
 }
 
 void drawPalette(const ImGuiShellDeps& deps) {
@@ -774,6 +938,7 @@ void drawImguiShell(const ImGuiShellDeps& deps) {
     gCam.viewH = gEdit.viewH;
     drawLeftRail(top, gEdit.viewH);
     drawRightDock(deps, top, gEdit.viewH);
+    drawScenarioPanel(deps);
     drawStatusBar(float(kCanvasHeight) - kStatusHeight);
 }
 
