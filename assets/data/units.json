@@ -227,10 +227,6 @@
    "hire_ticks": 150,
    "requires": [],
    "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 900 золота, 150 тиков)",
-   "raise_dead": {
-    "mana": 60,
-    "range": 3
-   },
    "attack_range": 5,
    "vision": 4,
    "corpse_view": 3,
@@ -541,10 +537,6 @@
    "hire_ticks": 150,
    "requires": [],
    "note": "цена и время приведены к мастер-документу (04_ЭКОНОМИКА §2.2-2.3: 900 золота, 150 тиков)",
-   "raise_dead": {
-    "mana": 60,
-    "range": 3
-   },
    "attack_range": 5,
    "vision": 4,
    "corpse_view": 7,

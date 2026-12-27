@@ -32,6 +32,13 @@ thread_local std::vector<Item> items;
 
 }  // namespace
 
+bool unitAttackRecoveryPoseVisible(const br::UnitState& u, int recoverTicks,
+                                   int poseTicks) {
+    if (u.attackPhase != 2 || recoverTicks <= 0 || poseTicks <= 0) return false;
+    const int elapsed = recoverTicks - u.attackTicksLeft;
+    return elapsed >= 0 && elapsed < poseTicks;
+}
+
 SDL_FRect tileDstRect(float x, float y, float scale) {
     return br::snapRectToOutputGrid(x, y, scale, scale,
                                     br::OutputTransform{});
@@ -735,9 +742,17 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
         }
         // Кадр выбирается по каталогу: направление 0, шаг зависит от типа
         // и от счётчика тиков.
-        // Кадр удара показываем только на замахе: если держать его всё время
-    // боя, юнит «замирает» и анимации не видно.
-    const bool attacking = (u.attackPhase == 1);
+    // Кадр удара показываем на замахе. Катапульты после вылета снаряда
+    // остаются в позе выстрела ещё attack_ticks (10) тиков восстановления:
+    // иначе поза исчезает ровно в момент появления камня и выстрел визуально
+    // «переставлен» с кадром. Остальные типы поведение не меняют.
+    bool attacking = (u.attackPhase == 1);
+    if (!attacking && u.attackPhase == 2 && desc && desc->attackTicks > 0) {
+        if (const br::UnitStats* poseStats = rules.unit(u.type);
+            poseStats && poseStats->attackType == "siege")
+            attacking = unitAttackRecoveryPoseVisible(
+                u, br::unitAttackRecoverTicks(*poseStats), desc->attackTicks);
+    }
         // Стоящий юнит не переступает: в оригинале поза стоя статична,
         // шаг анимации меняется только в движении.
         // Анимация шагов идёт и в бою, и при рубке: иначе между ударами
@@ -931,6 +946,51 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                 prevX = wx;
                 prevY = wy;
             }
+        }
+    }
+
+    // Долгоживущие эффекты заклинаний: пояс/сфера привязаны к юниту,
+    // смерч — к своему полю. Они уже хранятся в SimState (тикают и
+    // сохраняются), поэтому отдельных сущностей и полей сейва не нужно.
+    if (effectAtlas && effectAtlas->valid() && effects) {
+        const float es = float(cam.zoom);
+        auto drawWorldSprite = [&](int sprite, int frame, float wx, float wy) {
+            if (sprite < 0) return;
+            const SDL_FRect src = effectAtlas->srcRect(*effects, sprite, frame);
+            if (src.w <= 0.0f || src.h <= 0.0f) return;
+            const float ex = wx * es - cam.x + offX;
+            const float ey = wy * es - cam.y + offY;
+            const SDL_FRect dst{ex - src.w * es / 2.0f,
+                                ey - src.h * es / 2.0f, src.w * es,
+                                src.h * es};
+            if (dst.x + dst.w < 0.0f || dst.y + dst.h < 0.0f ||
+                dst.x > viewW || dst.y > viewH)
+                return;
+            SDL_RenderTexture(ren, effectAtlas->texture(), &src, &dst);
+        };
+        const int auraSprite = effects->spriteIndex("shield_magic");
+        const int sphereSprite = effects->spriteIndex("priest_magic");
+        for (const br::UnitState& u : sim.units) {
+            if (!u.alive || u.inside) continue;
+            if (fog && fogEnabled &&
+                !br::fogVisible(*fog, u.x / br::kCellUnits,
+                                u.y / br::kCellUnits))
+                continue;
+            const float wx = float(u.x) / float(br::kSubPixel);
+            const float wy = float(u.y) / float(br::kSubPixel);
+            if (u.auraTicks > 0)
+                drawWorldSprite(auraSprite, (ticks / 3) % 3, wx, wy);
+            if (u.invulnTicks > 0) drawWorldSprite(sphereSprite, 0, wx, wy);
+        }
+        const int tornadoSprite = effects->spriteIndex("kung_magic");
+        for (const br::SpellField& f : sim.spellFields) {
+            if (f.spell != 14 || f.ticks <= 0) continue;
+            if (fog && fogEnabled &&
+                !br::fogVisible(*fog, f.x, f.y))
+                continue;
+            drawWorldSprite(tornadoSprite, (ticks / 3) % 3,
+                            float(f.x * br::kCellPixels + 8),
+                            float(f.y * br::kCellPixels + 8));
         }
     }
 

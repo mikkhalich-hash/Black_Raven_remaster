@@ -791,7 +791,8 @@ bool orderRaise(SimState& state, const Content& content, int casterId,
     if (corpse->corpseView < 0 || corpse->corpseView >= 8) return false;
     // Умеет ли этот тип оживлять вообще (raise_dead в units.json)?
     const UnitStats* st = content.rules.unit(caster->type);
-    if (!st || !st->canRaise) return false;
+    if (!st || !st->canRaise || caster->type != 14) return false;
+    if (state.research[caster->owner & 1].cleric < 1) return false;
 
     caster->queuedMove = false;
     caster->raiseTargetId = corpseId;
@@ -1438,9 +1439,12 @@ void updateRaise(SimState& state, const Content& content) {
             raised.mana = rs->mana;
             raised.defense = rs->defense;
         }
+        raised.summoned = true;   // TTL: мана скелета должна убывать
         raised.alive = true;
         raised.action = UnitAction::Idle;
         state.units.push_back(raised);
+        addSpellImpact(state, content, raised.x, raised.y);
+        addSpellCastSound(state);
 
         state.events.push_back("труп " + std::to_string(corpseId) +
                                " оживлён: скелет " +

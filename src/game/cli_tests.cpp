@@ -864,6 +864,7 @@ int run_raise(br::Content& content, std::uint32_t simSeed) {
 
         // Оживление трупа: некромант поднимает скелета из трупа рядом.
         br::SimState sim = br::initSim(content, simSeed);
+        sim.research[0].cleric = 1;
         int mageId = -1;
         int foeId = -1;
         for (const br::UnitState& u : sim.units) {

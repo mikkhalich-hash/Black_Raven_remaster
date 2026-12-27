@@ -207,7 +207,11 @@ void issueAttackerOrder(SimState& state, const Content& content, int aiSide,
 // A* к занятой/недостижимой клетке. Игрок и рабочие не затрагиваются.
 bool tryAiRaiseDead(SimState& state, const Content& content, UnitState& u) {
     const UnitStats* st = content.rules.unit(u.type);
-    if (!st || !st->canRaise || u.mana < st->raiseMana) return false;
+    // Поднимать скелетов может только некромант (14), изучивший
+    // заклинание 19. raise_dead у других типов — не отдельное право.
+    if (!st || !st->canRaise || u.type != 14 ||
+        state.research[u.owner & 1].cleric < 1 || u.mana < st->raiseMana)
+        return false;
     if (u.owner == state.playerSide) return false;
 
     const int ux = u.x / kCellUnits;

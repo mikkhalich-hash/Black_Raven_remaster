@@ -2456,7 +2456,7 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
 
     // 73. ИИ-маг с raise_dead сам поднимает скелет из трупа в радиусе поиска.
     {
-        auto aiRaises = [&](int casterType, AiRole role) {
+        auto aiRaises = [&](int casterType, AiRole role, bool learned = true) {
             Content flat = content;
             flat.map.width = 16;
             flat.map.height = 16;
@@ -2469,6 +2469,7 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
             sim.buildings.clear();
             sim.aiEnabled = 1;
             sim.playerSide = 0;
+            sim.research[1].cleric = learned ? 1 : 0;
             auto addUnit = [&](int type, int owner, int x, int y,
                                AiRole unitRole, int hp, int mana) {
                 UnitState u;
@@ -2497,21 +2498,40 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
 
             bool skeleton = false;
             bool corpseUsed = false;
+            bool summonedFlag = false;
+            int skeletonMana = -1;
             for (int t = 0; t < 400; ++t) {
                 stepSim(sim, flat);
                 for (const UnitState& u : sim.units)
-                    if (u.alive && u.owner == 1 && u.type == 19)
+                    if (u.alive && u.owner == 1 && u.type == 19) {
                         skeleton = true;
+                        summonedFlag = summonedFlag || u.summoned;
+                        skeletonMana = u.mana;
+                    }
                 const UnitState* c = sim.findUnit(corpseId);
                 if (!c || c->corpseView < 0) corpseUsed = true;
                 if (skeleton && corpseUsed) break;
             }
-            return skeleton && corpseUsed;
+            bool ttlDecays = false;
+            if (skeleton && summonedFlag) {
+                for (int t = 0; t < 6 && !ttlDecays; ++t) {
+                    stepSim(sim, flat);
+                    for (const UnitState& u : sim.units)
+                        if (u.alive && u.owner == 1 && u.type == 19 &&
+                            u.mana < skeletonMana)
+                            ttlDecays = true;
+                }
+            }
+            return skeleton && corpseUsed && summonedFlag && ttlDecays;
         };
         runner.check("ИИ: некромант поднимает скелет из трупа",
                      aiRaises(14, AiRole::ClericAttack));
-        runner.check("ИИ: волшебник поднимает скелет из трупа",
-                     aiRaises(6, AiRole::WizardAttack));
+        runner.check("ИИ: волшебник не поднимает скелет",
+                     !aiRaises(6, AiRole::WizardAttack));
+        runner.check("ИИ: варлок не поднимает скелет",
+                     !aiRaises(15, AiRole::WizardAttack));
+        runner.check("ИИ: некромант без заклинания 19 не поднимает",
+                     !aiRaises(14, AiRole::ClericAttack, false));
     }
 
     // 74. Маги кунгов используют штатный магический выстрел: по оригиналу
@@ -2736,6 +2756,7 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         sim.buildings.clear();
         sim.aiEnabled = 1;
         sim.playerSide = 0;
+        sim.research[1].cleric = 1;
         sim.mageBehavior = 2;
         auto addUnit = [&](int type, int owner, int x, int y,
                            AiRole role, int hp, int mana) {
@@ -2796,6 +2817,7 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         sim.buildings.clear();
         sim.aiEnabled = 1;
         sim.playerSide = 0;
+        sim.research[1].cleric = 1;
         sim.mageBehavior = 2;
         auto addUnit = [&](int type, int owner, int x, int y,
                            AiRole role, int hp, int mana) {

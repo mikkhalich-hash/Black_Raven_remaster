@@ -101,6 +101,12 @@ float unitManaFraction(int mana, const br::UnitStats* stats, int maxMana);
 SDL_FRect unitSpriteRect(float px, float py, float scale, bool big,
                          int offsetPercent);
 
+// После выстрела осадного юнита (attackPhase == 2) поза выстрела остаётся
+// видимой первые poseTicks тиков восстановления. До вылета снаряда её
+// показывает обычное условие attackPhase == 1.
+bool unitAttackRecoveryPoseVisible(const br::UnitState& u, int recoverTicks,
+                                   int poseTicks);
+
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,

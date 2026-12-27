@@ -973,6 +973,11 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             state.units.push_back(u);
         }
     }
+    // Старые сохранения: скелеты, поднятые через orderRaise, создавались без
+    // summoned=true. В кампании нет стартовых скелетов, поэтому все такие
+    // юниты — призывы и должны терять TTL, а не жить вечно.
+    for (UnitState& u : state.units)
+        if (u.type == 19) u.summoned = true;
     if (state.nextUnitId < 0 || state.nextUnitId > kMaxSaveEntityId)
         return bad(path + ": nextUnit вне допустимого диапазона");
     {

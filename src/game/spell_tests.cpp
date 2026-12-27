@@ -240,6 +240,15 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
         corpse.corpseTicks = 40;
         const int corpseId = corpse.id;
         rsim.units.push_back(corpse);
+        check("orderRaise без заклинания 19 отклонён",
+              raiserId >= 0 &&
+                  !orderRaise(rsim, content, raiserId, corpseId));
+        if (UnitState* raiser = findUnit(rsim, raiserId)) raiser->type = 6;
+        rsim.research[0].cleric = 1;
+        check("orderRaise волшебником отклонён",
+              raiserId >= 0 &&
+                  !orderRaise(rsim, content, raiserId, corpseId));
+        if (UnitState* raiser = findUnit(rsim, raiserId)) raiser->type = 14;
         check("orderRaise по трупу отдаёт приказ",
               raiserId >= 0 &&
                   orderRaise(rsim, content, raiserId, corpseId));
@@ -353,6 +362,15 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
             }
             check("призыв: заклинание создало нужный тип существа",
                   ok && spawnedId >= 0);
+            bool castSound = false;
+            bool castFx = false;
+            for (int sid : ssim.soundEvents)
+                if (sid == 5) castSound = true;
+            for (const ShotEffect& fx : ssim.effects)
+                if (fx.sprite == content.effects.spriteIndex("stars"))
+                    castFx = true;
+            check("призыв: успешный каст дал звук и эффект",
+                  ok && castSound && castFx);
 
             if (spawnedId >= 0) {
                 if (UnitState* su = findUnit(ssim, spawnedId)) {
@@ -572,6 +590,130 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
                 check("чёрное зрение (20): таймер гаснет через 50 тиков",
                       nsim.revealTicks == 0);
             }
+        }
+    }
+
+    // 16. Успешное заклинание даёт звук каста и видимый эффект.
+    {
+        auto fresh = [&]() {
+            SimState s = initSim(content, simSeed);
+            s.units.clear();
+            s.buildings.clear();
+            s.effects.clear();
+            s.soundEvents.clear();
+            s.spellFields.clear();
+            s.aiEnabled = 0;
+            s.research[0].wizard = 3;
+            s.research[0].cleric = 3;
+            return s;
+        };
+        auto addUnit = [&](SimState& s, int type, int owner, int x, int y,
+                           int hp, int mana) {
+            UnitState u;
+            u.id = s.nextUnitId++;
+            u.type = type;
+            u.owner = owner;
+            u.x = x * kCellUnits + kCellUnits / 2;
+            u.y = y * kCellUnits + kCellUnits / 2;
+            u.hp = hp;
+            u.mana = mana;
+            u.alive = true;
+            s.units.push_back(u);
+            return u.id;
+        };
+        auto hasSound = [](const SimState& s, int id) {
+            for (int sid : s.soundEvents)
+                if (sid == id) return true;
+            return false;
+        };
+        const int starSprite = content.effects.spriteIndex("stars");
+        auto starCount = [&](const SimState& s) {
+            int n = 0;
+            for (const ShotEffect& fx : s.effects)
+                if (fx.sprite == starSprite) ++n;
+            return n;
+        };
+        std::string why;
+
+        {
+            SimState s = fresh();
+            const int wiz = addUnit(s, 6, 0, 5, 5, 50, 240);
+            const bool ok = orderSpell(s, content, wiz, 10, -1, 0, 0, &why);
+            check("каст 10: звук и эффект призыва",
+                  ok && hasSound(s, 5) && starCount(s) > 0);
+        }
+        {
+            SimState s = fresh();
+            const int wiz = addUnit(s, 6, 0, 5, 5, 50, 240);
+            const bool ok = orderSpell(s, content, wiz, 11, -1, 8, 5, &why);
+            check("каст 11: звук каста и видимые капли",
+                  ok && hasSound(s, 5) && !s.effects.empty());
+        }
+        {
+            SimState s = fresh();
+            const int lock = addUnit(s, 15, 0, 5, 5, 60, 240);
+            const bool ok = orderSpell(s, content, lock, 14, -1, 8, 5, &why);
+            check("каст 14: звук и поле смерча",
+                  ok && hasSound(s, 5) && !s.spellFields.empty());
+        }
+        {
+            SimState s = fresh();
+            const int priest = addUnit(s, 5, 0, 5, 5, 60, 240);
+            const bool ok =
+                orderSpell(s, content, priest, 17, -1, 8, 5, &why);
+            check("каст 17: звук и четыре звезды",
+                  ok && hasSound(s, 5) && starCount(s) == 4);
+        }
+        {
+            SimState s = fresh();
+            const int priest = addUnit(s, 5, 0, 5, 5, 60, 240);
+            const int ally = addUnit(s, 4, 0, 6, 5, 100, 0);
+            const bool ok =
+                orderSpell(s, content, priest, 18, ally, 0, 0, &why);
+            const UnitState* t = findUnit(s, ally);
+            check("каст 18: звук, вспышка и пояс на цели",
+                  ok && hasSound(s, 5) && starCount(s) > 0 && t &&
+                      t->auraTicks > 0);
+        }
+        {
+            SimState s = fresh();
+            const int necro = addUnit(s, 14, 0, 5, 5, 60, 240);
+            const int ally = addUnit(s, 4, 0, 6, 5, 100, 0);
+            const bool ok =
+                orderSpell(s, content, necro, 21, ally, 0, 0, &why);
+            const UnitState* t = findUnit(s, ally);
+            check("каст 21: звук, вспышка и сфера на цели",
+                  ok && hasSound(s, 5) && starCount(s) > 0 && t &&
+                      t->invulnTicks > 0);
+        }
+        {
+            SimState s = fresh();
+            const int necro = addUnit(s, 14, 0, 5, 5, 60, 240);
+            const int corpse = addUnit(s, 4, 1, 6, 5, 0, 0);
+            UnitState* c = findUnit(s, corpse);
+            c->alive = false;
+            c->action = UnitAction::Dead;
+            c->corpseView = 7;
+            c->corpseTicks = 100;
+            s.rebuildOccupancy();
+            const bool ok =
+                orderSpell(s, content, necro, 19, -1, 5, 5, &why);
+            const UnitState* skeleton = nullptr;
+            for (const UnitState& u : s.units)
+                if (u.alive && u.type == 19 && u.owner == 0)
+                    skeleton = &u;
+            check("каст 19: звук, эффект и скелет-призыв",
+                  ok && hasSound(s, 5) && starCount(s) > 0 && skeleton &&
+                      skeleton->summoned);
+        }
+        {
+            SimState s = fresh();
+            const int wiz = addUnit(s, 6, 0, 5, 5, 50, 240);
+            const int ally = addUnit(s, 4, 0, 6, 5, 10, 0);
+            const bool bad =
+                orderSpell(s, content, wiz, 16, ally, 0, 0, &why);
+            check("неудачный каст: без звука и эффекта",
+                  !bad && s.soundEvents.empty() && s.effects.empty());
         }
     }
 

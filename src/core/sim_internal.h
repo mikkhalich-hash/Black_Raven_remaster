@@ -26,6 +26,26 @@ constexpr int kAccessRetryMax = 200;
 // перемещения; на 101-м тике и далее. Действует только на игрока.
 constexpr int kStandingRangeBonusTicks = 100;
 
+// Видимая вспышка успешного заклинания или подъёма. x/y — субпиксельные
+// координаты точки (как UnitState::x/y). Это не урон: только эффект.
+inline void addSpellImpact(SimState& state, const Content& content, int x,
+                           int y, int duration = 12) {
+    const int sprite = content.effects.spriteIndex("stars");
+    if (sprite < 0) return;
+    ShotEffect fx;
+    fx.sprite = sprite;
+    fx.x0 = fx.x1 = x;
+    fx.y0 = fx.y1 = y;
+    fx.duration = duration;
+    fx.isImpact = true;
+    state.effects.push_back(fx);
+}
+
+// SOU5 «колдовство» — единый звук успешного каста (как у лечения).
+inline void addSpellCastSound(SimState& state) {
+    state.soundEvents.push_back(5);
+}
+
 // Отложенный прямой приказ движения: текущая атака завершена (или
 // сорвалась), переходим на уже рассчитанный путь и сбрасываем её цель.
 inline void applyQueuedMove(UnitState& u) {

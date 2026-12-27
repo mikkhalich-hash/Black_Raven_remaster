@@ -1822,6 +1822,32 @@ int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
             catapultHuman && unitSpriteDirection(6) == 6 &&
                 unitFrameIndex(*catapultHuman, unitSpriteDirection(6), 0,
                                false) == 12);
+        bool catapultAttackFrames = catapultKung && catapultHuman;
+        for (int d = 0; d < 8 && catapultAttackFrames; ++d) {
+            catapultAttackFrames =
+                unitFrameIndex(*catapultKung, d, 0, true) == 16 + d &&
+                unitFrameIndex(*catapultHuman, d, 0, true) == 16 + d;
+        }
+        r.check("спрайт: кадры выстрела катапульт по всем направлениям",
+                catapultAttackFrames);
+        UnitState recovery;
+        recovery.attackPhase = 2;
+        recovery.attackTicksLeft = 31;
+        const bool poseStart =
+            unitAttackRecoveryPoseVisible(recovery, 31, 10);
+        recovery.attackTicksLeft = 22;   // прошло 9 из 10 тиков позы
+        const bool poseLast = unitAttackRecoveryPoseVisible(recovery, 31, 10);
+        recovery.attackTicksLeft = 21;   // поза закончилась
+        const bool poseEnd = unitAttackRecoveryPoseVisible(recovery, 31, 10);
+        r.check("спрайт: поза выстрела катапульты держится после вылета",
+                poseStart && poseLast && !poseEnd);
+        const UnitStats* raiseWizard = content.rules.unit(6);
+        const UnitStats* raiseNecro = content.rules.unit(14);
+        const UnitStats* raiseWarlock = content.rules.unit(15);
+        r.check("данные: поднимать скелетов может только некромант",
+                raiseWizard && raiseNecro && raiseWarlock &&
+                    !raiseWizard->canRaise && raiseNecro->canRaise &&
+                    !raiseWarlock->canRaise);
         const UnitStats* cavalry = content.rules.unit(8);
         const UnitStats* grunver = content.rules.unit(17);
         r.check("данные: обзор всадника и грюнвера — 3 клетки",

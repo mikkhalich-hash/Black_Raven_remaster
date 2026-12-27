@@ -132,6 +132,8 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             // Мана списывается ДО push_back: вектор может перевыделиться,
             // и указатель caster станет висячим (проверено тестом).
             caster->mana -= spell->mana;
+            addSpellImpact(state, content, u.x, u.y);
+            addSpellCastSound(state);
             state.units.push_back(u);
             state.events.push_back("призван юнит " + std::to_string(u.id) +
                                    " (" + spell->name + ")");
@@ -182,6 +184,7 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
                 }
             }
             caster->mana -= spell->mana;
+            addSpellCastSound(state);
             state.events.push_back("заклинание: " + spell->name);
             return true;
         }
@@ -202,6 +205,7 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             field.vy = randomBelow(state, 3) - 1;
             state.spellFields.push_back(field);
             caster->mana -= spell->mana;
+            addSpellCastSound(state);
             state.events.push_back("заклинание: " + spell->name);
             return true;
         }
@@ -250,6 +254,8 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             target->auraTicks = spell->duration > 0 ? spell->duration : 150;
             target->auraOwner = caster->owner;
             caster->mana -= spell->mana;
+            addSpellImpact(state, content, target->x, target->y);
+            addSpellCastSound(state);
             state.events.push_back("заклинание: огненный пояс");
             return true;
 
@@ -258,17 +264,34 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
                 return fail("нет союзной цели");
             target->invulnTicks = spell->duration > 0 ? spell->duration : 150;
             caster->mana -= spell->mana;
+            addSpellImpact(state, content, target->x, target->y);
+            addSpellCastSound(state);
             state.events.push_back("заклинание: хрустальная сфера");
             return true;
 
-        case SpellEffect::Reveal:
+        case SpellEffect::Reveal: {
             state.revealX = tx;
             state.revealY = ty;
             state.revealRadius = spell->revealRadius > 0 ? spell->revealRadius : 2;
             state.revealTicks = 50;
             caster->mana -= spell->mana;
+            // Четыре звезды по сторонам точки — видимый маркер зрения.
+            const int w = state.grid.width > 0 ? state.grid.width : 64;
+            const int h = state.grid.height > 0 ? state.grid.height : 64;
+            const int ox[4] = {0, 1, 0, -1};
+            const int oy[4] = {-1, 0, 1, 0};
+            for (int i = 0; i < 4; ++i) {
+                const int sx = tx + ox[i];
+                const int sy = ty + oy[i];
+                if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+                addSpellImpact(state, content,
+                               sx * kCellUnits + kCellUnits / 2,
+                               sy * kCellUnits + kCellUnits / 2);
+            }
+            addSpellCastSound(state);
             state.events.push_back("заклинание: " + spell->name);
             return true;
+        }
 
         case SpellEffect::Raise: {
             int raised = 0;
@@ -297,9 +320,11 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
                 u.invulnTicks = 0;
                 u.auraTicks = 0;
                 u.targetId = -1;
+                addSpellImpact(state, content, u.x, u.y);
                 ++raised;
             }
             if (raised == 0) return fail("рядом нет трупов");
+            addSpellCastSound(state);
             state.events.push_back("поднято скелетов: " + std::to_string(raised));
             return true;
         }

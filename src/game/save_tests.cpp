@@ -739,6 +739,32 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
                   target.levelFile.path == expected);
     }
 
+    // Старый скелет, созданный orderRaise без summoned=true, после загрузки
+    // обязан стать временным призывом (в кампании стартовых скелетов нет).
+    {
+        TempPathGuard guard("core_test_legacy_skeleton.json");
+        SimState legacy = initSim(content, simSeed);
+        UnitState skeleton;
+        skeleton.id = legacy.nextUnitId++;
+        skeleton.type = 19;
+        skeleton.owner = 0;
+        skeleton.x = 5 * kCellUnits + kCellUnits / 2;
+        skeleton.y = 5 * kCellUnits + kCellUnits / 2;
+        skeleton.hp = 38;
+        skeleton.mana = 208;
+        skeleton.summoned = false;
+        legacy.units.clear();
+        legacy.units.push_back(skeleton);
+        auto wrote = data::saveGame(legacy, content, guard.path);
+        SimState loaded;
+        Content copy = content;
+        auto read = data::loadGame(loaded, copy, guard.path);
+        check("сейв: старый скелет без summoned становится призывом",
+              wrote.has_value() && read.has_value() &&
+                  loaded.units.size() == 1 && loaded.units[0].type == 19 &&
+                  loaded.units[0].summoned);
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "сейвы работают" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }
