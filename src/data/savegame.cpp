@@ -127,6 +127,8 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
     put(payload, "aiRallyY", jnum(activeAi.rallyY));
     put(payload, "aiWaveRemaining", jnum(activeAi.waveRemaining));
     put(payload, "aiWaveUnitType", jnum(activeAi.waveUnitType));
+    put(payload, "aiWaveAwaitingPromotion",
+        jbool(activeAi.waveAwaitingPromotion));
     put(payload, "aiTargetUnit", jnum(activeAi.targetUnitId));
     put(payload, "aiTargetBuilding", jnum(activeAi.targetBuildingId));
     for (int s = 0; s < 2; ++s) {
@@ -140,6 +142,8 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
         put(payload, (p + "RallyY").c_str(), jnum(a.rallyY));
         put(payload, (p + "WaveRemaining").c_str(), jnum(a.waveRemaining));
         put(payload, (p + "WaveUnitType").c_str(), jnum(a.waveUnitType));
+        put(payload, (p + "WaveAwaitingPromotion").c_str(),
+            jbool(a.waveAwaitingPromotion));
         put(payload, (p + "TargetUnit").c_str(), jnum(a.targetUnitId));
         put(payload, (p + "TargetBuilding").c_str(),
             jnum(a.targetBuildingId));
@@ -748,6 +752,14 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             if (s == aiSide) return getInt(*payload, oldKey, fallback);
             return fallback;
         };
+        auto aiBool = [&](int s, const char* suffix, const char* oldKey,
+                          bool fallback) -> bool {
+            const std::string key = "ai" + std::to_string(s) + suffix;
+            if (field(*payload, key.c_str()))
+                return getBool(*payload, key.c_str(), fallback);
+            if (s == aiSide) return getBool(*payload, oldKey, fallback);
+            return fallback;
+        };
         for (int s = 0; s < 2; ++s) {
             AiState& a = state.ai[s];
             a.upgradeCounter =
@@ -761,6 +773,9 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
                 aiInt(s, "WaveRemaining", "aiWaveRemaining", 0);
             a.waveUnitType =
                 aiInt(s, "WaveUnitType", "aiWaveUnitType", -1);
+            a.waveAwaitingPromotion = aiBool(
+                s, "WaveAwaitingPromotion", "aiWaveAwaitingPromotion",
+                false);
             a.targetUnitId = aiInt(s, "TargetUnit", "aiTargetUnit", -1);
             a.targetBuildingId =
                 aiInt(s, "TargetBuilding", "aiTargetBuilding", -1);

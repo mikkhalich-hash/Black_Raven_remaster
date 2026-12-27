@@ -443,6 +443,52 @@ int runAITargetTests(Content& content, std::uint32_t simSeed) {
                   sim.ai[aiSide].waveTimer == 64);
     }
 
+    // 6. Последний боец волны, заказанный через обычное производство,
+    // должен быть поднят в атаку вместе со своей волной, а не ждать
+    // следующей. Проверяем реальный ненулевой таймер производства.
+    {
+        SimState sim = initSim(content, simSeed ^ 0x51A7u);
+        sim.aiEnabled = 1;
+        sim.outcome = MissionOutcome::None;
+        const int aiSide = sim.aiSide();
+        const int moneyIdx = content.resources.moneyIndex;
+        if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 2000);
+        AiState& ai = sim.ai[aiSide];
+        ai.waveRemaining = 1;
+        ai.waveTimer = 0;
+        ai.waveUnitType = -1;
+        ai.starvedTicks = 0;
+        sim.tick = 5;
+        sim.rebuildOccupancy();
+        updateAI(sim, content);
+
+        BuildingState* producer = nullptr;
+        const int firstNewId = sim.nextUnitId;
+        for (BuildingState& b : sim.buildings) {
+            if (b.alive && b.owner == aiSide && b.produceType >= 0 &&
+                b.produceTicksLeft > 0) {
+                producer = &b;
+                break;
+            }
+        }
+        int plannedType = -1;
+        if (producer) {
+            plannedType = producer->produceType;
+            producer->produceTicksLeft = 5;
+        }
+
+        const UnitState* waveUnit = nullptr;
+        for (int t = 0; t < 24; ++t) {
+            stepSim(sim, content);
+            for (const UnitState& u : sim.units)
+                if (u.alive && u.owner == aiSide && u.id >= firstNewId)
+                    waveUnit = &u;
+        }
+        check("волна: последний заказанный боец поднят в свою волну",
+              plannedType >= 0 && waveUnit &&
+                  waveUnit->aiRole == AiRole::Attacker);
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "цели ИИ корректны" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }
@@ -515,8 +561,8 @@ int runAILimitProfileTests(Content& content, std::uint32_t simSeed) {
     SimState sim = initSim(c, simSeed);
     check("профиль: игрок — кунги", sim.playerSide == 1);
     check("профиль: ИИ играет за людей", sim.aiSide() == 0);
-    check("игрок: archer/horse из своего (k*) блока",
-          sim.research[1].archer == k.archer &&
+    check("игрок-кунги: archer из h* (cARC), horse пока из k*",
+          sim.research[1].archer == h.archer &&
               sim.research[1].horse == k.horse);
     check("ИИ: archer/blade/shield/horse из k* (не h*)",
           sim.research[0].archer == k.archer &&
@@ -1364,12 +1410,11 @@ int runAIAggressionTests(Content& content, std::uint32_t simSeed) {
             addUnit(sim, sim.playerSide, 4, 25, 30, AiRole::Guard);
             sim.ai[aiSide].rallyX = -1;
             sim.ai[aiSide].rallyY = -1;
-            sim.ai[aiSide].waveRemaining = 1;
+            // Волна уже собрана и ждёт только завершения (здесь — без
+            // незавершённого производства); проверяем засаду levTYP=2.
+            sim.ai[aiSide].waveRemaining = 0;
+            sim.ai[aiSide].waveAwaitingPromotion = true;
             sim.ai[aiSide].waveTimer = 0;
-            // Волна теперь платная: без денег она не стартует и засада
-            // levTYP=2 не срабатывает.
-            const int moneyIdx = content.resources.moneyIndex;
-            if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 2000);
             sim.tick = 5;   // окно pntACT: updateAiWaves
             sim.rebuildOccupancy();
 
@@ -1600,11 +1645,10 @@ int runAIAggressionTests(Content& content, std::uint32_t simSeed) {
         const int waveId =
             addUnit(sim, aiSide, 13, 24, 24, AiRole::WaveRecruit);
         AiState& ai = sim.ai[aiSide & 1];
-        ai.waveRemaining = 1;
+        ai.waveRemaining = 0;
+        ai.waveAwaitingPromotion = true;
         ai.waveTimer = 0;
         ai.waveUnitType = 13;
-        const int moneyIdx = c.resources.moneyIndex;
-        if (moneyIdx >= 0) sim.pools[aiSide].add(aiSide, moneyIdx, 2000);
         sim.tick = 5;
         sim.rebuildOccupancy();
         updateAI(sim, c);

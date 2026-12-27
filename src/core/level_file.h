@@ -121,7 +121,10 @@ struct LevelFile {
 [[nodiscard]] tl::expected<LevelFile, LoadError> loadLevelFile(
     const std::string& path);
 
-// Переводит строку end_condition в перечисление.
+// Переводит строку end_condition в перечисление. Поддерживает точные
+// значения, префиксы с «_» и составные условия через «+»; standard и
+// отключённые anti_tamper_* игнорируются, неизвестные или конфликтующие
+// токены дают Standard.
 EndCondition parseEndCondition(const std::string& text);
 
 // Человекочитаемое имя условия (для отладки и меню).

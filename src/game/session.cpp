@@ -453,7 +453,7 @@ GameSession::HoverTarget GameSession::findHoverTargetAt(float mx, float my) cons
             res.targetCy = uy;
 
             std::string title;
-            if (sim_.bossPatched && u->type == 15) title = "Талабрук";
+            if (br::isTalabrukBoss(sim_, u->type)) title = "Талабрук";
             else if (const br::UnitSprite* sp = catalog_.byId(u->type)) title = sp->name;
             else title = "Юнит";
 

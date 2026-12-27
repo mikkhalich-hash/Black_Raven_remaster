@@ -425,6 +425,9 @@ struct AiState {
     int waveSize = 0;        // размер последней волны (отладка)
     int waveRemaining = 0;   // сколько бойцов осталось собрать (pntNUM)
     int waveUnitType = -1;   // тип однородной волны (pntUNI), -1 — смешанная
+    // Последний слот волны уже заказан обычным производством: завершать
+    // волну (поднимать WaveRecruit) можно только после появления его бойца.
+    bool waveAwaitingPromotion = false;
     int rallyX = -1;         // точка сбора (pntX/pntY)
     int rallyY = -1;
     int targetUnitId = -1;   // общая цель-юнит (pntTAR, 0..47)
@@ -1027,6 +1030,10 @@ bool toggleAutoSupport(SimState& state, int unitId, int spellId);
 int effectiveForce(const SimState& state, const Content& content, const UnitState& u);
 int effectiveShot(const SimState& state, const Content& content, const UnitState& u);
 int effectiveDefense(const SimState& state, const Content& content, const UnitState& u);
+
+// Активен ли босс-патч миссии 114 для этого типа: имя, портрет и урон 200
+// применяются к варлоку (тип 15), пока босс-патч включён.
+bool isTalabrukBoss(const SimState& state, int unitType);
 
 // Скорость с учётом исследований («Кони»): у конников растёт по уровням.
 int effectiveSpeed(const SimState& state, const Content& content, const UnitState& u);

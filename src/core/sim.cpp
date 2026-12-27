@@ -168,7 +168,12 @@ SimState initSim(const Content& content, std::uint32_t seed) {
             const SideLimits& s = content.limits.sides[i];
             const SideLimits& profile =
                 content.limits.sides[limitsIndexForSide(i, sim.playerSide)];
-            sim.research[i].archer = profile.archer;
+            // Оригинальный cARC: блок h* принадлежит игроку независимо от
+            // MASTER, k* — компьютеру. Для остальных веток/profile решает
+            // limitsIndexForSide; их отдельный аудит в этап 4 не входит.
+            sim.research[i].archer = i == sim.playerSide
+                                         ? content.limits.sides[0].archer
+                                         : profile.archer;
             sim.research[i].blade = profile.blade;
             sim.research[i].shield = profile.shield;
             sim.research[i].horse = profile.horse;

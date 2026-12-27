@@ -78,7 +78,7 @@ br::Content  ──►  симуляция, рендер, интерфейс, з
 | `corpses.json` | спрайт трупов, 18 фаз гниения, тип → вид | `core/corpses` | сим, рендер | как труп разлагается и во что превращается |
 | `effects.json` | 16 спрайтов эффектов и 14 снарядов | `core/effects`, `render/effects` | рендер | стрелы, огонь, камень, взрывы, магия; PNG в `sprites/projectiles/` |
 | `sounds.json` | 9 боевых эффектов, AY-фазы, громкость | `core/sounds` | звук боя | удары, выстрелы, взрывы |
-| `tracks.json` | 15 треков: wav/ogg, зацикливание, теги | `main.cpp` | музыка | плейлист |
+| `tracks.json` | 16 треков: wav/ogg, зацикливание, теги | `main.cpp` | музыка | плейлист |
 | `keys.json` | привязки клавиш, группы, мышь | `game/keys` | ввод | управление без пересборки |
 | `ui.json` | окно, шрифт, геометрия панели, цвета | `ui/ui_config` | интерфейс | внешний вид без пересборки |
 | `unit_menu.json` | меню юнитов: тип → 6 слотов + страницы | `core/unit_menu` | интерфейс | кнопки без пересборки |
@@ -186,7 +186,7 @@ br::Content  ──►  симуляция, рендер, интерфейс, з
 | Поле | Смысл |
 |---|---|
 | `research[]` | 7 веток: `id`, `name`, `building`, `building_type`, `effect`, `levels[]` |
-| `levels[]` | `level`, `cost`, `time`, `warriorForce`, `horsemanForce`, `defense`, `shotDamage`, `vision`, `scan`, `speed` |
+| `levels[]` | `level`, `cost`, `time`, `warrior_force`, `horseman_force`, `defense`, `speed`; для `archer` — вложенные `human`/`kung` с полями `shot_damage`, `attack_range`, `scan` |
 | `base` | базовые значения без исследований |
 | `buildings_cost` | цены построек (`sawmill`, `smithy`, `stable`, `church`, `tower`) |
 

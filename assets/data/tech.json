@@ -14,17 +14,31 @@
      "level": 1,
      "cost": 750,
      "time": 150,
-     "shot_damage": 3,
-     "vision": 3,
-     "scan": 4
+     "human": {
+      "shot_damage": 4,
+      "attack_range": 4,
+      "scan": 4
+     },
+     "kung": {
+      "shot_damage": 6,
+      "attack_range": 3,
+      "scan": 3
+     }
     },
     {
      "level": 2,
      "cost": 1500,
      "time": 200,
-     "shot_damage": 4,
-     "vision": 3,
-     "scan": 4
+     "human": {
+      "shot_damage": 5,
+      "attack_range": 4,
+      "scan": 4
+     },
+     "kung": {
+      "shot_damage": 6,
+      "attack_range": 4,
+      "scan": 4
+     }
     }
    ]
   },

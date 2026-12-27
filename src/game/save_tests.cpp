@@ -131,6 +131,7 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
     sim.ai[sim.aiSide()].rallyY = 13;
     sim.ai[sim.aiSide()].waveRemaining = 2;
     sim.ai[sim.aiSide()].waveUnitType = 13;
+    sim.ai[sim.aiSide()].waveAwaitingPromotion = true;
     sim.ai[sim.aiSide()].targetUnitId = 5;
     sim.ai[sim.aiSide()].targetBuildingId = 6;
     sim.waveActivated = true;
@@ -347,6 +348,7 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               loaded.ai[loaded.aiSide()].rallyY == 13 &&
               loaded.ai[loaded.aiSide()].waveRemaining == 2 &&
               loaded.ai[loaded.aiSide()].waveUnitType == 13 &&
+              loaded.ai[loaded.aiSide()].waveAwaitingPromotion &&
               loaded.ai[loaded.aiSide()].targetUnitId == 5 &&
               loaded.ai[loaded.aiSide()].targetBuildingId == 6);
     check("флаги миссий сохранены",

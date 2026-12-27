@@ -3044,6 +3044,109 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
                      noDetectAt100 && detectAt101);
     }
 
+    // 79a. cARC: отдельные таблицы tARChu/tARCkg для людей и кунгов.
+    {
+        Content flat = content;
+        flat.map.width = 16;
+        flat.map.height = 16;
+        flat.map.tiles.assign(16 * 16, 1);
+        flat.map.units.clear();
+        flat.buildings.clear();
+
+        struct ExpectedRow {
+            int type;
+            int owner;
+            int damage[3];
+            int range[3];
+            int scan[3];
+        };
+        const ExpectedRow rows[] = {
+            {3, 0, {3, 4, 5}, {4, 4, 4}, {4, 4, 4}},
+            {12, 1, {4, 6, 6}, {3, 3, 4}, {3, 3, 4}},
+        };
+        bool allRows = true;
+        for (const ExpectedRow& row : rows) {
+            for (int level = 0; level <= 2; ++level) {
+                SimState s = initSim(
+                    flat, simSeed + 29500u +
+                              static_cast<unsigned>(row.type * 10 + level));
+                s.units.clear();
+                s.buildings.clear();
+                s.playerSide = 0;
+                s.aiEnabled = 0;
+                s.research[row.owner].archer = level;
+                UnitState u;
+                u.id = s.nextUnitId++;
+                u.type = row.type;
+                u.owner = row.owner;
+                u.x = 5 * kCellUnits + kCellUnits / 2;
+                u.y = 5 * kCellUnits + kCellUnits / 2;
+                u.hp = 60;
+                u.alive = true;
+                s.units.push_back(u);
+                const int damage = effectiveShot(s, flat, u);
+                const int range = unitAttackRange(s, flat, u);
+                const int scan = unitDetectionRadius(s, flat, u);
+                if (damage != row.damage[level] ||
+                    range != row.range[level] || scan != row.scan[level]) {
+                    allRows = false;
+                    std::printf(
+                        "  cARC type=%d level=%d: dmg=%d range=%d scan=%d\n",
+                        row.type, level, damage, range, scan);
+                }
+            }
+        }
+        runner.check("cARC: таблицы людей и кунгов по уровням 0..2",
+                     allRows);
+
+        SimState standing = initSim(flat, simSeed + 29600u);
+        standing.units.clear();
+        standing.buildings.clear();
+        standing.playerSide = 0;
+        standing.aiEnabled = 0;
+        standing.research[0].archer = 1;
+        UnitState u;
+        u.id = standing.nextUnitId++;
+        u.type = 3;
+        u.owner = 0;
+        u.x = 5 * kCellUnits + kCellUnits / 2;
+        u.y = 5 * kCellUnits + kCellUnits / 2;
+        u.hp = 60;
+        u.alive = true;
+        u.standTicks = kStandingRangeBonusTicks + 1;
+        standing.units.push_back(u);
+        runner.check("cARC: бонус стоянки +1 поверх дальности уровня",
+                     unitAttackRange(standing, flat, u) == 5 &&
+                         unitDetectionRadius(standing, flat, u) == 5);
+
+        auto fogReaches = [&](int level, int reach) {
+            SimState s = initSim(flat, simSeed + 29700u +
+                                           static_cast<unsigned>(level));
+            s.units.clear();
+            s.buildings.clear();
+            s.playerSide = 0;
+            s.aiEnabled = 0;
+            s.research[0].archer = level;
+            UnitState kung;
+            kung.id = s.nextUnitId++;
+            kung.type = 12;
+            kung.owner = 0;
+            kung.x = 5 * kCellUnits + kCellUnits / 2;
+            kung.y = 5 * kCellUnits + kCellUnits / 2;
+            kung.hp = 60;
+            kung.alive = true;
+            s.units.push_back(kung);
+            FogState f;
+            if (!initFog(f, 24, 16)) return false;
+            updateFog(f, s, flat, 0);
+            return fogVisible(f, 5 + reach, 5) &&
+                   fogVisible(f, 5 + reach + 1, 5) &&
+                   !fogVisible(f, 5 + reach + 2, 5);
+        };
+        runner.check("cARC: research.scan меняет радиус тумана кунгов",
+                     fogReaches(0, 3) && fogReaches(2, 4));
+    }
+
     // 80. Новая волна будит только мага, реально вошедшего в неё: другой
     // удерживаемый маг не должен дёргаться вперёд на каждой волне.
     {

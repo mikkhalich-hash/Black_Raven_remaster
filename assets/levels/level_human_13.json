@@ -14043,7 +14043,7 @@
   "patterns": [
    "wave_activation"
   ],
-  "end_condition": "standard+wave_activation"
+  "end_condition": "wave_activation"
  },
  "counts": {
   "units": {

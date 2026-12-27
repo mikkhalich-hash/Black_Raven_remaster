@@ -27,6 +27,7 @@
 #include "core/sim_internal.h"
 #include "core/terrain.h"
 #include "core/tile_rects.h"
+#include "data/game_content.h"
 #include "data/level_json.h"
 #include "data/savegame.h"
 #include "render/font.h"
@@ -277,6 +278,62 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
             parseEndCondition("cave_exit") == EndCondition::CaveExit;
         runner.check("level: условие конца — точный префикс с «_»", exact &&
                         param && glued && inside && empty && cave);
+    }
+    {
+        const bool comboWave =
+            parseEndCondition("standard+wave_activation") ==
+            EndCondition::WaveActivation;
+        const bool comboTime =
+            parseEndCondition("standard+timed_assault") ==
+            EndCondition::TimedAssault;
+        const bool comboBoss =
+            parseEndCondition("standard+boss_patch") ==
+            EndCondition::BossPatch;
+        const bool antiOnly =
+            parseEndCondition(
+                "standard+anti_tamper_bomb+anti_tamper_crc") ==
+            EndCondition::Standard;
+        const bool antiWithWave =
+            parseEndCondition(
+                "standard+anti_tamper_crc+wave_activation") ==
+            EndCondition::WaveActivation;
+        const bool unknown =
+            parseEndCondition("standard+unknown_trigger") ==
+            EndCondition::Standard;
+        const bool conflict =
+            parseEndCondition("wave_activation+timed_assault") ==
+            EndCondition::Standard;
+        runner.check("level: составное условие и античит-маркеры",
+                     comboWave && comboTime && comboBoss && antiOnly &&
+                         antiWithWave && unknown && conflict);
+    }
+    {
+        std::vector<LevelFile> levels;
+        const std::string scanErr =
+            data::scanLevels(content.manifest, levels);
+        bool allOk = scanErr.empty() && levels.size() == 32;
+        for (const LevelFile& lf : levels) {
+            EndCondition expected = EndCondition::Standard;
+            if (lf.campaign == "human") {
+                if (lf.number == 1)
+                    expected = EndCondition::BuildSevenHouses;
+                else if (lf.number == 5 || lf.number == 10)
+                    expected = EndCondition::CaveExit;
+                else if (lf.number == 13)
+                    expected = EndCondition::WaveActivation;
+                else if (lf.number == 14)
+                    expected = EndCondition::BossPatch;
+            } else if (lf.campaign == "kung") {
+                if (lf.number == 6 || lf.number == 12)
+                    expected = EndCondition::CaveExit;
+                else if (lf.number == 8)
+                    expected = EndCondition::TimedAssault;
+            }
+            if (lf.end != expected || lf.endCondition.empty())
+                allOk = false;
+        }
+        runner.check("миссии: все 32 JSON дают ожидаемое условие конца",
+                     allOk);
     }
     {
         auto framesR = loadBuildingFrames("assets/data/building_frames.json",
@@ -789,6 +846,165 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         runner.check("миссия 114: после гибели босса патч снят и победа",
               !sim.bossPatched && normalDamage == 2 &&
                   sim.outcome == MissionOutcome::Win);
+    }
+
+    // 19a. Реальные JSON миссий 113/114/208: условие приходит из файла,
+    // а не выставляется тестом вручную.
+    {
+        auto loadMission = [](const char* path, Content& out) {
+            return data::loadGameContent("assets/manifest.json", path, out)
+                .empty();
+        };
+
+        Content m113;
+        const bool loaded113 =
+            loadMission("assets/levels/level_human_13.json", m113);
+        bool condition113 = false;
+        bool trigger113 = false;
+        if (loaded113) {
+            SimState sim = initSim(m113, simSeed);
+            condition113 =
+                m113.levelFile.end == EndCondition::WaveActivation &&
+                sim.endCondition == EndCondition::WaveActivation;
+            if (condition113) {
+                sim.aiEnabled = 1;
+                sim.outcome = MissionOutcome::None;
+                sim.tick = 5;
+                sim.ai[sim.aiSide()].waveTimer = 41;
+                stepSim(sim, m113);
+                trigger113 = sim.waveActivated &&
+                             sim.waveActivationOffset == 16;
+            }
+        }
+        runner.check(
+            "реальный JSON 113: условие и активация волны",
+            loaded113 && condition113 && trigger113);
+
+        Content m208;
+        const bool loaded208 =
+            loadMission("assets/levels/level_kung_08.json", m208);
+        bool condition208 = false;
+        bool trigger208 = false;
+        if (loaded208) {
+            SimState sim = initSim(m208, simSeed);
+            condition208 =
+                m208.levelFile.end == EndCondition::TimedAssault &&
+                sim.endCondition == EndCondition::TimedAssault;
+            if (condition208) {
+                sim.aiEnabled = 1;
+                sim.outcome = MissionOutcome::None;
+                sim.tick = 2999;
+                stepSim(sim, m208);
+                const bool before = !sim.timedAssault;
+                stepSim(sim, m208);
+                trigger208 = before && sim.timedAssault;
+            }
+        }
+        runner.check(
+            "реальный JSON 208: условие и штурм на 3000-м тике",
+            loaded208 && condition208 && trigger208);
+
+        Content m114;
+        const bool loaded114 =
+            loadMission("assets/levels/level_human_14.json", m114);
+        bool condition114 = false;
+        bool patched114 = false;
+        bool identity114 = false;
+        bool removed114 = false;
+        if (loaded114) {
+            SimState sim = initSim(m114, simSeed);
+            condition114 =
+                m114.levelFile.end == EndCondition::BossPatch &&
+                sim.endCondition == EndCondition::BossPatch;
+            if (condition114) {
+                sim.aiEnabled = 1;
+                sim.outcome = MissionOutcome::None;
+                stepSim(sim, m114);
+                patched114 = sim.bossPatched;
+                int bossId = -1;
+                UnitState bossCopy;
+                bool haveBoss = false;
+                for (const UnitState& u : sim.units)
+                    if (u.alive && u.owner != sim.playerSide &&
+                        u.type == 15)
+                        bossId = u.id;
+                if (const UnitState* boss = sim.findUnit(bossId)) {
+                    bossCopy = *boss;
+                    haveBoss = true;
+                    identity114 = isTalabrukBoss(sim, boss->type);
+                    patched114 =
+                        patched114 && effectiveShot(sim, m114, *boss) == 200;
+                } else {
+                    patched114 = false;
+                }
+                for (UnitState& u : sim.units)
+                    if (u.owner != sim.playerSide) {
+                        u.alive = false;
+                        u.hp = 0;
+                    }
+                for (BuildingState& b : sim.buildings)
+                    if (b.alive && b.owner != sim.playerSide) {
+                        b.alive = false;
+                        b.hp = 0;
+                    }
+                stepSim(sim, m114);
+                removed114 =
+                    !sim.bossPatched && haveBoss &&
+                    !isTalabrukBoss(sim, bossCopy.type) &&
+                    effectiveShot(sim, m114, bossCopy) == 2 &&
+                    sim.outcome == MissionOutcome::Win;
+            }
+        }
+        runner.check(
+            "реальный JSON 114: условие, патч, имя/портрет и снятие",
+            loaded114 && condition114 && patched114 && identity114 &&
+                removed114);
+    }
+
+    // 19b. Стартовые hARC/kARC восьми миссий: игрок читает h*, ИИ — k*.
+    {
+        struct ArcherStart {
+            const char* path;
+            int playerSide;
+            int hArc;
+            int kArc;
+        };
+        const ArcherStart starts[] = {
+            {"assets/levels/level_human_12.json", 0, 1, 1},
+            {"assets/levels/level_human_13.json", 0, 1, 1},
+            {"assets/levels/level_human_14.json", 0, 0, 2},
+            {"assets/levels/level_human_16.json", 0, 1, 1},
+            {"assets/levels/level_kung_08.json", 1, 0, 2},
+            {"assets/levels/level_kung_12.json", 1, 1, 1},
+            {"assets/levels/level_kung_14.json", 1, 2, 0},
+            {"assets/levels/level_kung_16.json", 1, 1, 1},
+        };
+        bool allStarts = true;
+        for (const ArcherStart& s : starts) {
+            Content mission;
+            if (!data::loadGameContent("assets/manifest.json", s.path,
+                                       mission).empty()) {
+                allStarts = false;
+                continue;
+            }
+            SimState sim = initSim(mission, simSeed);
+            const int hArc = mission.limits.sides[0].archer;
+            const int kArc = mission.limits.sides[1].archer;
+            const bool rowOk =
+                sim.playerSide == s.playerSide && hArc == s.hArc &&
+                kArc == s.kArc &&
+                sim.research[sim.playerSide].archer == hArc &&
+                sim.research[sim.aiSide()].archer == kArc;
+            if (!rowOk) {
+                allStarts = false;
+                std::printf("  archer start %s: h=%d k=%d player=%d "
+                            "researchP=%d researchAI=%d\n",
+                            s.path, hArc, kArc, sim.playerSide,
+                            sim.research[sim.playerSide].archer,
+                            sim.research[sim.aiSide()].archer);
+            }
+        }
+        runner.check("cARC: стартовые hARC/kARC восьми миссий", allStarts);
     }
 
     // 26. Софтлок: есть здание, но нет юнитов и денег на рабочего.

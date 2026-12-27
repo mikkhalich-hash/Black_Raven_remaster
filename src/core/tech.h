@@ -19,6 +19,14 @@
 
 namespace br {
 
+// Итоговая строка cARC для одной фракции: значения действуют на этом
+// уровне исследования вместо базовых характеристик юнита.
+struct ArcherTechStep {
+    int shotDamage = 0;  // сила стрелы
+    int attackRange = 0; // дальность атаки в клетках
+    int scan = 0;        // радиус обнаружения
+};
+
 // Один уровень исследования.
 struct TechStep {
     int level = 0;
@@ -31,6 +39,13 @@ struct TechStep {
     int vision = 0;          // радиус видимости
     int scan = 0;            // радиус обнаружения
     int speed = 0;           // скорость коней
+
+    // Ветка archer хранит две разные таблицы оригинала: tARChu и tARCkg.
+    // При наличии этих полей effectiveShot/attackRange/радиус обнаружения
+    // используют их абсолютные значения для своей фракции.
+    ArcherTechStep humanArcher;
+    ArcherTechStep kungArcher;
+    bool hasArcherSides = false;
 };
 
 // Ветка исследований.
@@ -88,5 +103,10 @@ int researchIndex(const TechTree& tree, const std::string& id);
 // Вход: tree; id ветки; level — сколько уровней уже изучено (0 — ничего).
 // Выход: значения уровня (при 0 — базовые), пустая структура если ветки нет.
 TechStep techLevelFor(const TechTree& tree, const std::string& id, int level);
+
+// Возвращает строку cARC для фракции юнита: 0 — люди, 1 — кунги.
+// level == 0 означает отсутствие исследования: поля нулевые, вызывающий
+// код сохраняет базовые характеристики из UnitStats.
+ArcherTechStep archerTechFor(const TechTree& tree, int faction, int level);
 
 }  // namespace br

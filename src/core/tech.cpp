@@ -71,6 +71,38 @@ tl::expected<TechTree, LoadError> loadTech(const std::string& path) {
             l.vision = fieldInt(lv, "vision", 0);
             l.scan = fieldInt(lv, "scan", 0);
             l.speed = fieldInt(lv, "speed", 0);
+            const json::Value* human = lv.find("human");
+            const json::Value* kung = lv.find("kung");
+            if (human || kung) {
+                if (r.id != "archer" || !human || !kung ||
+                    !human->isObject() || !kung->isObject())
+                    return bad(r.id,
+                               "поля human/kung допустимы только парой "
+                               "в ветке archer");
+                auto readSide = [&](const json::Value& side,
+                                    ArcherTechStep& dst) -> bool {
+                    dst.shotDamage =
+                        fieldInt(side, "shot_damage", 0);
+                    dst.attackRange =
+                        fieldInt(side, "attack_range", 0);
+                    dst.scan = fieldInt(side, "scan", 0);
+                    if (dst.shotDamage < 0 || dst.attackRange < 0 ||
+                        dst.scan < 0) {
+                        return false;
+                    }
+                    return true;
+                };
+                if (!readSide(*human, l.humanArcher) ||
+                    !readSide(*kung, l.kungArcher)) {
+                    return bad(r.id,
+                               "отрицательные характеристики archer");
+                }
+                l.hasArcherSides = true;
+                // Совместимость для старых потребителей techLevelFor:
+                // общие поля отражают человеческую строку cARC.
+                l.shotDamage = l.humanArcher.shotDamage;
+                l.scan = l.humanArcher.scan;
+            }
             if (l.level <= previous)
                 return bad(r.id, "уровни ветки " + r.id + " идут не по порядку");
             if (l.cost < 0 || l.time < 0)
@@ -154,6 +186,24 @@ TechStep techLevelFor(const TechTree& tree, const std::string& id, int level) {
     if (taken->scan > 0) result.scan = taken->scan;
     if (taken->speed > 0) result.speed = taken->speed;
     return result;
+}
+
+ArcherTechStep archerTechFor(const TechTree& tree, int faction, int level) {
+    if (level <= 0) return {};
+    const Research* r = findResearch(tree, "archer");
+    if (!r) return {};
+    const TechStep* taken = nullptr;
+    for (const TechStep& l : r->levels)
+        if (l.level <= level) taken = &l;
+    if (!taken) return {};
+    if (taken->hasArcherSides)
+        return faction == 1 ? taken->kungArcher : taken->humanArcher;
+
+    // Старые/модовые tech.json без human/kung: сохраняем прежнее поведение.
+    ArcherTechStep legacy;
+    legacy.shotDamage = taken->shotDamage;
+    legacy.scan = taken->scan;
+    return legacy;
 }
 
 }  // namespace br

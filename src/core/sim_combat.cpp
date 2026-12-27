@@ -840,20 +840,25 @@ int effectiveForce(const SimState& state, const Content& content,
     return st->attack;
 }
 
+bool isTalabrukBoss(const SimState& state, int unitType) {
+    return state.bossPatched && unitType == 15;
+}
+
 // Сила снаряда с учётом исследований: ветка «Лучники».
 int effectiveShot(const SimState& state, const Content& content,
                   const UnitState& u) {
     const UnitStats* st = content.rules.unit(u.type);
     if (!st) return 0;
     // Миссия 114 (W~114.A80): пока враг жив, огонь варлока-босса бьёт на 200.
-    if (state.bossPatched && u.type == 15) return 200;
+    if (isTalabrukBoss(state, u.type)) return 200;
     // Штатный огонь варлока — 2 (BFORCE[4]); страховка для старых данных/модов.
     if (u.type == 15) return 2;
-    const SideResearch& rs = state.research[u.owner & 1];
-    if (unitRole(content, u.type) == "archer" || st->attackType == "bow") {
-        const TechStep arc = techLevelFor(content.tech, "archer", rs.archer);
-        const int bonus = arc.shotDamage - content.tech.baseArcherShot;
-        return std::max(arc.shotDamage, st->shotDamage + std::max(0, bonus));
+    if (usesArcherTech(content, u.type)) {
+        const SideResearch& rs = state.research[u.owner & 1];
+        const ArcherTechStep arc = archerTechFor(
+            content.tech, archerFactionFor(content, u.type), rs.archer);
+        if (arc.shotDamage > 0)
+            return std::max(st->shotDamage, arc.shotDamage);
     }
     return st->shotDamage;
 }

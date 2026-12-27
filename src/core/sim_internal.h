@@ -183,6 +183,20 @@ inline bool isMageUnit(const Content& content, int type) {
     return r == "priest" || r == "wizard";
 }
 
+inline bool usesArcherTech(const Content& content, int type) {
+    const UnitStats* st = content.rules.unit(type);
+    return st && (unitRole(content, type) == "archer" ||
+                  st->attackType == "bow");
+}
+
+// cARC хранит отдельные строки tARChu и tARCkg. Каталог спрайтов уже знает
+// фракцию типа: лист orc — кунги, остальные стрелки (включая модовые
+// копии людей) используют человеческую строку.
+inline int archerFactionFor(const Content& content, int type) {
+    const UnitSprite* sp = content.catalog.byId(type);
+    return sp && sp->sheet == "orc" ? 1 : 0;
+}
+
 // Стоящий более 2 с стрелок игрока (кроме катапульт и стеногрыза).
 inline bool hasStandingShooterBonus(const SimState& state,
                                     const Content& content,
@@ -199,6 +213,12 @@ inline bool hasStandingShooterBonus(const SimState& state,
 inline int unitAttackRange(const SimState& state, const Content& content,
                            const UnitState& u) {
     int range = attackRangeCells(content, u.type);
+    if (usesArcherTech(content, u.type)) {
+        const int level = state.research[u.owner & 1].archer;
+        const ArcherTechStep arc = archerTechFor(
+            content.tech, archerFactionFor(content, u.type), level);
+        if (arc.attackRange > 0) range = arc.attackRange;
+    }
     if (hasStandingShooterBonus(state, content, u)) ++range;
     return range;
 }
@@ -215,6 +235,12 @@ inline int unitDetectionRadius(const SimState& state, const Content& content,
         (st->attack <= 0 && st->shotDamage <= 0))
         return 2;
     int reach = st->scan > 0 ? st->scan : 2;
+    if (usesArcherTech(content, u.type)) {
+        const int level = state.research[u.owner & 1].archer;
+        const ArcherTechStep arc = archerTechFor(
+            content.tech, archerFactionFor(content, u.type), level);
+        if (arc.scan > 0) reach = arc.scan;
+    }
     if (hasStandingShooterBonus(state, content, u)) ++reach;
     if (u.stance == UnitStance::Hold)
         reach = std::max(1, unitAttackRange(state, content, u));

@@ -415,7 +415,7 @@
    "attack": 0,
    "defense": 0,
    "sight": 0,
-   "scan": 4,
+   "scan": 3,
    "guard_scan": 6,
    "strike_ticks": -1,
    "after_strike_ticks": 9,
@@ -433,7 +433,7 @@
     "sawmill_kungi"
    ],
    "note": "цена, время и требование здания приведены к мастер-документу (04 §2.2, 09 §5.3)",
-   "attack_range": 4,
+   "attack_range": 3,
    "vision": 2,
    "corpse_view": 7,
    "leaves_corpse": true,

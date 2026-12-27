@@ -178,7 +178,7 @@ void drawHud(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
     std::string info;
     if (u) {
         std::string name = "юнит " + std::to_string(u->id);
-        if (sim.bossPatched && u->type == 15) {
+        if (br::isTalabrukBoss(sim, u->type)) {
             name = "Талабрук (" + std::to_string(u->id) + ")";
         } else if (const br::UnitSprite* sp = catalog.byId(u->type)) {
             name = sp->name + " (" + std::to_string(u->id) + ")";
@@ -800,7 +800,7 @@ void drawUi(SDL_Renderer* ren, br::FontAtlas& font, const br::SimState& sim,
                             float(panel.portrait.h) * s};
     if (pickedUnit) {
         const bool isBossTalabruk =
-            (sim.bossPatched && pickedUnit->type == 15);
+            br::isTalabrukBoss(sim, pickedUnit->type);
         const float side = SDL_min(portBox.w, portBox.h);
         const SDL_FRect dst{portBox.x + (portBox.w - side) * 0.5f,
                             portBox.y + (portBox.h - side) * 0.5f +

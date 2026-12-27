@@ -651,9 +651,134 @@ void updateAiMineGuards(SimState& state, const Content& content, int side) {
     ai.mineMarks = std::move(fresh);
 }
 
+bool isPendingAiWaveProduction(const BuildingState& b,
+                               const Content& content) {
+    if (b.produceType < 0) return false;
+    if (isSiegeUnit(content, b.produceType)) return false;
+    const UnitSprite* sp = content.catalog.byId(b.produceType);
+    return !sp || sp->role != "worker";
+}
+
+bool hasPendingAiWaveProduction(const SimState& state,
+                                const Content& content, int side) {
+    for (const BuildingState& b : state.buildings) {
+        if (!b.alive || b.owner != side) continue;
+        if (isPendingAiWaveProduction(b, content)) return true;
+    }
+    return false;
+}
+
+// Завершает собранную волну: поднимает только WaveRecruit, назначает
+// задержку следующей волны и при необходимости запускает засаду levTYP=2.
+// Вызывается либо сразу после заказа последнего слота (если это не
+// производство), либо после появления последнего заказанного бойца.
+void completeAiWave(SimState& state, const Content& content, int side) {
+    AiState& ai = state.ai[side & 1];
+    ai.waveAwaitingPromotion = false;
+
+    int waveCount = 0;
+    for (UnitState& u : state.units) {
+        if (!u.alive || u.owner != side) continue;
+        // pntATA поднимает только собранную волну (WaveRecruit).
+        // Осадные, созданные производством, уже получили Attacker
+        // в момент появления (P1.6) и в волну не входят; стартовые
+        // катапульты-охранники не должны просыпаться все разом.
+        if (u.aiRole == AiRole::WaveRecruit) {
+            if (isPriestUnit(content, u.type)) {
+                const int r = randomBelow(state, 4);
+                u.aiRole = (r == 0) ? AiRole::ClericAttack
+                                    : AiRole(12 + (r % 3));
+            } else if (isWizardUnit(content, u.type)) {
+                const int r = randomBelow(state, 4);
+                u.aiRole = (r == 0) ? AiRole::WizardAttack
+                                    : AiRole(15 + (r % 3));
+            } else {
+                u.aiRole = AiRole::Attacker;
+            }
+            // Волна будит только магов, реально вошедших в неё
+            // (WaveRecruit -> атакующая роль). Прочие удерживаемые
+            // маги не дёргаются вперёд на каждой волне.
+            if (isMageUnit(content, u.type)) u.aiHoldTicks = 0;
+            ++waveCount;
+        }
+    }
+    // levTYP == 2: случайные попытки отправить в атаку охранников ИИ,
+    // находящихся неподалёку от сил противника (2 попытки на норме,
+    // 5 на высокой сложности; радиус <= 20 клеток от врага).
+    if (content.limits.valid && content.limits.levTyp == 2 &&
+        !state.units.empty()) {
+        constexpr int kAmbushMaxRange = 20;
+        const int maxAttempts = state.aiDifficult ? 5 : 2;
+        for (int attempt = 0; attempt < maxAttempts; ++attempt) {
+            const std::size_t idx =
+                std::size_t(randomBelow(state, int(state.units.size())));
+            UnitState& extra = state.units[idx];
+            if (!extra.alive || extra.owner != side) continue;
+            if (roleOf(content, extra.type) == "worker" ||
+                roleOf(content, extra.type) == "hero")
+                continue;
+            if (extra.aiRole != AiRole::Guard) continue;
+
+            const int ex = extra.x / kCellUnits;
+            const int ey = extra.y / kCellUnits;
+            bool inRange = false;
+            for (const UnitState& foe : state.units) {
+                if (!foe.alive || foe.owner == side || foe.inside)
+                    continue;
+                if (chebyshev(ex, ey, foe.x / kCellUnits,
+                              foe.y / kCellUnits) <=
+                    kAmbushMaxRange) {
+                    inRange = true;
+                    break;
+                }
+            }
+            if (!inRange) {
+                for (const BuildingState& fb : state.buildings) {
+                    if (!fb.alive || fb.owner == side) continue;
+                    if (chebyshev(ex, ey, fb.cx, fb.cy) <=
+                        kAmbushMaxRange) {
+                        inRange = true;
+                        break;
+                    }
+                }
+            }
+            if (!inRange) continue;
+
+            extra.aiRole = AiRole::Attacker;
+            ++waveCount;
+        }
+    }
+
+    const int baseDelay =
+        (content.limits.valid && content.limits.levDel > 0)
+            ? content.limits.levDel
+            : 150;
+    // UP_DIF (Глава 08 §7): на высокой сложности пауза (x>>1)+(x>>2).
+    int delay = baseDelay;
+    if (state.aiDifficult) delay = (delay >> 1) + (delay >> 2);
+    // Глобальная агрессия: при 50% пауза вдвое длиннее, при 150% —
+    // короче. Минимум 8 тиков, чтобы не было нулевой задержки.
+    const int aggr = std::clamp(ai.aggressionPercent, 25, 200);
+    if (aggr != 100) delay = std::max(8, delay * 100 / aggr);
+    ai.waveTimer = (delay + randomBelow(state, 32)) * 8;
+    if (waveCount > 0) {
+        state.events.push_back(
+            "ИИ: волна из " + std::to_string(waveCount) +
+            " юнитов пошла в атаку");
+    }
+}
+
 // pntACT: сбор отряда у точки сбора и отправка в атаку.
 void updateAiWaves(SimState& state, const Content& content, int side) {
     AiState& ai = state.ai[side & 1];
+
+    // Последний слот волны ушёл в обычное производство: не поднимаем
+    // остальных WaveRecruit, пока заказанный боец ещё не появился.
+    if (ai.waveAwaitingPromotion) {
+        if (!hasPendingAiWaveProduction(state, content, side))
+            completeAiWave(state, content, side);
+        return;
+    }
 
     // Волны собираются и отправляются только при наличии хотя бы одного
     // живого достроенного здания, способного производить юнитов.
@@ -808,95 +933,10 @@ void updateAiWaves(SimState& state, const Content& content, int side) {
         --ai.waveRemaining;
 
         if (ai.waveRemaining <= 0) {
-            int waveCount = 0;
-            for (UnitState& u : state.units) {
-                if (!u.alive || u.owner != side) continue;
-                // pntATA поднимает только собранную волну (WaveRecruit).
-                // Осадные, созданные производством, уже получили Attacker
-                // в момент появления (P1.6) и в волну не входят; стартовые
-                // катапульты-охранники не должны просыпаться все разом.
-                if (u.aiRole == AiRole::WaveRecruit) {
-                    if (isPriestUnit(content, u.type)) {
-                        const int r = randomBelow(state, 4);
-                        u.aiRole = (r == 0) ? AiRole::ClericAttack
-                                            : AiRole(12 + (r % 3));
-                    } else if (isWizardUnit(content, u.type)) {
-                        const int r = randomBelow(state, 4);
-                        u.aiRole = (r == 0) ? AiRole::WizardAttack
-                                            : AiRole(15 + (r % 3));
-                    } else {
-                        u.aiRole = AiRole::Attacker;
-                    }
-                    // Волна будит только магов, реально вошедших в неё
-                    // (WaveRecruit -> атакующая роль). Прочие удерживаемые
-                    // маги не дёргаются вперёд на каждой волне.
-                    if (isMageUnit(content, u.type)) u.aiHoldTicks = 0;
-                    ++waveCount;
-                }
-            }
-            // levTYP == 2: случайные попытки отправить в атаку охранников ИИ,
-            // находящихся неподалёку от сил противника (2 попытки на норме,
-            // 5 на высокой сложности; радиус <= 20 клеток от врага).
-            if (content.limits.valid && content.limits.levTyp == 2 &&
-                !state.units.empty()) {
-                constexpr int kAmbushMaxRange = 20;
-                const int maxAttempts = state.aiDifficult ? 5 : 2;
-                for (int attempt = 0; attempt < maxAttempts; ++attempt) {
-                    const std::size_t idx =
-                        std::size_t(randomBelow(state, int(state.units.size())));
-                    UnitState& extra = state.units[idx];
-                    if (!extra.alive || extra.owner != side) continue;
-                    if (roleOf(content, extra.type) == "worker" ||
-                        roleOf(content, extra.type) == "hero")
-                        continue;
-                    if (extra.aiRole != AiRole::Guard) continue;
-
-                    const int ex = extra.x / kCellUnits;
-                    const int ey = extra.y / kCellUnits;
-                    bool inRange = false;
-                    for (const UnitState& foe : state.units) {
-                        if (!foe.alive || foe.owner == side || foe.inside)
-                            continue;
-                        if (chebyshev(ex, ey, foe.x / kCellUnits,
-                                      foe.y / kCellUnits) <=
-                            kAmbushMaxRange) {
-                            inRange = true;
-                            break;
-                        }
-                    }
-                    if (!inRange) {
-                        for (const BuildingState& fb : state.buildings) {
-                            if (!fb.alive || fb.owner == side) continue;
-                            if (chebyshev(ex, ey, fb.cx, fb.cy) <=
-                                kAmbushMaxRange) {
-                                inRange = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (!inRange) continue;
-
-                    extra.aiRole = AiRole::Attacker;
-                    ++waveCount;
-                }
-            }
-
-            const int baseDelay =
-                (content.limits.valid && content.limits.levDel > 0)
-                    ? content.limits.levDel
-                    : 150;
-            // UP_DIF (Глава 08 §7): на высокой сложности пауза (x>>1)+(x>>2).
-            int delay = baseDelay;
-            if (state.aiDifficult) delay = (delay >> 1) + (delay >> 2);
-            // Глобальная агрессия: при 50% пауза вдвое длиннее, при 150% —
-            // короче. Минимум 8 тиков, чтобы не было нулевой задержки.
-            const int aggr = std::clamp(ai.aggressionPercent, 25, 200);
-            if (aggr != 100) delay = std::max(8, delay * 100 / aggr);
-            ai.waveTimer = (delay + randomBelow(state, 32)) * 8;
-            if (waveCount > 0) {
-                state.events.push_back(
-                    "ИИ: волна из " + std::to_string(waveCount) +
-                    " юнитов пошла в атаку");
+            if (hasPendingAiWaveProduction(state, content, side)) {
+                ai.waveAwaitingPromotion = true;
+            } else {
+                completeAiWave(state, content, side);
             }
         }
     }

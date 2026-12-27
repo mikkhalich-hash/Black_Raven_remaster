@@ -13843,7 +13843,7 @@
   "patterns": [
    "timed_assault"
   ],
-  "end_condition": "standard+timed_assault"
+  "end_condition": "timed_assault"
  },
  "counts": {
   "units": {

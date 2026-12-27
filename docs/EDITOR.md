@@ -419,3 +419,13 @@ SDL3 (`SDL_ShowOpenFileDialog` / `SDL_ShowSaveFileDialog`) с фильтром
   клавиши, иконки и музыка. Текст проверяется JSON-парсером и пишется с
   бэкапом; для 8 файлов дополнительно вызываются штатные загрузчики ядра.
   Полная матрица — `RESOURCE_COVERAGE.md`.
+
+### Условия завершения миссий в экспорте (2026-12-27)
+
+- `exportLevelJson` сохраняет `logic.end_condition` и `logic.patterns` из
+  `content.levelFile`; round-trip проверяется в `editor_core_selftest`
+  (теперь **63** проверки), включая реальную миссию human-13 с
+  `wave_activation`.
+- Полный визуальный редактор сценариев — отдельная задача E1 в
+  [`BETA_ACTION_PLAN.md`](BETA_ACTION_PLAN.md); в этап 2 входит только
+  совместимость существующего сохранения и экспорта.

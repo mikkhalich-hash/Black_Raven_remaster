@@ -588,6 +588,13 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
                         loadedLevel->map.tiles == doc.map.tiles &&
                         loadedLevel->map.units.size() ==
                             doc.map.units.size());
+            t.check("экспорт комплекта сохраняет end_condition и patterns",
+                    loadedLevel &&
+                        loadedLevel->meta.endCondition ==
+                            content.levelFile.endCondition &&
+                        loadedLevel->meta.end == content.levelFile.end &&
+                        loadedLevel->meta.patterns ==
+                            content.levelFile.patterns);
         } else {
             t.check("экспорт комплекта и обратное чтение JSON-уровня",
                     false);
@@ -598,6 +605,39 @@ int runEditorSelfTests(const char* manifestPath, const char* mapPath) {
                     br::fileExistsUtf8(
                         (dir / "missions" / (doc.mission.id + ".json"))
                             .string()));
+        std::filesystem::remove_all(dir, ec);
+    }
+    // Специальное условие миссии 113 не должно теряться при экспорте.
+    {
+        br::Content special;
+        const std::string loadErr = br::data::loadGameContent(
+            manifestPath, "assets/levels/level_human_13.json", special, {});
+        const std::filesystem::path dir =
+            std::filesystem::temp_directory_path() /
+            "braeditor_selftest_special_condition";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        std::string outPath;
+        std::string exportErr;
+        EditorDocument specialDoc;
+        specialDoc.reset(special.map, special.mission,
+                         special.mission.sourcePath);
+        const bool exported = loadErr.empty() &&
+            exportLevelJson(specialDoc, special, dir.string(), &outPath,
+                            &exportErr);
+        if (exported) {
+            const auto loaded = br::data::loadLevelJson(outPath);
+            t.check("экспорт уровня 113 сохраняет wave_activation и patterns",
+                    loaded &&
+                        loaded->meta.end ==
+                            br::EndCondition::WaveActivation &&
+                        loaded->meta.endCondition ==
+                            special.levelFile.endCondition &&
+                        loaded->meta.patterns == special.levelFile.patterns);
+        } else {
+            t.check("экспорт уровня 113 сохраняет wave_activation и patterns",
+                    false);
+        }
         std::filesystem::remove_all(dir, ec);
     }
     std::printf("editor self-test: %d passed, %d failed\n", t.passed, t.failed);

@@ -13596,9 +13596,9 @@
   "pcINI": ";стартовая процедура\r\n\tRET",
   "pcLOOP": "_cLOOP\t;процедура окончания под землёй\r\n\tLD A,(END_1)\r\n\tLD (TheEND),A\r\n\t;\r\n\tOR A\r\n\tLD DE,_cL114\r\n\tJR Z,_cLTp\r\n\tLD DE,_cLT0\r\n_cLTp\tLD HL,(#4046)\r\n\tLD BC,4\r\n\tADD HL,BC\r\n\tLD A,(DE)\r\n\tLD (HL),A\r\n\tINC DE\r\n\tLD HL,(#4048)\r\n\tLD C,15\r\n\tADD HL,BC\r\n\tLD A,(DE)\r\n\tLD (HL),A\r\n\tINC DE\r\n\tLD HL,(#404A)\r\n\tADD HL,BC\r\n\tLD A,(DE)\r\n\tLD (HL),A\r\n\tRET\r\n_cLT0\tDEFB 2,67,15\r\n_cL114\tDEFB 200,74,23",
   "patterns": [
-   "standard_end"
+   "boss_patch"
   ],
-  "end_condition": "standard"
+  "end_condition": "boss_patch"
  },
  "counts": {
   "units": {

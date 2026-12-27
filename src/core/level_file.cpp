@@ -58,6 +58,48 @@ bool matchesPrefix(const std::string& text, const char* prefix) {
            text[p.size()] == '_';
 }
 
+std::string trimAscii(std::string s) {
+    std::size_t begin = 0;
+    while (begin < s.size() &&
+           (s[begin] == ' ' || s[begin] == '\t' || s[begin] == '\r' ||
+            s[begin] == '\n'))
+        ++begin;
+    std::size_t end = s.size();
+    while (end > begin &&
+           (s[end - 1] == ' ' || s[end - 1] == '\t' ||
+            s[end - 1] == '\r' || s[end - 1] == '\n'))
+        --end;
+    return s.substr(begin, end - begin);
+}
+
+// Возвращает false для неизвестного токена. standard и отключённые
+// античит-маркеры допустимы, но не выбирают особое условие.
+bool parseEndToken(const std::string& token, EndCondition& out) {
+    if (token == "standard") {
+        out = EndCondition::Standard;
+        return true;
+    }
+    if (token.rfind("anti_tamper_", 0) == 0) {
+        out = EndCondition::Standard;
+        return true;
+    }
+    if (token == "cave_exit") {
+        out = EndCondition::CaveExit;
+        return true;
+    }
+    if (token == "build_7_houses") {
+        out = EndCondition::BuildSevenHouses;
+        return true;
+    }
+    for (const auto& e : kEndPrefixes) {
+        if (matchesPrefix(token, e.prefix)) {
+            out = e.cond;
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 tl::expected<LevelFile, LoadError> loadLevelFileFromJson(
@@ -178,12 +220,29 @@ tl::expected<LevelFile, LoadError> loadLevelFile(
 
 
 EndCondition parseEndCondition(const std::string& text) {
-    // Точные условия.
-    if (text == "cave_exit") return EndCondition::CaveExit;
-    if (text == "build_7_houses") return EndCondition::BuildSevenHouses;
-    for (const auto& e : kEndPrefixes)
-        if (matchesPrefix(text, e.prefix)) return e.cond;
-    return EndCondition::Standard;
+    if (text.empty()) return EndCondition::Standard;
+    EndCondition result = EndCondition::Standard;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const std::size_t plus = text.find('+', start);
+        const std::size_t end =
+            plus == std::string::npos ? text.size() : plus;
+        const std::string token =
+            trimAscii(text.substr(start, end - start));
+        EndCondition part = EndCondition::Standard;
+        if (token.empty() || !parseEndToken(token, part))
+            return EndCondition::Standard;
+        const bool baseOrIgnored =
+            token == "standard" || token.rfind("anti_tamper_", 0) == 0;
+        if (!baseOrIgnored) {
+            if (result != EndCondition::Standard && result != part)
+                return EndCondition::Standard;
+            result = part;
+        }
+        if (plus == std::string::npos) break;
+        start = plus + 1;
+    }
+    return result;
 }
 
 const char* endConditionName(EndCondition value) {
