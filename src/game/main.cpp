@@ -1036,14 +1036,11 @@ int main(int argc, char** argv) {
                                  gUi.screens.resolve(gUi.screens.defeat),
                                  6000);
 
-        if (content.levelFile.fromJson &&
-            content.levelFile.number == 16) {
-            if (sim.outcome == br::MissionOutcome::Win) {
-                br::runFinale(ren, hudFont, music,
-                              settings.musicVolume > 0,
-                              content.levelFile.campaign == "kung",
-                              &content.manifest);
-            }
+        if (br::finalCampaignVictory(content, sim.outcome)) {
+            br::runFinale(ren, hudFont, music,
+                          settings.musicVolume > 0,
+                          content.levelFile.campaign == "kung",
+                          &content.manifest);
         }
         if (sim.outcome == br::MissionOutcome::Win &&
             content.levelFile.fromJson) {

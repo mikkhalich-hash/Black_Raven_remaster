@@ -634,6 +634,21 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
     gIntroManifest = manifest;
     if (!ren) return;
 
+    // Случайные нажатия, оставшиеся от боя и экрана конца миссии, не должны
+    // мгновенно закрывать финал: сбрасываем накопленную очередь событий.
+    auto drainPendingEvents = []() -> bool {
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_EVENT_QUIT) {
+                SDL_PushEvent(&ev);
+                return false;
+            }
+        }
+        return true;
+    };
+    constexpr Uint64 kFinaleSkipGraceMs = 500;
+    if (!drainPendingEvents()) return;
+
     const std::string prevTrack = music.currentTrack();
 
     // Экран победы до титров.
@@ -649,16 +664,26 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
                              (float(kHeight) - 192.0f * s) * 0.5f,
                              256.0f * s, 192.0f * s};
         const Uint64 start = SDL_GetTicks();
+        const Uint64 skipArmedAt = start + kFinaleSkipGraceMs;
         bool skip = false;
-        while (!skip && SDL_GetTicks() - start < 8000) {
+        bool quitRequested = false;
+        while (!skip && !quitRequested &&
+               SDL_GetTicks() - start < 8000) {
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
                 SDL_ConvertEventToRenderCoordinates(ren, &ev);
-                if (ev.type == SDL_EVENT_QUIT)
+                if (ev.type == SDL_EVENT_QUIT) {
+                    SDL_PushEvent(&ev);
+                    quitRequested = true;
+                    break;
+                }
+                if (SDL_GetTicks() < skipArmedAt) continue;
+                if (ev.type == SDL_EVENT_KEY_DOWN) {
+                    if (!ev.key.repeat) skip = true;
+                } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                           ev.button.button == SDL_BUTTON_LEFT) {
                     skip = true;
-                else if (ev.type == SDL_EVENT_KEY_DOWN ||
-                         ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
-                    skip = true;
+                }
             }
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
             SDL_RenderClear(ren);
@@ -667,6 +692,7 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             SDL_Delay(16);
         }
         SDL_DestroyTexture(endScreen);
+        if (quitRequested) return;
     }
 
     if (musicEnabled) {
@@ -719,21 +745,35 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
     bool running = true;
     Uint64 lastMs = SDL_GetTicks();
     double accumMs = 0.0;
+    // Пока грузились кадры титров, игрок мог щёлкнуть: не считаем это
+    // командой «закрыть» и даём титрам короткую паузу.
+    if (!drainPendingEvents()) running = false;
+    const Uint64 closeArmedAt = SDL_GetTicks() + kFinaleSkipGraceMs;
 
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             SDL_ConvertEventToRenderCoordinates(ren, &ev);
-            if (ev.type == SDL_EVENT_QUIT ||
-                ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+            if (ev.type == SDL_EVENT_QUIT) {
+                SDL_PushEvent(&ev);
                 running = false;
-            } else if (ev.type == SDL_EVENT_KEY_DOWN) {
+                break;
+            }
+            if (SDL_GetTicks() < closeArmedAt) continue;
+            if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    running = false;
+                    break;
+                }
+            } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
                 const SDL_Scancode sc = ev.key.scancode;
                 if (sc == SDL_SCANCODE_ESCAPE ||
                     sc == SDL_SCANCODE_SPACE ||
                     sc == SDL_SCANCODE_RETURN ||
-                    sc == SDL_SCANCODE_KP_ENTER)
+                    sc == SDL_SCANCODE_KP_ENTER) {
                     running = false;
+                    break;
+                }
             }
         }
 

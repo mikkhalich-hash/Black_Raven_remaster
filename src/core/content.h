@@ -142,4 +142,16 @@ struct Content {
 // Выход: список сообщений; пустой список означает «всё на месте».
 std::vector<std::string> checkContentAssets(const AssetManifest& manifest);
 
+// Победа в финальной (16-й) миссии любой кампании.
+//
+// Вход: content — загруженное содержание (нужны levelFile.fromJson,
+//   campaign и number); outcome — исход текущей миссии.
+// Выход: true, если миссия пройдена и это JSON-уровень номер 16
+//   (человеческая или кунгская кампания — одинаково).
+//
+// По этому признаку сессия не показывает обычный экран конца миссии, а
+// сразу запускает финальные титры; выбор ролика (люди/кунги) делает
+// вызывающий код по levelFile.campaign.
+bool finalCampaignVictory(const Content& content, MissionOutcome outcome);
+
 }  // namespace br

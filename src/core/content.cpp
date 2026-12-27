@@ -378,5 +378,9 @@ tl::expected<Content, LoadError> loadContent(
     return out;
 }
 
+bool finalCampaignVictory(const Content& content, MissionOutcome outcome) {
+    return outcome == MissionOutcome::Win && content.levelFile.fromJson &&
+           content.levelFile.number == 16;
+}
 
 }  // namespace br

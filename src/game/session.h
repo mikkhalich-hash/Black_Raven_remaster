@@ -167,6 +167,9 @@ private:
     bool restartRequested_ = false;   // начать заново
     bool nextMissionRequested_ = false; // перейти к следующей миссии
     bool endShown_ = false;           // экран итога уже показан
+    // Победа в 16-й миссии: обычный экран итога не нужен, сессия
+    // завершается сразу, чтобы main запустил финальные титры.
+    bool finalVictoryRequested_ = false;
     br::GameSettings& settings_;   // громкости и скорость игры
     bool exitToMenu_ = false;   // выход в главное меню, а не из игры
 

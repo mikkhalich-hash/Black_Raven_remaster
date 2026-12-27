@@ -25,12 +25,14 @@
 #include "data/game_content.h"
 #include "game/menu_demo.h"
 #include "render/sound.h"
+#include "render/audio.h"
 #include "ui/menu.h"
 #include "ui/settings.h"
 #include "ui/research.h"
 #include "ui/missions.h"
 #include "ui/debug_menu.h"
 #include "ui/hud.h"
+#include "ui/intro.h"
 #include "render/world_view.h"
 #include "core/tech.h"
 #include "core/map.h"
@@ -909,7 +911,6 @@ int run_research_screen(br::Content& content, std::uint32_t simSeed) {
 
 // Экран итога: клик по «Заново» и «В главное меню».
 int run_end(br::Content& content, std::uint32_t simSeed) {
-    (void)content;
     (void)simSeed;
     const std::vector<SDL_FRect> rects = br::menuRects(3);
     int ok = 0;
@@ -935,6 +936,81 @@ int run_end(br::Content& content, std::uint32_t simSeed) {
         ev.button.y = rects[1].y + 4.0f;
         ++total;
         if (m.handleEvent(ev) == br::EndResult::MainMenu) ++ok;
+    }
+    // Финал кампании: победа в 16-й миссии любой кампании, но не в
+    // предыдущих и не при поражении.
+    {
+        br::LevelFile saved = content.levelFile;
+        content.levelFile.fromJson = true;
+        content.levelFile.campaign = "human";
+        content.levelFile.number = 16;
+        ++total;
+        if (br::finalCampaignVictory(content, br::MissionOutcome::Win)) ++ok;
+
+        content.levelFile.campaign = "kung";
+        ++total;
+        if (br::finalCampaignVictory(content, br::MissionOutcome::Win)) ++ok;
+
+        content.levelFile.number = 15;
+        ++total;
+        if (!br::finalCampaignVictory(content, br::MissionOutcome::Win)) ++ok;
+
+        content.levelFile.number = 16;
+        ++total;
+        if (!br::finalCampaignVictory(content, br::MissionOutcome::Lose)) ++ok;
+        content.levelFile = saved;
+    }
+    // Финал: остаточные клики во время загрузки и в начале титров не
+    // должны закрывать заставку. Кадры титров здесь не нужны: пустой
+    // манифест заставляет runFinale идти резервной отрисовкой.
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        SDL_Window* w =
+            SDL_CreateWindow("end-test", 320, 240, SDL_WINDOW_HIDDEN);
+        SDL_Renderer* ren = w ? SDL_CreateRenderer(w, nullptr) : nullptr;
+        if (ren) {
+            br::FontAtlas font;
+            if (font.load(ren, "assets/data/wfont.png")) {
+                SDL_Event stale;
+                while (SDL_PollEvent(&stale)) {}
+                br::MusicPlayer music;
+                br::AssetManifest missing;
+                missing.root = "tmp/end-test-no-assets";
+                auto pushLeftClick =
+                    [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                        SDL_Event ev{};
+                        ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                        ev.button.button = SDL_BUTTON_LEFT;
+                        ev.button.x = 4.0f;
+                        ev.button.y = 4.0f;
+                        SDL_PushEvent(&ev);
+                        return 0;
+                    };
+                auto pushQuit = [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                    SDL_Event ev{};
+                    ev.type = SDL_EVENT_QUIT;
+                    SDL_PushEvent(&ev);
+                    return 0;
+                };
+                const Uint64 started = SDL_GetTicks();
+                const SDL_TimerID t1 =
+                    SDL_AddTimer(100, pushLeftClick, nullptr);
+                const SDL_TimerID t2 =
+                    SDL_AddTimer(300, pushLeftClick, nullptr);
+                const SDL_TimerID t3 = SDL_AddTimer(900, pushQuit, nullptr);
+                br::runFinale(ren, font, music, false, false, &missing);
+                const Uint64 elapsed = SDL_GetTicks() - started;
+                if (t1) SDL_RemoveTimer(t1);
+                if (t2) SDL_RemoveTimer(t2);
+                if (t3) SDL_RemoveTimer(t3);
+                ++total;
+                if (elapsed >= 700) ++ok;
+                SDL_Event leftover;
+                while (SDL_PollEvent(&leftover)) {}
+            }
+        }
+        if (ren) SDL_DestroyRenderer(ren);
+        if (w) SDL_DestroyWindow(w);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
     }
     std::printf("экран итога: %d из %d\n", ok, total);
     return ok == total ? 0 : 1;

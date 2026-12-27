@@ -236,6 +236,7 @@ int GameSession::run() {
         }
 
         update();
+        if (finalVictoryRequested_) break;
         updateCursor();
         render();
 
@@ -251,6 +252,9 @@ int GameSession::run() {
                 static_cast<unsigned long long>(frames_));
     sound_.shutdown();
     br::setCursor(br::CursorKind::Default);
+    // Финал: 1 — путь «в главное меню», main.cpp после возврата запускает
+    // титры и обновляет прогресс.
+    if (finalVictoryRequested_) return 1;
     // 3 — следующая миссия, 2 — начать заново, 1 — в главное меню, 0 — выйти.
     if (nextMissionRequested_) return 3;
     if (restartRequested_) return 2;
@@ -399,6 +403,12 @@ void GameSession::update() {
         app_.pendingSpell = -1;
         buildPreview_ = BuildPreview{};
         const bool win = (sim_.outcome == br::MissionOutcome::Win);
+        // Победа в финальной миссии: не показываем обычный экран «ПОБЕДА»
+        // с «Заново / В главное меню», а сразу выходим из сессии под финал.
+        if (br::finalCampaignVictory(content_, sim_.outcome)) {
+            finalVictoryRequested_ = true;
+            return;
+        }
         bool hasNext = false;
         if (win && content_.levelFile.fromJson &&
             content_.levelFile.number >= 1) {
