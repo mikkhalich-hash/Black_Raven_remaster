@@ -213,25 +213,46 @@ void FontAtlas::draw(SDL_Renderer* ren, float x, float y, int scale,
         const bool clipOn = SDL_RenderClipEnabled(ren);
         if (clipOn) SDL_GetRenderClipRect(ren, &clip);
 
+        // Запоминаем состояние рендерера целиком: этот путь меняет viewport,
+        // render scale и logical presentation. Карта редактора рисуется во
+        // вложенном viewport, поэтому потеря его origin или scale сдвигает
+        // всё, что рисуется после текста (рамку под курсором, юнитов,
+        // выделение), вверх-влево.
+        const bool viewportSet = SDL_RenderViewportSet(ren);
+        SDL_Rect viewport{};
+        if (viewportSet) SDL_GetRenderViewport(ren, &viewport);
+        float oldScaleX = 1.0f;
+        float oldScaleY = 1.0f;
+        SDL_GetRenderScale(ren, &oldScaleX, &oldScaleY);
+        // Начало viewport в физических пикселях: x/y и clip заданы
+        // относительно viewport в логических координатах.
+        const float viewportPx =
+            viewportSet ? float(viewport.x) * sx : 0.0f;
+        const float viewportPy =
+            viewportSet ? float(viewport.y) * sy : 0.0f;
+
         SDL_SetRenderLogicalPresentation(ren, 0, 0,
                                          SDL_LOGICAL_PRESENTATION_DISABLED);
         SDL_SetRenderViewport(ren, nullptr);
         SDL_SetRenderScale(ren, 1.0f, 1.0f);
         if (clipOn) {
             const SDL_Rect pc{
-                int(std::lround(offX + float(clip.x) * sx)),
-                int(std::lround(offY + float(clip.y) * sy)),
+                int(std::lround(viewportPx + offX + float(clip.x) * sx)),
+                int(std::lround(viewportPy + offY + float(clip.y) * sy)),
                 int(std::lround(float(clip.w) * sx)),
                 int(std::lround(float(clip.h) * sy))};
             SDL_SetRenderClipRect(ren, &pc);
         }
         SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_LINEAR);
-        drawAt(offX + x * sx, offY + y * sy,
+        drawAt(viewportPx + offX + x * sx,
+               viewportPy + offY + y * sy,
                float(kGlyph) * float(scale) * sx,
                float(kGlyph) * float(scale) * sy);
 
         SDL_SetRenderClipRect(ren, nullptr);
         SDL_SetRenderLogicalPresentation(ren, lw, lh, mode);
+        SDL_SetRenderScale(ren, oldScaleX, oldScaleY);
+        SDL_SetRenderViewport(ren, viewportSet ? &viewport : nullptr);
         if (clipOn) SDL_SetRenderClipRect(ren, &clip);
         SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_NEAREST);
     }

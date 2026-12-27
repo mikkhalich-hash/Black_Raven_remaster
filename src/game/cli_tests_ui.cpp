@@ -245,6 +245,11 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
                     ++ok;
                 else
                     std::printf("меню: фоновая битва W0_S1 не инициализирована\n");
+                ++total;
+                if (!kMenuDemoShowUnitSpellEffects)
+                    ++ok;
+                else
+                    std::printf("меню: фон показывает служебные сферы юнитов\n");
             }
         }
     }

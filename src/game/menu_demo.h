@@ -21,6 +21,11 @@
 inline constexpr const char* kMenuDemoMapRelPath =
     "data/maps/w0_s1.brmap";
 
+// Фон меню не показывает привязанные к юнитам эффекты заклинаний: стартовые
+// люди там бессмертны технически (invulnTicks=1e9), и сфера бессмертия
+// иначе рисовалась бы вокруг них постоянно как побочный эффект.
+inline constexpr bool kMenuDemoShowUnitSpellEffects = false;
+
 // Собирает TileAtlas из PNG-листа загруженного Content.
 bool buildTileAtlas(SDL_Renderer* ren, br::TileAtlas& atlas,
                     const br::Content& content);

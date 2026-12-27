@@ -52,6 +52,17 @@ int runWaterTests() {
         if (!ok) ++fails;
     };
 
+    // Фон меню скрывает привязанные к юнитам эффекты заклинаний: иначе
+    // технический invulnTicks стартовых людей рисовал бы сферу бессмертия.
+    {
+        br::UnitState u;
+        u.invulnTicks = 1000;
+        check("эффект юнита: сфера бессмертия рисуется в игре",
+              unitSpellEffectVisible(u, true));
+        check("эффект юнита: фон меню скрывает сферу",
+              !unitSpellEffectVisible(u, false));
+    }
+
     // Стыки тайлов при дробном смещении камеры (зум 3x, scale = 48).
     {
         const float scale = 48.0f;

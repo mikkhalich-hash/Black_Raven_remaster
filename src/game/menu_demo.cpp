@@ -367,5 +367,6 @@ void MenuDemoBattle::updateAndDraw(SDL_Renderer* ren,
               content_.buildingFrames, nullptr,
               effects, &content_.effects,
               nullptr, -1, true, true, false, -1, -1,
-              content_.spells.maxMana);
+              content_.spells.maxMana, 0,
+              kMenuDemoShowUnitSpellEffects);
 }

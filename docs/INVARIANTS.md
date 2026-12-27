@@ -1044,3 +1044,25 @@
   проверки): копирование и Undo, предупреждения, неизвестные типы,
   сохранение/загрузка/экспорт, срабатывание условия в симуляции, отказ
   сохранения, автосохранение.
+- **`FontAtlas::draw` восстанавливает состояние рендерера (2026-12-27).**
+  В ветке физических пикселей при нецелом коэффициенте logical
+  presentation (`src/render/font.cpp`) временно отключается logical
+  presentation и меняются viewport/render scale. Функция обязана
+  сохранить и вернуть viewport (`SDL_RenderViewportSet` /
+  `SDL_GetRenderViewport`), render scale (`SDL_GetRenderScale`), clip и
+  logical presentation, а физические координаты текста и clip должны
+  учитывать origin текущего viewport: карта `braeditor` рисует зоны,
+  сценарий и рамку под курсором во вложенном SDL-viewport
+  (148,64,832,632). Без этого после подписи зоны/бейджа сценария рамка
+  под курсором, выделение и юниты/здания уезжают вверх-влево на origin
+  viewport при нецелом масштабе (окно не 1280×720, DPI 125/150 %).
+  Регрессии — ctest `input`: «FontAtlas: вложенный viewport восстановлен»,
+  «FontAtlas: clip восстановлен», «FontAtlas: scale и logical
+  presentation восстановлены», «FontAtlas: текст учёл начало viewport».
+- **Фон главного меню не рисует служебные сферы/ауры (2026-12-27).**
+  Стартовые люди `W0_S1` бессмертны технически (`invulnTicks=1e9`), поэтому
+  `drawScene` имеет флаг `showUnitSpellEffects` (по умолчанию `true`), а
+  `MenuDemoBattle` передаёт `kMenuDemoShowUnitSpellEffects=false`. Иначе
+  спрайт `priest_magic`, добавленный в `a0a8b1c`, рисуется вокруг каждого
+  бессмертного юнита постоянно. Игровой визуал заклинаний при этом не
+  меняется. Регрессии — `water` и `menu`.

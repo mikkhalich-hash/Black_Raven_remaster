@@ -1,6 +1,7 @@
 // game/input_tests — проверка выбора юнита и приказа движения.
 #include "game/input_tests.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -572,6 +573,94 @@ int runInputTests(Content& content, std::uint32_t simSeed) {
                     }
                     SDL_SetRenderLogicalPresentation(
                         ren, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+                }
+
+                // 6b. Нецелый масштаб и вложенный viewport (как у карты
+                // редактора): FontAtlas::draw временно рисует в физических
+                // пикселях, но обязан вернуть viewport, scale, clip и
+                // logical presentation, а текст поставить с учётом origin
+                // viewport. Иначе рамка под курсором уезжает вверх-влево.
+                {
+                    br::FontAtlas testFont;
+                    const bool loaded =
+                        testFont.load(ren, "assets/data/wfont.png");
+                    check("шрифт для FontAtlas-регрессии загружен", loaded);
+                    if (loaded &&
+                        SDL_SetRenderLogicalPresentation(
+                            ren, 1024, 576,
+                            SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
+                        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+                        SDL_RenderClear(ren);
+                        SDL_Rect viewport{148, 64, 832, 632};
+                        SDL_Rect clip{3, 4, 100, 40};
+                        SDL_SetRenderViewport(ren, &viewport);
+                        SDL_SetRenderClipRect(ren, &clip);
+                        testFont.draw(ren, 10.0f, 10.0f, 1, "Z",
+                                      SDL_Color{255, 255, 255, 255});
+
+                        SDL_Rect gotVp{};
+                        check("FontAtlas: вложенный viewport восстановлен",
+                              SDL_RenderViewportSet(ren) &&
+                                  SDL_GetRenderViewport(ren, &gotVp) &&
+                                  gotVp.x == viewport.x &&
+                                  gotVp.y == viewport.y &&
+                                  gotVp.w == viewport.w &&
+                                  gotVp.h == viewport.h);
+
+                        SDL_Rect gotClip{};
+                        check("FontAtlas: clip восстановлен",
+                              SDL_RenderClipEnabled(ren) &&
+                                  SDL_GetRenderClipRect(ren, &gotClip) &&
+                                  gotClip.x == clip.x && gotClip.y == clip.y &&
+                                  gotClip.w == clip.w && gotClip.h == clip.h);
+
+                        float scx = 0.0f;
+                        float scy = 0.0f;
+                        SDL_GetRenderScale(ren, &scx, &scy);
+                        int lw = 0;
+                        int lh = 0;
+                        SDL_RendererLogicalPresentation lm =
+                            SDL_LOGICAL_PRESENTATION_DISABLED;
+                        SDL_GetRenderLogicalPresentation(ren, &lw, &lh, &lm);
+                        check("FontAtlas: scale и logical presentation восстановлены",
+                              std::fabs(scx - 1.0f) < 1e-4f &&
+                                  std::fabs(scy - 1.0f) < 1e-4f &&
+                                  lw == 1024 && lh == 576 &&
+                                  lm == SDL_LOGICAL_PRESENTATION_LETTERBOX);
+
+                        // Текст обязан попасть в ожидаемую область viewport
+                        // (10,10 логических px от его начала), а не к
+                        // абсолютному (0,0) окна. ReadPixels при активном
+                        // viewport возвращает поверхность его области.
+                        bool positionOk = true;
+                        if (SDL_Surface* shot =
+                                SDL_RenderReadPixels(ren, nullptr)) {
+                            bool bright = false;
+                            const int x1 = std::min(shot->w, 30);
+                            const int y1 = std::min(shot->h, 30);
+                            for (int y = 10; y < y1 && !bright; ++y)
+                                for (int x = 10; x < x1; ++x) {
+                                    Uint8 cr = 0, cg = 0, cb = 0, ca = 0;
+                                    if (SDL_ReadSurfacePixel(shot, x, y, &cr,
+                                                             &cg, &cb, &ca) &&
+                                        cr > 60 && ca > 60) {
+                                        bright = true;
+                                        break;
+                                    }
+                                }
+                            SDL_DestroySurface(shot);
+                            positionOk = bright;
+                        }
+                        check("FontAtlas: текст учёл начало viewport",
+                              positionOk);
+
+                        SDL_SetRenderClipRect(ren, nullptr);
+                        SDL_SetRenderViewport(ren, nullptr);
+                        SDL_SetRenderLogicalPresentation(
+                            ren, 0, 0,
+                            SDL_LOGICAL_PRESENTATION_DISABLED);
+                    }
+                    testFont.destroy();
                 }
 
                 // 7. Клик по кнопке «?» (helpButtonRect): открывает справку,

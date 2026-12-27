@@ -107,6 +107,13 @@ SDL_FRect unitSpriteRect(float px, float py, float scale, bool big,
 bool unitAttackRecoveryPoseVisible(const br::UnitState& u, int recoverTicks,
                                    int poseTicks);
 
+// Нужно ли рисовать привязанный к юниту эффект заклинания (аура/сфера).
+// showUnitSpellEffects=false используется в фоне главного меню: стартовые
+// люди там бессмертны технически (invulnTicks=1e9), и сфера была бы
+// постоянным побочным рисунком, а не визуалом заклинания.
+bool unitSpellEffectVisible(const br::UnitState& unit,
+                            bool showUnitSpellEffects);
+
 void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                const br::UnitCatalog& catalog, const br::MapData& map,
                const br::SimState& sim, const std::vector<int>& selection,
@@ -124,4 +131,5 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                bool showUnselectedStanceBadges = true,
                bool showUnitHealth = true,
                int hoveredUnitId = -1, int hoveredBuildingId = -1,
-               int maxMana = 240, int unitSpriteOffsetYPercent = 0);
+               int maxMana = 240, int unitSpriteOffsetYPercent = 0,
+               bool showUnitSpellEffects = true);

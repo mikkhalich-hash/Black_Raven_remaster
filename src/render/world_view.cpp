@@ -39,6 +39,12 @@ bool unitAttackRecoveryPoseVisible(const br::UnitState& u, int recoverTicks,
     return elapsed >= 0 && elapsed < poseTicks;
 }
 
+bool unitSpellEffectVisible(const br::UnitState& unit,
+                            bool showUnitSpellEffects) {
+    return showUnitSpellEffects &&
+           (unit.auraTicks > 0 || unit.invulnTicks > 0);
+}
+
 SDL_FRect tileDstRect(float x, float y, float scale) {
     return br::snapRectToOutputGrid(x, y, scale, scale,
                                     br::OutputTransform{});
@@ -470,7 +476,7 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                bool showUnselectedStanceBadges,
                bool showUnitHealth,
                int hoveredUnitId, int hoveredBuildingId, int maxMana,
-               int unitSpriteOffsetYPercent) {
+               int unitSpriteOffsetYPercent, bool showUnitSpellEffects) {
     SDL_SetRenderDrawColor(ren, 12, 12, 18, 255);
     SDL_RenderClear(ren);
 
@@ -978,9 +984,12 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
                 continue;
             const float wx = float(u.x) / float(br::kSubPixel);
             const float wy = float(u.y) / float(br::kSubPixel);
-            if (u.auraTicks > 0)
-                drawWorldSprite(auraSprite, (ticks / 3) % 3, wx, wy);
-            if (u.invulnTicks > 0) drawWorldSprite(sphereSprite, 0, wx, wy);
+            if (unitSpellEffectVisible(u, showUnitSpellEffects)) {
+                if (u.auraTicks > 0)
+                    drawWorldSprite(auraSprite, (ticks / 3) % 3, wx, wy);
+                if (u.invulnTicks > 0)
+                    drawWorldSprite(sphereSprite, 0, wx, wy);
+            }
         }
         const int tornadoSprite = effects->spriteIndex("kung_magic");
         for (const br::SpellField& f : sim.spellFields) {

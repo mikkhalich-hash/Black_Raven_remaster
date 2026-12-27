@@ -465,3 +465,21 @@ SDL3 (`SDL_ShowOpenFileDialog` / `SDL_ShowSaveFileDialog`) с фильтром
   Undo, предупреждения сценария, чтение неизвестных типов, сохранение и
   экспорт, срабатывание условия в `initSim`/`stepSim`, отказ сохранения
   при ошибке и восстановление триггера из черновика. Полный `ctest` — 84/84.
+
+### Исправление смещения тайла под курсором (2026-12-27)
+
+- `br::FontAtlas::draw` при нецелом коэффициенте logical presentation
+  (окно не 1280×720, масштаб Windows 125/150 % и т.п.) временно рисует
+  текст в физических пикселях, отключая logical presentation и меняя
+  viewport/render scale. Раньше viewport и render scale не возвращались:
+  после подписи зоны или бейджа сценария внутри viewport карты
+  (`gEdit.viewX/Y/W/H` = 148,64,832,632) SDL-viewport сбрасывался на весь
+  экран, и рамка под курсором, выделение, юниты и здания рисовались без
+  origin карты — со сдвигом вверх-влево на (148, 64). Теперь
+  `FontAtlas::draw` сохраняет и восстанавливает viewport
+  (`SDL_RenderViewportSet`/`SDL_GetRenderViewport`), render scale
+  (`SDL_GetRenderScale`), clip и logical presentation, а физические
+  координаты текста и clip учитывают origin вложенного viewport.
+- Регрессии — ctest `input`: «FontAtlas: вложенный viewport восстановлен»,
+  «FontAtlas: clip восстановлен», «FontAtlas: scale и logical presentation
+  восстановлены», «FontAtlas: текст учёл начало viewport».
