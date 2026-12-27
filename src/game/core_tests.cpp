@@ -1007,6 +1007,95 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
         runner.check("cARC: стартовые hARC/kARC восьми миссий", allStarts);
     }
 
+    // 19c. start.known_spells: явные стартовые уровни во всех 32 миссиях.
+    {
+        std::vector<LevelFile> levels;
+        const std::string scanErr =
+            data::scanLevels(content.manifest, levels);
+        bool allExplicit = scanErr.empty() && levels.size() == 32;
+        bool allApplied = allExplicit;
+        for (const LevelFile& lf : levels) {
+            json::Value root;
+            std::string jsonErr;
+            int knownCleric = -1;
+            int knownWizard = -1;
+            int maxCleric = 0;
+            int maxWizard = 0;
+            bool dataOk = false;
+            if (json::parseFile(lf.path, root, jsonErr)) {
+                const json::Value* start = root.find("start");
+                const json::Value* known =
+                    start ? start->find("known_spells") : nullptr;
+                const json::Value* params = root.find("params");
+                if (known && known->isObject() && params) {
+                    const char* capC =
+                        lf.campaign == "kung" ? "kmaxC" : "hmaxC";
+                    const char* capW =
+                        lf.campaign == "kung" ? "kmaxW" : "hmaxW";
+                    dataOk =
+                        json::intInRange(*known, "cleric", 0, 3,
+                                         knownCleric) &&
+                        json::intInRange(*known, "wizard", 0, 3,
+                                         knownWizard) &&
+                        json::intInRange(*params, capC, 0, 3,
+                                         maxCleric) &&
+                        json::intInRange(*params, capW, 0, 3,
+                                         maxWizard) &&
+                        knownCleric <= maxCleric &&
+                        knownWizard <= maxWizard;
+                }
+            }
+            if (!dataOk) {
+                allExplicit = false;
+                std::printf(
+                    "  known_spells data %s: cleric=%d wizard=%d\n",
+                    lf.path.c_str(), knownCleric, knownWizard);
+            }
+
+            Content mission;
+            if (!data::loadGameContent("assets/manifest.json", lf.path,
+                                       mission).empty()) {
+                allApplied = false;
+                std::printf("  known_spells load %s failed\n",
+                            lf.path.c_str());
+                continue;
+            }
+            SimState sim = initSim(mission, simSeed);
+            const int player = sim.playerSide;
+            const int expectedCleric = std::min(
+                mission.limits.sides[player].maxCleric,
+                mission.levelFile.knownCleric);
+            const int expectedWizard = std::min(
+                mission.limits.sides[player].maxWizard,
+                mission.levelFile.knownWizard);
+            const int aiCleric = mission.limits.sides[1].maxCleric;
+            const int aiWizard = mission.limits.sides[1].maxWizard;
+            const bool rowOk =
+                sim.research[player].cleric == expectedCleric &&
+                sim.research[player].wizard == expectedWizard &&
+                sim.research[sim.aiSide()].cleric == aiCleric &&
+                sim.research[sim.aiSide()].wizard == aiWizard;
+            if (!rowOk) {
+                allApplied = false;
+                std::printf(
+                    "  known_spells apply %s: player=%d/%d ai=%d/%d "
+                    "expected=%d/%d ai=%d/%d\n",
+                    lf.path.c_str(), sim.research[player].cleric,
+                    sim.research[player].wizard,
+                    sim.research[sim.aiSide()].cleric,
+                    sim.research[sim.aiSide()].wizard,
+                    expectedCleric, expectedWizard, aiCleric,
+                    aiWizard);
+            }
+        }
+        runner.check(
+            "start.known_spells: явные значения во всех 32 миссиях",
+            allExplicit);
+        runner.check(
+            "start.known_spells: применяются к игроку, ИИ не меняют",
+            allApplied);
+    }
+
     // 26. Софтлок: есть здание, но нет юнитов и денег на рабочего.
     {
         SimState sim = initSim(content, simSeed);
