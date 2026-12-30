@@ -255,7 +255,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             int given = 0;
             if (app_.selection.size() == 1) {
                 given = br::orderMove(sim_, app_.selection.front(), mcx, mcy,
-                                      true) ? 1 : 0;
+                                      true, &content_) ? 1 : 0;
             } else {
                 given = br::orderGroupMove(sim_, content_, app_.selection, mcx,
                                            mcy);
@@ -425,7 +425,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
             if (!ordersAllowed() || app_.selection.empty()) return;
             if (mode == 1) {
                 if (app_.selection.size() == 1)
-                    br::orderMove(sim_, app_.selection.front(), cx, cy, true);
+                    br::orderMove(sim_, app_.selection.front(), cx, cy, true,
+                                  &content_);
                 else
                     br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
                 return;
@@ -468,7 +469,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     // остальные идут к точке обычным движением, а не молча
                     // остаются без приказа.
                     if (others.size() == 1)
-                        br::orderMove(sim_, others.front(), cx, cy, true);
+                        br::orderMove(sim_, others.front(), cx, cy, true,
+                                      &content_);
                     else if (!others.empty())
                         br::orderGroupMove(sim_, content_, others, cx, cy);
                     std::printf("катапульта: огонь по площади (%d,%d)\n", cx,
@@ -476,7 +478,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                     return;
                 }
                 if (app_.selection.size() == 1)
-                    br::orderMove(sim_, app_.selection.front(), cx, cy, true);
+                    br::orderMove(sim_, app_.selection.front(), cx, cy, true,
+                                  &content_);
                 else
                     br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
                 return;
@@ -729,7 +732,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 if (!u || !u->alive || u->owner != playerSide_) continue;
                 u->stance = br::UnitStance::MoveOnly;
                 u->revertMoveOnlyOnArrive = false;
-                br::orderMove(sim_, id, cx, cy, true);
+                br::orderMove(sim_, id, cx, cy, true, &content_);
             }
             return;
         }
@@ -750,7 +753,8 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         if (!cellSeen) {
             if (app_.selection.size() == 1) {
                 br::cancelRaise(sim_, app_.selection.front());
-                br::orderMove(sim_, app_.selection.front(), cx, cy, true);
+                br::orderMove(sim_, app_.selection.front(), cx, cy, true,
+                              &content_);
             } else {
                 for (int id : app_.selection) br::cancelRaise(sim_, id);
                 br::orderGroupMove(sim_, content_, app_.selection, cx, cy);
@@ -889,7 +893,7 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
         if (app_.selection.size() == 1) {
             const int id = app_.selection.front();
             br::cancelRaise(sim_, id);
-            if (br::orderMove(sim_, id, cx, cy, true)) {
+            if (br::orderMove(sim_, id, cx, cy, true, &content_)) {
                 int tx = cx;
                 int ty = cy;
                 for (const br::UnitState& u : sim_.units)

@@ -252,7 +252,8 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest, bool clearWaypoints = true,
                        const std::vector<int>* passableIds = nullptr,
                        bool keepGroupMembership = false,
-                       bool playerOrder = false);
+                       bool playerOrder = false,
+                       const Content* content = nullptr);
 // Запуск производства юнита для ИИ: тот же путь, что у игрока, но с
 // оплатой hireCost/hireWood из пула стороны. Возвращает false, если не
 // хватает ресурсов/нет требований; reason — текст причины.
@@ -276,8 +277,15 @@ void updatePlayerWorkerAuto(SimState& state, const Content& content,
                             const FogState* playerFog = nullptr);
 void updateBuild(SimState& state, const Content& content);
 void updateRepair(SimState& state, const Content& content);
-void handoffPrimaryBuilder(SimState& state, int departingUnitId,
+// Возвращает true, если заказ остался за другим строителем (передан ему или
+// уже есть назначенный). false — исполнителей не осталось.
+bool handoffPrimaryBuilder(SimState& state, int departingUnitId,
                            int buildingId, int siteX, int siteY);
+// Освобождает заказ уходящего строителя. Если другой исполнитель не принял
+// заказ, незаложенная площадка отменяется с полным возвратом стоимости,
+// а заложенная — через cancelBuildingConstruction (100% / 80%).
+bool releaseBuildForNewOrder(SimState& state, const Content& content,
+                             UnitState& u);
 void updateProduce(SimState& state, const Content& content);
 void updateResearch(SimState& state);
 void updateCorpses(SimState& state);

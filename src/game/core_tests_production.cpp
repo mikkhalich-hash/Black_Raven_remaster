@@ -8,6 +8,7 @@
 
 #include "core/sim.h"
 #include "core/sim_internal.h"
+#include "core/group.h"
 #include "data/savegame.h"
 #include "render/world_view.h"
 #include "ui/debug_menu.h"
@@ -973,6 +974,208 @@ void runCoreProductionTests(Content& content, std::uint32_t simSeed,
             }
             runner.check("buildHelperFrac восстановлен точно (42 -> 750)",
                          found);
+        }
+    }
+
+    // 66. Перенаправление строителя: незаложенная площадка отменяется
+    // с полным возвратом стоимости, начатая — по правилам отмены стройки.
+    {
+        Content flat = content;
+        flat.map.width = 24;
+        flat.map.height = 24;
+        flat.map.tiles.assign(24 * 24, 1);
+        flat.map.units.clear();
+        flat.buildings.clear();
+        int hutId = -1;
+        const BuildingInfo* hut = nullptr;
+        for (const BuildingInfo& bi : flat.rules.buildings) {
+            if (bi.key == "hut") {
+                hutId = bi.id;
+                hut = &bi;
+                break;
+            }
+        }
+        runner.check("стройка: изба найдена для проверки перенаправления",
+                     hutId >= 0 && hut);
+        if (hut) {
+            // Дорога у площадки (центр 12,12, изба 2x2).
+            flat.map.tiles[11 * 24 + 13] = 7;
+            auto makeSim = [&]() {
+                SimState s = initSim(flat, simSeed);
+                s.units.clear();
+                s.buildings.clear();
+                s.aiEnabled = 0;
+                s.playerSide = 0;
+                s.pools[0].add(0, flat.resources.moneyIndex, 2000);
+                s.pools[0].add(0, flat.resources.woodIndex, 2000);
+                s.rebuildOccupancy();
+                return s;
+            };
+            auto addWorker = [&](SimState& s, int x, int y) {
+                UnitState w;
+                w.id = s.nextUnitId++;
+                w.type = 0;
+                w.owner = 0;
+                w.hp = 100;
+                w.alive = true;
+                w.action = UnitAction::Idle;
+                w.x = x * kCellUnits + kCellUnits / 2;
+                w.y = y * kCellUnits + kCellUnits / 2;
+                s.units.push_back(w);
+                s.rebuildOccupancy();
+                return w.id;
+            };
+            const int moneyIdx = flat.resources.moneyIndex;
+            const int woodIdx = flat.resources.woodIndex;
+
+            // 66а. Один крестьянин, перенаправление до подхода.
+            {
+                SimState s = makeSim();
+                const int workerId = addWorker(s, 4, 12);
+                const int moneyBefore = s.pools[0].amount(0, moneyIdx);
+                const int woodBefore = s.pools[0].amount(0, woodIdx);
+                const bool ordered =
+                    orderBuild(s, flat, workerId, hutId, 12, 12);
+                const int moneyAfterOrder = s.pools[0].amount(0, moneyIdx);
+                const int woodAfterOrder = s.pools[0].amount(0, woodIdx);
+                const bool moved =
+                    orderMove(s, workerId, 4, 20, true, &flat);
+                const UnitState* w = s.findUnit(workerId);
+                runner.check("стройка: перенаправление до подхода вернуло 100% золота и леса",
+                             ordered && moved &&
+                                 moneyAfterOrder ==
+                                     moneyBefore - hut->costMoney &&
+                                 woodAfterOrder ==
+                                     woodBefore - hut->costWood &&
+                                 s.pools[0].amount(0, moneyIdx) ==
+                                     moneyBefore &&
+                                 s.pools[0].amount(0, woodIdx) == woodBefore &&
+                                 s.buildings.empty() && w &&
+                                 w->buildType < 0 && w->buildId < 0 &&
+                                 w->buildSiteX < 0 && w->buildSiteY < 0 &&
+                                 w->targetX == 4 && w->targetY == 20);
+                const bool movedAgain =
+                    orderMove(s, workerId, 5, 20, true, &flat);
+                runner.check("стройка: повторное перенаправление не возвращает деньги дважды",
+                             movedAgain &&
+                                 s.pools[0].amount(0, moneyIdx) ==
+                                     moneyBefore &&
+                                 s.pools[0].amount(0, woodIdx) == woodBefore);
+            }
+
+            // 66б. Одиночный групповой приказ тоже возвращает аванс.
+            {
+                SimState s = makeSim();
+                const int workerId = addWorker(s, 4, 12);
+                const int moneyBefore = s.pools[0].amount(0, moneyIdx);
+                const bool ordered =
+                    orderBuild(s, flat, workerId, hutId, 12, 12);
+                const int given =
+                    orderGroupMove(s, flat, {workerId}, 4, 20);
+                const UnitState* w = s.findUnit(workerId);
+                runner.check("стройка: групповой приказ до подхода вернул аванс",
+                             ordered && given == 1 &&
+                                 s.pools[0].amount(0, moneyIdx) ==
+                                     moneyBefore &&
+                                 w && w->buildType < 0);
+            }
+
+            // 66в. У основного строителя есть помощник: заказ переходит
+            // помощнику, деньги не возвращаются, изба достраивается.
+            {
+                SimState s = makeSim();
+                const int mainId = addWorker(s, 4, 12);
+                const int helperId = addWorker(s, 5, 12);
+                const int moneyBefore = s.pools[0].amount(0, moneyIdx);
+                const bool mainOrdered =
+                    orderBuild(s, flat, mainId, hutId, 12, 12);
+                const int moneyAfterOrder = s.pools[0].amount(0, moneyIdx);
+                const bool helperOrdered =
+                    orderBuild(s, flat, helperId, hutId, 12, 12);
+                const int moneyAfterHelper =
+                    s.pools[0].amount(0, moneyIdx);
+                const bool moved =
+                    orderMove(s, mainId, 4, 20, true, &flat);
+                const UnitState* mainW = s.findUnit(mainId);
+                const UnitState* helperW = s.findUnit(helperId);
+                runner.check("стройка: уход основного передал заказ помощнику без возврата",
+                             mainOrdered && helperOrdered && moved &&
+                                 moneyAfterOrder ==
+                                     moneyBefore - hut->costMoney &&
+                                 moneyAfterHelper == moneyAfterOrder &&
+                                 s.pools[0].amount(0, moneyIdx) ==
+                                     moneyAfterOrder &&
+                                 mainW && mainW->buildType < 0 &&
+                                 helperW && helperW->buildType == hutId &&
+                                 helperW->buildSiteX == 12 &&
+                                 helperW->buildSiteY == 12);
+                bool built = false;
+                for (int t = 0; t < 5000 && !built; ++t) {
+                    stepSim(s, flat);
+                    applyNewBuildings(s, flat);
+                    for (const BuildingState& b : s.buildings) {
+                        if (b.alive && b.owner == 0 && b.type == hutId &&
+                            b.buildProgress == 0) {
+                            built = true;
+                            break;
+                        }
+                    }
+                }
+                // В тик достижения нуля рабочий ещё держит Build; очистка
+                // заказа происходит на следующем тике (как в updateBuild).
+                if (built) {
+                    stepSim(s, flat);
+                    applyNewBuildings(s, flat);
+                }
+                const UnitState* helperAfter = s.findUnit(helperId);
+                runner.check("стройка: заказ, переданный помощнику, достроен",
+                             built &&
+                                 s.pools[0].amount(0, moneyIdx) ==
+                                     moneyAfterOrder &&
+                                 helperAfter &&
+                                 helperAfter->buildType < 0);
+            }
+
+            // 66г. Площадка уже заложена, последний строитель уходит:
+            // отмена по правилу досок — полный возврат, рабочий свободен.
+            {
+                // Предыдущий сценарий применил построенную избу к flat.map;
+                // для нового состояния возвращаем исходное поле и дорогу.
+                flat.map.tiles.assign(24 * 24, 1);
+                flat.map.tiles[11 * 24 + 13] = 7;
+                flat.map.units.clear();
+                flat.buildings.clear();
+                SimState s = makeSim();
+                const int workerId = addWorker(s, 10, 12);
+                const int moneyBefore = s.pools[0].amount(0, moneyIdx);
+                const int woodBefore = s.pools[0].amount(0, woodIdx);
+                const bool ordered =
+                    orderBuild(s, flat, workerId, hutId, 12, 12);
+                int siteId = -1;
+                for (int t = 0; t < 20 && siteId < 0; ++t) {
+                    stepSim(s, flat);
+                    applyNewBuildings(s, flat);
+                    for (const BuildingState& b : s.buildings)
+                        if (b.alive && b.owner == 0 &&
+                            b.buildProgress > 0)
+                            siteId = b.id;
+                }
+                const int moneyPaid = s.pools[0].amount(0, moneyIdx);
+                const bool moved =
+                    orderMove(s, workerId, 4, 20, true, &flat);
+                const BuildingState* site = s.findBuilding(siteId);
+                const UnitState* w = s.findUnit(workerId);
+                runner.check("стройка: уход последнего с начатой площадки отменил её и вернул 100%",
+                             ordered && siteId >= 0 && moved && site &&
+                                 !site->alive && site->canceled &&
+                                 site->buildProgress == 0 &&
+                                 moneyPaid == moneyBefore - hut->costMoney &&
+                                 s.pools[0].amount(0, moneyIdx) ==
+                                     moneyBefore &&
+                                 s.pools[0].amount(0, woodIdx) == woodBefore &&
+                                 w && w->buildType < 0 &&
+                                 w->buildId < 0);
+            }
         }
     }
 }

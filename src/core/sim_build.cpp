@@ -941,17 +941,17 @@ void updateBuild(SimState& state, const Content& content) {
     }
 }
 
-void handoffPrimaryBuilder(SimState& state, int departingUnitId,
+bool handoffPrimaryBuilder(SimState& state, int departingUnitId,
                            int buildingId, int siteX, int siteY) {
     // 1. Площадка уже заложена.
     if (buildingId >= 0) {
         BuildingState* site = state.findBuilding(buildingId);
-        if (!site || !site->alive || site->buildProgress <= 0) return;
+        if (!site || !site->alive || site->buildProgress <= 0) return false;
 
         for (const UnitState& u : state.units) {
             if (u.alive && u.id != departingUnitId &&
                 u.buildId == buildingId && u.buildType >= 0) {
-                return;
+                return true;
             }
         }
 
@@ -975,21 +975,22 @@ void handoffPrimaryBuilder(SimState& state, int departingUnitId,
             promoted.targetX = site->cx;
             promoted.targetY = site->cy;
             promoted.action = UnitAction::Build;
+            return true;
         }
-        return;
+        return false;
     }
 
     // 2. Фундамент ещё не заложен.
-    if (siteX < 0 || siteY < 0) return;
+    if (siteX < 0 || siteY < 0) return false;
     const UnitState* departing = state.findUnit(departingUnitId);
-    if (!departing || departing->buildType < 0) return;
+    if (!departing || departing->buildType < 0) return false;
 
     for (const UnitState& u : state.units) {
         const int usx = (u.buildSiteX >= 0) ? u.buildSiteX : u.targetX;
         const int usy = (u.buildSiteY >= 0) ? u.buildSiteY : u.targetY;
         if (u.alive && u.id != departingUnitId && u.buildType >= 0 &&
             u.buildId < 0 && usx == siteX && usy == siteY) {
-            return;
+            return true;
         }
     }
 
@@ -1017,6 +1018,63 @@ void handoffPrimaryBuilder(SimState& state, int departingUnitId,
         promoted.buildTicksLeft = departing->buildTicksLeft;
         promoted.action = UnitAction::Build;
     }
+    return bestIdx >= 0;
+}
+
+bool releaseBuildForNewOrder(SimState& state, const Content& content,
+                             UnitState& u) {
+    if (u.buildType < 0) return false;
+    const int siteX = (u.buildSiteX >= 0) ? u.buildSiteX : u.targetX;
+    const int siteY = (u.buildSiteY >= 0) ? u.buildSiteY : u.targetY;
+    if (handoffPrimaryBuilder(state, u.id, u.buildId, siteX, siteY)) {
+        u.attackPhase = 0;
+        u.buildType = -1;
+        u.buildId = -1;
+        u.buildTicksLeft = 0;
+        u.buildSiteX = -1;
+        u.buildSiteY = -1;
+        u.targetX = -1;
+        u.targetY = -1;
+        restoreWorkerCargo(u);
+        u.action = UnitAction::Idle;
+        return true;
+    }
+    // Уже заложенная площадка: снимаем её по тем же правилам, что и кнопка
+    // «Отмена» (100% на досках, 80% на каркасе), освобождая всех строителей.
+    if (u.buildId >= 0)
+        return cancelBuildingConstruction(state, content, u.buildId);
+
+    // Фундамент ещё не создан: отменяем только заказ-аванс. Возврат полный,
+    // потому что дерево и деньги были списаны в orderBuild до подхода.
+    const BuildingInfo* info = content.rules.building(u.buildType);
+    bool refunded = false;
+    if (info) {
+        const int side = u.owner & 1;
+        if (side >= 0 && std::size_t(side) < state.pools.size()) {
+            if (content.resources.moneyIndex >= 0 && info->costMoney > 0) {
+                state.pools[std::size_t(side)].add(
+                    side, content.resources.moneyIndex, info->costMoney);
+                refunded = true;
+            }
+            if (content.resources.woodIndex >= 0 && info->costWood > 0) {
+                state.pools[std::size_t(side)].add(
+                    side, content.resources.woodIndex, info->costWood);
+                refunded = true;
+            }
+        }
+    }
+    u.attackPhase = 0;
+    u.buildType = -1;
+    u.buildId = -1;
+    u.buildTicksLeft = 0;
+    u.buildSiteX = -1;
+    u.buildSiteY = -1;
+    u.targetX = -1;
+    u.targetY = -1;
+    restoreWorkerCargo(u);
+    u.action = UnitAction::Idle;
+    if (refunded) state.events.push_back("стройка отменена (возврат 100%)");
+    return true;
 }
 
 bool orderRepair(SimState& state, const Content& content, int unitId,
@@ -1038,6 +1096,10 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     const BuildingInfo* info = content.rules.building(b->type);
     if (!info || info->key == "mine" || info->health <= 0)
         return fail("это здание нельзя чинить");
+    // Переход строителя на ремонт другого объекта — такой же новый приказ:
+    // прежний заказ либо передаём помощнику, либо отменяем с возвратом.
+    if (u->buildType >= 0 && u->buildId != b->id)
+        releaseBuildForNewOrder(state, content, *u);
 
     // Недостроенное здание: если основного строителя нет, этот крестьянин
     // становится бесплатным основным; иначе подключается платным помощником.

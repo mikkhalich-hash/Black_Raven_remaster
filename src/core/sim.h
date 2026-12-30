@@ -688,7 +688,8 @@ private:
     friend bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                                   bool keepHarvest, bool clearWaypoints,
                                   const std::vector<int>* passableIds,
-                                  bool keepGroupMembership, bool playerOrder);
+                                  bool keepGroupMembership, bool playerOrder,
+                                  const Content* content);
 
     void rebuildUnitIndex() const {
         int maxId = -1;
@@ -738,7 +739,7 @@ SimState initSim(const Content& content, std::uint32_t seed = 0);
 //   в замахе (attackPhase == 1), откладывает движение до конца удара.
 // Выход: true, если юнит найден и жив.
 bool orderMove(SimState& state, int unitId, int x, int y,
-               bool playerOrder = false);
+               bool playerOrder = false, const Content* content = nullptr);
 
 // Отдаёт приказ атаковать цель.
 //

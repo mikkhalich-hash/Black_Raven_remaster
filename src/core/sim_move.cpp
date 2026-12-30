@@ -241,7 +241,8 @@ constexpr int kIdlePauseMax = 450;   // ~9 с
 bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest, bool clearWaypoints,
                        const std::vector<int>* passableIds,
-                       bool keepGroupMembership, bool playerOrder) {
+                       bool keepGroupMembership, bool playerOrder,
+                       const Content* content) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
     // Прямой приказ игрока во время замаха: не прерываем удар, а
@@ -278,13 +279,19 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
     // Новый приказ движения отменяет добычу: иначе рабочий дойдёт до
     // указанной клетки и сам вернётся к лесу или к шахте.
     if (!keepHarvest) {
-        if (u->harvestX >= 0 || u->harvestPhase != 0)
-            stopHarvestLoop(state, unitId);
-        if (u->buildType >= 0)
-            handoffPrimaryBuilder(
-                state, u->id, u->buildId,
-                (u->buildSiteX >= 0) ? u->buildSiteX : u->targetX,
-                (u->buildSiteY >= 0) ? u->buildSiteY : u->targetY);
+        if (u->buildType >= 0) {
+            if (content) {
+                // Передаём заказ помощнику либо отменяем его с возвратом.
+                // content передаётся только внешними приказами, не внутренним
+                // перестроением маршрута тем же строителем.
+                releaseBuildForNewOrder(state, *content, *u);
+            } else {
+                handoffPrimaryBuilder(
+                    state, u->id, u->buildId,
+                    (u->buildSiteX >= 0) ? u->buildSiteX : u->targetX,
+                    (u->buildSiteY >= 0) ? u->buildSiteY : u->targetY);
+            }
+        }
         // Ручной приказ движения/атаки снимает ремонт, стройку и
         // приказ по зданию, иначе updateRepair снова «приклеит» юнита.
         u->repairBuildingId = -1;
@@ -293,6 +300,11 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         u->buildSiteX = -1;
         u->buildSiteY = -1;
         u->buildTicksLeft = 0;
+        // После возврата/передачи стройки worker может снова получить
+        // отложенный старый harvest-цикл из restoreWorkerCargo. Новый ручной
+        // приказ всё равно обязан его снять, сохранив сам груз в руках.
+        if (u->harvestX >= 0 || u->harvestPhase != 0)
+            stopHarvestLoop(state, unitId);
         if (!deferStrike) {
             u->targetBuildingId = -1;
             u->attackPhase = 0;
@@ -554,7 +566,8 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
 }
 
 // Публичный приказ движения: отменяет добычу (см. moveOrderInternal).
-bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder) {
+bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder,
+               const Content* content) {
     if (playerOrder) {
         if (UnitState* u = state.findUnit(unitId)) {
             u->groupTargetId = -1;
@@ -563,7 +576,7 @@ bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder) {
         }
     }
     return moveOrderInternal(state, unitId, x, y, false, true, nullptr, false,
-                             playerOrder);
+                             playerOrder, content);
 }
 
 namespace {
