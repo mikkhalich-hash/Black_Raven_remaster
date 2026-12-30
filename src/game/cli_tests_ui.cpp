@@ -223,6 +223,49 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
                     ++ok;
             }
 
+            // 6. Экран титров: прокрутка колесом и возврат по Esc/Enter/ЛКМ.
+            {
+                auto pushKey = [](SDL_Scancode sc) {
+                    SDL_Event e{};
+                    e.type = SDL_EVENT_KEY_DOWN;
+                    e.key.scancode = sc;
+                    SDL_PushEvent(&e);
+                };
+                auto pushClick = []() {
+                    SDL_Event e{};
+                    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    e.button.button = SDL_BUTTON_LEFT;
+                    e.button.x = 1.0f;
+                    e.button.y = 1.0f;
+                    SDL_PushEvent(&e);
+                };
+
+                SDL_Event wheel{};
+                wheel.type = SDL_EVENT_MOUSE_WHEEL;
+                wheel.wheel.y = -2.0f;
+                SDL_PushEvent(&wheel);
+                pushKey(SDL_SCANCODE_ESCAPE);
+                ++total;
+                br::runCredits(ren, font, "assets/data/credits.txt");
+                ++ok;
+
+                pushKey(SDL_SCANCODE_RETURN);
+                ++total;
+                br::runCredits(ren, font, "assets/data/credits.txt");
+                ++ok;
+
+                pushClick();
+                ++total;
+                br::runCredits(ren, font, "assets/data/credits.txt");
+                ++ok;
+
+                pushKey(SDL_SCANCODE_ESCAPE);
+                ++total;
+                br::runCredits(ren, font,
+                               "assets/data/no_such_credits.txt");
+                ++ok;
+            }
+
             // 7. Фоновая битва меню стартует на W0_S1 с одиннадцатью людьми.
             {
                 br::Content w0;

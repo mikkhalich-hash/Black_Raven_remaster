@@ -7,7 +7,9 @@
 #include "ui/menu.h"
 
 #include <algorithm>
+#include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 
@@ -49,6 +51,51 @@ void drawDeleteCross(SDL_Renderer* ren, const SDL_FRect& r, bool enabled) {
                    r.y + r.h - pad);
     SDL_RenderLine(ren, r.x + r.w - pad, r.y + pad, r.x + pad,
                    r.y + r.h - pad);
+}
+
+std::vector<std::string> readCreditsLines(const std::string& path) {
+    std::vector<std::string> lines;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
+std::vector<std::string> wrapCreditsLines(const std::vector<std::string>& raw,
+                                          const br::FontAtlas& font, int scale,
+                                          float maxWidth) {
+    std::vector<std::string> out;
+    for (const std::string& rawLine : raw) {
+        if (rawLine.empty()) {
+            out.push_back(std::string());
+            continue;
+        }
+        std::string line;
+        std::size_t pos = 0;
+        while (pos < rawLine.size()) {
+            while (pos < rawLine.size() && rawLine[pos] == ' ') ++pos;
+            if (pos >= rawLine.size()) break;
+            const std::size_t end = rawLine.find(' ', pos);
+            const std::size_t wordEnd =
+                (end == std::string::npos) ? rawLine.size() : end;
+            const std::string word = rawLine.substr(pos, wordEnd - pos);
+            pos = (end == std::string::npos) ? rawLine.size() : end;
+            const std::string cand =
+                line.empty() ? word : (line + " " + word);
+            if (!line.empty() &&
+                float(font.textWidth(cand, scale)) > maxWidth) {
+                out.push_back(line);
+                line = word;
+            } else {
+                line = cand;
+            }
+        }
+        if (!line.empty()) out.push_back(line);
+    }
+    return out;
 }
 
 }  // namespace
@@ -363,6 +410,104 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
         SDL_Delay(16);
     }
     return -1;
+}
+
+void runCredits(SDL_Renderer* ren, br::FontAtlas& font,
+                const std::string& creditsPath) {
+    if (!ren) return;
+    const std::vector<std::string> raw = readCreditsLines(creditsPath);
+    const int kTextScale = 2;
+    const float kTextX = 70.0f;
+    const float kTextW = float(kWidth) - kTextX * 2.0f - 24.0f;
+    const float kTextTop = 100.0f;
+    const float kTextBottom = float(kHeight) - 46.0f;
+    const float kViewH = kTextBottom - kTextTop;
+    const float kLineH = 24.0f;
+    std::vector<std::string> lines =
+        wrapCreditsLines(raw, font, kTextScale, kTextW);
+    if (lines.empty()) lines.push_back("Файл титров не найден или пуст.");
+    const float totalH = float(lines.size()) * kLineH;
+    const float maxScroll = std::max(0.0f, totalH - kViewH);
+    float scroll = 0.0f;
+
+    for (;;) {
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            SDL_ConvertEventToRenderCoordinates(ren, &ev);
+            if (ev.type == SDL_EVENT_QUIT) return;
+            if (ev.type == SDL_EVENT_KEY_DOWN) {
+                const SDL_Scancode sc = ev.key.scancode;
+                if (sc == SDL_SCANCODE_ESCAPE ||
+                    sc == SDL_SCANCODE_RETURN ||
+                    sc == SDL_SCANCODE_KP_ENTER)
+                    return;
+                if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W)
+                    scroll -= kLineH;
+                else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S)
+                    scroll += kLineH;
+                else if (sc == SDL_SCANCODE_PAGEUP)
+                    scroll -= std::max(kLineH, kViewH - kLineH);
+                else if (sc == SDL_SCANCODE_PAGEDOWN)
+                    scroll += std::max(kLineH, kViewH - kLineH);
+                else if (sc == SDL_SCANCODE_HOME)
+                    scroll = 0.0f;
+                else if (sc == SDL_SCANCODE_END)
+                    scroll = maxScroll;
+            } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+                scroll -= float(ev.wheel.y) * kLineH * 3.0f;
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                       ev.button.button == SDL_BUTTON_LEFT) {
+                return;
+            }
+        }
+        scroll = std::clamp(scroll, 0.0f, maxScroll);
+
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        const int tw = font.textWidth("ТИТРЫ", 3);
+        font.draw(ren, (float(kWidth) - float(tw)) / 2.0f, 34.0f, 3,
+                  "ТИТРЫ", SDL_Color{255, 220, 60, 255});
+        const std::string sub = "АВТОРЫ ИГРЫ И РЕМАСТЕРА";
+        const int sw = font.textWidth(sub, 1);
+        font.draw(ren, (float(kWidth) - float(sw)) / 2.0f, 72.0f, 1, sub,
+                  SDL_Color{170, 170, 170, 255});
+
+        const SDL_Rect clip{int(kTextX - 2.0f), int(kTextTop),
+                            int(kTextW + 4.0f), int(kViewH)};
+        SDL_SetRenderClipRect(ren, &clip);
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const float y = kTextTop + float(i) * kLineH - scroll;
+            if (y + kLineH < kTextTop || y > kTextBottom) continue;
+            if (lines[i].empty()) continue;
+            font.draw(ren, kTextX, y, kTextScale, lines[i],
+                      SDL_Color{230, 230, 230, 255});
+        }
+        SDL_SetRenderClipRect(ren, nullptr);
+
+        if (maxScroll > 0.0f) {
+            const float barX = float(kWidth) - 30.0f;
+            const float barW = 4.0f;
+            const SDL_FRect track{barX, kTextTop, barW, kViewH};
+            SDL_SetRenderDrawColor(ren, 35, 38, 48, 255);
+            SDL_RenderFillRect(ren, &track);
+            const float thumbH =
+                std::max(24.0f, kViewH * (kViewH / totalH));
+            const float thumbY =
+                kTextTop + (kViewH - thumbH) * (scroll / maxScroll);
+            const SDL_FRect thumb{barX, thumbY, barW, thumbH};
+            SDL_SetRenderDrawColor(ren, 255, 220, 60, 255);
+            SDL_RenderFillRect(ren, &thumb);
+        }
+
+        const std::string hint =
+            "ESC / ENTER / ЛКМ — НАЗАД   СТРЕЛКИ / КОЛЕСО — ПРОКРУТКА";
+        const int hw = font.textWidth(hint, 1);
+        font.draw(ren, (float(kWidth) - float(hw)) / 2.0f,
+                  float(kHeight) - 28.0f, 1, hint,
+                  SDL_Color{150, 150, 150, 255});
+        SDL_RenderPresent(ren);
+        SDL_Delay(16);
+    }
 }
 
 PauseResult PauseMenu::handleEvent(const SDL_Event& ev) {

@@ -62,6 +62,14 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
             const std::function<void()>& renderBackground = nullptr,
             int* deleteRequest = nullptr);
 
+// Экран титров: читает UTF-8-текст из creditsPath и показывает его с
+// прокруткой. Возврат — Esc, Enter/KP_Enter или ЛКМ; прокрутка — стрелки,
+// W/S, PageUp/PageDown, Home/End и колесо мыши.
+//
+// Вход: ren; font; creditsPath — путь к текстовому файлу титров.
+void runCredits(SDL_Renderer* ren, br::FontAtlas& font,
+                const std::string& creditsPath);
+
 // Что выбрал игрок в паузе.
 enum class PauseResult {
     None = 0,

@@ -782,6 +782,7 @@ int main(int argc, char** argv) {
             items.push_back({"Музыка", !trackCatalog.empty()});
             items.push_back({"Настройки"});
             items.push_back({"Настройки поведения"});
+            items.push_back({"Титры"});
             items.push_back({"Выход"});
 
             auto drawMenuBg = [&]() {
@@ -964,6 +965,12 @@ int main(int argc, char** argv) {
                 // общих настроек звука/экрана.
                 if (br::runPeasantSettings(ren, hudFont, settings))
                     br::saveSettings("settings.json", settings);
+                continue;
+            }
+            if (choice == idx + 7) {
+                const std::string creditsPath = br::resolveRelativeAsset(
+                    content.manifest, "data/credits.txt");
+                br::runCredits(ren, hudFont, creditsPath);
                 continue;
             }
             return 0;
