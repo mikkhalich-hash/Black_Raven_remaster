@@ -1447,6 +1447,8 @@ void updateRaise(SimState& state, const Content& content) {
         raised.summoned = true;   // TTL: мана скелета должна убывать
         raised.alive = true;
         raised.action = UnitAction::Idle;
+        if (owner != state.playerSide)
+            raised.aiRole = AiRole::Attacker;
         state.units.push_back(raised);
         addSpellImpact(state, content, raised.x, raised.y);
         addSpellCastSound(state);
@@ -2135,8 +2137,15 @@ void updateCombat(SimState& state, const Content& content) {
         UnitState* target = state.findUnit(u.targetId);
         // Для ИИ цель, ушедшая в рудник, становится недоступной; игрок
         // сохраняет прежнее поведение (катапульта может бить по клетке).
+        // Цель могла сменить владельца на месте (например, труп поднят
+        // заклинанием 19). Тогда прежний targetId указывает уже на своего,
+        // и бой с ним нужно прекратить. Намеренная принудительная атака
+        // своего (force=true → siegeForced) сохраняется.
+        const bool becameFriendly =
+            target && target->alive && target->owner == u.owner &&
+            !u.siegeForced;
         if (!target || !target->alive ||
-            (target->inside && u.owner != state.playerSide)) {
+            (target->inside && u.owner != state.playerSide) || becameFriendly) {
             if (u.groupTargetId == u.targetId) u.groupTargetId = -1;
             u.groupSlotX = -1;
             u.groupSlotY = -1;

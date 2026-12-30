@@ -128,6 +128,10 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             u.hp = spell->summonHp > 0 ? spell->summonHp : 50;
             u.mana = spell->summonTtl;
             u.summoned = true;
+            if (u.owner != state.playerSide)
+                u.aiRole = AiRole::Attacker;
+            if (const UnitStats* rs = content.rules.unit(u.type))
+                u.defense = rs->defense;
             u.action = UnitAction::Idle;
             // Мана списывается ДО push_back: вектор может перевыделиться,
             // и указатель caster станет висячим (проверено тестом).
@@ -297,7 +301,12 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             int raised = 0;
             const int cost = spell->manaPerSkeleton > 0 ? spell->manaPerSkeleton
                                                         : spell->mana;
-            for (UnitState& u : state.units) {
+            const int owner = caster->owner;
+            // Сначала собираем id трупов: ниже создаются новые юниты через
+            // push_back, который может перевыделить state.units, поэтому
+            // ссылки/итераторы на элементы между итерациями не держим.
+            std::vector<int> corpseIds;
+            for (const UnitState& u : state.units) {
                 if (u.alive) continue;
                 if (u.corpseView < 0 || u.corpseView > 7) continue;
                 const int ux = u.x / kCellUnits;
@@ -306,21 +315,44 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
                 const int dy = uy > ty ? uy - ty : ty - uy;
                 if ((dx > dy ? dx : dy) > (spell->radius > 0 ? spell->radius : 3))
                     continue;
-                if (caster->mana < cost) break;
-                caster->mana -= cost;
-                u.alive = true;
-                u.type = spell->summonType > 0 ? spell->summonType : 19;
-                u.owner = caster->owner;
-                u.hp = spell->summonHp > 0 ? spell->summonHp : 38;
-                u.mana = spell->summonTtl;
-                u.summoned = true;
-                u.action = UnitAction::Idle;
-                u.corpseView = -1;
-                u.corpseTicks = 0;
-                u.invulnTicks = 0;
-                u.auraTicks = 0;
-                u.targetId = -1;
-                addSpellImpact(state, content, u.x, u.y);
+                corpseIds.push_back(u.id);
+            }
+            for (int corpseId : corpseIds) {
+                UnitState* casterNow = state.findUnit(casterId);
+                if (!casterNow || casterNow->mana < cost) break;
+                UnitState* corpse = state.findUnit(corpseId);
+                if (!corpse || corpse->alive || corpse->corpseView < 0 ||
+                    corpse->corpseView > 7)
+                    continue;
+                const int px = corpse->x;
+                const int py = corpse->y;
+                // Труп исчезает, скелет — новый юнит с новым id. Иначе
+                // targetId/groupTargetId других юнитов (воин, добивавший
+                // врага) указывали бы на уже своего скелета, и бой
+                // продолжался бы против союзника.
+                corpse->corpseView = -1;
+                corpse->corpseTicks = 0;
+                corpse->invulnTicks = 0;
+                corpse->auraTicks = 0;
+                corpse->targetId = -1;
+                casterNow->mana -= cost;
+                UnitState n;
+                n.id = state.nextUnitId++;
+                n.type = spell->summonType > 0 ? spell->summonType : 19;
+                n.owner = owner;
+                n.x = px;
+                n.y = py;
+                n.direction = randomBelow(state, 8);
+                n.hp = spell->summonHp > 0 ? spell->summonHp : 38;
+                n.mana = spell->summonTtl;
+                n.summoned = true;
+                n.action = UnitAction::Idle;
+                if (owner != state.playerSide)
+                    n.aiRole = AiRole::Attacker;
+                if (const UnitStats* rs = content.rules.unit(n.type))
+                    n.defense = rs->defense;
+                state.units.push_back(n);
+                addSpellImpact(state, content, px, py);
                 ++raised;
             }
             if (raised == 0) return fail("рядом нет трупов");

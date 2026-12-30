@@ -56,7 +56,8 @@ cmake --build build -j 8
 `build/blackraven.exe`, `build/braeditor.exe`, `build/braresedit.exe`, `build/SDL3.dll`.
 
 На Windows также можно запустить `build-fast.cmd`: он выполняет инкрементальную сборку,
-полный набор проверок и пересобирает `release/BlackRaven-beta.zip`. Для чистой сборки
+полный набор проверок и пересобирает `release/BlackRaven-beta-YYYY-MM-DD.zip`
+(дата упаковки подставляется автоматически). Для чистой сборки
 сначала нужен `scripts/configure.py`.
 
 ### Запуск

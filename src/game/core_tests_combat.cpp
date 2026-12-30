@@ -3541,10 +3541,116 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         raiseSim.rebuildOccupancy();
         const bool raiseModeOn = toggleAutoSupport(raiseSim, necro, 19);
         updateCombat(raiseSim, flat);
-        const UnitState* raised = raiseSim.findUnit(corpse);
+        const UnitState* raised = nullptr;
+        for (const UnitState& u : raiseSim.units)
+            if (u.alive && u.type == 19 && u.owner == 0) raised = &u;
+        const UnitState* oldCorpse = raiseSim.findUnit(corpse);
         runner.check("автоподдержка: некромант поднимает «Скелеты» (19)",
                      raiseModeOn && raised && raised->alive &&
-                         raised->type == 19 && raised->owner == 0);
+                         raised->type == 19 && raised->owner == 0 &&
+                         raised->id != corpse && oldCorpse &&
+                         !oldCorpse->alive && oldCorpse->corpseView < 0);
+
+        // 83б. Регрессия кунг-игрока: автоподъём вражеского трупа создаёт
+        // новый id, поэтому воин, добивавший врага, не продолжает бить уже
+        // своего скелета.
+        {
+            SimState s = makeSim();
+            s.playerSide = 1;
+            s.research[1].cleric = 1;
+            const int pNecro = addUnit(s, 14, 1, 5, 5, 60, 240);
+            const int pWarrior = addUnit(s, 13, 1, 7, 5, 120, 0);
+            const int pEnemy = addUnit(s, 4, 0, 8, 5, 120, 0);
+            const bool targetSet = orderAttack(s, pWarrior, pEnemy);
+            UnitState* enemy = s.findUnit(pEnemy);
+            enemy->alive = false;
+            enemy->hp = 0;
+            enemy->action = UnitAction::Dead;
+            enemy->corpseView = 7;
+            enemy->corpseTicks = 100000;
+            s.rebuildOccupancy();
+            const bool raiseOn = toggleAutoSupport(s, pNecro, 19);
+            updateCombat(s, flat);
+            const UnitState* skel = nullptr;
+            for (const UnitState& u : s.units)
+                if (u.alive && u.type == 19 && u.owner == 1) skel = &u;
+            const UnitState* old = s.findUnit(pEnemy);
+            const UnitState* war = s.findUnit(pWarrior);
+            const int skelId = skel ? skel->id : -1;
+            const int skelHp0 = skel ? skel->hp : -1;
+            const bool newId = skel && skel->id != pEnemy;
+            const bool corpseGone =
+                old && !old->alive && old->corpseView < 0;
+            const bool notTargeted = war && war->targetId != skelId;
+            for (int t = 0; t < 20 && skelId >= 0; ++t)
+                stepSim(s, flat);
+            const UnitState* skelAfter = s.findUnit(skelId);
+            runner.check(
+                "автоподъём: скелет получает новый id и не атакуется своим воином",
+                raiseOn && targetSet && newId && corpseGone && notTargeted &&
+                    skelAfter && skelAfter->alive && skelAfter->hp == skelHp0);
+        }
+
+        // 83в. Принудительная атака своего юнита (force=true) не снимается
+        // новой проверкой смены владельца цели.
+        {
+            SimState s = makeSim();
+            const int a = addUnit(s, 13, 0, 5, 5, 120, 0);
+            const int b = addUnit(s, 13, 0, 6, 5, 120, 0);
+            s.rebuildOccupancy();
+            const bool forced = orderAttack(s, a, b, true);
+            updateCombat(s, flat);
+            const UnitState* atk = s.findUnit(a);
+            runner.check(
+                "бой: принудительная атака своего юнита не снимается",
+                forced && atk && atk->targetId == b && atk->siegeForced);
+        }
+
+        // 83г. Создания стороны ИИ (призыв и подъём) сразу получают роль
+        // Attacker, как роль 3 оригинала.
+        {
+            SimState rs = makeSim();
+            rs.research[1].cleric = 1;
+            const int aiNecro = addUnit(rs, 14, 1, 5, 5, 60, 240);
+            const int aiCorpse = addUnit(rs, 4, 0, 7, 5, 60, 0);
+            UnitState* dead = rs.findUnit(aiCorpse);
+            dead->alive = false;
+            dead->hp = 0;
+            dead->action = UnitAction::Dead;
+            dead->corpseView = 7;
+            dead->corpseTicks = 100000;
+            rs.rebuildOccupancy();
+            const bool raiseOrdered =
+                orderRaise(rs, flat, aiNecro, aiCorpse);
+            int raisedRole = -1;
+            int raisedOwner = -1;
+            for (int t = 0; t < 60 && raisedRole < 0; ++t) {
+                stepSim(rs, flat);
+                for (const UnitState& u : rs.units)
+                    if (u.alive && u.type == 19) {
+                        raisedRole = int(u.aiRole);
+                        raisedOwner = u.owner;
+                        break;
+                    }
+            }
+            SimState ss = makeSim();
+            ss.research[1].wizard = 1;
+            const int aiWiz = addUnit(ss, 15, 1, 5, 5, 60, 240);
+            ss.rebuildOccupancy();
+            const bool summoned =
+                orderSpell(ss, flat, aiWiz, 13, -1, 0, 0);
+            int summonRole = -1;
+            for (const UnitState& u : ss.units)
+                if (u.alive && u.type == 18) {
+                    summonRole = int(u.aiRole);
+                    break;
+                }
+            runner.check(
+                "создания ИИ: призыв и подъём сразу получают роль Attacker",
+                raiseOrdered && raisedOwner == 1 &&
+                    raisedRole == int(AiRole::Attacker) && summoned &&
+                    summonRole == int(AiRole::Attacker));
+        }
 
         SimState tipSim = makeSim();
         tipSim.research[0].cleric = 3;

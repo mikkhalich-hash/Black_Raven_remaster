@@ -3,7 +3,7 @@
 
 Исторический dist/BlackRaven — замороженный архив; скрипт намеренно
 отказывается писать в dist/. Актуальная поставка по умолчанию собирается
-в release/BlackRaven.
+в каталог с датой упаковки: release/BlackRaven-beta-YYYY-MM-DD.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import shutil
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,16 @@ INCLUDED = (
     "settings.example.json",
     "docs/HOWTO_PLAY.md",
 )
+
+
+def build_date() -> str:
+    """Локальная дата сборки (YYYY-MM-DD)."""
+    return date.today().isoformat()
+
+
+def default_release_dir() -> str:
+    """Каталог поставки по умолчанию с датой сборки."""
+    return f"release/BlackRaven-beta-{build_date()}"
 
 
 def sha256(path: Path) -> str:
@@ -101,9 +112,10 @@ def build_release(out: Path) -> int:
 
 
 def main() -> int:
+    default_out = default_release_dir()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("out", nargs="?", default="release/BlackRaven",
-                        help="каталог поставки (по умолчанию release/BlackRaven)")
+    parser.add_argument("out", nargs="?", default=default_out,
+                        help=f"каталог поставки (по умолчанию {default_out})")
     parser.add_argument("--force", action="store_true",
                         help="заменить существующий каталог поставки")
     args = parser.parse_args()

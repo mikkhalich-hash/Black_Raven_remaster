@@ -735,10 +735,11 @@ void updateBuild(SimState& state, const Content& content) {
         }
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
-        const int dx = ux > cx ? ux - cx : cx - ux;
-        const int dy = uy > cy ? uy - cy : cy - uy;
-        const int need = info->size / 2 + 1;
-        if (dx > need || dy > need || !alignedToCellCenter(u)) {
+        // Дистанция считается до блока (footprint) здания, а не до якоря:
+        // у 2×2 якорь — правый нижний угол, и квадрат ±(size/2+1) вокруг
+        // него давал с востока/юга лишнюю пустую клетку.
+        if (buildingFootprintDistance(cx, cy, info->size, ux, uy) > 1 ||
+            !alignedToCellCenter(u)) {
             // Ещё идём: цель движения — свободная клетка периметра, а не
             // центр площадки (он может быть занят фундаментом/другим).
             if (u.action != UnitAction::Move) {
@@ -1181,9 +1182,8 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
 
     // Если рабочий уже у периметра здания, не отправляем его в путь:
     // moveOrderInternal на занятый центр мог увести его в сторону.
-    const int need = b->size / 2 + 1;
-    if (std::abs(u->x / kCellUnits - b->cx) > need ||
-        std::abs(u->y / kCellUnits - b->cy) > need) {
+    if (buildingFootprintDistance(b->cx, b->cy, b->size,
+                                  u->x / kCellUnits, u->y / kCellUnits) > 1) {
         BuildingAccess access;
         if (findBuildingAccess(state, *b, unitId, BuildingUse::Repair, nullptr,
                                false, 0, -1, -1, access))
@@ -1233,10 +1233,8 @@ void updateRepair(SimState& state, const Content& content) {
 
         const int ux = u.x / kCellUnits;
         const int uy = u.y / kCellUnits;
-        const int dx = std::abs(ux - target->cx);
-        const int dy = std::abs(uy - target->cy);
-        const int need = target->size / 2 + 1;
-        if (dx > need || dy > need) {
+        if (buildingFootprintDistance(target->cx, target->cy, target->size,
+                                      ux, uy) > 1) {
             if (u.action != UnitAction::Move && u.timer <= 0) {
                 BuildingAccess access;
                 if (findBuildingAccess(state, *target, u.id,

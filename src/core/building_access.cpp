@@ -11,19 +11,11 @@
 namespace br {
 namespace {
 
-// Сколько клеток занимает здание в каждую сторону от центра.
-int footprintLo(const BuildingState& b) {
-    (void)b;
-    return -1;
-}
-int footprintHi(const BuildingState& b) { return b.size >= 3 ? 1 : 0; }
-
 bool blockSeen(const BuildingState& b, const FogState& fog) {
-    const int lo = footprintLo(b);
-    const int hi = footprintHi(b);
-    for (int dy = lo; dy <= hi; ++dy)
-        for (int dx = lo; dx <= hi; ++dx)
-            if (fogSeen(fog, b.cx + dx, b.cy + dy)) return true;
+    const BuildingFootprint fp = buildingFootprintAt(b.cx, b.cy, b.size);
+    for (int y = fp.y0; y <= fp.y1; ++y)
+        for (int x = fp.x0; x <= fp.x1; ++x)
+            if (fogSeen(fog, x, y)) return true;
     return false;
 }
 
@@ -52,6 +44,25 @@ bool reservedByOther(const SimState& state, int x, int y, int ignoreId) {
 
 }  // namespace
 
+BuildingFootprint buildingFootprintAt(int cx, int cy, int size) {
+    BuildingFootprint fp;
+    fp.x0 = cx - 1;
+    fp.y0 = cy - 1;
+    fp.x1 = cx + (size >= 3 ? 1 : 0);
+    fp.y1 = cy + (size >= 3 ? 1 : 0);
+    return fp;
+}
+
+int buildingFootprintDistance(const BuildingFootprint& fp, int x, int y) {
+    const int dx = (x < fp.x0) ? (fp.x0 - x) : (x > fp.x1 ? (x - fp.x1) : 0);
+    const int dy = (y < fp.y0) ? (fp.y0 - y) : (y > fp.y1 ? (y - fp.y1) : 0);
+    return std::max(dx, dy);
+}
+
+int buildingFootprintDistance(int cx, int cy, int size, int x, int y) {
+    return buildingFootprintDistance(buildingFootprintAt(cx, cy, size), x, y);
+}
+
 bool findBuildingAccess(const SimState& state, const BuildingState& b,
                         int unitId, BuildingUse use, const FogState* fog,
                         bool requireSeen, int maxPath, int preferX,
@@ -63,7 +74,7 @@ bool findBuildingAccess(const SimState& state, const BuildingState& b,
     if (requireSeen && fog && fog->width > 0 && !blockSeen(b, *fog))
         return false;
 
-    const int need = std::max(1, b.size / 2 + 1);
+    const BuildingFootprint fp = buildingFootprintAt(b.cx, b.cy, b.size);
     const UnitState* self = nullptr;
     for (const UnitState& u : state.units)
         if (u.id == unitId && u.alive) {
@@ -108,7 +119,7 @@ bool findBuildingAccess(const SimState& state, const BuildingState& b,
 
     // Предпочитаем уже выбранную клетку, если она всё ещё валидна.
     if (preferX >= 0 && preferY >= 0 &&
-        std::max(std::abs(preferX - b.cx), std::abs(preferY - b.cy)) == need) {
+        buildingFootprintDistance(fp, preferX, preferY) == 1) {
         int pathLen = 0;
         if (valid(preferX, preferY, pathLen)) {
             out.x = preferX;
@@ -121,19 +132,17 @@ bool findBuildingAccess(const SimState& state, const BuildingState& b,
     int bestPath = 1 << 30;
     int bestX = -1;
     int bestY = -1;
-    for (int dy = -need; dy <= need; ++dy) {
-        for (int dx = -need; dx <= need; ++dx) {
-            if (std::abs(dx) != need && std::abs(dy) != need) continue;
-            const int cx = b.cx + dx;
-            const int cy = b.cy + dy;
+    for (int y = fp.y0 - 1; y <= fp.y1 + 1; ++y) {
+        for (int x = fp.x0 - 1; x <= fp.x1 + 1; ++x) {
+            if (buildingFootprintDistance(fp, x, y) != 1) continue;
             int pathLen = 0;
-            if (!valid(cx, cy, pathLen)) continue;
+            if (!valid(x, y, pathLen)) continue;
             if (pathLen < bestPath ||
                 (pathLen == bestPath &&
-                 (cy < bestY || (cy == bestY && cx < bestX)))) {
+                 (y < bestY || (y == bestY && x < bestX)))) {
                 bestPath = pathLen;
-                bestX = cx;
-                bestY = cy;
+                bestX = x;
+                bestY = y;
             }
         }
     }

@@ -8,6 +8,7 @@
 
 #include "core/sim.h"
 #include "core/sim_internal.h"
+#include "core/building_access.h"
 #include "core/group.h"
 #include "data/savegame.h"
 #include "render/world_view.h"
@@ -1175,6 +1176,198 @@ void runCoreProductionTests(Content& content, std::uint32_t simSeed,
                                  s.pools[0].amount(0, woodIdx) == woodBefore &&
                                  w && w->buildType < 0 &&
                                  w->buildId < 0);
+            }
+        }
+    }
+
+    // 67. 2×2-здания: дистанция стройки/ремонта/доступа считается от
+    // блока (footprint), а не от якоря. Рабочий через клетку не строит,
+    // а подходит вплотную со всех четырёх сторон.
+    {
+        Content flat = content;
+        flat.map.width = 24;
+        flat.map.height = 24;
+        flat.map.tiles.assign(24 * 24, 1);
+        flat.map.units.clear();
+        flat.buildings.clear();
+        int hutId = -1;
+        const BuildingInfo* hut = nullptr;
+        for (const BuildingInfo& bi : flat.rules.buildings) {
+            if (bi.key == "hut") {
+                hutId = bi.id;
+                hut = &bi;
+                break;
+            }
+        }
+        runner.check("стройка: изба найдена для проверки дистанции 2×2",
+                     hutId >= 0 && hut);
+        if (hut) {
+            // Изба в (12,12): footprint (11..12, 11..12).
+            auto resetMap = [&]() {
+                flat.map.tiles.assign(24 * 24, 1);
+                flat.map.tiles[11 * 24 + 13] = 7;  // дорога у площадки
+                flat.map.units.clear();
+                flat.buildings.clear();
+            };
+            resetMap();
+            auto makeSim = [&]() {
+                SimState s = initSim(flat, simSeed);
+                s.units.clear();
+                s.buildings.clear();
+                s.aiEnabled = 0;
+                s.playerSide = 0;
+                s.pools[0].add(0, flat.resources.moneyIndex, 2000);
+                s.pools[0].add(0, flat.resources.woodIndex, 2000);
+                s.rebuildOccupancy();
+                return s;
+            };
+            auto addWorker = [&](SimState& s, int x, int y) {
+                UnitState w;
+                w.id = s.nextUnitId++;
+                w.type = 0;
+                w.owner = 0;
+                w.hp = 100;
+                w.alive = true;
+                w.action = UnitAction::Idle;
+                w.x = x * kCellUnits + kCellUnits / 2;
+                w.y = y * kCellUnits + kCellUnits / 2;
+                s.units.push_back(w);
+                s.rebuildOccupancy();
+                return w.id;
+            };
+
+            // 67а. Геометрия: вплотную = дистанция 1 до блока, через
+            // клетку = 2, якорь (12,12) сам внутри блока; для 3×3
+            // прежнее кольцо r=2 от центра не меняется.
+            runner.check(
+                "стройка: дистанция до 2×2-блока считается от footprint",
+                buildingFootprintDistance(12, 12, 2, 13, 12) == 1 &&
+                    buildingFootprintDistance(12, 12, 2, 14, 12) == 2 &&
+                    buildingFootprintDistance(12, 12, 2, 12, 13) == 1 &&
+                    buildingFootprintDistance(12, 12, 2, 12, 14) == 2 &&
+                    buildingFootprintDistance(12, 12, 2, 11, 11) == 0 &&
+                    buildingFootprintDistance(12, 12, 3, 14, 12) == 1 &&
+                    buildingFootprintDistance(12, 12, 3, 15, 12) == 2);
+
+            // 67б. Кольцо подхода с востока и юга — соседние клетки блока.
+            {
+                SimState s = makeSim();
+                BuildingState site;
+                site.alive = true;
+                site.cx = 12;
+                site.cy = 12;
+                site.size = 2;
+                BuildingAccess acc;
+                const int eastId = addWorker(s, 14, 12);
+                const bool east =
+                    findBuildingAccess(s, site, eastId,
+                                       BuildingUse::Construction, nullptr, false,
+                                       0, -1, -1, acc) &&
+                    buildingFootprintDistance(12, 12, 2, acc.x, acc.y) == 1;
+                s.units.clear();
+                s.rebuildOccupancy();
+                const int southId = addWorker(s, 12, 14);
+                const bool south =
+                    findBuildingAccess(s, site, southId,
+                                       BuildingUse::Construction, nullptr, false,
+                                       0, -1, -1, acc) &&
+                    buildingFootprintDistance(12, 12, 2, acc.x, acc.y) == 1;
+                runner.check(
+                    "доступ: к 2×2 с востока и юга — клетка вплотную",
+                    east && south);
+            }
+
+            // 67в. Стройка избы с клетки «через одну» с каждой стороны:
+            // здание закладывается только когда рабочий уже вплотную.
+            const int gaps[4][2] = {
+                {14, 11},  // восток
+                {9, 11},   // запад
+                {11, 9},   // север
+                {11, 14},  // юг
+            };
+            bool allAdjacent = true;
+            bool allBuilt = true;
+            for (int i = 0; i < 4; ++i) {
+                resetMap();
+                SimState s = makeSim();
+                const int wid = addWorker(s, gaps[i][0], gaps[i][1]);
+                const bool ordered = orderBuild(s, flat, wid, hutId, 12, 12);
+                bool started = false;
+                int firstTick = -1;
+                bool adjacentAtStart = false;
+                for (int t = 0; t < 1200 && !started; ++t) {
+                    stepSim(s, flat);
+                    applyNewBuildings(s, flat);
+                    if (!s.buildings.empty()) {
+                        const UnitState* w = s.findUnit(wid);
+                        adjacentAtStart =
+                            w && buildingFootprintDistance(
+                                     12, 12, 2, w->x / kCellUnits,
+                                     w->y / kCellUnits) == 1;
+                        started = true;
+                        firstTick = t;
+                    }
+                }
+                bool finished = false;
+                for (int t = firstTick + 1; started && t < 1200; ++t) {
+                    stepSim(s, flat);
+                    applyNewBuildings(s, flat);
+                    if (!s.buildings.empty() &&
+                        s.buildings.back().buildProgress == 0) {
+                        finished = true;
+                        break;
+                    }
+                }
+                if (!ordered || !started || !adjacentAtStart) allAdjacent = false;
+                if (!finished) allBuilt = false;
+            }
+            runner.check(
+                "стройка: изба с клетки через одну — рабочий подходит вплотную",
+                allAdjacent);
+            runner.check("стройка: изба, начатая с клетки через одну, достроена",
+                         allBuilt);
+
+            // 67г. Ремонт готовой избы: с клетки через клетку с востока
+            // рабочий сначала подходит к блоку, и HP растёт уже вплотную.
+            {
+                resetMap();
+                SimState s = makeSim();
+                BuildingState h;
+                h.id = s.nextBuildingId++;
+                h.type = hutId;
+                h.owner = 0;
+                h.cx = 12;
+                h.cy = 12;
+                h.size = 2;
+                h.hp = hut->health - 40;
+                h.buildProgress = 0;
+                h.alive = true;
+                s.buildings.push_back(h);
+                for (int y = 11; y <= 12; ++y)
+                    for (int x = 11; x <= 12; ++x)
+                        s.grid.blocked[std::size_t(y) * 24 +
+                                       std::size_t(x)] = 1;
+                s.pools[0].add(0, flat.resources.moneyIndex, 2000);
+                s.pools[0].add(0, flat.resources.woodIndex, 2000);
+                const int wid = addWorker(s, 14, 11);
+                const bool ordered = orderRepair(s, flat, wid, h.id);
+                const int hpBefore = h.hp;
+                bool repairedAdjacent = false;
+                for (int t = 0; t < 400; ++t) {
+                    stepSim(s, flat);
+                    const BuildingState* b = s.findBuilding(h.id);
+                    const UnitState* w = s.findUnit(wid);
+                    if (b && b->hp > hpBefore) {
+                        repairedAdjacent =
+                            w && buildingFootprintDistance(
+                                     12, 12, 2, w->x / kCellUnits,
+                                     w->y / kCellUnits) == 1;
+                        break;
+                    }
+                }
+                runner.check(
+                    "ремонт: изба с клетки через одну чинится только вплотную",
+                    ordered && repairedAdjacent);
             }
         }
     }

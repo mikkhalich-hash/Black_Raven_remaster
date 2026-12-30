@@ -161,9 +161,10 @@ Test-Path release\BlackRaven\SHA256SUMS.txt
 python scripts\package_zip.py --force
 ```
 
-Скрипт заново собирает `release\BlackRaven` через
-`scripts/package_release.py` и создаёт `release\BlackRaven-beta.zip`
-с одной верхней папкой `BlackRaven/`. Внутри — тот же источник истины
+Скрипт заново собирает `release\BlackRaven-beta-YYYY-MM-DD` через
+`scripts/package_release.py` и создаёт `release\BlackRaven-beta-YYYY-MM-DD.zip`
+с одной верхней папкой `BlackRaven/` (дата `YYYY-MM-DD` подставляется
+автоматически при упаковке). Внутри — тот же источник истины
 поставки: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll`, `assets/`,
 `settings.example.json`, `docs/HOWTO_PLAY.md`, `SHA256SUMS.txt`.
 Исходников (`src/`, `scripts/`, `tests/`, `tools/`, `CMakeLists.txt`),
@@ -179,8 +180,8 @@ python scripts\package_zip.py --force
 Проверка после упаковки:
 
 ```powershell
-Get-Item release\BlackRaven-beta.zip | Select-Object Name,Length
-python -m zipfile -l release\BlackRaven-beta.zip | Select-Object -First 10
+Get-Item release\BlackRaven-beta-YYYY-MM-DD.zip | Select-Object Name,Length
+python -m zipfile -l release\BlackRaven-beta-YYYY-MM-DD.zip | Select-Object -First 10
 ```
 
 **Сопровождение упаковщика обязательно.** `scripts/package_release.py`

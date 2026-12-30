@@ -316,15 +316,13 @@ bool findDropBuilding(const SimState& state, const Content& content, int side,
 // склад, а не стоим у стены до конца партии).
 bool hasStaticAccess(const SimState& state, const BuildingState& b, int sx,
                      int sy) {
-    const int need = std::max(1, b.size / 2 + 1);
-    for (int dy = -need; dy <= need; ++dy) {
-        for (int dx = -need; dx <= need; ++dx) {
-            if (std::abs(dx) != need && std::abs(dy) != need) continue;
-            const int cx = b.cx + dx;
-            const int cy = b.cy + dy;
-            if (!state.grid.free(cx, cy)) continue;
-            if (cx == sx && cy == sy) return true;
-            if (!findPath(state.grid, sx, sy, cx, cy).empty()) return true;
+    const BuildingFootprint fp = buildingFootprintAt(b.cx, b.cy, b.size);
+    for (int y = fp.y0 - 1; y <= fp.y1 + 1; ++y) {
+        for (int x = fp.x0 - 1; x <= fp.x1 + 1; ++x) {
+            if (buildingFootprintDistance(fp, x, y) != 1) continue;
+            if (!state.grid.free(x, y)) continue;
+            if (x == sx && y == sy) return true;
+            if (!findPath(state.grid, sx, sy, x, y).empty()) return true;
         }
     }
     return false;
@@ -1372,12 +1370,13 @@ void updateHarvest(SimState& state, const Content& content,
                 continue;
             }
 
-            const int dropNeed = bsize / 2 + 1;
             if (trace && (state.tick % 200) == 0)
                 std::printf("[добыча] %d: фаза 2 (%d,%d) -> (%d,%d) действие %d, путь %zu\n",
                             u.id, u.x / kCellUnits, u.y / kCellUnits, bx, by,
                             int(u.action), u.path.size());
-            if (!nearCell(u, bx, by, dropNeed) || !alignedToCellCenter(u)) {
+            if (buildingFootprintDistance(bx, by, bsize, u.x / kCellUnits,
+                                          u.y / kCellUnits) > 1 ||
+                !alignedToCellCenter(u)) {
                 if (u.action != UnitAction::Move && u.timer <= 0) {
                     int dropX = -1;
                     int dropY = -1;

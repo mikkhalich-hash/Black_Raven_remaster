@@ -5,6 +5,9 @@
 scripts/package_release.py (blackraven.exe, braeditor.exe, braresedit.exe,
 SDL3.dll, assets/, HOWTO, пример настроек и SHA256SUMS.txt). Внутри ZIP
 одна верхняя папка BlackRaven/.
+
+Имена каталога поставки и ZIP по умолчанию содержат дату упаковки:
+release/BlackRaven-beta-YYYY-MM-DD и release/BlackRaven-beta-YYYY-MM-DD.zip.
 """
 
 from __future__ import annotations
@@ -15,14 +18,12 @@ import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from package_release import ROOT, build_release
+from package_release import ROOT, build_date, build_release
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-DEFAULT_ARCHIVE = "release/BlackRaven-beta.zip"
-DEFAULT_RELEASE_DIR = "release/BlackRaven"
 ARCHIVE_ROOT = "BlackRaven"
 SOURCE_SUFFIXES = {
     ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx",
@@ -118,12 +119,15 @@ def make_zip(release_dir: Path, archive: Path) -> tuple[int, int]:
 
 
 def main() -> int:
+    stamp = build_date()
+    default_archive = f"release/BlackRaven-beta-{stamp}.zip"
+    default_release_dir = f"release/BlackRaven-beta-{stamp}"
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("archive", nargs="?", default=DEFAULT_ARCHIVE,
-                        help=f"ZIP-архив (по умолчанию {DEFAULT_ARCHIVE})")
+    parser.add_argument("archive", nargs="?", default=default_archive,
+                        help=f"ZIP-архив (по умолчанию {default_archive})")
     parser.add_argument("--dir", dest="release_dir",
-                        default=DEFAULT_RELEASE_DIR,
-                        help=f"каталог поставки (по умолчанию {DEFAULT_RELEASE_DIR})")
+                        default=default_release_dir,
+                        help=f"каталог поставки (по умолчанию {default_release_dir})")
     parser.add_argument("--force", action="store_true",
                         help="пересобрать каталог поставки и заменить ZIP")
     args = parser.parse_args()

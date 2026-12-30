@@ -84,7 +84,8 @@
 из `build/` берутся `REQUIRED` (исполняемые файлы и DLL), из корня —
 `INCLUDED` (пример настроек, документация), плюс каталог `assets/` целиком
 и вычисляемый `SHA256SUMS.txt`. `scripts/package_zip.py` вызывает его,
-упаковывает `release/BlackRaven` в `release/BlackRaven-beta.zip` и
+упаковывает поставку с датой упаковки
+`release/BlackRaven-beta-YYYY-MM-DD` в `release/BlackRaven-beta-YYYY-MM-DD.zip` и
 дополнительно проверяет запрещённые каталоги, исходные расширения и
 пользовательские файлы.
 

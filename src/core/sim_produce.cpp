@@ -1,6 +1,7 @@
 // core/sim_produce — найм юнитов и исследования: реализация.
 #include "core/sim_internal.h"
 #include "core/level.h"
+#include "core/building_access.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -472,13 +473,14 @@ void updateProduce(SimState& state, const Content& content) {
         // Ищем свободную клетку вокруг здания (вне его блока).
         int sx = -1;
         int sy = -1;
-        const int need = b.size / 2 + 1;
-        for (int r = need; r <= need + 3 && sx < 0; ++r) {
-            for (int dy = -r; dy <= r && sx < 0; ++dy)
-                for (int dx = -r; dx <= r && sx < 0; ++dx) {
-                    if (std::abs(dx) != r && std::abs(dy) != r) continue;
-                    const int x = b.cx + dx;
-                    const int y = b.cy + dy;
+        // Кольца от периметра блока: r = 1 — вплотную к footprint
+        // (3×3 это прежнее r = 2 от центра, 2×2 — реальный периметр),
+        // дальше — на случай занятости соседних клеток.
+        const BuildingFootprint fp = buildingFootprintAt(b.cx, b.cy, b.size);
+        for (int r = 1; r <= 4 && sx < 0; ++r) {
+            for (int y = fp.y0 - r; y <= fp.y1 + r && sx < 0; ++y)
+                for (int x = fp.x0 - r; x <= fp.x1 + r && sx < 0; ++x) {
+                    if (buildingFootprintDistance(fp, x, y) != r) continue;
                     if (!state.grid.free(x, y)) continue;
                     bool busy = false;
                     for (const UnitState& u : state.units)
