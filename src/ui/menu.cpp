@@ -64,41 +64,124 @@ std::vector<std::string> readCreditsLines(const std::string& path) {
     return lines;
 }
 
-std::vector<std::string> wrapCreditsLines(const std::vector<std::string>& raw,
-                                          const br::FontAtlas& font, int scale,
-                                          float maxWidth) {
+std::string trimSpaces(const std::string& text) {
+    std::size_t begin = 0;
+    while (begin < text.size() &&
+           (text[begin] == ' ' || text[begin] == '\t'))
+        ++begin;
+    std::size_t end = text.size();
+    while (end > begin &&
+           (text[end - 1] == ' ' || text[end - 1] == '\t'))
+        --end;
+    return text.substr(begin, end - begin);
+}
+
+std::vector<std::string> wrapCreditsParagraph(const std::string& text,
+                                              const FontAtlas& font,
+                                              int scale, float maxWidth) {
     std::vector<std::string> out;
-    for (const std::string& rawLine : raw) {
-        if (rawLine.empty()) {
-            out.push_back(std::string());
+    std::string line;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        while (pos < text.size() && text[pos] == ' ') ++pos;
+        if (pos >= text.size()) break;
+        const std::size_t end = text.find(' ', pos);
+        const std::size_t wordEnd =
+            (end == std::string::npos) ? text.size() : end;
+        const std::string word = text.substr(pos, wordEnd - pos);
+        pos = (end == std::string::npos) ? text.size() : end;
+
+        // Слишком длинное слово режем по символам, чтобы ни одна строка
+        // не вышла за ширину колонки (в титрах таких слов сейчас нет,
+        // но данные редактируются вручную).
+        if (float(font.textWidth(word, scale)) > maxWidth) {
+            if (!line.empty()) {
+                out.push_back(line);
+                line.clear();
+            }
+            std::string rest = word;
+            while (!rest.empty()) {
+                const std::string part =
+                    font.fitText(rest, maxWidth, scale, 1);
+                if (part.empty()) break;
+                if (part.size() < rest.size()) {
+                    out.push_back(part);
+                    rest.erase(0, part.size());
+                } else {
+                    line = part;
+                    rest.clear();
+                }
+            }
             continue;
         }
-        std::string line;
-        std::size_t pos = 0;
-        while (pos < rawLine.size()) {
-            while (pos < rawLine.size() && rawLine[pos] == ' ') ++pos;
-            if (pos >= rawLine.size()) break;
-            const std::size_t end = rawLine.find(' ', pos);
-            const std::size_t wordEnd =
-                (end == std::string::npos) ? rawLine.size() : end;
-            const std::string word = rawLine.substr(pos, wordEnd - pos);
-            pos = (end == std::string::npos) ? rawLine.size() : end;
-            const std::string cand =
-                line.empty() ? word : (line + " " + word);
-            if (!line.empty() &&
-                float(font.textWidth(cand, scale)) > maxWidth) {
-                out.push_back(line);
-                line = word;
-            } else {
-                line = cand;
-            }
+
+        const std::string cand =
+            line.empty() ? word : (line + " " + word);
+        if (!line.empty() &&
+            float(font.textWidth(cand, scale)) > maxWidth) {
+            out.push_back(line);
+            line = word;
+        } else {
+            line = cand;
         }
-        if (!line.empty()) out.push_back(line);
     }
+    if (!line.empty()) out.push_back(line);
     return out;
 }
 
 }  // namespace
+
+std::vector<CreditLine> layoutCredits(const std::vector<std::string>& raw,
+                                      const FontAtlas& font, float maxWidth) {
+    constexpr int kBodyScale = 2;
+    std::vector<CreditLine> out;
+    std::string paragraph;
+
+    const auto flushParagraph = [&]() {
+        if (paragraph.empty()) return;
+        for (const std::string& wrapped :
+             wrapCreditsParagraph(paragraph, font, kBodyScale, maxWidth))
+            out.push_back({CreditLineKind::Body, wrapped});
+        paragraph.clear();
+    };
+
+    for (const std::string& rawLine : raw) {
+        const std::string line = trimSpaces(rawLine);
+        if (line.empty()) {
+            flushParagraph();
+            if (!out.empty() &&
+                out.back().kind != CreditLineKind::Gap)
+                out.push_back({CreditLineKind::Gap, std::string()});
+            continue;
+        }
+
+        if (line.size() >= 2 && line[1] == ' ') {
+            CreditLineKind kind = CreditLineKind::Body;
+            bool marked = true;
+            switch (line[0]) {
+                case '!': kind = CreditLineKind::Title; break;
+                case '.': kind = CreditLineKind::Subtitle; break;
+                case '#': kind = CreditLineKind::Section; break;
+                case '>': kind = CreditLineKind::Role; break;
+                case '@': kind = CreditLineKind::Name; break;
+                default: marked = false; break;
+            }
+            if (marked) {
+                flushParagraph();
+                const std::string text = trimSpaces(line.substr(2));
+                if (!text.empty()) out.push_back({kind, text});
+                continue;
+            }
+        }
+
+        if (!paragraph.empty()) paragraph += ' ';
+        paragraph += line;
+    }
+    flushParagraph();
+    while (!out.empty() && out.back().kind == CreditLineKind::Gap)
+        out.pop_back();
+    return out;
+}
 
 void showSplashScreen(SDL_Renderer* ren, const std::string& imagePath,
                       int durationMs) {
@@ -416,17 +499,35 @@ void runCredits(SDL_Renderer* ren, br::FontAtlas& font,
                 const std::string& creditsPath) {
     if (!ren) return;
     const std::vector<std::string> raw = readCreditsLines(creditsPath);
-    const int kTextScale = 2;
-    const float kTextX = 70.0f;
-    const float kTextW = float(kWidth) - kTextX * 2.0f - 24.0f;
+    // Основной текст — в читаемой узкой колонке (до 50 символов при
+    // масштабе 2); заголовки и короткие строки центрируются внутри неё.
+    const float kColumnW =
+        std::min(800.0f, std::max(320.0f, float(kWidth) - 180.0f));
+    const float kTextX = (float(kWidth) - kColumnW) * 0.5f;
     const float kTextTop = 100.0f;
     const float kTextBottom = float(kHeight) - 46.0f;
     const float kViewH = kTextBottom - kTextTop;
-    const float kLineH = 24.0f;
-    std::vector<std::string> lines =
-        wrapCreditsLines(raw, font, kTextScale, kTextW);
-    if (lines.empty()) lines.push_back("Файл титров не найден или пуст.");
-    const float totalH = float(lines.size()) * kLineH;
+    const float kScrollStep = 24.0f;
+    std::vector<CreditLine> lines = layoutCredits(raw, font, kColumnW);
+    if (lines.empty())
+        lines.push_back({CreditLineKind::Body,
+                         "Файл титров не найден или пуст."});
+
+    const auto rowHeight = [](CreditLineKind kind) -> float {
+        switch (kind) {
+            case CreditLineKind::Title: return 36.0f;
+            case CreditLineKind::Subtitle: return 28.0f;
+            case CreditLineKind::Section: return 44.0f;
+            case CreditLineKind::Role: return 24.0f;
+            case CreditLineKind::Name: return 24.0f;
+            case CreditLineKind::Body: return 28.0f;
+            case CreditLineKind::Gap: return 16.0f;
+        }
+        return 24.0f;
+    };
+    float totalH = 0.0f;
+    for (const CreditLine& line : lines)
+        totalH += rowHeight(line.kind);
     const float maxScroll = std::max(0.0f, totalH - kViewH);
     float scroll = 0.0f;
 
@@ -442,19 +543,21 @@ void runCredits(SDL_Renderer* ren, br::FontAtlas& font,
                     sc == SDL_SCANCODE_KP_ENTER)
                     return;
                 if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W)
-                    scroll -= kLineH;
+                    scroll -= kScrollStep;
                 else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S)
-                    scroll += kLineH;
+                    scroll += kScrollStep;
                 else if (sc == SDL_SCANCODE_PAGEUP)
-                    scroll -= std::max(kLineH, kViewH - kLineH);
+                    scroll -= std::max(kScrollStep,
+                                       kViewH - kScrollStep);
                 else if (sc == SDL_SCANCODE_PAGEDOWN)
-                    scroll += std::max(kLineH, kViewH - kLineH);
+                    scroll += std::max(kScrollStep,
+                                       kViewH - kScrollStep);
                 else if (sc == SDL_SCANCODE_HOME)
                     scroll = 0.0f;
                 else if (sc == SDL_SCANCODE_END)
                     scroll = maxScroll;
             } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
-                scroll -= float(ev.wheel.y) * kLineH * 3.0f;
+                scroll -= float(ev.wheel.y) * kScrollStep * 3.0f;
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                        ev.button.button == SDL_BUTTON_LEFT) {
                 return;
@@ -473,14 +576,56 @@ void runCredits(SDL_Renderer* ren, br::FontAtlas& font,
                   SDL_Color{170, 170, 170, 255});
 
         const SDL_Rect clip{int(kTextX - 2.0f), int(kTextTop),
-                            int(kTextW + 4.0f), int(kViewH)};
+                            int(kColumnW + 4.0f), int(kViewH)};
         SDL_SetRenderClipRect(ren, &clip);
-        for (std::size_t i = 0; i < lines.size(); ++i) {
-            const float y = kTextTop + float(i) * kLineH - scroll;
-            if (y + kLineH < kTextTop || y > kTextBottom) continue;
-            if (lines[i].empty()) continue;
-            font.draw(ren, kTextX, y, kTextScale, lines[i],
-                      SDL_Color{230, 230, 230, 255});
+        float y = kTextTop - scroll;
+        for (const CreditLine& line : lines) {
+            const float h = rowHeight(line.kind);
+            if (line.kind != CreditLineKind::Gap && !line.text.empty() &&
+                y + h > kTextTop && y < kTextBottom) {
+                int scale = 2;
+                SDL_Color color{225, 228, 232, 255};
+                float x = kTextX;
+                switch (line.kind) {
+                    case CreditLineKind::Title:
+                        scale = 3;
+                        color = SDL_Color{255, 220, 60, 255};
+                        break;
+                    case CreditLineKind::Subtitle:
+                        color = SDL_Color{170, 170, 170, 255};
+                        break;
+                    case CreditLineKind::Section:
+                        scale = 3;
+                        color = SDL_Color{255, 220, 60, 255};
+                        break;
+                    case CreditLineKind::Role:
+                        color = SDL_Color{200, 187, 147, 255};
+                        break;
+                    case CreditLineKind::Name:
+                        color = SDL_Color{250, 250, 250, 255};
+                        break;
+                    case CreditLineKind::Body:
+                        x = kTextX;
+                        break;
+                    case CreditLineKind::Gap:
+                        break;
+                }
+                if (line.kind != CreditLineKind::Body)
+                    x = kTextX + (kColumnW -
+                                  float(font.textWidth(line.text, scale))) *
+                                     0.5f;
+                const float glyphH =
+                    float(FontAtlas::textHeight(scale));
+                font.draw(ren, x, y + (h - glyphH) * 0.5f, scale,
+                          line.text, color);
+                if (line.kind == CreditLineKind::Section) {
+                    const float ruleY = y + h - 9.0f;
+                    SDL_SetRenderDrawColor(ren, 95, 84, 48, 255);
+                    SDL_RenderLine(ren, kTextX + kColumnW * 0.12f, ruleY,
+                                   kTextX + kColumnW * 0.88f, ruleY);
+                }
+            }
+            y += h;
         }
         SDL_SetRenderClipRect(ren, nullptr);
 

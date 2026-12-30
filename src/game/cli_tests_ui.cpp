@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -264,6 +265,102 @@ int run_menu(br::Content& content, std::uint32_t simSeed) {
                 br::runCredits(ren, font,
                                "assets/data/no_such_credits.txt");
                 ++ok;
+            }
+
+            // 6a. Титры: маркеры задают стили, абзац склеивается и переносится.
+            {
+                const std::vector<std::string> raw = {
+                    "! Заголовок", ". Подзаголовок", "# Раздел",
+                    "> Роль", "@ Имя", "", "Первая строка",
+                    "вторая строка"};
+                const std::vector<br::CreditLine> lines =
+                    br::layoutCredits(raw, font, 800.0f);
+                ++total;
+                const bool kindsOk =
+                    lines.size() == 7 &&
+                    lines[0].kind == br::CreditLineKind::Title &&
+                    lines[0].text == "Заголовок" &&
+                    lines[1].kind == br::CreditLineKind::Subtitle &&
+                    lines[2].kind == br::CreditLineKind::Section &&
+                    lines[3].kind == br::CreditLineKind::Role &&
+                    lines[4].kind == br::CreditLineKind::Name &&
+                    lines[5].kind == br::CreditLineKind::Gap &&
+                    lines[6].kind == br::CreditLineKind::Body &&
+                    lines[6].text == "Первая строка вторая строка";
+                if (kindsOk) ++ok;
+                else
+                    std::printf("меню: разметка титров разобрана неверно\n");
+
+                ++total;
+                const std::vector<br::CreditLine> narrowed =
+                    br::layoutCredits(
+                        {"Очень длинный абзац титров должен переноситься "
+                         "по словам на несколько строк"},
+                        font, 160.0f);
+                int bodyLines = 0;
+                bool widthOk = true;
+                for (const br::CreditLine& line : narrowed) {
+                    if (line.kind != br::CreditLineKind::Body) continue;
+                    ++bodyLines;
+                    if (font.textWidth(line.text, 2) > 160)
+                        widthOk = false;
+                }
+                if (widthOk && bodyLines > 1) ++ok;
+                else
+                    std::printf("меню: абзац титров не переносится "
+                                "по ширине\n");
+            }
+
+            // 6b. Рабочий credits.txt: стили на месте, маркеров в тексте нет.
+            {
+                std::ifstream in("assets/data/credits.txt");
+                std::vector<std::string> raw;
+                std::string line;
+                while (std::getline(in, line)) {
+                    if (!line.empty() && line.back() == '\r')
+                        line.pop_back();
+                    raw.push_back(line);
+                }
+                const std::vector<br::CreditLine> lines =
+                    br::layoutCredits(raw, font, 800.0f);
+                int titles = 0;
+                int sections = 0;
+                int names = 0;
+                int bodies = 0;
+                bool markersClean = true;
+                bool bodyWidthOk = true;
+                bool firstParagraphReflowed = false;
+                for (const br::CreditLine& l : lines) {
+                    if (l.kind == br::CreditLineKind::Title) ++titles;
+                    else if (l.kind == br::CreditLineKind::Section)
+                        ++sections;
+                    else if (l.kind == br::CreditLineKind::Name) ++names;
+                    else if (l.kind == br::CreditLineKind::Body) {
+                        ++bodies;
+                        if (font.textWidth(l.text, 2) > 800)
+                            bodyWidthOk = false;
+                        if (l.text.find(
+                                "Чёрный Ворон» (1997) — игра студии") !=
+                            std::string::npos)
+                            firstParagraphReflowed = true;
+                    }
+                    if (!l.text.empty() &&
+                        (l.text.rfind("! ", 0) == 0 ||
+                         l.text.rfind(". ", 0) == 0 ||
+                         l.text.rfind("# ", 0) == 0 ||
+                         l.text.rfind("> ", 0) == 0 ||
+                         l.text.rfind("@ ", 0) == 0))
+                        markersClean = false;
+                }
+                ++total;
+                if (titles == 1 && sections == 2 && names >= 5 &&
+                    bodies >= 10 && markersClean && bodyWidthOk &&
+                    firstParagraphReflowed)
+                    ++ok;
+                else
+                    std::printf("меню: оформление credits.txt неверно "
+                                "(t%d s%d n%d b%d)\n",
+                                titles, sections, names, bodies);
             }
 
             // 7. Фоновая битва меню стартует на W0_S1 с одиннадцатью людьми.

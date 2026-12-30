@@ -13,7 +13,7 @@
 | `docs/` | документация: `status/`, `reports/`, `plans/`, `architecture/`, `mechanics/`, `ui/`, `editors/`, `build/`, `archive/`, `original/` (58 `.md`) |
 | `tools/` | Python-инструменты экспорта/генерации (62 файла, индекс — `tools/README.md`) |
 | `tests/` | тестовые исходники и `smoke/` — проверка SDL3 |
-| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов; `configure.py`/`toolchain.py` — конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов; `package_release.py` — сборка `release/BlackRaven-beta-YYYY-MM-DD`; `coverage_report.py`, `fuzz_smoke.py`, `perf_bench.py`, `sanitizer_smoke.py` — инструментальные проверки из `docs/build/QUALITY_GATES.md` |
+| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов; `configure.py`/`toolchain.py` — конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов; `package_release.py` — сборка `release/BlackRaven-beta-YYYY-MM-DD-HHMM`; `coverage_report.py`, `fuzz_smoke.py`, `perf_bench.py`, `sanitizer_smoke.py` — инструментальные проверки из `docs/build/QUALITY_GATES.md` |
 | `third_party/` | `tl::expected` (header-only) |
 | `toolchain/` | w64devkit + SDL3 3.4.20 (**вне git**, ~800 МБ) |
 | `build/` | текущая сборка: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll` (вне git) |

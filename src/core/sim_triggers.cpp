@@ -4,8 +4,67 @@
 #include "core/sim_internal.h"
 
 #include <algorithm>
+#include <vector>
 
 namespace br {
+
+namespace {
+
+// Приоритет юнитов в поэтапном штурме миссии 208: сначала обычные
+// бойцы, затем маги/священники, затем катапульты, затем все остальные
+// (князь, рабочие, существа). Меньшее значение выходит раньше.
+int timedAssaultTier(int type) {
+    switch (type) {
+        case 3: case 4: case 8:
+        case 12: case 13: case 17:
+            return 0;
+        case 5: case 6: case 14: case 15:
+            return 1;
+        case 7: case 16:
+            return 2;
+        default:
+            return 3;
+    }
+}
+
+bool alreadyInAssault(const UnitState& u) {
+    const int role = int(u.aiRole);
+    return role == int(AiRole::Attacker) || (role >= 12 && role <= 17);
+}
+
+// Выпускает до kTimedAssaultBatchSize ещё не атакующих юнитов ИИ.
+// Роли и отмена добычи те же, что были у прежнего массового штурма.
+void releaseTimedAssaultBatch(SimState& state) {
+    std::vector<std::size_t> chosen;
+    for (int tier = 0; tier < 4 &&
+                       int(chosen.size()) < SimState::kTimedAssaultBatchSize;
+         ++tier) {
+        for (std::size_t i = 0; i < state.units.size() &&
+                                int(chosen.size()) <
+                                    SimState::kTimedAssaultBatchSize;
+             ++i) {
+            const UnitState& u = state.units[i];
+            if (!u.alive || u.owner == state.playerSide ||
+                alreadyInAssault(u) || timedAssaultTier(u.type) != tier)
+                continue;
+            chosen.push_back(i);
+        }
+    }
+    for (std::size_t i : chosen) {
+        UnitState& u = state.units[i];
+        if (u.harvestX >= 0) cancelHarvest(state, u.id);
+        if (u.type == 5 || u.type == 14)
+            u.aiRole = AiRole::ClericAttack;
+        else if (u.type == 6 || u.type == 15)
+            u.aiRole = AiRole::WizardAttack;
+        else
+            u.aiRole = AiRole::Attacker;
+        // Принудительный штурм снимает паузу после трусливого отхода.
+        u.aiHoldTicks = 0;
+    }
+}
+
+}  // namespace
 
 // Проверяет триггеры миссии. Подробное описание — в sim.h.
 void checkTriggers(SimState& state) {
@@ -184,27 +243,26 @@ void checkLevelEnd(SimState& state, const Content& content) {
             break;
         }
 
-        case EndCondition::TimedAssault:
-            // Миссия 208 (W~208.A80): на 01:00 (3000 тиков) все силы ИИ
-            // принудительно переводятся в наступление.
-            if (!state.timedAssault && state.tick >= 3000) {
+        case EndCondition::TimedAssault: {
+            // Миссия 208: осознанное отступление от оригинала — штурм
+            // начинается в 03:00 и идёт партиями по 5 юнитов каждые 15 с.
+            // Без общего ai.alert, иначе тревога снова подняла бы всю армию.
+            bool releaseBatch = false;
+            if (!state.timedAssault &&
+                state.tick >= SimState::kTimedAssaultStartTick) {
                 state.timedAssault = true;
-                for (int s = 0; s < 2; ++s)
-                    if (s != state.playerSide) state.ai[s].alert = 1;
-                for (UnitState& u : state.units) {
-                    if (!u.alive || u.owner == player) continue;
-                    if (u.harvestX >= 0) cancelHarvest(state, u.id);
-                    if (u.type == 5 || u.type == 14)
-                        u.aiRole = AiRole::ClericAttack;
-                    else if (u.type == 6 || u.type == 15)
-                        u.aiRole = AiRole::WizardAttack;
-                    else
-                        u.aiRole = AiRole::Attacker;
-                }
                 state.events.push_back("ИИ: время штурма");
+                releaseBatch = true;
             }
+            if (state.timedAssault &&
+                state.tick >= SimState::kTimedAssaultStartTick &&
+                (state.tick - SimState::kTimedAssaultStartTick) %
+                        SimState::kTimedAssaultIntervalTicks == 0)
+                releaseBatch = true;
+            if (releaseBatch) releaseTimedAssaultBatch(state);
             checkStandardEnd();
             break;
+        }
 
         case EndCondition::BossPatch:
             // Миссия 114 (W~114.A80): пока враг жив, огонь варлока бьёт на 200;

@@ -12,7 +12,7 @@ python scripts\package_zip.py --force
 if errorlevel 1 goto :fail
 
 echo.
-echo Готово: build\blackraven.exe, build\braeditor.exe и release\BlackRaven-beta.zip обновлены.
+echo Готово: build\blackraven.exe, build\braeditor.exe и ZIP в release\ обновлены.
 exit /b 0
 
 :fail

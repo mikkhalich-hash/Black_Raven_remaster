@@ -127,7 +127,7 @@ Set-Location $root
 python scripts/package_release.py --force
 ```
 
-Каталог по умолчанию — `release\BlackRaven-beta-YYYY-MM-DD` (дата упаковки;
+Каталог по умолчанию — `release\BlackRaven-beta-YYYY-MM-DD-HHMM` (дата и время упаковки;
 другой можно указать аргументом). Скрипт отказывается писать в `dist\`, берёт
 из `build\` `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll`,
 из корня — `settings.example.json`, `docs\HOWTO_PLAY.md`, `LICENSE`,
@@ -138,9 +138,9 @@ python scripts/package_release.py --force
 Проверить:
 
 ```powershell
-Get-ChildItem release\BlackRaven-beta-YYYY-MM-DD | Select-Object Name,Length
-Test-Path release\BlackRaven-beta-YYYY-MM-DD\assets\manifest.json
-Test-Path release\BlackRaven-beta-YYYY-MM-DD\SHA256SUMS.txt
+Get-ChildItem release\BlackRaven-beta-YYYY-MM-DD-HHMM | Select-Object Name,Length
+Test-Path release\BlackRaven-beta-YYYY-MM-DD-HHMM\assets\manifest.json
+Test-Path release\BlackRaven-beta-YYYY-MM-DD-HHMM\SHA256SUMS.txt
 ```
 
 В поставку не попадают:
@@ -160,9 +160,9 @@ Test-Path release\BlackRaven-beta-YYYY-MM-DD\SHA256SUMS.txt
 python scripts\package_zip.py --force
 ```
 
-Скрипт заново собирает `release\BlackRaven-beta-YYYY-MM-DD` через
-`scripts/package_release.py` и создаёт `release\BlackRaven-beta-YYYY-MM-DD.zip`
-с одной верхней папкой `BlackRaven/` (дата `YYYY-MM-DD` подставляется
+Скрипт заново собирает `release\BlackRaven-beta-YYYY-MM-DD-HHMM` через
+`scripts/package_release.py` и создаёт `release\BlackRaven-beta-YYYY-MM-DD-HHMM.zip`
+с одной верхней папкой `BlackRaven/` (дата и время `YYYY-MM-DD-HHMM` подставляются
 автоматически при упаковке). Внутри — тот же источник истины
 поставки: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll`, `assets/`,
 `settings.example.json`, `docs/HOWTO_PLAY.md`, `LICENSE`, `NOTICE.md`,
@@ -181,8 +181,8 @@ python scripts\package_zip.py --force
 Проверка после упаковки:
 
 ```powershell
-Get-Item release\BlackRaven-beta-YYYY-MM-DD.zip | Select-Object Name,Length
-python -m zipfile -l release\BlackRaven-beta-YYYY-MM-DD.zip | Select-Object -First 10
+Get-Item release\BlackRaven-beta-YYYY-MM-DD-HHMM.zip | Select-Object Name,Length
+python -m zipfile -l release\BlackRaven-beta-YYYY-MM-DD-HHMM.zip | Select-Object -First 10
 ```
 
 **Сопровождение упаковщика обязательно.** `scripts/package_release.py`

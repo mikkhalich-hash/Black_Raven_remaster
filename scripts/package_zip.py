@@ -7,7 +7,8 @@ SDL3.dll, assets/, HOWTO, пример настроек, LICENSE, NOTICE, licens
 SHA256SUMS.txt). Внутри ZIP одна верхняя папка BlackRaven/.
 
 Имена каталога поставки и ZIP по умолчанию содержат дату упаковки:
-release/BlackRaven-beta-YYYY-MM-DD и release/BlackRaven-beta-YYYY-MM-DD.zip.
+release/BlackRaven-beta-YYYY-MM-DD-HHMM и
+release/BlackRaven-beta-YYYY-MM-DD-HHMM.zip.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from package_release import ROOT, build_date, build_release
+from package_release import ROOT, build_release, build_stamp
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -119,7 +120,7 @@ def make_zip(release_dir: Path, archive: Path) -> tuple[int, int]:
 
 
 def main() -> int:
-    stamp = build_date()
+    stamp = build_stamp()
     default_archive = f"release/BlackRaven-beta-{stamp}.zip"
     default_release_dir = f"release/BlackRaven-beta-{stamp}"
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])

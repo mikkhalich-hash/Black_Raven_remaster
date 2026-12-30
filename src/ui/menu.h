@@ -70,6 +70,38 @@ int runMenu(SDL_Renderer* ren, br::FontAtlas& font, const std::string& title,
 void runCredits(SDL_Renderer* ren, br::FontAtlas& font,
                 const std::string& creditsPath);
 
+// Вид строки титров после разбора разметки assets/data/credits.txt.
+enum class CreditLineKind {
+    Gap,
+    Title,
+    Subtitle,
+    Section,
+    Role,
+    Name,
+    Body,
+};
+
+// Одна строка готового макета титров. Абзацы уже перенесены по ширине.
+struct CreditLine {
+    CreditLineKind kind = CreditLineKind::Body;
+    std::string text;
+};
+
+// Разбирает разметку титров и переносит абзацы по ширине maxWidth.
+//
+// Разметка в начале строки (после необязательных пробелов):
+//   «! » — название, «. » — подзаголовок, «# » — раздел,
+//   «> » — роль, «@ » — имя. Строки без маркера — абзацы:
+//   подряд идущие строки склеиваются в один абзац до пустой строки.
+//
+// Вход: raw — строки файла; font — шрифт WFONT; maxWidth — ширина
+// колонки в логических пикселях для абзацев (масштаб 2).
+// Выход: строки макета без служебных маркеров; соседние пустые
+// строки и пустые края сворачиваются в один Gap / отбрасываются.
+std::vector<CreditLine> layoutCredits(const std::vector<std::string>& raw,
+                                      const br::FontAtlas& font,
+                                      float maxWidth);
+
 // Что выбрал игрок в паузе.
 enum class PauseResult {
     None = 0,

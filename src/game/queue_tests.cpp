@@ -378,6 +378,7 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
         qs.units.clear();
         const int qside = qc.mission.human;
         const int moneyIdx = qc.resources.indexOfRole("money");
+        const int woodIdx = qc.resources.indexOfRole("wood");
         ResourcePool& pool = qs.pools[std::size_t(qside)];
         const int have = moneyIdx >= 0 ? pool.amount(qside, moneyIdx) : 0;
         if (have > 0) {
@@ -501,6 +502,78 @@ int runQueueTests(Content& content, std::uint32_t simSeed) {
         }
         check("очередь: ← в начало, → в конец, × удалить, активный не меняется",
               reordered);
+
+        // 6a. Отмена ожидающего заказа не меняет ресурсы: он ещё не оплачен.
+        const int moneyBeforeQueueCancel = pool.amount(qside, moneyIdx);
+        const int woodBeforeQueueCancel =
+            woodIdx >= 0 ? pool.amount(qside, woodIdx) : 0;
+        const bool queueCanceled =
+            cancelProduceOrder(qs, qc, fortId);
+        fb = qs.findBuilding(fortId);
+        const bool queueCancelResourcesOk =
+            queueCanceled && fb && fb->queue.empty() &&
+            fb->produceType == 4 &&
+            pool.amount(qside, moneyIdx) == moneyBeforeQueueCancel &&
+            (woodIdx < 0 ||
+             pool.amount(qside, woodIdx) == woodBeforeQueueCancel);
+        check("очередь: отмена ожидающего заказа не меняет ресурсы",
+              queueCancelResourcesOk);
+
+        // 6b. Отмена текущего (оплаченного) заказа возвращает деньги полностью.
+        const UnitStats* activeStats =
+            fb ? qc.rules.unit(fb->produceType) : nullptr;
+        const int activeCost = activeStats ? activeStats->hireCost : 0;
+        const bool activeCanceled =
+            cancelProduceOrder(qs, qc, fortId);
+        fb = qs.findBuilding(fortId);
+        const bool activeRefundOk =
+            activeCanceled && fb && fb->produceType < 0 &&
+            fb->produceTicksLeft == 0 &&
+            pool.amount(qside, moneyIdx) ==
+                moneyBeforeQueueCancel + activeCost &&
+            (woodIdx < 0 ||
+             pool.amount(qside, woodIdx) == woodBeforeQueueCancel);
+        check("найм: отмена текущего заказа возвращает деньги полностью",
+              activeRefundOk);
+
+        // 6c. Повторная отмена не возвращает те же деньги ещё раз.
+        const bool secondCancel =
+            cancelProduceOrder(qs, qc, fortId);
+        const bool noDoubleRefund =
+            !secondCancel &&
+            pool.amount(qside, moneyIdx) ==
+                moneyBeforeQueueCancel + activeCost;
+        check("найм: повторная отмена не возвращает деньги дважды",
+              noDoubleRefund);
+
+        // 6d. Заказ с лесной стоимостью возвращает и деньги, и лес.
+        const int archerType = (qside == 0) ? 3 : 12;
+        const UnitStats* archerStats = qc.rules.unit(archerType);
+        pool.add(qside, moneyIdx, 100000);
+        const int moneyBeforeArcher = pool.amount(qside, moneyIdx);
+        const int woodBeforeArcher =
+            woodIdx >= 0 ? pool.amount(qside, woodIdx) : 0;
+        const bool archerStarted =
+            orderProduce(qs, qc, fortId, archerType, nullptr, false);
+        fb = qs.findBuilding(fortId);
+        const bool archerCharged =
+            archerStarted && fb && fb->produceType == archerType &&
+            archerStats &&
+            pool.amount(qside, moneyIdx) ==
+                moneyBeforeArcher - archerStats->hireCost &&
+            (woodIdx < 0 ||
+             pool.amount(qside, woodIdx) ==
+                 woodBeforeArcher - archerStats->hireWood);
+        const bool archerCanceled =
+            cancelProduceOrder(qs, qc, fortId);
+        fb = qs.findBuilding(fortId);
+        const bool archerRefunded =
+            archerCanceled && fb && fb->produceType < 0 &&
+            pool.amount(qside, moneyIdx) == moneyBeforeArcher &&
+            (woodIdx < 0 ||
+             pool.amount(qside, woodIdx) == woodBeforeArcher);
+        check("найм: отмена возвращает полную стоимость в деньгах и лесе",
+              archerCharged && archerRefunded);
     }
 
     std::printf("итог: %s\n", fails == 0 ? "очередь работает" : "ЕСТЬ ОШИБКИ");

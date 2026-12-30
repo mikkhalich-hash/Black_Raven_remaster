@@ -575,6 +575,11 @@ struct SimState {
     // Служебные флаги скриптовых миссий (WaveActivation/TimedAssault/BossPatch).
     bool waveActivated = false;
     int waveActivationOffset = 0;   // смещение слота (0, 16, 32, 48) для миссии 113
+    // Поэтапный штурм миссии 208 (осознанное отступление от оригинала):
+    // первая партия в 03:00, далее по 5 юнитов каждые 15 секунд.
+    static constexpr int kTimedAssaultStartTick = 9000;
+    static constexpr int kTimedAssaultIntervalTicks = 750;
+    static constexpr int kTimedAssaultBatchSize = 5;
     bool timedAssault = false;
     bool bossPatched = false;
     bool caveHeroSeen = false;
@@ -936,7 +941,8 @@ std::string missingUnitRequirement(const SimState& state,
 // Отменяет последний заказ найма: сначала из очереди, затем текущий.
 //
 // Логика: если очередь не пуста — убирается последний заказ; если пуста,
-// отменяется текущее производство (ресурсы не возвращаются, как в оригинале).
+// отменяется текущее производство (полная стоимость возвращается —
+// осознанное отступление от оригинала). Ожидающие заказы не оплачены.
 // Глубина очереди на одну кнопку — до 9.
 //
 // Вход: state; content; buildingId; reason — причина отказа.

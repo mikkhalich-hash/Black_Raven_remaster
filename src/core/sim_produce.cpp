@@ -358,7 +358,6 @@ bool orderProduce(SimState& state, const Content& content, int buildingId,
 // Отмена последнего заказа найма.
 bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
                         std::string* reason) {
-    (void)content;
     auto fail = [&](const char* why) {
         if (reason) *reason = why;
         return false;
@@ -371,7 +370,15 @@ bool cancelProduceOrder(SimState& state, const Content& content, int buildingId,
     }
     if (b->produceType < 0) return fail("очередь пуста");
 
-    // prcBLT код 2: отмена текущего производства не возвращает деньги/лес.
+    // Осознанное отступление от оригинала (prcBLT код 2): отмена текущего
+    // производства возвращает полную стоимость заказа — деньги и лес.
+    // Ожидающие в queue заказы не оплачены до запуска и возврата не требуют.
+    const UnitStats* st = content.rules.unit(b->produceType);
+    const int side = b->owner & 1;
+    if (st && std::size_t(side) < state.pools.size()) {
+        for (const auto& cost : hireCosts(content, *st))
+            state.pools[std::size_t(side)].add(side, cost.first, cost.second);
+    }
     b->produceType = -1;
     b->produceTicksLeft = 0;
     return true;

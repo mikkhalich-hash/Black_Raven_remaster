@@ -741,59 +741,103 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
               sim.outcome == MissionOutcome::Win);
     }
 
-    // 18. Миссия 208: штурм на 3000-м тике и победа.
+    // 18. Миссия 208: поэтапный штурм (5 юнитов каждые 15 с с 03:00).
     {
         SimState sim = initSim(content, simSeed);
         sim.aiEnabled = 1;
         sim.playerSide = 0;
         sim.endCondition = EndCondition::TimedAssault;
-        sim.enemiesAtStart = 2;
+        sim.enemiesAtStart = 8;
         sim.units.clear();
         sim.buildings.clear();
 
-        UnitState p;
-        p.id = sim.nextUnitId++;
-        p.type = 4;
-        p.owner = 0;
-        p.hp = 100;
-        p.alive = true;
-        sim.units.push_back(p);
-
-        UnitState worker;
-        worker.id = sim.nextUnitId++;
-        worker.type = 9;
-        worker.owner = 1;
-        worker.aiRole = AiRole::Lumberjack;
+        auto addUnit = [&](int owner, int type, int cx, int cy,
+                           AiRole role) -> UnitState& {
+            UnitState u;
+            u.id = sim.nextUnitId++;
+            u.type = type;
+            u.owner = owner;
+            u.x = cx * kCellUnits + kCellUnits / 2;
+            u.y = cy * kCellUnits + kCellUnits / 2;
+            u.aiRole = role;
+            const UnitStats* st = content.rules.unit(type);
+            u.hp = st && st->health > 0 ? st->health : 50;
+            u.alive = true;
+            sim.units.push_back(u);
+            return sim.units.back();
+        };
+        addUnit(0, 4, 2, 2, AiRole::Guard);
+        // Рабочий стоит первым в списке, но приоритет у обычных бойцов.
+        UnitState& worker = addUnit(1, 9, 30, 30, AiRole::Lumberjack);
         worker.harvestX = 10;
         worker.harvestY = 10;
-        worker.hp = 50;
-        worker.alive = true;
-        sim.units.push_back(worker);
+        const int workerId = worker.id;
+        addUnit(1, 13, 20, 20, AiRole::Guard);
+        addUnit(1, 17, 21, 20, AiRole::Guard);
+        addUnit(1, 5, 22, 20, AiRole::ClericGuard);
+        addUnit(1, 7, 23, 20, AiRole::Guard);
+        addUnit(1, 12, 24, 20, AiRole::Guard);
+        addUnit(1, 12, 25, 20, AiRole::Guard);
+        addUnit(1, 12, 26, 20, AiRole::Guard);
 
-        UnitState guard;
-        guard.id = sim.nextUnitId++;
-        guard.type = 13;
-        guard.owner = 1;
-        guard.aiRole = AiRole::Guard;
-        guard.hp = 70;
-        guard.alive = true;
-        sim.units.push_back(guard);
+        const auto countAttackers = [&]() {
+            int n = 0;
+            for (const UnitState& u : sim.units) {
+                if (!u.alive || u.owner == 0) continue;
+                if (u.aiRole == AiRole::Attacker ||
+                    u.aiRole == AiRole::ClericAttack ||
+                    u.aiRole == AiRole::WizardAttack)
+                    ++n;
+            }
+            return n;
+        };
 
-        sim.tick = 2999;
+        sim.tick = SimState::kTimedAssaultStartTick - 1;
         stepSim(sim, content);
-        runner.check("миссия 208: до 3000 тика штурм не начат",
+        runner.check("миссия 208: до 9000 тика штурм не начат",
               !sim.timedAssault);
 
         stepSim(sim, content);
+        bool firstBatchOk = sim.timedAssault && countAttackers() == 5;
+        for (const UnitState& u : sim.units) {
+            if (u.owner != 1) continue;
+            if (u.type == 13 || u.type == 17 || u.type == 12) {
+                if (u.aiRole != AiRole::Attacker) firstBatchOk = false;
+            } else if (u.type == 7 || u.type == 5 || u.type == 9) {
+                if (u.aiRole == AiRole::Attacker ||
+                    u.aiRole == AiRole::ClericAttack ||
+                    u.aiRole == AiRole::WizardAttack)
+                    firstBatchOk = false;
+            }
+        }
+        if (const UnitState* workerNow = sim.findUnit(workerId)) {
+            if (workerNow->harvestX < 0) firstBatchOk = false;
+        } else {
+            firstBatchOk = false;
+        }
+        runner.check("миссия 208: в 03:00 в атаку идут первые 5 обычных бойцов",
+              firstBatchOk);
+
+        sim.tick = SimState::kTimedAssaultStartTick +
+                   SimState::kTimedAssaultIntervalTicks;
+        stepSim(sim, content);
+        bool secondBatchOk = countAttackers() == 8;
         bool allAttacking = true;
         bool harvestCanceled = true;
         for (const UnitState& u : sim.units) {
-            if (u.owner != 1) continue;
-            if (u.aiRole != AiRole::Attacker) allAttacking = false;
+            if (!u.alive || u.owner != 1) continue;
+            if (u.type == 5) {
+                if (u.aiRole != AiRole::ClericAttack)
+                    secondBatchOk = false;
+            } else if (u.aiRole != AiRole::Attacker &&
+                u.aiRole != AiRole::ClericAttack &&
+                u.aiRole != AiRole::WizardAttack)
+                allAttacking = false;
             if (u.harvestX >= 0) harvestCanceled = false;
         }
-        runner.check("миссия 208: на 3000 тике все юниты ИИ идут в атаку",
-              sim.timedAssault && allAttacking && harvestCanceled);
+        runner.check("миссия 208: через 15 с выходят маг, катапульта и рабочий",
+              secondBatchOk && allAttacking && harvestCanceled &&
+                  sim.ai[1].alert == 0);
 
         for (UnitState& u : sim.units)
             if (u.owner == 1) {
@@ -893,15 +937,26 @@ void runCoreMissionTests(Content& content, std::uint32_t simSeed,
             if (condition208) {
                 sim.aiEnabled = 1;
                 sim.outcome = MissionOutcome::None;
-                sim.tick = 2999;
+                sim.tick = SimState::kTimedAssaultStartTick - 1;
                 stepSim(sim, m208);
                 const bool before = !sim.timedAssault;
                 stepSim(sim, m208);
-                trigger208 = before && sim.timedAssault;
+                int attacking208 = 0;
+                for (const UnitState& u : sim.units) {
+                    if (!u.alive || u.owner == 1) continue;
+                    if (u.aiRole == AiRole::Attacker ||
+                        u.aiRole == AiRole::ClericAttack ||
+                        u.aiRole == AiRole::WizardAttack)
+                        ++attacking208;
+                }
+                trigger208 = before && sim.timedAssault &&
+                             attacking208 ==
+                                 SimState::kTimedAssaultBatchSize &&
+                             sim.ai[0].alert == 0;
             }
         }
         runner.check(
-            "реальный JSON 208: условие и штурм на 3000-м тике",
+            "реальный JSON 208: условие и штурм с 03:00",
             loaded208 && condition208 && trigger208);
 
         Content m114;

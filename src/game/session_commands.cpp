@@ -47,7 +47,8 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
                     return true;
                 }
             }
-            if (b && b->buildProgress <= 0 && b->produceType >= 0) {
+            if (b && b->buildProgress <= 0 &&
+                (b->produceType >= 0 || !b->queue.empty())) {
                 std::string why;
                 br::cancelProduceOrder(sim_, content_, app_.selectedBuilding,
                                        &why);
