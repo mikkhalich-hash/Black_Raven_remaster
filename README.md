@@ -46,7 +46,7 @@ toolchain/
 ### Сборка
 
 ```powershell
-git clone <URL-репозитория> BlackRaven
+git clone https://github.com/mikkhalich-hash/Black_Raven_remaster.git BlackRaven
 cd BlackRaven
 python scripts/configure.py
 cmake --build build -j 8
