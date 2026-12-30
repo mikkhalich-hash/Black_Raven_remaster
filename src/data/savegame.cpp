@@ -966,6 +966,9 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
     u.buildSiteY = getInt(o, "buildSiteY", -1);
             u.buildTicksLeft = getInt(o, "buildTicks");
             u.buildId = getInt(o, "buildId", -1);
+            // Старые сейвы не содержат поле: стоимость тогда списывалась
+            // в orderBuild, поэтому для них приказ считается уже оплаченным.
+            u.buildCostPending = getBool(o, "buildCostPending", false);
             u.repairBuildingId = getInt(o, "repairBuilding", -1);
             u.stashedCarryType = getInt(o, "stashedCarryType", -1);
             u.stashedCarryKind = getInt(o, "stashedCarryKind", -1);

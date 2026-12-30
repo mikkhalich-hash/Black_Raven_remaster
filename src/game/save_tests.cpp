@@ -767,6 +767,107 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
                   !loaded.units[0].summoned);
     }
 
+    // Отложенная оплата стройки: новый сейв сохраняет признак неоплаченного
+    // приказа, а старый сейв без поля считается уже оплаченным (иначе
+    // стоимость списалась бы повторно при первом тике на площадке).
+    {
+        TempPathGuard guard("core_test_build_cost_pending.json");
+        SimState pending = initSim(content, simSeed);
+        UnitState* builder = nullptr;
+        for (UnitState& u : pending.units)
+            if (u.alive) {
+                builder = &u;
+                break;
+            }
+        const BuildingInfo* building =
+            content.rules.buildingByKey("hut");
+        if (!building && !content.rules.buildings.empty())
+            building = &content.rules.buildings.front();
+        const int pendingId = builder ? builder->id : -1;
+        const int pendingType = building ? building->id : -1;
+        if (builder && building) {
+            builder->buildType = building->id;
+            builder->buildId = -1;
+            builder->buildSiteX = 12;
+            builder->buildSiteY = 12;
+            builder->buildTicksLeft = 40;
+            builder->buildCostPending = true;
+            builder->action = UnitAction::Build;
+        }
+        auto wrote = data::saveGame(pending, content, guard.path);
+        SimState loaded;
+        Content copy = content;
+        auto read = data::loadGame(loaded, copy, guard.path);
+        const UnitState* loadedBuilder = loaded.findUnit(pendingId);
+        check("сейв: неоплаченный приказ стройки сохранён",
+              wrote.has_value() && read.has_value() && pendingId >= 0 &&
+                  loadedBuilder && loadedBuilder->buildType == pendingType &&
+                  loadedBuilder->buildId < 0 &&
+                  loadedBuilder->buildCostPending);
+    }
+
+    // Совместимость: в старом сейве поля нет. Удаляем его из сохранённого
+    // JSON, пересчитываем CRC и проверяем, что приказ читается как оплаченный.
+    {
+        TempPathGuard guard("core_test_legacy_build_cost.json");
+        SimState pending = initSim(content, simSeed);
+        UnitState* builder = nullptr;
+        for (UnitState& u : pending.units)
+            if (u.alive) {
+                builder = &u;
+                break;
+            }
+        const BuildingInfo* building =
+            content.rules.buildingByKey("hut");
+        if (!building && !content.rules.buildings.empty())
+            building = &content.rules.buildings.front();
+        const int pendingId = builder ? builder->id : -1;
+        if (builder) {
+            builder->buildType = building ? building->id : -1;
+            builder->buildId = -1;
+            builder->buildCostPending = true;
+        }
+        auto wrote = data::saveGame(pending, content, guard.path);
+        json::Value root;
+        std::string perr;
+        bool edited = wrote.has_value() &&
+                      json::parseFile(guard.path, root, perr);
+        if (edited) {
+            json::Value* payload =
+                const_cast<json::Value*>(root.find("payload"));
+            json::Value* units =
+                payload ? const_cast<json::Value*>(payload->find("units"))
+                        : nullptr;
+            if (units && units->isArray()) {
+                for (json::Value& unit : units->arr) {
+                    if (!unit.isObject()) continue;
+                    auto& fields = unit.obj;
+                    fields.erase(
+                        std::remove_if(
+                            fields.begin(), fields.end(),
+                            [](const auto& kv) {
+                                return kv.first == "buildCostPending";
+                            }),
+                        fields.end());
+                }
+            }
+            json::Value* crc =
+                const_cast<json::Value*>(root.find("crc"));
+            if (crc && payload)
+                crc->num = double(data::crc32(json::dump(*payload)));
+            else
+                edited = false;
+            if (edited) edited = writeFile(guard.path, json::dump(root));
+        }
+        SimState loaded;
+        Content copy = content;
+        auto read = data::loadGame(loaded, copy, guard.path);
+        const UnitState* loadedBuilder = loaded.findUnit(pendingId);
+        check("сейв: старый приказ без поля считается уже оплаченным",
+              edited && read.has_value() && pendingId >= 0 &&
+                  loadedBuilder && !loadedBuilder->buildCostPending);
+    }
+
     std::printf("итог: %s\n", fails == 0 ? "сейвы работают" : "ЕСТЬ ОШИБКИ");
     return fails == 0 ? 0 : 1;
 }

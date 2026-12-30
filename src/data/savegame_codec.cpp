@@ -150,6 +150,7 @@ json::Value unitToJson(const UnitState& u) {
     put(o, "buildSiteY", jnum(u.buildSiteY));
     put(o, "buildTicks", jnum(u.buildTicksLeft));
     put(o, "buildId", jnum(u.buildId));
+    put(o, "buildCostPending", jbool(u.buildCostPending));
     put(o, "repairBuilding", jnum(u.repairBuildingId));
     // Отложенный на время стройки груз.
     put(o, "stashedCarryType", jnum(u.stashedCarryType));

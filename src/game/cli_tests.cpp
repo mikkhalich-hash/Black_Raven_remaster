@@ -1835,13 +1835,19 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
         const int woodBefore = s8.pools[0].amount(0, 1);
         const bool ordered = br::orderBuild(s8, content, workerId, hutId, cx, cy);
         check("приказ строить принят", ordered);
-        check("деньги списаны", s8.pools[0].amount(0, 0) < moneyBefore);
-        check("лес списан", s8.pools[0].amount(0, 1) < woodBefore);
+        check("деньги не списаны до закладки",
+              s8.pools[0].amount(0, 0) == moneyBefore);
+        check("лес не списан до закладки",
+              s8.pools[0].amount(0, 1) == woodBefore);
 
         const std::size_t before = s8.buildings.size();
+        bool spentAtSite = false;
         int midTile = -1;
         for (int t = 0; t < 4000; ++t) {
             br::stepSim(s8, content);
+            if (!spentAtSite && s8.buildings.size() > before)
+                spentAtSite = s8.pools[0].amount(0, 0) < moneyBefore &&
+                              s8.pools[0].amount(0, 1) < woodBefore;
             if (s8.newBuildings.size() == 2 && midTile < 0) {
                 br::MapData snap = map;
                 br::SimState tmp = s8;
@@ -1855,6 +1861,7 @@ int run_build(br::Content& content, std::uint32_t simSeed) {
         std::printf("  зданий: было %zu, стало %zu, новых записей %zu\n", before,
                     s8.buildings.size(), s8.newBuildings.size());
         check("здание появилось", s8.buildings.size() == before + 1);
+        check("деньги и лес списаны при закладке площадки", spentAtSite);
         check("запись для карты создана", !s8.newBuildings.empty());
         check("последняя запись — готовая",
               !s8.newBuildings.empty() && s8.newBuildings.back().stage < 0);

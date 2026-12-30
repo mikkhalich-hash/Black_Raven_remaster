@@ -476,6 +476,7 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
             u->retaliateId = -1;
             u->repairBuildingId = -1;
             u->targetId = -1;
+            u->buildCostPending = true;
             // Помощник идёт к площадке, но не должен встать в её центр
             // раньше основного строителя: см. «уступаем место» в updateBuild.
             const bool moved = orderSiteApproach(unitId);
@@ -485,6 +486,7 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
                 x->repairBuildingId = -1;
                 x->buildSiteX = cx;
                 x->buildSiteY = cy;
+                x->buildCostPending = true;
                 if (x->stashedCarryType >= 0) {
                     if (x->baseType < 0) x->baseType = x->type;
                     x->type = x->stashedCarryType;
@@ -494,22 +496,12 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
         }
     }
 
-    // Стоимость: деньги и лес из buildings.json. Нулевая позиция не вредит:
-    // canAfford пропускает пары с количеством 0.
-    const std::pair<int, int> costs[2] = {
-        {content.resources.moneyIndex, info->costMoney},
-        {content.resources.woodIndex, info->costWood}};
-    {
-        int missing = -1;
-        if (state.pools[std::size_t(side)].spend(side, costs, &missing) !=
-            SpendResult::Ok)
-            return fail(missing == 1 ? "не хватает леса" : "не хватает денег");
-    }
-
     u->queuedMove = false;
     u->buildType = buildType;
     u->buildSiteX = cx;
     u->buildSiteY = cy;
+    // Стоимость спишется при закладке площадки (первый тик updateBuild).
+    u->buildCostPending = true;
     // Базовый множитель времени стройки (согласован с починкой 5 HP/сек).
     const int totalBuildTicks =
         (info->buildTicks > 0 ? info->buildTicks : 100) * kBuildTimeScale;
@@ -532,6 +524,7 @@ bool orderBuild(SimState& state, const Content& content, int unitId,
         x->buildSiteX = cx;
         x->buildSiteY = cy;
         x->buildTicksLeft = totalBuildTicks;
+        x->buildCostPending = true;
         if (x->stashedCarryType >= 0) {
             if (x->baseType < 0) x->baseType = x->type;
             x->type = x->stashedCarryType;
@@ -670,6 +663,7 @@ void updateBuild(SimState& state, const Content& content) {
         x.buildTicksLeft = 0;
         x.buildSiteX = -1;
         x.buildSiteY = -1;
+        x.buildCostPending = false;
         x.targetX = -1;
         x.targetY = -1;
         restoreWorkerCargo(x);
@@ -723,6 +717,7 @@ void updateBuild(SimState& state, const Content& content) {
         if (!info) {
             u.action = UnitAction::Idle;
             u.buildType = -1;
+            u.buildCostPending = false;
             continue;
         }
 
@@ -793,6 +788,9 @@ void updateBuild(SimState& state, const Content& content) {
                     existing->owner == (u.owner & 1)) {
                     u.buildId = existing->id;
                     u.buildTicksLeft = existing->buildProgress;
+                    // Чужая уже заложенная (и потому оплаченная) площадка:
+                    // отложенная оплата этого приказа больше не нужна.
+                    u.buildCostPending = false;
                 } else {
                     // Здание уже построено: если повреждено — переводим
                     // подошедшего рабочего в ремонт, иначе освобождаем.
@@ -807,6 +805,33 @@ void updateBuild(SimState& state, const Content& content) {
             }
         }
         if (u.buildId < 0) {
+                // Стоимость списывается ровно один раз — в момент закладки
+                // стройматериалов. Для старых сейвов с уже оплаченным
+                // приказом buildCostPending равен false и оплата пропускается.
+                if (u.buildCostPending) {
+                    const int side = u.owner & 1;
+                    const std::pair<int, int> costs[2] = {
+                        {content.resources.moneyIndex, info->costMoney},
+                        {content.resources.woodIndex, info->costWood}};
+                    int missing = -1;
+                    const bool paid =
+                        side >= 0 &&
+                        std::size_t(side) < state.pools.size() &&
+                        state.pools[std::size_t(side)].spend(side, costs,
+                                                              &missing) ==
+                            SpendResult::Ok;
+                    if (!paid) {
+                        state.events.push_back(
+                            missing == content.resources.woodIndex
+                                ? "стройка остановлена: не хватает леса"
+                                : "стройка остановлена: не хватает денег");
+                        // Ресурсы не списаны, площадка не создана: возвращать
+                        // нечего. Рабочий просто снимает приказ и свободен.
+                        abandonBuild(u);
+                        continue;
+                    }
+                    u.buildCostPending = false;
+                }
                 BuildingState b;
                 b.id = state.nextBuildingId++;
                 b.type = u.buildType;
@@ -850,6 +875,7 @@ void updateBuild(SimState& state, const Content& content) {
             u.action = UnitAction::Idle;
             u.buildType = -1;
             u.buildId = -1;
+            u.buildCostPending = false;
             continue;
         }
 
@@ -931,6 +957,7 @@ void updateBuild(SimState& state, const Content& content) {
         u.buildTicksLeft = 0;
         u.buildSiteX = -1;
         u.buildSiteY = -1;
+        u.buildCostPending = false;
         u.targetX = -1;
         u.targetY = -1;
 
@@ -973,6 +1000,7 @@ bool handoffPrimaryBuilder(SimState& state, int departingUnitId,
             promoted.buildTicksLeft = site->buildProgress;
             promoted.buildSiteX = site->cx;
             promoted.buildSiteY = site->cy;
+            promoted.buildCostPending = false;
             promoted.targetX = site->cx;
             promoted.targetY = site->cy;
             promoted.action = UnitAction::Build;
@@ -1017,64 +1045,34 @@ bool handoffPrimaryBuilder(SimState& state, int departingUnitId,
         promoted.buildSiteX = siteX;
         promoted.buildSiteY = siteY;
         promoted.buildTicksLeft = departing->buildTicksLeft;
+        promoted.buildCostPending = departing->buildCostPending;
         promoted.action = UnitAction::Build;
     }
     return bestIdx >= 0;
 }
 
-bool releaseBuildForNewOrder(SimState& state, const Content& content,
-                             UnitState& u) {
+bool releaseBuildForNewOrder(SimState& state, UnitState& u) {
     if (u.buildType < 0) return false;
     const int siteX = (u.buildSiteX >= 0) ? u.buildSiteX : u.targetX;
     const int siteY = (u.buildSiteY >= 0) ? u.buildSiteY : u.targetY;
-    if (handoffPrimaryBuilder(state, u.id, u.buildId, siteX, siteY)) {
-        u.attackPhase = 0;
-        u.buildType = -1;
-        u.buildId = -1;
-        u.buildTicksLeft = 0;
-        u.buildSiteX = -1;
-        u.buildSiteY = -1;
-        u.targetX = -1;
-        u.targetY = -1;
-        restoreWorkerCargo(u);
-        u.action = UnitAction::Idle;
-        return true;
-    }
-    // Уже заложенная площадка: снимаем её по тем же правилам, что и кнопка
-    // «Отмена» (100% на досках, 80% на каркасе), освобождая всех строителей.
-    if (u.buildId >= 0)
-        return cancelBuildingConstruction(state, content, u.buildId);
-
-    // Фундамент ещё не создан: отменяем только заказ-аванс. Возврат полный,
-    // потому что дерево и деньги были списаны в orderBuild до подхода.
-    const BuildingInfo* info = content.rules.building(u.buildType);
-    bool refunded = false;
-    if (info) {
-        const int side = u.owner & 1;
-        if (side >= 0 && std::size_t(side) < state.pools.size()) {
-            if (content.resources.moneyIndex >= 0 && info->costMoney > 0) {
-                state.pools[std::size_t(side)].add(
-                    side, content.resources.moneyIndex, info->costMoney);
-                refunded = true;
-            }
-            if (content.resources.woodIndex >= 0 && info->costWood > 0) {
-                state.pools[std::size_t(side)].add(
-                    side, content.resources.woodIndex, info->costWood);
-                refunded = true;
-            }
-        }
-    }
+    // Передаём заказ другому исполнителю, если он есть. Если исполнителей
+    // не осталось, заложенная площадка всё равно остаётся: материалы уже
+    // оплачены и лежат на месте, её можно достроить другим крестьянином.
+    // Возврата нет: при уходе до подхода стоимость ещё не списывалась,
+    // а после закладки она уже вложена в площадку. Явная отмена — отдельно,
+    // через cancelBuildingConstruction.
+    handoffPrimaryBuilder(state, u.id, u.buildId, siteX, siteY);
     u.attackPhase = 0;
     u.buildType = -1;
     u.buildId = -1;
     u.buildTicksLeft = 0;
     u.buildSiteX = -1;
     u.buildSiteY = -1;
+    u.buildCostPending = false;
     u.targetX = -1;
     u.targetY = -1;
     restoreWorkerCargo(u);
     u.action = UnitAction::Idle;
-    if (refunded) state.events.push_back("стройка отменена (возврат 100%)");
     return true;
 }
 
@@ -1098,9 +1096,9 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
     if (!info || info->key == "mine" || info->health <= 0)
         return fail("это здание нельзя чинить");
     // Переход строителя на ремонт другого объекта — такой же новый приказ:
-    // прежний заказ либо передаём помощнику, либо отменяем с возвратом.
+    // прежний заказ передаём помощнику либо оставляем площадку на месте.
     if (u->buildType >= 0 && u->buildId != b->id)
-        releaseBuildForNewOrder(state, content, *u);
+        releaseBuildForNewOrder(state, *u);
 
     // Недостроенное здание: если основного строителя нет, этот крестьянин
     // становится бесплатным основным; иначе подключается платным помощником.
@@ -1147,6 +1145,7 @@ bool orderRepair(SimState& state, const Content& content, int unitId,
             }
             x->buildSiteX = bx;
             x->buildSiteY = by;
+            x->buildCostPending = false;
             if (x->stashedCarryType >= 0) {
                 if (x->baseType < 0) x->baseType = x->type;
                 x->type = x->stashedCarryType;
@@ -1212,6 +1211,9 @@ void updateRepair(SimState& state, const Content& content) {
                 if (b.alive && (b.owner & 1) == (u.owner & 1) &&
                     b.cx == sx && b.cy == sy) {
                     u.repairBuildingId = b.id;
+                    // Площадка уже заложена и оплачена — отложенная оплата
+                    // этого помощника больше не нужна.
+                    u.buildCostPending = false;
                     break;
                 }
             }
@@ -1284,6 +1286,7 @@ void updateRepair(SimState& state, const Content& content) {
                 u.buildType = target->type;
                 u.buildId = target->id;
                 u.buildTicksLeft = target->buildProgress;
+                u.buildCostPending = false;
                 u.buildSiteX = target->cx;
                 u.buildSiteY = target->cy;
                 u.targetX = target->cx;

@@ -283,6 +283,10 @@ struct UnitState {
     // (периметр), поэтому центр храним отдельно и не путаем с целью движения.
     int buildSiteX = -1;
     int buildSiteY = -1;
+    // Приказ на постройку принят, но стоимость ещё не списана: она
+    // списывается один раз при закладке площадки в updateBuild. Старые
+    // сейвы без этого поля читаются как false (оплачено при orderBuild).
+    bool buildCostPending = false;
     int repairBuildingId = -1;  // id ремонтируемого здания
 
     // Отложенный на время стройки груз: если рабочий шёл с брёвнами/мешком,
@@ -689,7 +693,7 @@ private:
                                   bool keepHarvest, bool clearWaypoints,
                                   const std::vector<int>* passableIds,
                                   bool keepGroupMembership, bool playerOrder,
-                                  const Content* content);
+                                  bool releaseBuildOrder);
 
     void rebuildUnitIndex() const {
         int maxId = -1;
@@ -868,8 +872,10 @@ void dropCargo(SimState& state, int unitId);
 // Логика:
 //   1. Проверяется, что юнит — рабочий, а площадь под здание свободна и
 //      проходима.
-//   2. Стоимость списывается сразу (как в оригинале: gY4 проверяет и
-//      вычитает цену до начала стройки).
+//   2. Стоимость не списывается и не резервируется: проверка и списание
+//      выполняются один раз при закладке стройматериалов в updateBuild.
+//      Если к приходу ресурсов не хватает, рабочий останавливается без
+//      создания площадки и без возврата.
 //   3. Рабочий идёт к центру площадки и строит build_ticks тиков.
 //
 // Вход: state; content; unitId; buildType — id из buildings.json;

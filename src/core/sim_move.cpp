@@ -242,7 +242,7 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool keepHarvest, bool clearWaypoints,
                        const std::vector<int>* passableIds,
                        bool keepGroupMembership, bool playerOrder,
-                       const Content* content) {
+                       bool releaseBuildOrder) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
     // Прямой приказ игрока во время замаха: не прерываем удар, а
@@ -280,12 +280,13 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
     // указанной клетки и сам вернётся к лесу или к шахте.
     if (!keepHarvest) {
         if (u->buildType >= 0) {
-            if (content) {
-                // Передаём заказ помощнику либо отменяем его с возвратом.
-                // content передаётся только внешними приказами, не внутренним
-                // перестроением маршрута тем же строителем.
-                releaseBuildForNewOrder(state, *content, *u);
+            if (releaseBuildOrder) {
+                // Внешний новый приказ: передаём заказ помощнику или
+                // оставляем заложенную площадку; возврата нет.
+                releaseBuildForNewOrder(state, *u);
             } else {
+                // Внутренняя прокладка маршрута тем же строителем (например,
+                // orderBuild сразу после назначения заказа): заказ не снимаем.
                 handoffPrimaryBuilder(
                     state, u->id, u->buildId,
                     (u->buildSiteX >= 0) ? u->buildSiteX : u->targetX,
@@ -300,6 +301,7 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
         u->buildSiteX = -1;
         u->buildSiteY = -1;
         u->buildTicksLeft = 0;
+        u->buildCostPending = false;
         // После возврата/передачи стройки worker может снова получить
         // отложенный старый harvest-цикл из restoreWorkerCargo. Новый ручной
         // приказ всё равно обязан его снять, сохранив сам груз в руках.
@@ -567,7 +569,7 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
 
 // Публичный приказ движения: отменяет добычу (см. moveOrderInternal).
 bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder,
-               const Content* content) {
+               const Content* /*content*/) {
     if (playerOrder) {
         if (UnitState* u = state.findUnit(unitId)) {
             u->groupTargetId = -1;
@@ -576,7 +578,7 @@ bool orderMove(SimState& state, int unitId, int x, int y, bool playerOrder,
         }
     }
     return moveOrderInternal(state, unitId, x, y, false, true, nullptr, false,
-                             playerOrder, content);
+                             playerOrder, true);
 }
 
 namespace {

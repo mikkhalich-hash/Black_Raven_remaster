@@ -253,7 +253,7 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        const std::vector<int>* passableIds = nullptr,
                        bool keepGroupMembership = false,
                        bool playerOrder = false,
-                       const Content* content = nullptr);
+                       bool releaseBuildOrder = false);
 // Запуск производства юнита для ИИ: тот же путь, что у игрока, но с
 // оплатой hireCost/hireWood из пула стороны. Возвращает false, если не
 // хватает ресурсов/нет требований; reason — текст причины.
@@ -281,11 +281,10 @@ void updateRepair(SimState& state, const Content& content);
 // уже есть назначенный). false — исполнителей не осталось.
 bool handoffPrimaryBuilder(SimState& state, int departingUnitId,
                            int buildingId, int siteX, int siteY);
-// Освобождает заказ уходящего строителя. Если другой исполнитель не принял
-// заказ, незаложенная площадка отменяется с полным возвратом стоимости,
-// а заложенная — через cancelBuildingConstruction (100% / 80%).
-bool releaseBuildForNewOrder(SimState& state, const Content& content,
-                             UnitState& u);
+// Освобождает заказ уходящего строителя. Заказ передаётся другому
+// исполнителю, если он есть; заложенная площадка без исполнителей остаётся
+// на месте, а незаложенный приказ (ещё не оплаченный) просто снимается.
+bool releaseBuildForNewOrder(SimState& state, UnitState& u);
 void updateProduce(SimState& state, const Content& content);
 void updateResearch(SimState& state);
 void updateCorpses(SimState& state);

@@ -354,7 +354,7 @@ std::vector<int> planGroupStopCells(SimState& state, const std::vector<int>& ids
 }
 
 int orderGroupMoveImpl(SimState& state, const std::vector<int>& ids, int x,
-                       int y, const Content* content) {
+                       int y) {
     if (ids.empty()) return 0;
     const int squad = beginGroupOrderImpl(state, ids);
     const std::vector<int> stopCells = planGroupStopCells(state, ids, x, y);
@@ -380,7 +380,7 @@ int orderGroupMoveImpl(SimState& state, const std::vector<int>& ids, int x,
             gy = state.grid.unpackY(stopCells[i]);
         }
         if (moveOrderInternal(state, id, gx, gy, false, true, &ids, true,
-                              true, content))
+                              true, true))
             ++given;
         if (UnitState* now = state.findUnit(id)) {
             now->groupMove = true;
@@ -461,13 +461,13 @@ int beginGroupOrder(SimState& state, const std::vector<int>& ids) {
     return beginGroupOrderImpl(state, ids);
 }
 
-int orderGroupMove(SimState& state, const Content& content,
+int orderGroupMove(SimState& state, const Content& /*content*/,
                    const std::vector<int>& ids, int x, int y) {
-    return orderGroupMoveImpl(state, ids, x, y, &content);
+    return orderGroupMoveImpl(state, ids, x, y);
 }
 
 int orderGroupMove(SimState& state, const std::vector<int>& ids, int x, int y) {
-    return orderGroupMoveImpl(state, ids, x, y, nullptr);
+    return orderGroupMoveImpl(state, ids, x, y);
 }
 
 int orderGroupAttack(SimState& state, const std::vector<int>& ids,
