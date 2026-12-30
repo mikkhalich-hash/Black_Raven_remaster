@@ -20,6 +20,16 @@ save_test.json
 # Временные данные
 *.log
 __pycache__/
+.venv/
+venv/
+
+# Локальные IDE/редакторы
+.vs/
+.vscode/
+.idea/
+*.user
+CMakeUserPresets.json
+compile_commands.json
 
 # Сгенерированные дампы аудита
 src/all_*.txt
