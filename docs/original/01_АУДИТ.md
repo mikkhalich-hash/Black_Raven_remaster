@@ -2,8 +2,8 @@
 
 > **Документация исходной игры.** Реверс-инжиниринг «Чёрного Ворона» (1997),
 > а не спецификация ремастера. Актуальные ограничения и решения ремастера —
-> в [BETA_STATUS.md](../BETA_STATUS.md), [INVARIANTS.md](../INVARIANTS.md) и
-> [ARCHITECTURE.md](../ARCHITECTURE.md). Пометки `[И]`, `[БАГ ПОРТА]`, `[ПОРТ]`
+> в [BETA_STATUS.md](../status/BETA_STATUS.md), [INVARIANTS.md](../status/INVARIANTS.md) и
+> [ARCHITECTURE.md](../architecture/ARCHITECTURE.md). Пометки `[И]`, `[БАГ ПОРТА]`, `[ПОРТ]`
 > внутри текста относятся к сравнению с ремастером.
 
 

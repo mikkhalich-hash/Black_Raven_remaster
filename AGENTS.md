@@ -5,8 +5,8 @@
 документацию и когда обновлять, чтобы она не расходилась с кодом.
 
 Если ты агент и начинаешь работу в этом репозитории — прочитай этот файл
-и `docs/BETA_STATUS.md` до первого изменения. Перед изменением кода, данных
-или тестов дополнительно прочитай `docs/INVARIANTS.md`.
+и `docs/status/BETA_STATUS.md` до первого изменения. Перед изменением кода, данных
+или тестов дополнительно прочитай `docs/status/INVARIANTS.md`.
 
 ## 0. Главные правила
 
@@ -15,7 +15,7 @@
 2. **Числа — только из фактического прогона.** Число тестов `ctest`,
    количество UTF-8 файлов, строки, размеры берутся из вывода команд, а не
    из старых документов.
-3. **Один источник истины о текущем состоянии — `docs/BETA_STATUS.md`.**
+3. **Один источник истины о текущем состоянии — `docs/status/BETA_STATUS.md`.**
    Если он противоречит другому документу, актуален `BETA_STATUS.md`
    (после свежего прогона), а второй документ нужно пометить как
    исторический или исправить.
@@ -52,13 +52,13 @@
 | Приоритет | Источник | Что там |
 |---|---|---|
 | 1 | Код, данные, фактический прогон `ctest` / `scripts/ci_check.py` | что реально работает |
-| 2 | `docs/BETA_STATUS.md` | текущее состояние, метрики, ограничения, карта docs |
-| 3 | `docs/INVARIANTS.md` | инварианты поведения и регрессии, которые нельзя ломать |
-| 4 | `docs/AI_FIX_PLAN_STATUS.md` | статус правок ИИ и регрессий |
-| 5 | `docs/SPEC_COMPLIANCE.md` | соответствие `DEVELOPMENT_SPEC-v4.md` |
-| 6 | `docs/ARCHITECTURE.md`, `docs/SIM.md`, `docs/STRUCTURE.md` | устройство кода и дерева |
+| 2 | `docs/status/BETA_STATUS.md` | текущее состояние, метрики, ограничения, карта docs |
+| 3 | `docs/status/INVARIANTS.md` | инварианты поведения и регрессии, которые нельзя ломать |
+| 4 | `docs/reports/AI_FIX_PLAN_STATUS.md` | статус правок ИИ и регрессий |
+| 5 | `docs/status/SPEC_COMPLIANCE.md` | соответствие `DEVELOPMENT_SPEC-v4.md` |
+| 6 | `docs/architecture/ARCHITECTURE.md`, `docs/architecture/SIM.md`, `docs/architecture/STRUCTURE.md` | устройство кода и дерева |
 | 7 | `docs/original/` | документация исходной игры (реверс-инжиниринг, главы 02–17); не ТЗ ремастера |
-| 8 | `tmp/docs/`, `docs/BETA_HISTORY.md` | исторические планы и отчёты; не источник истины |
+| 8 | `tmp/docs/`, `docs/reports/BETA_HISTORY.md` | исторические планы и отчёты; не источник истины |
 
 При конфликте: код + свежий прогон → `BETA_STATUS.md` → профильный
 документ.
@@ -67,16 +67,16 @@
 
 | Изменение | Обязательные документы |
 |---|---|
-| Любое изменение поведения игры/ИИ | `docs/BETA_STATUS.md` (при необходимости), профильный документ; `docs/INVARIANTS.md` — если меняется зафиксированный инвариант |
-| Новый/удалённый тест `ctest` | все документы с числом тестов (см. §3) + `docs/SPEC_COMPLIANCE.md` (перечень) |
-| Исправление бага, особенно ИИ | `docs/BETA_HISTORY.md` (помеченный «исправлено <дата>»), `docs/AI_FIX_PLAN_STATUS.md`, `docs/PROGRESS.md` §5; `docs/BETA_STATUS.md` §4 — если меняется список ограничений |
-| Новый модуль / переименование файла | `docs/ARCHITECTURE.md`, `docs/STRUCTURE.md`, `docs/SPEC_COMPLIANCE.md` |
-| Сборка, тулчейн, версии SDL | `README.md`, `docs/WORKING_BUILD.md`, `docs/ENVIRONMENT.md`, `docs/BETA_STATUS.md` §2 |
-| Обновление состава поставки: новый/удалённый runtime-файл, exe, DLL, ассет, включаемый документ или изменение упаковки | `scripts/package_release.py` (REQUIRED/INCLUDED), `scripts/package_zip.py` (запрещённые пути), `docs/WORKING_BUILD.md`; пересобрать ZIP и проверить его состав |
-| Данные уровней, баланс, правила | `docs/original/*`, `docs/TECH_MAP.md`, `docs/BETA_STATUS.md` §1/§3 |
-| UI/HUD, кнопки, раскладка | `docs/UI_PANEL.md`, `docs/UI_BUTTONS.md`, `docs/SIM.md` |
-| Сейвы/загрузка | `docs/BETA_STATUS.md` §3 |
-| Новый `--*-test` | `docs/PROGRESS.md` §6 (таблица ключей) + число тестов |
+| Любое изменение поведения игры/ИИ | `docs/status/BETA_STATUS.md` (при необходимости), профильный документ; `docs/status/INVARIANTS.md` — если меняется зафиксированный инвариант |
+| Новый/удалённый тест `ctest` | все документы с числом тестов (см. §3) + `docs/status/SPEC_COMPLIANCE.md` (перечень) |
+| Исправление бага, особенно ИИ | `docs/reports/BETA_HISTORY.md` (помеченный «исправлено <дата>»), `docs/reports/AI_FIX_PLAN_STATUS.md`, `docs/reports/PROGRESS.md` §5; `docs/status/BETA_STATUS.md` §4 — если меняется список ограничений |
+| Новый модуль / переименование файла | `docs/architecture/ARCHITECTURE.md`, `docs/architecture/STRUCTURE.md`, `docs/status/SPEC_COMPLIANCE.md` |
+| Сборка, тулчейн, версии SDL | `README.md`, `docs/build/WORKING_BUILD.md`, `docs/build/ENVIRONMENT.md`, `docs/status/BETA_STATUS.md` §2 |
+| Обновление состава поставки: новый/удалённый runtime-файл, exe, DLL, ассет, включаемый документ или изменение упаковки | `scripts/package_release.py` (REQUIRED/INCLUDED), `scripts/package_zip.py` (запрещённые пути), `docs/build/WORKING_BUILD.md`; пересобрать ZIP и проверить его состав |
+| Данные уровней, баланс, правила | `docs/original/*`, `docs/mechanics/TECH_MAP.md`, `docs/status/BETA_STATUS.md` §1/§3 |
+| UI/HUD, кнопки, раскладка | `docs/ui/UI_PANEL.md`, `docs/ui/UI_BUTTONS.md`, `docs/architecture/SIM.md` |
+| Сейвы/загрузка | `docs/status/BETA_STATUS.md` §3 |
+| Новый `--*-test` | `docs/reports/PROGRESS.md` §6 (таблица ключей) + число тестов |
 
 ### 2.1. Поставка и упаковщик — поддерживаемый контракт
 
@@ -97,7 +97,7 @@
   обновите `INCLUDED` в `scripts/package_release.py` (ассеты `assets/`
   включаются целиком, но их состав всё равно проверяйте в ZIP);
 - изменили правила упаковки, набор источников или запретов — обновите
-  `scripts/package_zip.py` и `docs/WORKING_BUILD.md`;
+  `scripts/package_zip.py` и `docs/build/WORKING_BUILD.md`;
 - после любого такого изменения выполните `python scripts/package_zip.py --force`,
   проверьте `testzip` и отсутствие в ZIP исходников (`src/`, `scripts/`,
   `tests/`, `tools/`, `CMakeLists.txt`), `.git`, `build/`, `saves/`,
@@ -119,12 +119,12 @@
 (`tmp/docs` не трогать):
 
 - `README.md` (шапка и блок «Проверки»);
-- `docs/BETA_STATUS.md` (§шапка, §3, §5, §7);
-- `docs/AI_FIX_PLAN_STATUS.md` (шапка, §3);
-- `docs/ARCHITECTURE.md` (раздел проверок);
-- `docs/ENVIRONMENT.md` (ожидаемые значения);
-- `docs/PROGRESS.md` (§5/§6/§7);
-- `docs/SPEC_COMPLIANCE.md` (раздел «Проверки»).
+- `docs/status/BETA_STATUS.md` (§шапка, §3, §5, §7);
+- `docs/reports/AI_FIX_PLAN_STATUS.md` (шапка, §3);
+- `docs/architecture/ARCHITECTURE.md` (раздел проверок);
+- `docs/build/ENVIRONMENT.md` (ожидаемые значения);
+- `docs/reports/PROGRESS.md` (§5/§6/§7);
+- `docs/status/SPEC_COMPLIANCE.md` (раздел «Проверки»).
 
 Числа в этих документах сверяет `python scripts/check_test_counts.py build`
 (с `--fix` обновляет найденные `N/N` и `N тест/сценариев`).
@@ -172,13 +172,13 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
 ```
 
 Каждое найденное число сверить со свежим прогоном `ctest`: в актуальных
-документах оно должно совпадать. В `tmp/docs/`, `docs/BETA_HISTORY.md`,
+документах оно должно совпадать. В `tmp/docs/`, `docs/reports/BETA_HISTORY.md`,
 архивах и исторических отчётах старые числа (`55/55` и т.п.) допустимы.
 
 ## 4. Порядок работы (чек-лист)
 
-1. **Прочитать** `docs/BETA_STATUS.md`, профильный документ по теме и
-   (если меняется код/данные/тесты) `docs/INVARIANTS.md`;
+1. **Прочитать** `docs/status/BETA_STATUS.md`, профильный документ по теме и
+   (если меняется код/данные/тесты) `docs/status/INVARIANTS.md`;
    найти старые упоминания: `grep` по ключевым словам в `docs/`.
 2. **Изменить код** и, если нужно, тесты.
 3. **Собрать и прогнать** `ctest` (+ `scripts/ci_check.py`, если менялись
@@ -204,7 +204,7 @@ Get-ChildItem -Recurse -Include *.md | Where-Object {
 
 ## 6. Текущие факты, которые нельзя «чинить» обратно
 
-Список вынесен в [`docs/INVARIANTS.md`](docs/INVARIANTS.md): читать перед
+Список вынесен в [`docs/status/INVARIANTS.md`](docs/status/INVARIANTS.md): читать перед
 изменением кода, данных или тестов и обновлять при изменении поведения.
 
 ## 7. Запрещено

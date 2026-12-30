@@ -1,71 +1,102 @@
 # Документация проекта
 
-Актуально на **2026-12-27**, стадия — **бета-тестирование**.
-Главный документ о состоянии проекта — [BETA_STATUS.md](BETA_STATUS.md).
+Актуально на **2026-12-30**, стадия — **бета-тестирование**.
+Главный документ о состоянии проекта — [status/BETA_STATUS.md](status/BETA_STATUS.md).
 Правила ведения документации — [../AGENTS.md](../AGENTS.md).
 Индекс описывает только существующие в репозитории документы.
 
-## Статус и планы
+## Структура
+
+| Папка | Содержимое |
+|---|---|
+| `status/` | статус, инварианты, соответствие ТЗ |
+| `reports/` | обзор работ, история исправлений, статус правок ИИ |
+| `plans/` | действующие планы |
+| `architecture/` | устройство движка, данные, форматы |
+| `mechanics/` | механики, тайлы, спрайты, технологии |
+| `ui/` | интерфейс |
+| `editors/` | редакторы и покрытие |
+| `build/` | сборка, окружение, проверки |
+| `archive/` | исторические планы |
+| `original/` | реверс-инжиниринг исходной игры |
+| `mockups/` | макеты интерфейса |
+
+## Статус и правила
 
 | Документ | О чём |
 |---|---|
-| [BETA_STATUS.md](BETA_STATUS.md) | **актуальный статус**: что работает, метрики, известные ограничения, карта документации |
-| [BETA_ACTION_PLAN.md](BETA_ACTION_PLAN.md) | итоговый план действий по бете: быстрые исправления, спецтриггеры, проверка кампании, `cARC`, визуальный редактор сценариев E1, финальные ворота |
-| [INVARIANTS.md](INVARIANTS.md) | инварианты поведения и регрессии, которые нельзя ломать (вынесено из `AGENTS.md` §6) |
-| [PROGRESS.md](PROGRESS.md) | обзор выполненных работ (обновлён под текущие пути) |
-| [SPEC_COMPLIANCE.md](SPEC_COMPLIANCE.md) | соответствие `DEVELOPMENT_SPEC-v4` |
-| [AI_FIX_PLAN_STATUS.md](AI_FIX_PLAN_STATUS.md) | статус правок ИИ: P1.2–P5, P1.2a (профиль ИИ из `k*`), P2.4 (кулдаун повтора приказа), P2.5 (приоритет зданий и лимит `levTYP=2`), P3.1a/P3.3a/P4.2b (REpeon/ZAMENA/OUTme), P3.4a (отход магов), P4.2a (стартовые рабочие) и P3.4b (заклинания магов) сделаны; P4.1 закрыт; P1.1/P5.1/P5.2 сняты с реализации — реализовывать не будем (решение 2026-12-27) |
-| [RESEDITOR_PLAN.md](RESEDITOR_PLAN.md) | план и статус `braresedit`: реализованы тайлы, спрайты юнитов и палитры; настройки юнитов впереди |
-| [TILE_SYSTEM_PLAN.md](TILE_SYSTEM_PLAN.md) | план типов тайлов, палитры, новых тайлов и общих анимаций для игры и `braeditor` |
-| [RESOURCE_EDITOR_PLAN.md](RESOURCE_EDITOR_PLAN.md) | согласованный план полного редактора ресурсов и состояние этапов |
-| [RESOURCE_COVERAGE.md](RESOURCE_COVERAGE.md) | что уже редактируется, где и какие ограничения остаются |
+| [status/BETA_STATUS.md](status/BETA_STATUS.md) | **актуальный статус**: что работает, метрики, известные ограничения, карта документации |
+| [status/INVARIANTS.md](status/INVARIANTS.md) | инварианты поведения и регрессии, которые нельзя ломать (вынесено из `AGENTS.md` §6) |
+| [status/SPEC_COMPLIANCE.md](status/SPEC_COMPLIANCE.md) | соответствие `DEVELOPMENT_SPEC-v4` |
+
+## Планы
+
+| Документ | О чём |
+|---|---|
+| [plans/BETA_ACTION_PLAN.md](plans/BETA_ACTION_PLAN.md) | итоговый план действий по бете: этапы 1, 2, 4 и E1 завершены, этап 3 отложен, этап 6 ждёт подтверждения 32/32 |
+| [plans/RESOURCE_EDITOR_PLAN.md](plans/RESOURCE_EDITOR_PLAN.md) | согласованный план полного редактора ресурсов и состояние этапов |
+
+## Отчёты и история
+
+| Документ | О чём |
+|---|---|
+| [reports/PROGRESS.md](reports/PROGRESS.md) | обзор выполненных работ (обновлён под текущие пути) |
+| [reports/AI_FIX_PLAN_STATUS.md](reports/AI_FIX_PLAN_STATUS.md) | статус правок ИИ: закрытые и снятые с реализации пункты (`P1.1/P5.1/P5.2`) |
+| [reports/BETA_HISTORY.md](reports/BETA_HISTORY.md) | исторический журнал исправлений и снятых ограничений (бывший §4 `BETA_STATUS.md`) |
 
 ## Запуск, сборка, окружение
 
 | Документ | О чём |
 |---|---|
 | [HOWTO_PLAY.md](HOWTO_PLAY.md) | запуск, управление, добыча, бой |
-| [WORKING_BUILD.md](WORKING_BUILD.md) | рабочий билд: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `assets/`, `SDL3.dll` |
-| [ENVIRONMENT.md](ENVIRONMENT.md) | тулчейн, версии, переменные окружения, настройки |
-| [STRUCTURE.md](STRUCTURE.md) | структура каталогов текущего дерева |
-| [QUALITY_GATES.md](QUALITY_GATES.md) | покрытие gcov, fuzz-smoke, замеры производительности, ASan/UBSan |
+| [build/WORKING_BUILD.md](build/WORKING_BUILD.md) | рабочий билд: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `assets/`, `SDL3.dll` |
+| [build/ENVIRONMENT.md](build/ENVIRONMENT.md) | тулчейн, версии, переменные окружения, настройки |
+| [architecture/STRUCTURE.md](architecture/STRUCTURE.md) | структура каталогов текущего дерева |
+| [build/QUALITY_GATES.md](build/QUALITY_GATES.md) | покрытие gcov, fuzz-smoke, замеры производительности, ASan/UBSan |
 
 ## Устройство движка
 
 | Документ | О чём |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | слои, главный цикл `stepSim`, модули, детерминизм |
-| [SIM.md](SIM.md) | координаты, тик 50 Гц, структуры состояния |
-| [RENDERING.md](RENDERING.md) | слои вывода и порядок сортировки |
-| [RESOURCES.md](RESOURCES.md) | путь данных от файла до экрана |
-| [DATA_PLAN.md](DATA_PLAN.md) | что вынесено в JSON и что осталось |
-| [CONVENTIONS.md](CONVENTIONS.md) | стандарт комментирования и именования |
-| [ERRORS.md](ERRORS.md) | конвенция ошибок загрузчиков |
-| [ASSETS.md](ASSETS.md) | манифест ассетов и моды |
+| [architecture/ARCHITECTURE.md](architecture/ARCHITECTURE.md) | слои, главный цикл `stepSim`, модули, детерминизм |
+| [architecture/SIM.md](architecture/SIM.md) | координаты, тик 50 Гц, структуры состояния |
+| [architecture/RENDERING.md](architecture/RENDERING.md) | слои вывода и порядок сортировки |
+| [architecture/RESOURCES.md](architecture/RESOURCES.md) | путь данных от файла до экрана |
+| [architecture/ASSETS.md](architecture/ASSETS.md) | манифест ассетов и моды |
+| [architecture/CONVENTIONS.md](architecture/CONVENTIONS.md) | стандарт комментирования и именования |
+| [architecture/ERRORS.md](architecture/ERRORS.md) | конвенция ошибок загрузчиков |
+| [architecture/rts_architecture_rules.md](architecture/rts_architecture_rules.md) | правила архитектуры RTS |
+| [architecture/rts_code_reuse_guide.md](architecture/rts_code_reuse_guide.md) | правила переиспользования кода |
 
 ## Механики, форматы, графика
 
 | Документ | О чём |
 |---|---|
-| [MECHANICS.md](MECHANICS.md) | механики оригинала (обзор; детали — в `original/`) |
-| [MECHANICS_MENU.md](MECHANICS_MENU.md) | меню, постройки, производство |
-| [OBJECTS.md](OBJECTS.md) | составные объекты: дома, мосты, деревья |
-| [BUILDINGS_TILES.md](BUILDINGS_TILES.md) | тайлы зданий и лес |
-| [COLOR_TILES.md](COLOR_TILES.md) | цветные тайлы карты и здания |
-| [SPRITES_COLOR.md](SPRITES_COLOR.md) | цветные спрайты юнитов: листы и карта кадров |
-| [SPRITES_WMISC.md](SPRITES_WMISC.md) | трупы, огонь, магия, снаряды из WMISC |
-| [UI.md](UI.md) | экраны и раскладка интерфейса |
-| [UI_PANEL.md](UI_PANEL.md) | правая панель и таблица `LEVEL` |
-| [UI_BUTTONS.md](UI_BUTTONS.md) | иконки кнопок |
-| [TECH_MAP.md](TECH_MAP.md) | дерево технологий и иконки |
-| [ORIGINAL_VS_NEDOOS.md](ORIGINAL_VS_NEDOOS.md) | отличия версии NedoOS от оригинала |
-| [EDITOR.md](EDITOR.md) | редактор карт `.brmap` |
+| [mechanics/MECHANICS.md](mechanics/MECHANICS.md) | механики оригинала (обзор; детали — в `original/`) |
+| [mechanics/MECHANICS_MENU.md](mechanics/MECHANICS_MENU.md) | меню, постройки, производство |
+| [mechanics/OBJECTS.md](mechanics/OBJECTS.md) | составные объекты: дома, мосты, деревья |
+| [mechanics/BUILDINGS_TILES.md](mechanics/BUILDINGS_TILES.md) | тайлы зданий и лес |
+| [mechanics/COLOR_TILES.md](mechanics/COLOR_TILES.md) | цветные тайлы карты и здания |
+| [mechanics/SPRITES_COLOR.md](mechanics/SPRITES_COLOR.md) | цветные спрайты юнитов: листы и карта кадров |
+| [mechanics/SPRITES_WMISC.md](mechanics/SPRITES_WMISC.md) | трупы, огонь, магия, снаряды из WMISC |
+| [mechanics/TECH_MAP.md](mechanics/TECH_MAP.md) | дерево технологий и иконки |
+| [mechanics/ORIGINAL_VS_NEDOOS.md](mechanics/ORIGINAL_VS_NEDOOS.md) | отличия версии NedoOS от оригинала |
+
+## Интерфейс и редакторы
+
+| Документ | О чём |
+|---|---|
+| [ui/UI.md](ui/UI.md) | экраны и раскладка интерфейса |
+| [ui/UI_PANEL.md](ui/UI_PANEL.md) | правая панель и таблица `LEVEL` |
+| [ui/UI_BUTTONS.md](ui/UI_BUTTONS.md) | иконки кнопок |
+| [editors/EDITOR.md](editors/EDITOR.md) | редактор карт `.brmap` |
+| [editors/RESOURCE_COVERAGE.md](editors/RESOURCE_COVERAGE.md) | покрытие редактора ресурсов `braresedit` |
 
 ## Документация исходной игры (мастер-комплект)
 
 Это реверс-инжиниринг оригинала, а не ТЗ ремастера; решения и ограничения
-ремастера — в [BETA_STATUS.md](BETA_STATUS.md) и [INVARIANTS.md](INVARIANTS.md).
-Главы лежат в `docs/original/`.
+ремастера — в [status/BETA_STATUS.md](status/BETA_STATUS.md) и
+[status/INVARIANTS.md](status/INVARIANTS.md). Главы лежат в `docs/original/`.
 
 | Документ | О чём |
 |---|---|
@@ -88,14 +119,17 @@
 | [original/16_ЗВУК_УДАРА_МЕЧА.md](original/16_ЗВУК_УДАРА_МЕЧА.md) | звук удара мечом: расследование и новый набор WAV |
 | [original/17_ИИ_И_ДАННЫЕ_КАРТ.md](original/17_ИИ_И_ДАННЫЕ_КАРТ.md) | ИИ и данные карты: `.HER`/JSON, роли, цели |
 | [../DEVELOPMENT_SPEC-v4.md](../DEVELOPMENT_SPEC-v4.md) | техническое задание ремастера (корень репозитория) |
-| [rts_architecture_rules.md](rts_architecture_rules.md) | правила архитектуры RTS |
-| [rts_code_reuse_guide.md](rts_code_reuse_guide.md) | правила переиспользования кода |
 
 ## Архив
 
+Исторические планы закрыты и перенесены в `docs/archive/` 2026-12-30.
+Содержимое не переписывается; пометка «историческое» и актуальный статус — в шапке каждого документа.
+
 | Документ | О чём |
 |---|---|
-| [BETA_HISTORY.md](BETA_HISTORY.md) | исторический журнал исправлений и снятых ограничений (бывший §4 `BETA_STATUS.md`) |
+| [archive/TILE_SYSTEM_PLAN.md](archive/TILE_SYSTEM_PLAN.md) | историческое: план типов тайлов, палитры, новых тайлов и общих анимаций (реализован 2026-12-26) |
+| [archive/RESEDITOR_PLAN.md](archive/RESEDITOR_PLAN.md) | историческое: план `braresedit` (функциональный объём выполнен 2026-12-26) |
+| [archive/DATA_PLAN.md](archive/DATA_PLAN.md) | историческое: план выноса настроек во внешние файлы (устарел; сверено с кодом 2026-12-30) |
 
 Исторические планы, отчёты и выполненные stage-задания 2026-12-11…14
 перенесены 2026-12-15 в локальный `tmp/docs/` (вне git). Туда же после

@@ -100,7 +100,7 @@ LAYOUT: dict[int, tuple[str, str, int, int, int, int]] = {
 }
 
 # Где лежат те же кадры в .dat (для сверки). Для типов 23-26 — исправленная
-# раскладка, а не та, что сейчас в units_sprites.json (см. docs/SPRITES_COLOR.md).
+# раскладка, а не та, что сейчас в units_sprites.json (см. docs/mechanics/SPRITES_COLOR.md).
 # id -> (лист, смещение, ширина, высота, кадров)
 HUM_SHIFT = [0, 1536, 2560, 3584, 4608, 6144, 7680, 9216, 12672]
 DAT: dict[int, tuple[str, int, int, int, int]] = {

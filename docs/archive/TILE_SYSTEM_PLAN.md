@@ -1,8 +1,11 @@
 # Типы тайлов, палитра и анимации — план
 
+> **Историческое (2026-12-30).** Документ сохранён как история; актуальное
+> состояние — [BETA_STATUS.md](../status/BETA_STATUS.md).
+>
 > Статус: план реализован 2026-12-26 (см. §6).
 > Дата: 2026-12-26. Связанные документы: [RESEDITOR_PLAN.md](RESEDITOR_PLAN.md),
-> [RESOURCES.md](RESOURCES.md), [EDITOR.md](EDITOR.md).
+> [RESOURCES.md](../architecture/RESOURCES.md), [EDITOR.md](../editors/EDITOR.md).
 
 ## 1. Цель
 

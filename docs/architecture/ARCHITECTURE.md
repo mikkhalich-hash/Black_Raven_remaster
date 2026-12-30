@@ -1,7 +1,7 @@
 # Архитектура «Чёрного Ворона»
 
 Документ фиксирует границы слоёв и правила, по которым развивается проект.
-Он опирается на `docs/rts_architecture_rules.md` и `../DEVELOPMENT_SPEC-v4.md`.
+Он опирается на `docs/architecture/rts_architecture_rules.md` и `../DEVELOPMENT_SPEC-v4.md`.
 
 ## 1. Слои и зависимости
 

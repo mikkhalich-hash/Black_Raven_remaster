@@ -1,5 +1,8 @@
 # Редактор ресурсов `braresedit` — план
 
+> **Историческое (2026-12-30).** Документ сохранён как история; актуальное
+> состояние — [BETA_STATUS.md](../status/BETA_STATUS.md).
+>
 > **Статус (2026-12-26):** реализован отдельный `braresedit`: редактор
 > тайлов, спрайтов юнитов, характеристик `units.json`, пользовательские
 > палитры JSON/GPL, перекраска по ближайшим цветам, импорт/экспорт,
@@ -25,9 +28,9 @@
 
 ## 2. Макеты
 
-![Экран редактора тайлов](mockups/resedit_ui_v1_screen.png)
+![Экран редактора тайлов](../mockups/resedit_ui_v1_screen.png)
 
-![Структура меню](mockups/resedit_menu_v1.png)
+![Структура меню](../mockups/resedit_menu_v1.png)
 
 Макет экрана показывает раздел «Тайлы»: атлас выбранного набора, увеличенный
 холст тайла, инструменты слева, свойства и предпросмотр справа. Макет меню
@@ -289,8 +292,8 @@ Undo/Redo хранит дельту: JSON-срез выбранного объе
       `scripts/ci_check.py` — без регрессий.
 - [x] Тесты не меняют настоящие `assets/`; проверка по контрольным суммам.
 - [x] `git diff --check`; проверка отсутствия старых чисел тестов.
-- [x] Обновить `docs/EDITOR.md`, `docs/RESOURCES.md`,
-      `docs/ARCHITECTURE.md`, `docs/STRUCTURE.md`, `docs/BETA_STATUS.md`,
+- [x] Обновить `docs/editors/EDITOR.md`, `docs/architecture/RESOURCES.md`,
+      `docs/architecture/ARCHITECTURE.md`, `docs/architecture/STRUCTURE.md`, `docs/status/BETA_STATUS.md`,
       `docs/README.md` и все документы с фактическим числом тестов.
 
 ## 8. Критерии готовности первого этапа

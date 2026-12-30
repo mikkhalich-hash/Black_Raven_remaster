@@ -25,12 +25,12 @@ if hasattr(sys.stdout, "reconfigure"):
 
 FILES = (
     "README.md",
-    "docs/BETA_STATUS.md",
-    "docs/AI_FIX_PLAN_STATUS.md",
-    "docs/ARCHITECTURE.md",
-    "docs/ENVIRONMENT.md",
-    "docs/PROGRESS.md",
-    "docs/SPEC_COMPLIANCE.md",
+    "docs/status/BETA_STATUS.md",
+    "docs/reports/AI_FIX_PLAN_STATUS.md",
+    "docs/architecture/ARCHITECTURE.md",
+    "docs/build/ENVIRONMENT.md",
+    "docs/reports/PROGRESS.md",
+    "docs/status/SPEC_COMPLIANCE.md",
 )
 FRACTION_RE = re.compile(r"(?<![\d/])(\d+)/(\d+)(?![\d/])")
 WORD_RE = re.compile(

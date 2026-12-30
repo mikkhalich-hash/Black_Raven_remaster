@@ -349,7 +349,7 @@ SDL3 (`SDL_ShowOpenFileDialog` / `SDL_ShowSaveFileDialog`) с фильтром
 - Undo/Redo в тулбаре — только узнаваемые векторные иконки в крайней правой части; подписи доступны в tooltip и меню «Правка».
 
 Отдельный редактор ресурсов `braresedit` не является режимом `braeditor`.
-Его план, макеты и фактический статус — в [RESEDITOR_PLAN.md](RESEDITOR_PLAN.md).
+Его план, макеты и фактический статус — в [RESEDITOR_PLAN.md](../archive/RESEDITOR_PLAN.md).
 
 ### Справка F1 и модальные окна на ImGui (2026-12-26)
 
@@ -388,7 +388,7 @@ SDL3 (`SDL_ShowOpenFileDialog` / `SDL_ShowSaveFileDialog`) с фильтром
   истории пикселей. История пиксельного Undo очищается при добавлении id
   в конец массива.
 - Проверки: `editor_core_selftest` — 61, `resedit_core_selftest` — 159;
-  полный `ctest` — 84/84. План — `TILE_SYSTEM_PLAN.md`.
+  полный `ctest` — 84/84. План — `docs/archive/TILE_SYSTEM_PLAN.md`.
 
 ### Подсказки и понятность свойств тайла (2026-12-26)
 

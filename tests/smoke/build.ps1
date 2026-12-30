@@ -26,7 +26,7 @@ while ($root -and -not (Test-Path (Join-Path $root 'toolchain'))) {
 }
 $toolchain = Join-Path $root 'toolchain'
 if (-not (Test-Path $toolchain)) {
-    Write-Host "toolchain not found above $here (см. docs/ENVIRONMENT.md)" -ForegroundColor Red
+    Write-Host "toolchain not found above $here (см. docs/build/ENVIRONMENT.md)" -ForegroundColor Red
     exit 1
 }
 

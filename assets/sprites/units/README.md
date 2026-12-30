@@ -4,7 +4,7 @@
 цветами и прозрачностью. Игра и редактор возьмут его вместо `.dat`.
 
 Сейчас здесь лежат цветные PNG типов 0..26 из листов BMP
-(`tools/gen_color_units.py`, см. `docs/SPRITES_COLOR.md`); тип 27 —
+(`tools/gen_color_units.py`, см. `docs/mechanics/SPRITES_COLOR.md`); тип 27 —
 `custom_knight.png`. `export_unit_colors.py` заливает тело одним цветом и
 перезапишет эту замену, поэтому без нужды его не запускать.
 

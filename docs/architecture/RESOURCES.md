@@ -522,7 +522,7 @@ true). `Content` проверяет кадры по `TileRects` текущего
 | Что | Источник цвета | Как включено |
 |---|---|---|
 | Тайлы карты | PNG-лист `sprites/tiles/w?land.png` + `tile_rects.json` | **единственный путь**; `.dat` и `--mono-tiles` удалены 2026-12-13 |
-| Спрайты юнитов | `sprites/units/<id>.png`; цветные листы BMP — см. `docs/SPRITES_COLOR.md` | автоматически, если PNG есть; иначе `.dat` + тонировка стороной |
+| Спрайты юнитов | `sprites/units/<id>.png`; цветные листы BMP — см. `docs/mechanics/SPRITES_COLOR.md` | автоматически, если PNG есть; иначе `.dat` + тонировка стороной |
 | Трупы | `corpses.json` (`sprite.png`) | автоматически, если PNG есть; иначе `.dat` + тонировка |
 | Наборы пленных | `sprites/units/prisoners/<id>.png` | отдельные спрайты пленных людей и кунгов |
 | Эффекты/снаряды | `sprites/projectiles/<id>.png` (по файлу на снаряд) или `.dat` | `EffectAtlas`; летят при выстреле |
@@ -550,7 +550,7 @@ height; тело окрашено, фон прозрачен. Игра берё�
 `assets/art/sprites/WHUM1.png`, `WHUM2.png`, `WORC1.png`, `WORC2.png`,
 `WCREAT1.png`, `WCREAT2.png` (256×192, фон `228,0,255`). Карта
 «тип → кадр → прямоугольник» и сборка полос — `tools/gen_color_units.py`,
-описание — `docs/SPRITES_COLOR.md`. `export_unit_colors.py` заливает тело
+описание — `docs/mechanics/SPRITES_COLOR.md`. `export_unit_colors.py` заливает тело
 одним цветом и перезапишет такую замену, поэтому после перехода на цветные
 листы его не запускать.
 
@@ -568,7 +568,7 @@ height; тело окрашено, фон прозрачен. Игра берё�
   палитры (sRGB, сумма квадратов разностей); альфа остаётся исходной.
 - Редактор тайлов, спрайтов юнитов, палитр и перекраски — `braresedit`;
   план и ограничения —
-  `docs/RESEDITOR_PLAN.md`.
+  `docs/archive/RESEDITOR_PLAN.md`.
 
 ### 12.1. Редактор `units.json`
 

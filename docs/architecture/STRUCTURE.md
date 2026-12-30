@@ -10,10 +10,10 @@
 |---|---|
 | `src/` | C++20: симуляция, данные, рендер, UI, игра, редакторы (242 файла исходников) |
 | `assets/` | игровые данные и ресурсы: `manifest.json`, `data/`, `levels/`, `sprites/`, `music/`, `sounds/`, `intro/` (≈950 файлов) |
-| `docs/` | документация: статус, архитектура, главы оригинала, отчёты (54 `.md`) |
+| `docs/` | документация: `status/`, `reports/`, `plans/`, `architecture/`, `mechanics/`, `ui/`, `editors/`, `build/`, `archive/`, `original/` (58 `.md`) |
 | `tools/` | Python-инструменты экспорта/генерации (62 файла, индекс — `tools/README.md`) |
 | `tests/` | тестовые исходники и `smoke/` — проверка SDL3 |
-| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов; `configure.py`/`toolchain.py` — конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов; `package_release.py` — сборка `release/BlackRaven-beta-YYYY-MM-DD`; `coverage_report.py`, `fuzz_smoke.py`, `perf_bench.py`, `sanitizer_smoke.py` — инструментальные проверки из `docs/QUALITY_GATES.md` |
+| `scripts/` | `ci_check.py` — UTF-8, документация, сборка, T8 и ctest; `quick_check.py` — быстрый прогон без slow-тестов; `configure.py`/`toolchain.py` — конфигурация и поиск тулчейна; `check_test_counts.py` — числа тестов; `package_release.py` — сборка `release/BlackRaven-beta-YYYY-MM-DD`; `coverage_report.py`, `fuzz_smoke.py`, `perf_bench.py`, `sanitizer_smoke.py` — инструментальные проверки из `docs/build/QUALITY_GATES.md` |
 | `third_party/` | `tl::expected` (header-only) |
 | `toolchain/` | w64devkit + SDL3 3.4.20 (**вне git**, ~800 МБ) |
 | `build/` | текущая сборка: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll` (вне git) |
@@ -27,7 +27,7 @@
 | `tmp/_TRIAGE_2026-12-12/` | карантин уборки рабочего каталога 2026-12-12 |
 | `tmp/_ARCHIVE_2026-12-13/` | архив старых ассетов (`.fnt`, `w?spr.dat`) |
 | `CMakeLists.txt`, `*.cmake` | сборка (C++20, SDL3, MinGW Makefiles) |
-| `README.md`, `DEVELOPMENT_SPEC-v4.md` | входные документы проекта (правила RTS — в `docs/rts_*.md`) |
+| `README.md`, `DEVELOPMENT_SPEC-v4.md` | входные документы проекта (правила RTS — в `docs/architecture/rts_*.md`) |
 | `run-game.cmd`, `run-editor.cmd`, `run-resedit.cmd` | запуск игры, редактора карт и редактора ресурсов |
 | `settings.example.json` | шаблон настроек; `settings.json`, `progress.json` — данные игрока; сейвы — в `saves/` |
 | `merge_split.{bat,ps1,sh}` | служебный бандлер исходников (в сборке не участвует; `bat` вызывает `ps1` с `-MaxChunkBytes 319000`, результат — `part_NNN.txt`) |
@@ -62,13 +62,13 @@
 
 | Что | Где |
 |---|---|
-| Актуальный статус | `docs/BETA_STATUS.md` |
-| Инварианты | `docs/INVARIANTS.md` |
-| История исправлений BETA | `docs/BETA_HISTORY.md` |
-| Планы/статусы | `docs/PROGRESS.md`, `AI_FIX_PLAN_STATUS.md`, `SPEC_COMPLIANCE.md` |
+| Актуальный статус | `docs/status/BETA_STATUS.md` |
+| Инварианты | `docs/status/INVARIANTS.md` |
+| История исправлений BETA | `docs/reports/BETA_HISTORY.md` |
+| Планы/статусы | `docs/reports/PROGRESS.md`, `docs/reports/AI_FIX_PLAN_STATUS.md`, `docs/status/SPEC_COMPLIANCE.md` |
 | Спецификация оригинала | `docs/original/` (главы 02–17) |
-| Форматы и механики | `docs/MECHANICS*.md`, `RESOURCES.md`, `ASSETS.md`, `SPRITES_*.md` |
-| Архив | `tmp/docs/` — исторические планы и отчёты (вне git) |
+| Форматы и механики | `docs/mechanics/MECHANICS*.md`, `docs/architecture/RESOURCES.md`, `docs/architecture/ASSETS.md`, `docs/mechanics/SPRITES_*.md` |
+| Архив | `docs/archive/` — исторические планы; `tmp/docs/` — исторические планы и отчёты (вне git) |
 
 Индекс — `docs/README.md`.
 
@@ -78,7 +78,7 @@
 - `toolchain/`, `build*/`, `dist/` — вне git; `build/` не коммитится.
 - `tmp/_DOCS_BACKUP_*`, `tmp/_DOC_AUDIT_*`, `tmp/_TRIAGE_*`, `tmp/_ARCHIVE_*` —
   замороженные служебные архивы (вне git), не входят в поставку.
-- Новые главы спецификации — в `docs/` или `docs/original/`, служебные
+- Новые главы спецификации — в тематическую подпапку `docs/` или `docs/original/`, служебные
   артефакты — не в `docs/`.
 
 ## Оболочка редактора (2026-12-26)
@@ -107,9 +107,9 @@
 | `src/resedit/unit_sprite_document.{h,cpp}` | `units_sprites.json` + PNG-полосы юнитов, кадры, метаданные, перекраска и история |
 | `src/resedit/unit_rules_document.{h,cpp}` | `units.json`: характеристики, снимки Undo/Redo, проверка штатным загрузчиком и атомарная запись |
 | `src/resedit/main.cpp` | отдельное окно `braresedit` на SDL3 + ImGui: редактор тайлов и вкладка палитр |
-| `docs/RESEDITOR_PLAN.md` | план и фактический статус редактора ресурсов |
-| `docs/TILE_SYSTEM_PLAN.md` | план типов, палитры и анимаций тайлов; фактическая реализация |
-| `docs/RESOURCE_EDITOR_PLAN.md` | согласованный план полного редактора ресурсов и статус этапов |
+| `docs/archive/RESEDITOR_PLAN.md` | план и фактический статус редактора ресурсов |
+| `docs/archive/TILE_SYSTEM_PLAN.md` | план типов, палитры и анимаций тайлов; фактическая реализация |
+| `docs/plans/RESOURCE_EDITOR_PLAN.md` | согласованный план полного редактора ресурсов и статус этапов |
 | `docs/mockups/resedit_*.png` | макеты меню и экрана редактора ресурсов |
 
 | `src/editor/selection.{h,cpp}` | выбор юнита/здания/зоны/триггера и удаление выбранного (кнопка «Удалить»/Del) |

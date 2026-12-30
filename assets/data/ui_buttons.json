@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Индексы иконок в листе кнопок (24x24, 10 столбцов). См. docs/UI_BUTTONS.md.",
+ "note": "Индексы иконок в листе кнопок (24x24, 10 столбцов). См. docs/ui/UI_BUTTONS.md.",
  "icons": {
   "move": 1,
   "cancel": 2,

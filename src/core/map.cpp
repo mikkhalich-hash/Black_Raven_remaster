@@ -1,6 +1,6 @@
 // core/map — чтение и запись карты .brmap: реализация.
 //
-// Формат: docs/FORMATS/map.md. Числа little-endian. loadMap принимает v2/v3
+// Формат: src/core/map.h. Числа little-endian. loadMap принимает v2/v3
 // с байтовыми тайлами и v4 с uint16_t; saveMap всегда пишет v4.
 //
 // Зависимости: <cstdio>, <cstring>, <cstdint>, <string>, <vector>.
@@ -126,7 +126,7 @@ std::uint32_t rd32(const std::uint8_t* p) {
            (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
 }
 
-// Идентификаторы секций. Совпадают с docs/FORMATS/map.md.
+// Идентификаторы секций. Совпадают с src/core/map.h.
 // Секции 7..9 (TRIGGERS, ZONES, OVERRIDES) зарезервированы и сейчас
 // пропускаются как неизвестные.
 constexpr std::uint8_t kSecTiles = 1;

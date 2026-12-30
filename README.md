@@ -5,7 +5,7 @@
 Механика оригинала восстановлена по архиву `src_BR` и описана в `docs/original/`.
 
 **Статус:** бета-тестирование, активная разработка. Актуальное состояние и известные
-ограничения — в [`docs/BETA_STATUS.md`](docs/BETA_STATUS.md).
+ограничения — в [`docs/status/BETA_STATUS.md`](docs/status/BETA_STATUS.md).
 
 ## Возможности
 
@@ -41,7 +41,7 @@ toolchain/
 ```
 
 Подробности о версиях и переменных окружения — в
-[`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md).
+[`docs/build/ENVIRONMENT.md`](docs/build/ENVIRONMENT.md).
 
 ### Сборка
 
@@ -122,11 +122,11 @@ third_party/  Dear ImGui, tl::expected и лицензии
 
 ## Документация
 
-- [`docs/BETA_STATUS.md`](docs/BETA_STATUS.md) — текущее состояние, метрики, ограничения.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — устройство кода.
-- [`docs/INVARIANTS.md`](docs/INVARIANTS.md) — зафиксированные правила поведения.
-- [`docs/MECHANICS.md`](docs/MECHANICS.md) — механика и её связь с оригиналом.
-- [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) — тулчейн и окружение.
+- [`docs/status/BETA_STATUS.md`](docs/status/BETA_STATUS.md) — текущее состояние, метрики, ограничения.
+- [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) — устройство кода.
+- [`docs/status/INVARIANTS.md`](docs/status/INVARIANTS.md) — зафиксированные правила поведения.
+- [`docs/mechanics/MECHANICS.md`](docs/mechanics/MECHANICS.md) — механика и её связь с оригиналом.
+- [`docs/build/ENVIRONMENT.md`](docs/build/ENVIRONMENT.md) — тулчейн и окружение.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — как предложить изменение.
 - [`DEVELOPMENT_SPEC-v4.md`](DEVELOPMENT_SPEC-v4.md) — техническое задание ремастера.
 
