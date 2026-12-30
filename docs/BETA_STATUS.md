@@ -118,6 +118,9 @@
 > игры и ремастера из `assets/data/credits.txt` с прокруткой
 > (стрелки/W/S/PageUp/PageDown/Home/End/колесо) и возвратом по
 > Esc/Enter/ЛКМ (2026-12-30).
+> В список поставки `scripts/package_release.py` добавлен `braresedit.exe`;
+> каталог `release/BlackRaven` и ZIP теперь содержат три исполняемых файла
+> (2026-12-30).
 > Для раздачи добавлен `scripts/package_zip.py`: собирает
 > `release/BlackRaven-beta.zip` без исходников, с верхней папкой
 > `BlackRaven/`, проверкой целостности и SHA-256 (2026-12-23).
@@ -409,7 +412,8 @@ P2 (№98–107) и P3 (№108–111). Открытых находок ауди�
 ```
 ctest --test-dir build --output-on-failure   -> 84 теста: 83 passed, 1 failed (level)
 python scripts/ci_check.py build --no-clean -j 8 -> exit 1: level, UTF-8 272 файла
-cmake --build build -j 8                     -> blackraven.exe, braeditor.exe
+cmake --build build -j 8                     -> blackraven.exe, braeditor.exe,
+                                                braresedit.exe, SDL3.dll
 ```
 
 `level` падает из-за пользовательской правки

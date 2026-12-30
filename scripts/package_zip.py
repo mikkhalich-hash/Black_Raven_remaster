@@ -2,8 +2,9 @@
 """Упаковывает готовую поставку BlackRaven из release/ в ZIP для раздачи.
 
 Исходников и пользовательских файлов в архиве нет: состав поставки задаёт
-scripts/package_release.py (оба exe, SDL3.dll, assets/, HOWTO, пример
-настроек и SHA256SUMS.txt). Внутри ZIP одна верхняя папка BlackRaven/.
+scripts/package_release.py (blackraven.exe, braeditor.exe, braresedit.exe,
+SDL3.dll, assets/, HOWTO, пример настроек и SHA256SUMS.txt). Внутри ZIP
+одна верхняя папка BlackRaven/.
 """
 
 from __future__ import annotations

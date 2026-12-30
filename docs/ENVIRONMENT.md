@@ -69,7 +69,8 @@ cmake --build build -j 8
 (кэш в `build/ccache`; отключить — `-DBR_USE_CCACHE=OFF`). При заданном
 `CCACHE_DIR` используется он.
 
-Результат: `build/blackraven.exe`, `build/braeditor.exe`, `build/SDL3.dll`.
+Результат: `build/blackraven.exe`, `build/braeditor.exe`,
+`build/braresedit.exe`, `build/SDL3.dll`.
 
 ## 4. Переменные окружения
 

@@ -25,7 +25,7 @@
 | Документ | О чём |
 |---|---|
 | [HOWTO_PLAY.md](HOWTO_PLAY.md) | запуск, управление, добыча, бой |
-| [WORKING_BUILD.md](WORKING_BUILD.md) | рабочий билд: `blackraven.exe`, `braeditor.exe`, `assets/`, `SDL3.dll` |
+| [WORKING_BUILD.md](WORKING_BUILD.md) | рабочий билд: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `assets/`, `SDL3.dll` |
 | [ENVIRONMENT.md](ENVIRONMENT.md) | тулчейн, версии, переменные окружения, настройки |
 | [STRUCTURE.md](STRUCTURE.md) | структура каталогов текущего дерева |
 | [QUALITY_GATES.md](QUALITY_GATES.md) | покрытие gcov, fuzz-smoke, замеры производительности, ASan/UBSan |

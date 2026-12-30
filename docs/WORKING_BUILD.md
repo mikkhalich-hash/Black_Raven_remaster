@@ -6,8 +6,9 @@
 D:\src\DeepSeek\BlackRaven_src2
 ```
 
-Рабочий билд — это каталог, из которого запускаются **blackraven.exe** и
-**braeditor.exe** и рядом с которым лежат `assets/` и `SDL3.dll`.
+Рабочий билд — это каталог, из которого запускаются **blackraven.exe**,
+**braeditor.exe** и **braresedit.exe**, и рядом с которым лежат `assets/`
+и `SDL3.dll`.
 Запускать exe из `build/` без `assets/` нельзя: будет чёрный экран.
 
 ---
@@ -131,7 +132,7 @@ python scripts/package_release.py --force
 
 Каталог по умолчанию — `release\BlackRaven` (другой можно указать
 аргументом). Скрипт отказывается писать в `dist\`, берёт из `build\`
-`blackraven.exe`, `braeditor.exe`, `SDL3.dll`, из корня —
+`blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll`, из корня —
 `settings.example.json` и `docs\HOWTO_PLAY.md`, копирует `assets\` целиком
 и пишет `SHA256SUMS.txt`. Перед сборкой `build\` должен быть собран.
 
@@ -163,7 +164,7 @@ python scripts\package_zip.py --force
 Скрипт заново собирает `release\BlackRaven` через
 `scripts/package_release.py` и создаёт `release\BlackRaven-beta.zip`
 с одной верхней папкой `BlackRaven/`. Внутри — тот же источник истины
-поставки: `blackraven.exe`, `braeditor.exe`, `SDL3.dll`, `assets/`,
+поставки: `blackraven.exe`, `braeditor.exe`, `braresedit.exe`, `SDL3.dll`, `assets/`,
 `settings.example.json`, `docs/HOWTO_PLAY.md`, `SHA256SUMS.txt`.
 Исходников (`src/`, `scripts/`, `tests/`, `tools/`, `CMakeLists.txt`),
 `.git`, `build/`, сейвов, `settings.json`, `progress.json` и временных
@@ -279,7 +280,8 @@ python scripts/package_release.py --force
 - [ ] `ctest` — 100%;
 - [ ] `--core-test`, `--settings-test`, `--validate-data` — код 0;
 - [ ] `braeditor --shot` создал BMP;
-- [ ] `release\BlackRaven` содержит оба exe, `SDL3.dll`, `assets/manifest.json`;
+- [ ] `release\BlackRaven` содержит `blackraven.exe`, `braeditor.exe`,
+      `braresedit.exe`, `SDL3.dll`, `assets/manifest.json`;
 - [ ] `SHA256SUMS.txt` проверяет все файлы поставки без расхождений;
 - [ ] игра запускается из `release\BlackRaven`, видит карту, звук и курсоры;
 - [ ] редактор запускается из `release\BlackRaven` и открывает `w101_s4.brmap`;

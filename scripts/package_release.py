@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = (
     "blackraven.exe",
     "braeditor.exe",
+    "braresedit.exe",
     "SDL3.dll",
 )
 INCLUDED = (
