@@ -3,8 +3,8 @@
 
 Исходников и пользовательских файлов в архиве нет: состав поставки задаёт
 scripts/package_release.py (blackraven.exe, braeditor.exe, braresedit.exe,
-SDL3.dll, assets/, HOWTO, пример настроек и SHA256SUMS.txt). Внутри ZIP
-одна верхняя папка BlackRaven/.
+SDL3.dll, assets/, HOWTO, пример настроек, LICENSE, NOTICE, licenses/ и
+SHA256SUMS.txt). Внутри ZIP одна верхняя папка BlackRaven/.
 
 Имена каталога поставки и ZIP по умолчанию содержат дату упаковки:
 release/BlackRaven-beta-YYYY-MM-DD и release/BlackRaven-beta-YYYY-MM-DD.zip.

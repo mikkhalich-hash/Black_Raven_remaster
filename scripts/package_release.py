@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Собирает каталог поставки BlackRaven из build/, assets/ и docs/.
+"""Собирает каталог поставки BlackRaven из build/, assets/, docs/ и лицензий.
 
 Исторический dist/BlackRaven — замороженный архив; скрипт намеренно
 отказывается писать в dist/. Актуальная поставка по умолчанию собирается
@@ -23,8 +23,12 @@ REQUIRED = (
     "SDL3.dll",
 )
 INCLUDED = (
-    "settings.example.json",
-    "docs/HOWTO_PLAY.md",
+    ("settings.example.json", "settings.example.json"),
+    ("docs/HOWTO_PLAY.md", "docs/HOWTO_PLAY.md"),
+    ("LICENSE", "LICENSE"),
+    ("NOTICE.md", "NOTICE.md"),
+    ("third_party/licenses/SDL3.txt", "licenses/SDL3.txt"),
+    ("third_party/imgui/LICENSE.txt", "licenses/DearImGui.txt"),
 )
 
 
@@ -60,8 +64,8 @@ def build_release(out: Path) -> int:
     build = root / "build"
     missing = [str(build / name) for name in REQUIRED
                if not (build / name).is_file()]
-    missing += [str(root / rel) for rel in INCLUDED
-                if not (root / rel).is_file()]
+    missing += [str(root / src_rel) for src_rel, _ in INCLUDED
+                if not (root / src_rel).is_file()]
     if not (root / "assets" / "manifest.json").is_file():
         missing.append(str(root / "assets" / "manifest.json"))
     if missing:
@@ -79,10 +83,10 @@ def build_release(out: Path) -> int:
     try:
         for name in REQUIRED:
             shutil.copy2(build / name, staging / name)
-        for rel in INCLUDED:
-            dst = staging / rel
+        for src_rel, dst_rel in INCLUDED:
+            dst = staging / dst_rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / rel, dst)
+            shutil.copy2(root / src_rel, dst)
         shutil.copytree(root / "assets", staging / "assets")
 
         files = sorted(p for p in staging.rglob("*") if p.is_file())

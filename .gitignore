@@ -3,6 +3,7 @@ build/
 build_verify/
 build_coverage/
 build_sanitize/
+!docs/build/
 *.exe
 *.dll
 *.o
@@ -30,6 +31,9 @@ venv/
 *.user
 CMakeUserPresets.json
 compile_commands.json
+
+# Локальный тулчейн (w64devkit + SDL3), не для git
+toolchain/
 
 # Сгенерированные дампы аудита
 src/all_*.txt

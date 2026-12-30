@@ -258,11 +258,18 @@
 > `YYYY-MM-DD` в имена каталога поставки и ZIP; верхняя папка внутри архива
 > остаётся `BlackRaven/`. Прежние `release/BlackRaven` и
 > `release/BlackRaven-beta.zip` удалены.
-> **Публикация (2026-12-30):** добавлены MIT `LICENSE` для собственного кода,
-> `NOTICE.md` (оригинальные ассеты не входят в MIT; SDL3/ImGui/PT Sans),
+> **Публикация (2026-12-30):** `LICENSE` — GNU GPL v3.0-or-later; текст GPL v3
+> взят из репозитория `Mednonogov/ZX0`, раздел «How to Apply» адаптирован под
+> «Чёрный Ворон» / Black Raven (remaster), Copyright (C) 2026 Михаил Богданов.
+> Лицензия распространяется на собственный исходный код, документацию и
+> созданные в ремастере материалы; оригинальные игры, название и оригинальные
+> ассеты принадлежат Copperfeet / Vyacheslav «Copperfeet» Mednonogov —
+> уведомление в `NOTICE.md` (там же сторонние компоненты SDL3/ImGui/PT Sans).
 > `CONTRIBUTING.md`, шаблоны `.github` и README для чистого клона без
-> встроенного `toolchain/`. GitHub Actions workflow пока не добавлен; `ctest` —
-> 84/84 passed, `scripts/ci_check.py` — exit 0.
+> встроенного `toolchain/`. В релизную поставку добавлены `LICENSE`,
+> `NOTICE.md`, `licenses/SDL3.txt` и `licenses/DearImGui.txt`. GitHub Actions
+> workflow пока не добавлен; `ctest` — 84/84 passed, `scripts/ci_check.py` —
+> exit 0.
 > Последний боец волны ИИ, заказанный обычным производством, остаётся в
 > своей волне: `AiState::waveAwaitingPromotion` удерживает подъём
 > `WaveRecruit` до появления заказанного бойца; флаг сохраняется в сейве.
