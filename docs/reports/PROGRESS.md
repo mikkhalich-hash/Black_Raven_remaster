@@ -1247,6 +1247,8 @@ P3.4a/P3.4b/P4.2a/P4.2b), кампания (32 миссии), редактор, 
 
 211. **Основной текст финальных титров сдвинут вправо на 1,5 знакоместа (2026-12-31)**: в `runFinale` (`ui/intro.cpp`) сдвинута текстовая область; смещение — `min(1,5 × 8 × textScale, 8 × scale)`, то есть 12 px при масштабе 1 и 24 px при масштабе 2, с ограничением правым запасом рамки. Сдвиг общий для людей и кунгов, переносы строк и нижняя подсказка не менялись; заголовок и рамка остаются частью `winvict.png`. Новый тест не добавлялся; `ctest` — 84/84 passed, `end` — 9/9, `scripts/ci_check.py` — exit 0. Обновлены `UI.md`, `BETA_STATUS.md`, `BETA_HISTORY.md` и `AI_FIX_PLAN_STATUS.md`.
 
+212. **Релизное обозначение сборки (2026-12-31)**: подпись главного меню — «Релизная версия · сборка ДД.ММ.ГГГГ»; стандартные имена поставки и ZIP — `release/BlackRaven-release-YYYY-MM-DD-HHMM` и `.zip`. Актуальная документация переведена на релизный статус; имена файлов `BETA_STATUS.md` и `BETA_HISTORY.md` сохранены. Регрессия — ctest `core` на подпись; `ctest` — 84/84 passed; `scripts/ci_check.py` — exit 0. Обновлены `README.md`, `docs/README.md`, `AGENTS.md`, `WORKING_BUILD.md`, `ENVIRONMENT.md`, `SPEC_COMPLIANCE.md`, `STRUCTURE.md`, `INVARIANTS.md`, `BETA_STATUS.md`, `UI.md` и `BETA_HISTORY.md`.
+
 ## 6. Проверки без окна
 
 120. **Esc в главном меню не выходит из игры (2026-12-23)**:

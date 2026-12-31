@@ -3,7 +3,7 @@
 
 Исторический dist/BlackRaven — замороженный архив; скрипт намеренно
 отказывается писать в dist/. Актуальная поставка по умолчанию собирается
-в каталог с датой и временем упаковки: release/BlackRaven-beta-YYYY-MM-DD-HHMM.
+в каталог с датой и временем упаковки: release/BlackRaven-release-YYYY-MM-DD-HHMM.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def build_stamp() -> str:
 
 def default_release_dir() -> str:
     """Каталог поставки по умолчанию с датой и временем сборки."""
-    return f"release/BlackRaven-beta-{build_stamp()}"
+    return f"release/BlackRaven-release-{build_stamp()}"
 
 
 def sha256(path: Path) -> str:

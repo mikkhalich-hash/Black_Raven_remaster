@@ -31,7 +31,7 @@ std::string formatBuildDate(const char* compilerDate) {
 }
 
 std::string mainMenuBuildLabel() {
-    return std::string("Бета-версия · сборка ") +
+    return std::string("Релизная версия · сборка ") +
            formatBuildDate(__DATE__);
 }
 

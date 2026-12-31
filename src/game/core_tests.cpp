@@ -2150,8 +2150,8 @@ int runCoreTests(Content& content, std::uint32_t simSeed, int shard) {
         const bool expired = !gesture.press(7500u);
         r.check("клавиши: пауза больше 2 секунд сбрасывает жест отладки",
                 expired && gesture.presses == 1);
-        r.check("меню: строка версии содержит «Бета-версия» и дату сборки",
-                mainMenuBuildLabel().find("Бета-версия · сборка ") == 0);
+        r.check("меню: строка версии содержит «Релизная версия» и дату сборки",
+                mainMenuBuildLabel().find("Релизная версия · сборка ") == 0);
         r.check("меню: дата сборки выводится в формате ДД.ММ.ГГГГ",
                 formatBuildDate("Dec  3 2026") == "03.12.2026" &&
                     formatBuildDate("Feb  9 2027") == "09.02.2027" &&

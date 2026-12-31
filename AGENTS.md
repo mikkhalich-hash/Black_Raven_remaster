@@ -85,8 +85,8 @@
 `INCLUDED` (пример настроек, документация), плюс каталог `assets/` целиком
 и вычисляемый `SHA256SUMS.txt`. `scripts/package_zip.py` вызывает его,
 упаковывает поставку с датой и временем упаковки
-`release/BlackRaven-beta-YYYY-MM-DD-HHMM` в
-`release/BlackRaven-beta-YYYY-MM-DD-HHMM.zip` и
+`release/BlackRaven-release-YYYY-MM-DD-HHMM` в
+`release/BlackRaven-release-YYYY-MM-DD-HHMM.zip` и
 дополнительно проверяет запрещённые каталоги, исходные расширения и
 пользовательские файлы.
 

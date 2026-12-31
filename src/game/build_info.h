@@ -9,7 +9,7 @@ namespace br {
 // При некорректной строке возвращает "дата неизвестна".
 std::string formatBuildDate(const char* compilerDate);
 
-// Строка главного меню: "Бета-версия · сборка ДД.ММ.ГГГГ".
+// Строка главного меню: "Релизная версия · сборка ДД.ММ.ГГГГ".
 std::string mainMenuBuildLabel();
 
 }  // namespace br

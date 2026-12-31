@@ -871,10 +871,16 @@
   impactSound без UAF») и `save` (блок «атомарная запись:*»).
 - **Поставка не пишется в замороженный `dist/` (2026-12-20).**
   `scripts/package_release.py` собирает поставку с датой и временем упаковки
-  `release/BlackRaven-beta-YYYY-MM-DD-HHMM` из `build/`,
+  `release/BlackRaven-release-YYYY-MM-DD-HHMM` из `build/`,
   `assets/`, `settings.example.json` и `HOWTO_PLAY.md`, пишет
   `SHA256SUMS.txt` и отказывается писать в `dist/`. Новый каталог поставки
   обязан проходить `--validate-data` и запускаться из своего корня.
+- **Сборка и поставка имеют релизное обозначение (2026-12-31).**
+  `mainMenuBuildLabel` (`src/game/build_info.cpp`) возвращает строку,
+  начинающуюся с «Релизная версия · сборка », а `package_release.py` и
+  `package_zip.py` по умолчанию используют каталог и ZIP
+  `BlackRaven-release-YYYY-MM-DD-HHMM`. Регрессия — ctest `core` «меню:
+  строка версии содержит «Релизная версия» и дату сборки».
 - **Экспорт миссии не принимает путь из `mission.id` (2026-12-20).**
   `isSafeMissionId` (`core/mission.*`) разрешает только одно имя без
   разделителей, `..`, диска и хвостовых точек/пробелов; `--export-mission`
