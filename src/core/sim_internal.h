@@ -271,6 +271,7 @@ void updateRaise(SimState& state, const Content& content);
 void updateCombat(SimState& state, const Content& content);
 void updateGuardReturn(SimState& state);
 void updateBuildingAttacks(SimState& state, const Content& content);
+void updateManualSpells(SimState& state, const Content& content);
 void updateHarvest(SimState& state, const Content& content,
                    const FogState* playerFog = nullptr);
 void updatePlayerWorkerAuto(SimState& state, const Content& content,

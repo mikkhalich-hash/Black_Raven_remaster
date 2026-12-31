@@ -45,7 +45,9 @@ namespace br {
 struct TileRoles {
     std::vector<int> forest;      // тайлы леса (непроходимые)
     std::vector<int> mineCenter;  // тайлы центра рудника
-    std::vector<int> wall{66};    // тайлы частокола (разрушаемые)
+    // Тайлы забора (целый 64..70 и ломаный 71..72), разрушаемые
+    // катапультой и учитываемые как стены ИИ.
+    std::vector<int> wall{64, 65, 66, 67, 68, 69, 70, 71, 72};
     std::vector<int> caveExit{5}; // тайлы выхода из пещеры
 };
 

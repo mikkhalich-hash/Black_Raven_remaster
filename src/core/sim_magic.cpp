@@ -5,6 +5,7 @@
 // updateSpells. Мана и TTL призывов обновляются там же.
 #include "core/sim_internal.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <cstdio>
@@ -38,6 +39,14 @@ int distCells(const UnitState& u, int cx, int cy) {
     return dx > dy ? dx : dy;
 }
 
+// Клетка по абсолютной субпиксельной координате (floor, в том числе для
+// отрицательных значений). Нужна для смерча, который движется по пикселям.
+int cellFromSubPixel(int value) {
+    int q = value / kCellUnits;
+    if (value % kCellUnits < 0) --q;
+    return q;
+}
+
 // Свободная клетка рядом с магом для призыва.
 bool freeCellNear(const SimState& state, int cx, int cy, int& ox, int& oy) {
     for (int r = 1; r <= 5; ++r) {
@@ -60,29 +69,28 @@ bool freeCellNear(const SimState& state, int cx, int cy, int& ox, int& oy) {
     return false;
 }
 
-}  // namespace
-
-bool orderSpell(SimState& state, const Content& content, int casterId,
-                int spellId, int targetUnitId, int tx, int ty,
-                std::string* reason) {
+// Общие проверки начала заклинания: тип кастера, книга, мана и изученность
+// ветки. Дальность и сама цель проверяются вызывающим кодом.
+bool spellStartAllowed(const SimState& state, const Content& content,
+                       const UnitState& caster, int spellId,
+                       const SpellDef*& outSpell, std::string* reason) {
     auto fail = [&](const char* why) {
         if (reason) *reason = why;
         return false;
     };
-    UnitState* caster = state.findUnit(casterId);
-    if (!caster || !caster->alive) return fail("маг не найден");
-    if (!casterAllows(content, caster->type, spellId)) return fail("этот маг так не умеет");
-
+    if (!caster.alive) return fail("маг не найден");
+    if (!casterAllows(content, caster.type, spellId))
+        return fail("этот маг так не умеет");
     const SpellDef* spell = content.spells.find(spellId);
     if (!spell) return fail("заклинание не найдено");
-    if (caster->mana < spell->minMana) return fail("мало маны");
-    if (caster->mana < spell->mana) return fail("мало маны");
+    if (caster.mana < spell->minMana) return fail("мало маны");
+    if (caster.mana < spell->mana) return fail("мало маны");
 
     // Заклинание открывается по уровню ветки: 1..3 — это min_mana
     // 60/120/239 в spells.json.
     int need = 0;
     int have = 0;
-    const SideResearch& rs = state.research[caster->owner & 1];
+    const SideResearch& rs = state.research[caster.owner & 1];
     if (spellId >= 10 && spellId <= 12) {
         need = spellId - 9;
         have = rs.wizard;
@@ -97,6 +105,97 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
         have = rs.cleric;   // некромант — ветка священника
     }
     if (need > 0 && have < need) return fail("заклинание не изучено");
+    outSpell = spell;
+    return true;
+}
+
+// Можно ли принять ручной приказ по цели. Для лечения сразу отбрасываем
+// здоровую цель и нехватку маны, чтобы маг не шёл к ней впустую.
+bool manualSpellTargetAllowed(const SimState& state, const Content& content,
+                              const UnitState& caster, const SpellDef& spell,
+                              const UnitState* target, int tx, int ty,
+                              std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    if (spell.target == "unit") {
+        if (!target || !target->alive || target->owner != caster.owner) {
+            if (spell.effect == SpellEffect::Heal)
+                return fail("нет союзной цели лечения");
+            return fail("нет союзной цели");
+        }
+        if (spell.effect == SpellEffect::Heal) {
+            const UnitStats* targetStats = content.rules.unit(target->type);
+            const int maxHp = (targetStats && targetStats->health > 0)
+                                  ? targetStats->health
+                                  : target->hp;
+            const int missing = maxHp - target->hp;
+            if (missing <= 0) return fail("цель здорова");
+            if (spell.healMax <= 0)
+                return fail("некорректный лимит лечения");
+            if (spell.healCostPerHp <= 0)
+                return fail("некорректная цена лечения");
+            int heal = std::min(missing, spell.healMax);
+            const int affordable = caster.mana / spell.healCostPerHp;
+            if (heal > affordable) heal = affordable;
+            if (heal <= 0) return fail("мало маны");
+        }
+        return true;
+    }
+    if (spell.target == "point") {
+        const int w = content.map.width > 0 ? int(content.map.width)
+                                            : state.grid.width;
+        const int h = content.map.height > 0 ? int(content.map.height)
+                                             : state.grid.height;
+        if (tx < 0 || ty < 0 || tx >= w || ty >= h)
+            return fail("цель вне карты");
+        return true;
+    }
+    return fail("неподдерживаемая цель заклинания");
+}
+
+// Останавливает текущее действие перед ручным кастом, сохраняя стойку и
+// место охраны: сам приказ заклинания не должен сбрасывать Guard/Hold.
+void stopForSpell(SimState& state, int unitId) {
+    UnitState* before = state.findUnit(unitId);
+    if (!before) return;
+    const UnitStance stance = before->stance;
+    const int guardX = before->guardX;
+    const int guardY = before->guardY;
+    const int guardReturnTries = before->guardReturnTries;
+    const int guardWaitTicks = before->guardWaitTicks;
+    orderStop(state, unitId);
+    UnitState* now = state.findUnit(unitId);
+    if (!now) return;
+    now->stance = stance;
+    now->guardX = guardX;
+    now->guardY = guardY;
+    now->guardReturnTries = guardReturnTries;
+    now->guardWaitTicks = guardWaitTicks;
+}
+
+}  // namespace
+
+void cancelPendingSpell(UnitState& u) {
+    u.pendingSpellId = -1;
+    u.pendingSpellTargetId = -1;
+    u.pendingSpellX = -1;
+    u.pendingSpellY = -1;
+}
+
+bool orderSpell(SimState& state, const Content& content, int casterId,
+                int spellId, int targetUnitId, int tx, int ty,
+                std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    UnitState* caster = state.findUnit(casterId);
+    if (!caster || !caster->alive) return fail("маг не найден");
+    const SpellDef* spell = nullptr;
+    if (!spellStartAllowed(state, content, *caster, spellId, spell, reason))
+        return false;
 
     caster->queuedMove = false;
     const int cx = caster->x / kCellUnits;
@@ -197,16 +296,20 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
             SpellField field;
             field.x = tx;
             field.y = ty;
+            field.px = tx * kCellUnits + kCellUnits / 2;
+            field.py = ty * kCellUnits + kCellUnits / 2;
             field.radius = spell->radius > 0 ? spell->radius : 4;
             field.damage = spell->damage;
             field.damageRandom = spell->damageRandom;
-            field.period = spell->period > 0 ? spell->period : 1;
+            field.period = spell->period > 0 ? spell->period : 3;
             field.ticks = 64 + randomBelow(state, 64);
             field.owner = caster->owner;
             field.spell = spell->id;
             field.drops = spell->dropCount > 0 ? spell->dropCount : 4;
-            field.vx = randomBelow(state, 3) - 1;
-            field.vy = randomBelow(state, 3) - 1;
+            // Оригинальный дрейф: независимо по осям −2…+2 px за шаг фазы.
+            field.pvx = (randomBelow(state, 5) - 2) * kSubPixel;
+            field.pvy = (randomBelow(state, 5) - 2) * kSubPixel;
+            field.phase = 0;
             state.spellFields.push_back(field);
             caster->mana -= spell->mana;
             addSpellCastSound(state);
@@ -366,9 +469,108 @@ bool orderSpell(SimState& state, const Content& content, int casterId,
     }
 }
 
+bool orderSpellManual(SimState& state, const Content& content, int casterId,
+                      int spellId, int targetUnitId, int tx, int ty,
+                      std::string* reason) {
+    auto fail = [&](const char* why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    UnitState* caster = state.findUnit(casterId);
+    if (!caster || !caster->alive) return fail("маг не найден");
+    const SpellDef* spell = nullptr;
+    if (!spellStartAllowed(state, content, *caster, spellId, spell, reason))
+        return false;
+
+    // Призывы на себя и поднятие скелетов не требуют подхода. Ручное
+    // «Поднять скелетов» идёт через orderRaise, но прямой вызов тоже
+    // должен сохранить прежнее мгновенное поведение.
+    if (spell->target == "self" || spell->effect == SpellEffect::Raise) {
+        if (caster->pendingSpellId >= 0) {
+            caster->raiseTargetId = -1;
+            cancelPendingSpell(*caster);
+            stopForSpell(state, casterId);
+            caster = state.findUnit(casterId);
+            if (!caster) return fail("маг не найден");
+            if (!spellStartAllowed(state, content, *caster, spellId, spell,
+                                   reason))
+                return false;
+        }
+        if (!orderSpell(state, content, casterId, spellId, targetUnitId, tx,
+                        ty, reason))
+            return false;
+        if (UnitState* now = state.findUnit(casterId))
+            cancelPendingSpell(*now);
+        return true;
+    }
+
+    UnitState* target =
+        targetUnitId >= 0 ? state.findUnit(targetUnitId) : nullptr;
+    if (!manualSpellTargetAllowed(state, content, *caster, *spell, target, tx,
+                                  ty, reason))
+        return false;
+    const int targetId = target ? target->id : -1;
+
+    // Новый ручной каст заменяет прежнее действие мага. Текущий подъём
+    // трупа тоже снимаем: иначе updateRaise продолжил бы старый приказ.
+    caster->raiseTargetId = -1;
+    cancelPendingSpell(*caster);
+    stopForSpell(state, casterId);
+    caster = state.findUnit(casterId);
+    if (!caster) return fail("маг не найден");
+
+    int px = tx;
+    int py = ty;
+    if (spell->target == "unit") {
+        target = state.findUnit(targetId);
+        if (!manualSpellTargetAllowed(state, content, *caster, *spell, target,
+                                      0, 0, reason))
+            return false;
+        px = target->x / kCellUnits;
+        py = target->y / kCellUnits;
+    }
+
+    const int range = spell->range > 0 ? spell->range : 1;
+    if (distCells(*caster, px, py) <= range) {
+        // Оригинал ждёт такт TIC & 7 перед созданием смерча. Если приказ
+        // уже в радиусе, оставляем его отложенным до разрешённого такта.
+        if (spellId == 14 && (state.tick & 7) != 0) {
+            caster->pendingSpellId = spellId;
+            caster->pendingSpellTargetId = targetId;
+            caster->pendingSpellX = px;
+            caster->pendingSpellY = py;
+            return true;
+        }
+        if (!orderSpell(state, content, casterId, spellId, targetId, tx, ty,
+                        reason))
+            return false;
+        if (UnitState* now = state.findUnit(casterId))
+            cancelPendingSpell(*now);
+        return true;
+    }
+
+    // Идём обычным маршрутом. playerOrder=false обязателен: внешний
+    // приказ движения снимает отложенный каст, а этот маршрут — его часть.
+    if (!orderMove(state, casterId, px, py, false, &content))
+        return fail("цель недостижима");
+    caster = state.findUnit(casterId);
+    if (!caster || caster->action != UnitAction::Move) {
+        stopForSpell(state, casterId);
+        return fail("цель недостижима");
+    }
+    caster->pendingSpellId = spellId;
+    caster->pendingSpellTargetId = targetId;
+    caster->pendingSpellX = px;
+    caster->pendingSpellY = py;
+    return true;
+}
+
 bool tryPlayerAutoSupport(SimState& state, const Content& content,
                           UnitState& u) {
     if (!u.alive || u.owner != state.playerSide || !u.autoSupport) return false;
+    // Ручной дальний каст важнее автоподдержки: пока он идёт, не начинаем
+    // ещё одно заклинание и не сбиваем маршрут.
+    if (u.pendingSpellId >= 0) return false;
     // Ручной приказ движения не перебиваем: режим работает на месте/в бою.
     if (u.action == UnitAction::Move) return false;
 
@@ -428,6 +630,121 @@ bool tryPlayerAutoSupport(SimState& state, const Content& content,
     return false;
 }
 
+// Отложенные дальние заклинания (ручные и ИИ-смерч): ведём мага к цели,
+// пока она вне радиуса, и применяем заклинание при входе в радиус; для
+// смерча дополнительно ждём такт TIC & 7. Мана до этого не тратится.
+void updateManualSpells(SimState& state, const Content& content) {
+    for (std::size_t i = 0; i < state.units.size(); ++i) {
+        const int unitId = state.units[i].id;
+        if (!state.units[i].alive || state.units[i].pendingSpellId < 0)
+            continue;
+        UnitState* u = state.findUnit(unitId);
+        if (!u) continue;
+        const int spellId = u->pendingSpellId;
+        const SpellDef* spell = nullptr;
+        std::string why;
+        if (!spellStartAllowed(state, content, *u, spellId, spell, &why)) {
+            cancelPendingSpell(*u);
+            stopForSpell(state, unitId);
+            if (!why.empty())
+                state.events.push_back("заклинание отменено: " + why);
+            continue;
+        }
+        if (spell->target == "self" || spell->effect == SpellEffect::Raise) {
+            // В отложенных приказах таких заклинаний быть не должно; если
+            // пришли из повреждённого сейва — снимаем приказ без каста.
+            cancelPendingSpell(*u);
+            stopForSpell(state, unitId);
+            state.events.push_back(
+                "заклинание отменено: некорректный отложенный приказ");
+            continue;
+        }
+
+        UnitState* target =
+            (spell->target == "unit")
+                ? state.findUnit(u->pendingSpellTargetId)
+                : nullptr;
+        int tx = u->pendingSpellX;
+        int ty = u->pendingSpellY;
+        if (spell->target == "unit" && target) {
+            tx = target->x / kCellUnits;
+            ty = target->y / kCellUnits;
+        }
+        if (!manualSpellTargetAllowed(state, content, *u, *spell, target, tx,
+                                      ty, &why)) {
+            cancelPendingSpell(*u);
+            stopForSpell(state, unitId);
+            if (!why.empty())
+                state.events.push_back("заклинание отменено: " + why);
+            continue;
+        }
+
+        bool targetMoved = false;
+        if (spell->target == "unit" &&
+            (u->pendingSpellX != tx || u->pendingSpellY != ty)) {
+            // Цель-юнит сместилась: запоминаем новую клетку, чтобы
+            // пересчитать маршрут, а не идти в старую точку.
+            u->pendingSpellX = tx;
+            u->pendingSpellY = ty;
+            targetMoved = true;
+        }
+
+        const int range = spell->range > 0 ? spell->range : 1;
+        if (distCells(*u, tx, ty) <= range) {
+            if (spellId == 14 && (state.tick & 7) != 0) {
+                // Ждём разрешённый такт на месте: если подход ещё шёл,
+                // останавливаем его, сохранив отложенный приказ.
+                if (u->action != UnitAction::Idle || !u->path.empty()) {
+                    const int targetId = target ? target->id : -1;
+                    cancelPendingSpell(*u);
+                    stopForSpell(state, unitId);
+                    if (UnitState* now = state.findUnit(unitId)) {
+                        now->pendingSpellId = spellId;
+                        now->pendingSpellTargetId = targetId;
+                        now->pendingSpellX = tx;
+                        now->pendingSpellY = ty;
+                    }
+                }
+                continue;
+            }
+            if (orderSpell(state, content, unitId, spellId,
+                           target ? target->id : -1, tx, ty, &why)) {
+                if (UnitState* now = state.findUnit(unitId)) {
+                    cancelPendingSpell(*now);
+                    stopForSpell(state, unitId);
+                }
+            } else {
+                if (UnitState* now = state.findUnit(unitId))
+                    cancelPendingSpell(*now);
+                stopForSpell(state, unitId);
+                if (!why.empty())
+                    state.events.push_back("заклинание отменено: " + why);
+            }
+            continue;
+        }
+
+        // Вне радиуса: продолжаем подход. Если цель сместилась или
+        // движение прервалось, пересчитываем маршрут.
+        if (targetMoved || u->action != UnitAction::Move) {
+            if (!orderMove(state, unitId, tx, ty, false, &content)) {
+                if (UnitState* now = state.findUnit(unitId))
+                    cancelPendingSpell(*now);
+                stopForSpell(state, unitId);
+                state.events.push_back(
+                    "заклинание отменено: цель недостижима");
+                continue;
+            }
+            UnitState* now = state.findUnit(unitId);
+            if (!now || now->action != UnitAction::Move) {
+                if (now) cancelPendingSpell(*now);
+                stopForSpell(state, unitId);
+                state.events.push_back(
+                    "заклинание отменено: цель недостижима");
+            }
+        }
+    }
+}
+
 void updateSpells(SimState& state, const Content& content) {
     // 1. Регенерация маны магов: +1 раз в regenPeriod тиков.
     const int period = content.spells.regenPeriod > 0
@@ -450,51 +767,87 @@ void updateSpells(SimState& state, const Content& content) {
         }
     }
 
-    // 3. Площадные заклинания: урон раз в period тиков.
+    // 3. Площадные заклинания. Смерч идёт по оригинальной схеме: раз в
+    // period тиков проверяет бордюр клетки попадания, наносит 15 урона и
+    // только затем сдвигается на ±2 px по каждой оси. Между шагами фазы
+    // он остаётся на месте; кадр при этом продолжает анимацию.
+    const int mapW = content.map.width > 0 ? int(content.map.width)
+                                           : state.grid.width;
+    const int mapH = content.map.height > 0 ? int(content.map.height)
+                                            : state.grid.height;
     for (std::size_t i = 0; i < state.spellFields.size();) {
         SpellField& f = state.spellFields[i];
         if (f.ticks <= 0) {
             state.spellFields.erase(state.spellFields.begin() + std::ptrdiff_t(i));
             continue;
         }
-        --f.ticks;
-        // Смерч дрейфует по карте; за её краем он просто исчезает.
-        if (f.spell == 14 && (state.tick % 6) == 0) {
-            f.x += f.vx;
-            f.y += f.vy;
-            if (f.x < 0 || f.y < 0 ||
-                (state.grid.width > 0 && f.x >= state.grid.width) ||
-                (state.grid.height > 0 && f.y >= state.grid.height)) {
+        if (f.spell == 14) {
+            // Старые сейвы/тестовые поля без px/py: центр клетки, без
+            // дрейфа, фаза с нуля. Новые поля эти координаты уже имеют.
+            if (f.px < 0 || f.py < 0) {
+                f.px = f.x * kCellUnits + kCellUnits / 2;
+                f.py = f.y * kCellUnits + kCellUnits / 2;
+                f.pvx = 0;
+                f.pvy = 0;
+                f.phase = 0;
+            }
+            // Оригинал: time--; if (!time) die — на последнем тике смерч
+            // исчезает до проверки клетки и урона.
+            --f.ticks;
+            if (f.ticks <= 0) {
                 state.spellFields.erase(state.spellFields.begin() +
                                         std::ptrdiff_t(i));
                 continue;
             }
+            const int period = f.period > 0 ? f.period : 3;
+            f.phase = (f.phase + 1) % period;
+            if (f.phase != 0) {
+                ++i;
+                continue;
+            }
+
+            const int cx = cellFromSubPixel(f.px);
+            const int cy = cellFromSubPixel(f.py);
+            const int tx = cx + 1;
+            const int ty = cy - 1;
+            const bool border =
+                cx < 0 || cy < 0 || cx >= mapW || cy >= mapH ||
+                tx < 0 || ty < 0 || tx >= mapW || ty >= mapH ||
+                resolveTile(content.map, tx, ty) == 0;
+            if (border) {
+                state.spellFields.erase(state.spellFields.begin() +
+                                        std::ptrdiff_t(i));
+                continue;
+            }
+            for (UnitState& u : state.units) {
+                if (!u.alive) continue;
+                if (u.x / kCellUnits != tx || u.y / kCellUnits != ty)
+                    continue;
+                const int force = f.damage > 0 ? f.damage : 15;
+                damageUnit(state, u, force, -1, true);
+            }
+            // Сдвиг после удара — как в оригинале (`hit(cell, 15);
+            // pos += vel`). Следующая проверка бордюра будет через period.
+            f.px += f.pvx;
+            f.py += f.pvy;
+            f.x = cellFromSubPixel(f.px);
+            f.y = cellFromSubPixel(f.py);
+            ++i;
+            continue;
         }
+        --f.ticks;
         if ((f.ticks % (f.period > 0 ? f.period : 1)) == 0) {
-            if (f.spell == 14) {
-                // Смерч бьёт по одной клетке (x+1, y-1) раз в period тиков.
-                const int tx = f.x + 1;
-                const int ty = f.y - 1;
-                for (UnitState& u : state.units) {
-                    if (!u.alive) continue;
-                    if (u.x / kCellUnits != tx || u.y / kCellUnits != ty)
-                        continue;
-                    const int force = f.damage > 0 ? f.damage : 15;
-                    damageUnit(state, u, force, -1, true);
-                }
-            } else {
-                for (UnitState& u : state.units) {
-                    if (!u.alive || u.owner == f.owner) continue;
-                    const int ux = u.x / kCellUnits;
-                    const int uy = u.y / kCellUnits;
-                    const int dx = ux > f.x ? ux - f.x : f.x - ux;
-                    const int dy = uy > f.y ? uy - f.y : f.y - uy;
-                    if ((dx > dy ? dx : dy) > f.radius) continue;
-                    int force = f.damage;
-                    if (f.damageRandom > 0)
-                        force += randomBelow(state, f.damageRandom + 1);
-                    damageUnit(state, u, force, -1, true);
-                }
+            for (UnitState& u : state.units) {
+                if (!u.alive || u.owner == f.owner) continue;
+                const int ux = u.x / kCellUnits;
+                const int uy = u.y / kCellUnits;
+                const int dx = ux > f.x ? ux - f.x : f.x - ux;
+                const int dy = uy > f.y ? uy - f.y : f.y - uy;
+                if ((dx > dy ? dx : dy) > f.radius) continue;
+                int force = f.damage;
+                if (f.damageRandom > 0)
+                    force += randomBelow(state, f.damageRandom + 1);
+                damageUnit(state, u, force, -1, true);
             }
         }
         ++i;

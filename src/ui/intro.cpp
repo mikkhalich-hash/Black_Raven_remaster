@@ -838,13 +838,20 @@ void runFinale(SDL_Renderer* ren, br::FontAtlas& font, br::MusicPlayer& music,
             drawZxAnimFrame(ren, nullptr, animRect, &monoAttr, 1);
         }
 
-        const SDL_FRect textRect{ox + 127.0f * scale, oy + 38.0f * scale,
-                                 121.0f * scale, 146.0f * scale};
+        const int textScale = (scale >= 2.2f) ? 2 : 1;
+        // Основной текст титров — на 1,5 знакоместа правее. Ширина
+        // знакоместа зависит от textScale; правый запас рамки (8 исходных
+        // px) не даём превысить, чтобы строки не уходили в рамку.
+        const float textShiftX =
+            std::min(1.5f * float(br::FontAtlas::kGlyph * textScale),
+                     8.0f * scale);
+        const SDL_FRect textRect{ox + 127.0f * scale + textShiftX,
+                                 oy + 38.0f * scale, 121.0f * scale,
+                                 146.0f * scale};
         const SDL_Rect clipRect{int(textRect.x), int(textRect.y),
                                 int(textRect.w), int(textRect.h)};
         SDL_SetRenderClipRect(ren, &clipRect);
 
-        const int textScale = (scale >= 2.2f) ? 2 : 1;
         const float maxLineW = textRect.w - 14.0f;
         if (textScale != cachedFinScale ||
             std::abs(maxLineW - cachedFinWidth) > 0.5f) {

@@ -26,12 +26,13 @@ std::string simFingerprint(const SimState& sim) {
     for (const UnitState& u : sim.units) {
         std::snprintf(
             buf, sizeof buf,
-            "U %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %zu %zu\n",
+            "U %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %zu %zu\n",
             u.id, u.type, u.owner, u.x, u.y, u.hp, u.mana, u.defense,
             int(u.alive), int(u.action), int(u.stance), u.direction, u.timer,
             u.targetId, u.attackPhase, u.attackTicksLeft, u.corpseView,
-            u.corpseTicks, u.invulnTicks, int(u.summoned), u.path.size(),
-            u.waypoints.size());
+            u.corpseTicks, u.invulnTicks, int(u.summoned), u.pendingSpellId,
+            u.pendingSpellTargetId, u.pendingSpellX, u.pendingSpellY,
+            u.path.size(), u.waypoints.size());
         s += buf;
     }
     for (const BuildingState& b : sim.buildings) {
@@ -49,9 +50,11 @@ std::string simFingerprint(const SimState& sim) {
         s += buf;
     }
     for (const SpellField& f : sim.spellFields) {
-        std::snprintf(buf, sizeof buf, "F %d %d %d %d %d %d %d %d %d %d\n",
+        std::snprintf(buf, sizeof buf,
+                      "F %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
                       f.x, f.y, f.radius, f.damage, f.damageRandom, f.period,
-                      f.ticks, f.owner, f.spell, f.drops);
+                      f.ticks, f.owner, f.spell, f.drops, f.vx, f.vy, f.px,
+                      f.py, f.pvx, f.pvy, f.phase);
         s += buf;
     }
     std::snprintf(buf, sizeof buf, "R %d %d %d %d T %d RPG %u N %d %d\n",
@@ -545,9 +548,19 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
         std::string err;
         const bool ok =
             orderSpell(tsim, content, warlock.id, 14, -1, 12, 10, &err);
+        const SpellField* created =
+            tsim.spellFields.empty() ? nullptr : &tsim.spellFields.back();
+        check("смерч (14): пиксельный центр и скорость в пределах ±2 px",
+              created &&
+                  created->px == 12 * kCellUnits + kCellUnits / 2 &&
+                  created->py == 10 * kCellUnits + kCellUnits / 2 &&
+                  created->pvx >= -2 * kSubPixel &&
+                  created->pvx <= 2 * kSubPixel &&
+                  created->pvy >= -2 * kSubPixel &&
+                  created->pvy <= 2 * kSubPixel);
         if (!tsim.spellFields.empty()) {
-            tsim.spellFields.back().vx = 0;
-            tsim.spellFields.back().vy = 0;
+            tsim.spellFields.back().pvx = 0;
+            tsim.spellFields.back().pvy = 0;
         }
         for (int t = 0; t < 5; ++t) stepSim(tsim, content);
         const UnitState* vAfter = findUnit(tsim, victim.id);
@@ -717,7 +730,315 @@ int runSpellTests(Content& content, std::uint32_t simSeed) {
         }
     }
 
-    // 15. Детерминизм: один seed — одинаковое состояние.
+    // 15. Ручные дальние заклинания: маг подходит к цели и кастует в радиусе.
+    {
+        Content flat = content;
+        flat.map.width = 24;
+        flat.map.height = 16;
+        flat.map.tiles.assign(24 * 16, 1);
+        flat.map.units.clear();
+        flat.buildings.clear();
+        flat.map.triggers.clear();
+        flat.map.zones.clear();
+
+        auto fresh = [&](std::uint32_t salt) {
+            SimState s = initSim(flat, simSeed + salt);
+            s.units.clear();
+            s.buildings.clear();
+            s.triggers.clear();
+            s.zones.clear();
+            s.aiEnabled = 0;
+            s.playerSide = 0;
+            s.outcome = MissionOutcome::None;
+            s.research[0].wizard = 3;
+            s.research[0].cleric = 3;
+            return s;
+        };
+        auto addUnit = [](SimState& s, int type, int owner, int x, int y,
+                          int hp, int mana) {
+            UnitState u;
+            u.id = s.nextUnitId++;
+            u.type = type;
+            u.owner = owner;
+            u.x = x * kCellUnits + kCellUnits / 2;
+            u.y = y * kCellUnits + kCellUnits / 2;
+            u.hp = hp;
+            u.mana = mana;
+            u.alive = true;
+            s.units.push_back(u);
+            s.rebuildOccupancy();
+            return u.id;
+        };
+        auto runUntilCast = [&](SimState& s, int casterId) {
+            for (int t = 0; t < 500; ++t) {
+                UnitState* c = findUnit(s, casterId);
+                if (!c || c->pendingSpellId < 0) return c;
+                stepSim(s, flat);
+            }
+            return findUnit(s, casterId);
+        };
+        std::string why;
+
+        {
+            SimState s = fresh(101u);
+            const int wiz = addUnit(s, 6, 0, 5, 5, 100, 240);
+            const bool accepted = orderSpellManual(
+                s, flat, wiz, 11, -1, 15, 5, &why);
+            UnitState* c = findUnit(s, wiz);
+            check("ручной каст 11: волшебник идёт к цели",
+                  accepted && c && c->pendingSpellId == 11 &&
+                      c->mana == 240 && c->action == UnitAction::Move);
+            c = runUntilCast(s, wiz);
+            check("ручной каст 11: огненный дождь после подхода",
+                  c && c->pendingSpellId < 0 && c->mana < 240 &&
+                      !s.effects.empty());
+        }
+        {
+            SimState s = fresh(102u);
+            const int lock = addUnit(s, 15, 0, 5, 5, 100, 240);
+            const bool accepted = orderSpellManual(
+                s, flat, lock, 14, -1, 15, 5, &why);
+            UnitState* c = findUnit(s, lock);
+            check("ручной каст 14: варлок идёт к цели",
+                  accepted && c && c->pendingSpellId == 14 &&
+                      c->mana == 240 && c->action == UnitAction::Move);
+            c = runUntilCast(s, lock);
+            check("ручной каст 14: смерч после подхода",
+                  c && c->pendingSpellId < 0 && c->mana < 240 &&
+                      !s.spellFields.empty());
+        }
+        {
+            SimState s = fresh(103u);
+            const int priest = addUnit(s, 5, 0, 5, 5, 100, 240);
+            const int ally = addUnit(s, 4, 0, 15, 5, 10, 0);
+            const bool accepted = orderSpellManual(
+                s, flat, priest, 16, ally, 0, 0, &why);
+            UnitState* c = findUnit(s, priest);
+            check("ручной каст 16: священник идёт к раненому",
+                  accepted && c && c->pendingSpellId == 16 &&
+                      c->mana == 240 && c->action == UnitAction::Move);
+            c = runUntilCast(s, priest);
+            const UnitState* healed = findUnit(s, ally);
+            check("ручной каст 16: лечение после подхода",
+                  c && c->pendingSpellId < 0 && c->mana < 240 && healed &&
+                      healed->alive && healed->hp > 10);
+        }
+        {
+            SimState s = fresh(104u);
+            const int priest = addUnit(s, 5, 0, 5, 5, 100, 240);
+            const bool accepted = orderSpellManual(
+                s, flat, priest, 17, -1, 19, 5, &why);
+            UnitState* c = findUnit(s, priest);
+            check("ручной каст 17: дальнее зрение в пути",
+                  accepted && c && c->pendingSpellId == 17 &&
+                      c->action == UnitAction::Move);
+            c = runUntilCast(s, priest);
+            check("ручной каст 17: зрение после подхода",
+                  c && c->pendingSpellId < 0 && c->mana < 240 &&
+                      s.revealTicks > 0 && s.revealX == 19 &&
+                      s.revealY == 5);
+        }
+        {
+            SimState s = fresh(105u);
+            const int priest = addUnit(s, 5, 0, 5, 5, 100, 240);
+            const int ally = addUnit(s, 4, 0, 15, 5, 100, 0);
+            const bool accepted = orderSpellManual(
+                s, flat, priest, 18, ally, 0, 0, &why);
+            UnitState* c = findUnit(s, priest);
+            check("ручной каст 18: священник идёт к цели пояса",
+                  accepted && c && c->pendingSpellId == 18 &&
+                      c->action == UnitAction::Move);
+            c = runUntilCast(s, priest);
+            const UnitState* target = findUnit(s, ally);
+            check("ручной каст 18: пояс после подхода",
+                  c && c->pendingSpellId < 0 && c->mana < 240 && target &&
+                      target->auraTicks > 0);
+        }
+        {
+            SimState s = fresh(106u);
+            const int necro = addUnit(s, 14, 0, 5, 5, 100, 240);
+            const bool accepted = orderSpellManual(
+                s, flat, necro, 20, -1, 19, 5, &why);
+            UnitState* c = findUnit(s, necro);
+            check("ручной каст 20: некромант идёт к цели зрения",
+                  accepted && c && c->pendingSpellId == 20 &&
+                      c->action == UnitAction::Move);
+            c = runUntilCast(s, necro);
+            check("ручной каст 20: чёрное зрение после подхода",
+                  c && c->pendingSpellId < 0 && c->mana < 240 &&
+                      s.revealTicks > 0 && s.revealX == 19 &&
+                      s.revealY == 5);
+        }
+        {
+            SimState s = fresh(107u);
+            const int necro = addUnit(s, 14, 0, 5, 5, 100, 240);
+            const int ally = addUnit(s, 4, 0, 15, 5, 100, 0);
+            const bool accepted = orderSpellManual(
+                s, flat, necro, 21, ally, 0, 0, &why);
+            UnitState* c = findUnit(s, necro);
+            check("ручной каст 21: некромант идёт к цели сферы",
+                  accepted && c && c->pendingSpellId == 21 &&
+                      c->action == UnitAction::Move);
+            c = runUntilCast(s, necro);
+            const UnitState* target = findUnit(s, ally);
+            check("ручной каст 21: сфера после подхода",
+                  c && c->pendingSpellId < 0 && c->mana < 240 && target &&
+                      target->invulnTicks > 0);
+        }
+        {
+            SimState s = fresh(108u);
+            const int wiz = addUnit(s, 6, 0, 5, 5, 100, 240);
+            const bool ok =
+                orderSpellManual(s, flat, wiz, 10, -1, 0, 0, &why);
+            const UnitState* c = findUnit(s, wiz);
+            bool scorpion = false;
+            for (const UnitState& u : s.units)
+                if (u.alive && u.type == 20 && u.owner == 0)
+                    scorpion = true;
+            check("ручной призыв 10: без подхода и без отложенного каста",
+                  ok && c && c->pendingSpellId < 0 && c->mana == 180 &&
+                      scorpion);
+        }
+        {
+            SimState s = fresh(109u);
+            const int lock = addUnit(s, 15, 0, 5, 5, 100, 240);
+            const bool accepted = orderSpellManual(
+                s, flat, lock, 14, -1, 17, 5, &why);
+            UnitState* c = findUnit(s, lock);
+            check("отложенный каст: приказ подхода принят",
+                  accepted && c && c->pendingSpellId == 14);
+            orderStop(s, lock);
+            c = findUnit(s, lock);
+            check("отложенный каст: «Стой» снимает приказ",
+                  c && c->pendingSpellId < 0 &&
+                      c->action == UnitAction::Idle);
+            for (int t = 0; t < 100; ++t) stepSim(s, flat);
+            c = findUnit(s, lock);
+            check("отложенный каст: после отмены магия не применяется",
+                  c && c->mana == 240 && s.spellFields.empty());
+        }
+        {
+            SimState s = fresh(110u);
+            const int lock = addUnit(s, 15, 0, 5, 5, 100, 240);
+            (void)orderSpellManual(s, flat, lock, 14, -1, 17, 5, &why);
+            orderMove(s, lock, 6, 5, true, &flat);
+            const UnitState* c = findUnit(s, lock);
+            check("отложенный каст: новый приказ движения его снимает",
+                  c && c->pendingSpellId < 0);
+        }
+        {
+            SimState s = fresh(111u);
+            const int priest = addUnit(s, 5, 0, 5, 5, 100, 240);
+            const int ally = addUnit(s, 4, 0, 15, 5, 10, 0);
+            (void)orderSpellManual(s, flat, priest, 16, ally, 0, 0, &why);
+            UnitState* target = findUnit(s, ally);
+            target->alive = false;
+            target->hp = 0;
+            target->action = UnitAction::Dead;
+            target->corpseView = 7;
+            target->corpseTicks = 40;
+            s.rebuildOccupancy();
+            stepSim(s, flat);
+            const UnitState* c = findUnit(s, priest);
+            check("отложенный каст: смерть цели отменяет подход",
+                  c && c->pendingSpellId < 0 && c->mana == 240);
+        }
+        {
+            SimState s = fresh(112u);
+            const int priest = addUnit(s, 5, 0, 5, 5, 100, 240);
+            const int enemy = addUnit(s, 4, 1, 15, 5, 100, 0);
+            const bool accepted = orderSpellManual(
+                s, flat, priest, 16, enemy, 0, 0, &why);
+            const UnitState* c = findUnit(s, priest);
+            check("ручной каст 16: враг не становится целью лечения",
+                  !accepted && c && c->pendingSpellId < 0 &&
+                      c->action == UnitAction::Idle && c->mana == 240);
+        }
+        {
+            SimState s = fresh(113u);
+            SpellField f;
+            f.spell = 14;
+            f.x = 5;
+            f.y = 5;
+            f.px = 5 * kCellUnits + kCellUnits / 2;
+            f.py = 5 * kCellUnits + kCellUnits / 2;
+            f.pvx = 2 * kSubPixel;
+            f.pvy = -1 * kSubPixel;
+            f.ticks = 100;
+            f.period = 3;
+            f.radius = 4;
+            f.damage = 15;
+            const int startPx = f.px;
+            const int startPy = f.py;
+            s.spellFields.push_back(f);
+            stepSim(s, flat);
+            stepSim(s, flat);
+            check("смерч: между шагами фазы стоит на месте",
+                  s.spellFields.size() == 1 &&
+                      s.spellFields[0].px == startPx &&
+                      s.spellFields[0].py == startPy);
+            stepSim(s, flat);
+            check("смерч: сдвиг ±2 px только на третьем тике фазы",
+                  s.spellFields.size() == 1 &&
+                      s.spellFields[0].px == startPx + 2 * kSubPixel &&
+                      s.spellFields[0].py == startPy - kSubPixel);
+            for (int t = 0; t < 21; ++t) stepSim(s, flat);
+            check("смерч: за 24 тика дрейф ровно 16 px (1 клетка)",
+                  s.spellFields.size() == 1 &&
+                      s.spellFields[0].px == startPx + 16 * kSubPixel &&
+                      s.spellFields[0].py == startPy - 8 * kSubPixel);
+        }
+        {
+            SimState s = fresh(114u);
+            s.tick = 1;
+            const int lock = addUnit(s, 15, 0, 5, 5, 100, 240);
+            const bool accepted =
+                orderSpellManual(s, flat, lock, 14, -1, 6, 5, &why);
+            UnitState* c = findUnit(s, lock);
+            check("смерч: ручной каст ждёт такт TIC & 7",
+                  accepted && c && c->pendingSpellId == 14 &&
+                      s.spellFields.empty() && c->mana == 240);
+            for (int t = 0; t < 7; ++t) stepSim(s, flat);
+            c = findUnit(s, lock);
+            check("смерч: до восьмого такта поле ещё не создано",
+                  s.spellFields.empty() && c && c->pendingSpellId == 14 &&
+                      c->mana == 240);
+            stepSim(s, flat);
+            c = findUnit(s, lock);
+            check("смерч: после разрешённого такта каст выполнен",
+                  !s.spellFields.empty() && c && c->mana < 240 &&
+                      c->pendingSpellId < 0);
+        }
+        {
+            SimState s = fresh(115u);
+            SpellField f;
+            f.spell = 14;
+            f.x = 23;
+            f.y = 5;
+            f.px = 23 * kCellUnits + kCellUnits / 2;
+            f.py = 5 * kCellUnits + kCellUnits / 2;
+            f.ticks = 100;
+            f.period = 3;
+            s.spellFields.push_back(f);
+            for (int t = 0; t < 3; ++t) stepSim(s, flat);
+            check("смерч: клетка попадания на правом бордюре убивает поле",
+                  s.spellFields.empty());
+        }
+        {
+            SimState s = fresh(116u);
+            const int lock = addUnit(s, 15, 0, 5, 5, 100, 2000);
+            bool allCast = true;
+            for (int i = 0; i < 25; ++i)
+                if (!orderSpell(s, flat, lock, 14, -1, 12, 10, &why)) {
+                    allCast = false;
+                    break;
+                }
+            check("смерч: 25 одновременных полей, лимит 24 не применяется",
+                  allCast && s.spellFields.size() == 25);
+        }
+    }
+
+    // 16. Детерминизм: один seed — одинаковое состояние.
     {
         SimState a = initSim(content, simSeed);
         SimState b = initSim(content, simSeed);

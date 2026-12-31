@@ -245,6 +245,9 @@ bool moveOrderInternal(SimState& state, int unitId, int x, int y,
                        bool releaseBuildOrder) {
     UnitState* u = state.findUnit(unitId);
     if (!u || !u->alive) return false;
+    // Внешний приказ движения (в том числе группой) отменяет отложенный
+    // ручной каст; внутренний маршрут подхода к цели его сохраняет.
+    if (playerOrder) cancelPendingSpell(*u);
     // Прямой приказ игрока во время замаха: не прерываем удар, а
     // запоминаем путь до момента, когда удар/выстрел завершится.
     const bool deferStrike =
@@ -1220,7 +1223,8 @@ void updateMovement(SimState& state, const Content& content) {
             // самой работы, а не прибытия.
             if (u.repairBuildingId < 0 && u.buildType < 0 &&
                 u.harvestX < 0 && u.targetId < 0 &&
-                u.targetBuildingId < 0 && u.raiseTargetId < 0)
+                u.targetBuildingId < 0 && u.raiseTargetId < 0 &&
+                u.pendingSpellId < 0)
                 advanceQueuedOrder(state, content, u);
             if (u.action == UnitAction::Move) continue;
             if (u.stance == UnitStance::MoveOnly &&

@@ -277,7 +277,7 @@
    {
     "kind": "spell",
     "name": "Скорпион",
-    "icon": 58,
+    "icon": 48,
     "branch": "wizard_spells",
     "min_level": 1,
     "arg": 10
@@ -293,7 +293,7 @@
    {
     "kind": "spell",
     "name": "Стеногрыз",
-    "icon": 59,
+    "icon": 50,
     "branch": "wizard_spells",
     "min_level": 3,
     "arg": 12
@@ -621,7 +621,7 @@
    {
     "kind": "spell",
     "name": "Паук",
-    "icon": 58,
+    "icon": 48,
     "branch": "wizard_spells",
     "min_level": 1,
     "arg": 13
@@ -637,7 +637,7 @@
    {
     "kind": "spell",
     "name": "Демон",
-    "icon": 59,
+    "icon": 50,
     "branch": "wizard_spells",
     "min_level": 3,
     "arg": 15

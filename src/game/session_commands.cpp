@@ -192,6 +192,7 @@ bool GameSession::executeCommandButton(const CmdButton& cb) {    if (cb.kind == 
                 u->stance = br::UnitStance::Guard;
                 u->guardX = u->x / br::kCellUnits;
                 u->guardY = u->y / br::kCellUnits;
+                br::cancelPendingSpell(*u);
                 u->guardReturnTries = 0;
                 u->guardWaitTicks = 0;
                 u->targetId = -1;

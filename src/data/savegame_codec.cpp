@@ -103,6 +103,10 @@ json::Value unitToJson(const UnitState& u) {
     put(o, "phaseTicks", jnum(u.attackTicksLeft));
     put(o, "retaliate", jnum(u.retaliateId));
     put(o, "raise", jnum(u.raiseTargetId));
+    put(o, "pendingSpell", jnum(u.pendingSpellId));
+    put(o, "pendingSpellTarget", jnum(u.pendingSpellTargetId));
+    put(o, "pendingSpellX", jnum(u.pendingSpellX));
+    put(o, "pendingSpellY", jnum(u.pendingSpellY));
     put(o, "idleSteps", jnum(u.idleStepsLeft));
     put(o, "idlePause", jnum(u.idlePause));
     put(o, "idleStep", jnum(u.idleStep));

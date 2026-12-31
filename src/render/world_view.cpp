@@ -997,9 +997,16 @@ void drawScene(SDL_Renderer* ren, br::TileAtlas& atlas, br::UnitAtlas& units,
             if (fog && fogEnabled &&
                 !br::fogVisible(*fog, f.x, f.y))
                 continue;
+            const float wx =
+                f.px >= 0
+                    ? float(f.px) / float(br::kSubPixel)
+                    : float(f.x * br::kCellPixels + 8);
+            const float wy =
+                f.py >= 0
+                    ? float(f.py) / float(br::kSubPixel)
+                    : float(f.y * br::kCellPixels + 8);
             drawWorldSprite(tornadoSprite, (ticks / 3) % 3,
-                            float(f.x * br::kCellPixels + 8),
-                            float(f.y * br::kCellPixels + 8));
+                            wx, wy);
         }
     }
 

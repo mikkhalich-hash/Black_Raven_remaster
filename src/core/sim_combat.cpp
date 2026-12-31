@@ -794,6 +794,7 @@ bool orderRaise(SimState& state, const Content& content, int casterId,
     if (!st || !st->canRaise || caster->type != 14) return false;
     if (state.research[caster->owner & 1].cleric < 1) return false;
 
+    cancelPendingSpell(*caster);
     caster->queuedMove = false;
     caster->raiseTargetId = corpseId;
     caster->targetId = -1;
@@ -933,6 +934,7 @@ bool orderAttack(SimState& state, int attackerId, int targetId, bool force,
     if (!attacker->alive || !target->alive) return false;
     if (attacker->id == target->id) return false;
     if (!force && attacker->owner == target->owner) return false;
+    cancelPendingSpell(*attacker);
     attacker->queuedMove = false;
 
     if (!keepGroup) {
@@ -986,6 +988,7 @@ bool orderAttackBuilding(SimState& state, int attackerId, int buildingId,
     if (!attacker->alive || !target->alive) return false;
     // Шахту нельзя разрушить; свои здания атаковать разрешено (как в оригинале).
     if (target->type == 255) return false;
+    cancelPendingSpell(*attacker);
     attacker->queuedMove = false;
 
     // Как и orderAttack: повторный приказ по тому же зданию не сбрасывает
@@ -1485,6 +1488,7 @@ bool orderAttackArea(SimState& state, const Content& content, int attackerId,
     UnitState* attacker = state.findUnit(attackerId);
     if (!attacker || !attacker->alive) return false;
     if (!isSiegeUnit(content, attacker->type)) return false;
+    cancelPendingSpell(*attacker);
     attacker->queuedMove = false;
 
     if (attacker->harvestX >= 0) cancelHarvest(state, attackerId);
@@ -1858,6 +1862,7 @@ void updateCombat(SimState& state, const Content& content) {
     // некромант поднимает трупы заклинанием 19, пока режим включён.
     for (UnitState& u : state.units) {
         if (!u.alive || u.owner != state.playerSide || !u.autoSupport) continue;
+        if (u.pendingSpellId >= 0) continue;
         tryPlayerAutoSupport(state, content, u);
     }
 
@@ -1886,6 +1891,9 @@ void updateCombat(SimState& state, const Content& content) {
         // Идущий к трупу маг не переключается на автоатаку: иначе
         // orderAttack снимет raiseTargetId и оживление не завершится.
         if (u.raiseTargetId >= 0) continue;
+        // Ручной дальний каст ведётся из updateManualSpells: не сбиваем
+        // его автоатакой и не начинаем второй приказ.
+        if (u.pendingSpellId >= 0) continue;
         // Маг в трусливом ожидании не получает новых приказов атаки.
         if (u.aiHoldTicks > 0) continue;
         const bool workerUnit = unitRole(content, u.type) == "worker";

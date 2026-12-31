@@ -755,6 +755,47 @@ int main(int argc, char** argv) {
     bool skipMenu = false;
     bool needReload = false;
 
+    // Завершение сессии — один путь для обычного запуска и для
+    // «Продолжить/Загрузить». Возвращает true, если игру нужно закрыть.
+    auto finishSession = [&](int rc) -> bool {
+        // Сессия сохраняет настройки сама (Alt+Enter, пауза → настройки),
+        // поэтому меню должно перечитать файл, иначе «Экран» покажет старое
+        // значение, а окно останется полноэкранным.
+        br::loadSettings("settings.json", settings);
+        if (sim.outcome == br::MissionOutcome::Lose)
+            br::showSplashScreen(ren,
+                                 gUi.screens.resolve(gUi.screens.defeat),
+                                 6000);
+        if (br::finalCampaignVictory(content, sim.outcome)) {
+            br::runFinale(ren, hudFont, music,
+                          settings.musicVolume > 0,
+                          content.levelFile.campaign == "kung",
+                          &content.manifest);
+        }
+        if (sim.outcome == br::MissionOutcome::Win &&
+            content.levelFile.fromJson) {
+            br::applyCampaignWin(progress, content.levelFile.campaign,
+                                 content.levelFile.number);
+            br::saveProgress("progress.json", progress);
+        }
+        if (rc == 0) return true;
+        if (rc == 2) {
+            skipMenu = true;            // «Заново» — сразу миссия
+            needReload = true;          // content перезагрузить с диска
+        }
+        if (rc == 3) {
+            const std::string nextPath = br::data::levelPath(
+                content.manifest, content.levelFile.campaign,
+                content.levelFile.number + 1);
+            if (reloadForMap(nextPath)) {
+                skipMenu = true;
+                needReload = false;
+            }
+        }
+        // rc == 1 — «В главное меню»: цикл начнётся с меню.
+        return false;
+    };
+
     br::showSplashScreen(ren, gUi.screens.resolve("CROW1.png"), 2500);
 
     // Живая демо-битва под главным меню (миссия 13 людей, обе стороны — ИИ).
@@ -898,22 +939,7 @@ int main(int argc, char** argv) {
                     cam, fog, buildPreview, music, trackFiles, trackIndex,
                     trackCatalog, playerSide, enemySide, settings, o, sdl.hud, app);
                 const int rc = session.run();
-                if (rc == 0) return 0;
-                if (rc == 2) {
-                    skipMenu = true;
-                    // «Начать с начала»: content мог быть изменён пнями,
-                    // дорогами, постройками и руинами — перезагружаем его
-                    // с диска, а не только SimState.
-                    needReload = true;
-                } else if (rc == 3) {
-                    const std::string nextPath = br::data::levelPath(
-                        content.manifest, content.levelFile.campaign,
-                        content.levelFile.number + 1);
-                    if (reloadForMap(nextPath)) {
-                        skipMenu = true;
-                        needReload = false;
-                    }
-                }
+                if (finishSession(rc)) return 0;
                 continue;
             }
             if (choice == idx + 2) {
@@ -1034,50 +1060,7 @@ int main(int argc, char** argv) {
                             trackFiles, trackIndex, trackCatalog, playerSide, enemySide,
                             settings, o, sdl.hud, app);
         const int rc = session.run();
-        // Сессия сохраняет настройки сама (Alt+Enter, пауза → настройки),
-        // поэтому меню должно перечитать файл, иначе «Экран» покажет старое
-        // значение, а окно останется полноэкранным.
-        br::loadSettings("settings.json", settings);
-        if (sim.outcome == br::MissionOutcome::Lose)
-            br::showSplashScreen(ren,
-                                 gUi.screens.resolve(gUi.screens.defeat),
-                                 6000);
-
-        if (br::finalCampaignVictory(content, sim.outcome)) {
-            br::runFinale(ren, hudFont, music,
-                          settings.musicVolume > 0,
-                          content.levelFile.campaign == "kung",
-                          &content.manifest);
-        }
-        if (sim.outcome == br::MissionOutcome::Win &&
-            content.levelFile.fromJson) {
-            const int nextNum =
-                std::min(99, std::max(1, content.levelFile.number + 1));
-            if (content.levelFile.campaign == "kung")
-                progress.kungUnlocked =
-                    std::max(progress.kungUnlocked, nextNum);
-            else
-                progress.humanUnlocked =
-                    std::max(progress.humanUnlocked, nextNum);
-            progress.lastCampaign = content.levelFile.campaign;
-            progress.lastLevel = nextNum;
-            br::saveProgress("progress.json", progress);
-        }
-        if (rc == 0) return 0;          // выход из игры
-        if (rc == 2) {
-            skipMenu = true;            // «Заново» — сразу миссия
-            needReload = true;          // content перезагрузить с диска
-        }
-        if (rc == 3) {
-            const std::string nextPath = br::data::levelPath(
-                content.manifest, content.levelFile.campaign,
-                content.levelFile.number + 1);
-            if (reloadForMap(nextPath)) {
-                skipMenu = true;
-                needReload = false;
-            }
-        }
-        // rc == 1 — «В главное меню»: цикл начнётся с меню.
+        if (finishSession(rc)) return 0;
     }
     return 0;
 }

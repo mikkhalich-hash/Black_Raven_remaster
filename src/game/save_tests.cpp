@@ -113,6 +113,10 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         sim.units.front().groupOrderWaitY = 14;
         sim.units.front().groupOrderWaiting = true;
         sim.units.front().queuedMove = true;
+        sim.units.front().pendingSpellId = 14;
+        sim.units.front().pendingSpellTargetId = 42;
+        sim.units.front().pendingSpellX = 17;
+        sim.units.front().pendingSpellY = 18;
     }
     // Разрушенное здание, ещё не применённое к карте.
     {
@@ -154,6 +158,22 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
         f.drops = 6;
         f.vx = -1;
         f.vy = 1;
+        sim.spellFields.push_back(f);
+    }
+    {
+        SpellField f;
+        f.spell = 14;
+        f.x = 20;
+        f.y = 21;
+        f.px = 20 * kCellUnits + kCellUnits / 2;
+        f.py = 21 * kCellUnits + kCellUnits / 2;
+        f.pvx = 2 * kSubPixel;
+        f.pvy = -kSubPixel;
+        f.phase = 2;
+        f.ticks = 100;
+        f.period = 3;
+        f.radius = 4;
+        f.damage = 15;
         sim.spellFields.push_back(f);
     }
     {
@@ -315,6 +335,11 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
                   loaded.units.front().groupOrderWaiting);
         check("отложенный приказ движения сохранён",
               loaded.units.front().queuedMove);
+        check("отложенный ручной каст сохранён",
+              loaded.units.front().pendingSpellId == 14 &&
+                  loaded.units.front().pendingSpellTargetId == 42 &&
+                  loaded.units.front().pendingSpellX == 17 &&
+                  loaded.units.front().pendingSpellY == 18);
     }
     check("очередь разрушенных зданий сохранена",
           loaded.razedBuildings.size() == 1 &&
@@ -365,10 +390,23 @@ int runSaveTests(Content& content, std::uint32_t simSeed) {
               loaded.ai[loaded.aiSide()].lastPurchaseTick == 34 &&
               loaded.ai[loaded.aiSide()].lastPurchaseType == 13);
     check("смерч сохранён",
-          loaded.spellFields.size() == 1 &&
+          loaded.spellFields.size() == 2 &&
               loaded.spellFields[0].drops == 6 &&
               loaded.spellFields[0].vx == -1 &&
-              loaded.spellFields[0].vy == 1);
+              loaded.spellFields[0].vy == 1 &&
+              loaded.spellFields[0].px ==
+                  10 * kCellUnits + kCellUnits / 2 &&
+              loaded.spellFields[0].py ==
+                  11 * kCellUnits + kCellUnits / 2 &&
+              loaded.spellFields[0].pvx == 0 &&
+              loaded.spellFields[0].pvy == 0 &&
+              loaded.spellFields[1].px ==
+                  20 * kCellUnits + kCellUnits / 2 &&
+              loaded.spellFields[1].py ==
+                  21 * kCellUnits + kCellUnits / 2 &&
+              loaded.spellFields[1].pvx == 2 * kSubPixel &&
+              loaded.spellFields[1].pvy == -kSubPixel &&
+              loaded.spellFields[1].phase == 2);
     // Зоны и триггеры должны восстанавливаться из сейва вместе с
     // определениями: иначе fired-флаги применялись бы позиционно к
     // триггерам другой карты (см. saveGame/loadGame).

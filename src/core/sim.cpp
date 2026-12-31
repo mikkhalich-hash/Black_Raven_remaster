@@ -393,6 +393,7 @@ SimState initSim(const Content& content, std::uint32_t seed) {
 void orderStop(SimState& state, int unitId) {
     UnitState* u = state.findUnit(unitId);
     if (!u) return;
+    cancelPendingSpell(*u);
     if (u->buildType >= 0)
         handoffPrimaryBuilder(
             state, u->id, u->buildId,
@@ -452,6 +453,7 @@ void orderStop(SimState& state, int unitId) {
 }
 
 void applyHoldStance(UnitState& u) {
+    cancelPendingSpell(u);
     u.path.clear();
     u.pathIndex = 0;
     u.waypoints.clear();
@@ -596,6 +598,9 @@ void stepSim(SimState& state, const Content& content,
         }
     }
     state.rebuildOccupancy();
+
+    // 3.4. Ручные дальние заклинания: подход к цели и каст в радиусе.
+    updateManualSpells(state, content);
 
     // 3.5. Магия: оживление трупов.
     updateRaise(state, content);

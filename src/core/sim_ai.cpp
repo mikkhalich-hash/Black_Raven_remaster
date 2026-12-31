@@ -271,6 +271,9 @@ bool tryAiRaiseDead(SimState& state, const Content& content, UnitState& u) {
 bool runAiMageLogic(SimState& state, const Content& content, UnitState& u) {
     // Уже идёт к трупу: не прерывать оживление другим заклинанием/приказом.
     if (u.raiseTargetId >= 0) return true;
+    // Отложенный смерч (в том числе ожидание такта TIC & 7) уже занял
+    // действие мага: не выдаём повторный приказ и не сбиваем цель.
+    if (u.pendingSpellId >= 0) return true;
     if (castAiMageSpell(state, content, u)) return true;
     return tryAiRaiseDead(state, content, u);
 }
@@ -1348,8 +1351,14 @@ bool castAiMageSpell(SimState& state, const Content& content, UnitState& u) {
         if ((!limitsOk || lim.maxWizard >= 2) &&
             (guard || int(u.aiRole) >= 16) && foeId >= 0 && u.mana >= 120) {
             const int spell = (u.type == 6) ? 11 : 14;
-            if (orderSpell(state, content, u.id, spell, -1, fx, fy))
+            if (spell == 14) {
+                // Смерч идёт через тот же отложенный приказ, что и ручной:
+                // он ждёт такт TIC & 7 и не даёт автоатаке перебить каст.
+                if (orderSpellManual(state, content, u.id, spell, -1, fx, fy))
+                    return true;
+            } else if (orderSpell(state, content, u.id, spell, -1, fx, fy)) {
                 return true;
+            }
         }
         // Призыв ур. 1: 10 (люди) / 13 (кунги).
         if (u.mana >= 60 && (foeId >= 0 || u.mana >= 239)) {

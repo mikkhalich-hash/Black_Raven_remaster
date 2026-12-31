@@ -612,20 +612,37 @@ void GameSession::handleMouseDown(const SDL_Event& ev) {
                 }
             }
             int cast = 0;
+            int walking = 0;
             std::string why;
             for (int id : app_.selection) {
-                if (br::orderSpell(sim_, content_, id, app_.pendingSpell,
-                                   targetId, selfSpell ? -1 : cx,
-                                   selfSpell ? -1 : cy, &why))
+                if (br::orderSpellManual(sim_, content_, id, app_.pendingSpell,
+                                         targetId, selfSpell ? -1 : cx,
+                                         selfSpell ? -1 : cy, &why)) {
                     ++cast;
+                    const br::UnitState* u = sim_.findUnit(id);
+                    if (u && u->pendingSpellId >= 0) ++walking;
+                }
             }
             if (cast > 0) {
-                std::printf("магия: %s применено (%d маг.)\n", sd->name.c_str(),
-                            cast);
+                if (walking > 0) {
+                    std::printf(
+                        "магия: %s — приказ принят (идут к цели: %d, "
+                        "применено: %d)\n",
+                        sd->name.c_str(), walking, cast - walking);
+                    showStatusBanner("Маг идёт к цели: " + sd->name,
+                                     SDL_Color{255, 235, 130, 255}, 2000);
+                } else {
+                    std::printf("магия: %s применено (%d маг.)\n",
+                                sd->name.c_str(), cast);
+                }
                 app_.pendingSpell = -1;
                 refreshFog_();
             } else {
                 std::printf("магия: нельзя: %s\n", why.c_str());
+                showStatusBanner(
+                    "Заклинание: " +
+                        (why.empty() ? std::string("нельзя") : why),
+                    SDL_Color{255, 140, 140, 255}, 2200);
             }
             return;
         }

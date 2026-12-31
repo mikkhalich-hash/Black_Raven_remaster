@@ -448,6 +448,17 @@ bool saveProgress(const std::string& path, const CampaignProgress& p) {
     return true;
 }
 
+void applyCampaignWin(CampaignProgress& progress, const std::string& campaign,
+                      int levelNumber) {
+    const int nextNum = std::min(99, std::max(1, levelNumber + 1));
+    if (campaign == "kung")
+        progress.kungUnlocked = std::max(progress.kungUnlocked, nextNum);
+    else
+        progress.humanUnlocked = std::max(progress.humanUnlocked, nextNum);
+    progress.lastCampaign = campaign;
+    progress.lastLevel = nextNum;
+}
+
 void applySettings(const GameSettings& settings, MusicPlayer* music,
                    SoundPlayer* sound) {
     if (music) music->setVolume(settings.musicVolume);

@@ -214,6 +214,14 @@ struct UnitState {
     int auraTicks = 0;
     int auraOwner = -1;
     bool summoned = false;
+    // Ручной дальний каст: пока цель вне радиуса, маг идёт к ней, а при
+    // входе в радиус применяет заклинание и снимает приказ. targetId — цель
+    // для unit-заклинаний, X/Y — клетка цели (для unit-цели обновляется
+    // вслед за ней), -1 — отложенного приказа нет.
+    int pendingSpellId = -1;
+    int pendingSpellTargetId = -1;
+    int pendingSpellX = -1;
+    int pendingSpellY = -1;
 
     // Приказ движения: цель в клетках, -1 — приказа нет.
     int targetX = -1;
@@ -393,9 +401,9 @@ struct ShotEffect {
     int impactBuildingDamage = 0;
 };
 
-// Действующее площадное заклинание (дождь, смерч).
+// Действующее длительное поле заклинания (смерч).
 struct SpellField {
-    int x = 0;              // центр в клетках
+    int x = 0;              // клетка центра (для тумана и старых сейвов)
     int y = 0;
     int radius = 0;
     int damage = 0;
@@ -405,8 +413,18 @@ struct SpellField {
     int owner = 0;          // чьё заклинание (не бьёт своих)
     int spell = 0;          // номер заклинания (для эффекта)
     int drops = 4;          // число капель дождя
-    int vx = 0;             // дрейф смерча по X (клетки за шаг)
-    int vy = 0;             // дрейф смерча по Y
+    // Устаревшие поля старого клеточного дрейфа (до 2026-12-31):
+    // сохраняются в сейве, но новый код движения их не использует.
+    int vx = 0;
+    int vy = 0;
+    // Оригинальный пиксельный дрейф смерча: абсолютный центр в 1/256 px,
+    // скорость в 1/256 px за шаг фазы (в оригинале ±2 px раз в 3 тика).
+    // px/py = -1 — поле из старого сейва: центр берётся из x/y, дрейф 0.
+    int px = -1;
+    int py = -1;
+    int pvx = 0;
+    int pvy = 0;
+    int phase = 0;          // 0 — такт урона и дрейфа (раз в period тиков)
 };
 
 // Стратегическое состояние одной стороны, ведомой ИИ (P5: ai[2]).
@@ -503,10 +521,14 @@ struct SimState {
     // 1000 = 1 тик buildProgress). Целочисленно для детерминизма.
     std::vector<std::pair<int, int>> buildHelperFrac;
 
+    // [ОТСТУПЛЕНИЕ ОТ ОРИГИНАЛА / АРХИТЕКТУРНАЯ ПРЕДПОСЫЛКА] В оригинале
+    // все снаряды и длительные эффекты делили общий пул BULL[24]. В порте
+    // лимит 24 сознательно не воспроизводится: effects и spellFields не
+    // ограничены по числу активных записей.
     // Летящие снаряды (визуальные, на игру не влияют).
     std::vector<ShotEffect> effects;
 
-    // Площадные заклинания и «дальнее зрение» (для раскрытия тумана).
+    // Длительные поля заклинаний (смерч).
     std::vector<SpellField> spellFields;
     int revealX = -1;
     int revealY = -1;
@@ -798,6 +820,25 @@ bool orderRaise(SimState& state, const Content& content, int casterId,
 bool orderSpell(SimState& state, const Content& content, int casterId,
                 int spellId, int targetUnitId, int tx, int ty,
                 std::string* reason = nullptr);
+
+// Ручной приказ дальнего заклинания.
+//
+// Если цель уже в радиусе, заклинание применяется сразу (как orderSpell).
+// Если цель дальше, приказ запоминается в UnitState::pendingSpell*, маг
+// идёт к клетке цели и применяет заклинание при входе в радиус. Мана
+// списывается только в момент фактического каста. «Смерч» (14) перед
+// созданием ждёт такт (state.tick & 7) == 0, как в оригинале; этим же
+// путём пользуется ИИ.
+//
+// Вход: state; content; casterId; spellId; targetUnitId — id цели-юнита
+//   или -1; tx,ty — клетка для точечных заклинаний.
+// Выход: true, если каст выполнен или приказ подхода принят.
+bool orderSpellManual(SimState& state, const Content& content, int casterId,
+                      int spellId, int targetUnitId, int tx, int ty,
+                      std::string* reason = nullptr);
+
+// Снимает только отложенный ручной каст (не трогая движение и действие).
+void cancelPendingSpell(UnitState& u);
 
 // Лесная клетка? По terrain.json лес — тайлы 61..63 (непроходимые).
 //

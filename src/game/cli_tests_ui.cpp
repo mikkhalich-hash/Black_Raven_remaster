@@ -1100,6 +1100,31 @@ int run_end(br::Content& content, std::uint32_t simSeed) {
         if (!br::finalCampaignVictory(content, br::MissionOutcome::Lose)) ++ok;
         content.levelFile = saved;
     }
+    // Победа в 16-й миссии кунгов: это общий обработчик завершения сессии,
+    // в том числе после «Продолжить/Загрузить». Он обязан открыть 17-ю
+    // миссию, запомнить место и сохранить прогресс.
+    {
+        br::CampaignProgress progress;
+        progress.humanUnlocked = 17;
+        progress.kungUnlocked = 16;
+        progress.lastCampaign = "human";
+        progress.lastLevel = 16;
+        br::applyCampaignWin(progress, "kung", 16);
+        ++total;
+        if (progress.kungUnlocked == 17 && progress.humanUnlocked == 17 &&
+            progress.lastCampaign == "kung" && progress.lastLevel == 17)
+            ++ok;
+        const std::string progressPath =
+            br::testTempPath("end_progress.json");
+        const bool saved = br::saveProgress(progressPath, progress);
+        br::CampaignProgress loaded;
+        br::loadProgress(progressPath, loaded);
+        ++total;
+        if (saved && loaded.kungUnlocked == 17 &&
+            loaded.humanUnlocked == 17 && loaded.lastCampaign == "kung" &&
+            loaded.lastLevel == 17)
+            ++ok;
+    }
     // Финал: остаточные клики во время загрузки и в начале титров не
     // должны закрывать заставку. Кадры титров здесь не нужны: пустой
     // манифест заставляет runFinale идти резервной отрисовкой.

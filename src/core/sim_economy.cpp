@@ -43,6 +43,23 @@ bool isMineTile(const Content& content, const MapData& map, int x, int y) {
 
 namespace {
 
+// Рабочий с грузом, которому некуда его нести, должен стоять. Оставлять
+// UnitAction::Harvest нельзя: рендер использует для Harvest шаговые кадры,
+// и спрайт начинает «маршировать» на месте. Фазу 2 и harvestX/Y сохраняем:
+// когда склад появится, рабочий сам продолжит доставку.
+void waitWithCargoForDropoff(UnitState& u) {
+    u.harvestPhase = 2;
+    u.harvestTimer = 0;
+    u.action = UnitAction::Idle;
+    u.attackPhase = 0;
+    u.attackTicksLeft = 0;
+    u.path.clear();
+    u.pathIndex = 0;
+    u.targetX = -1;
+    u.targetY = -1;
+    u.timer = 0;
+}
+
 // Ищет ближайшую подходящую клетку карты в радиусе.
 //
 // logic: перебор по расширяющимся квадратам, возвращается первая
@@ -945,7 +962,7 @@ bool orderDeliverCargo(SimState& state, const Content& content, int unitId) {
     if (!findNearestDropoff(state, content, u->owner, u->x / kCellUnits,
                             u->y / kCellUnits, isGold, &bx, &by, &bsize,
                             /*requireAccess=*/true)) {
-        u->action = UnitAction::Idle;
+        waitWithCargoForDropoff(*u);
         return true;
     }
     BuildingState b;
@@ -1317,8 +1334,9 @@ void updateHarvest(SimState& state, const Content& content,
                 state, content, u.owner, u.x / kCellUnits, u.y / kCellUnits,
                 u.harvestMine, &bx, &by, &bsize, /*requireAccess=*/true);
             if (!found) {
-                // Приёмника нет: стоим с грузом, приказ не теряем.
-                u.harvestTimer = 50;
+                // Приёмника нет: переходим в ожидание с грузом, не оставляя
+                // действие Harvest (иначе спрайт «марширует» на месте).
+                waitWithCargoForDropoff(u);
                 continue;
             }
             if (trace)
@@ -1361,12 +1379,8 @@ void updateHarvest(SimState& state, const Content& content,
                 /*requireAccess=*/u.action != UnitAction::Move);
             if (!found) {
                 // Склада нет (главное/лесопилка уничтожены): стоим с грузом,
-                // не изображая бесконечную ходьбу на месте.
-                u.action = UnitAction::Idle;
-                u.path.clear();
-                u.pathIndex = 0;
-                u.targetX = -1;
-                u.targetY = -1;
+                // не изображая бесконечную ходьбу/рубку на месте.
+                waitWithCargoForDropoff(u);
                 continue;
             }
 

@@ -338,6 +338,11 @@ tl::expected<void, LoadError> saveGame(const SimState& state,
         put(o, "drops", jnum(f.drops));
         put(o, "vx", jnum(f.vx));
         put(o, "vy", jnum(f.vy));
+        put(o, "px", jnum(f.px));
+        put(o, "py", jnum(f.py));
+        put(o, "pvx", jnum(f.pvx));
+        put(o, "pvy", jnum(f.pvy));
+        put(o, "phase", jnum(f.phase));
         fields.arr.push_back(std::move(o));
     }
     put(payload, "spellFields", std::move(fields));
@@ -914,6 +919,16 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             u.attackTicksLeft = getInt(o, "phaseTicks");
             u.retaliateId = getInt(o, "retaliate", -1);
             u.raiseTargetId = getInt(o, "raise", -1);
+            u.pendingSpellId = getInt(o, "pendingSpell", -1);
+            u.pendingSpellTargetId =
+                getInt(o, "pendingSpellTarget", -1);
+            u.pendingSpellX = getInt(o, "pendingSpellX", -1);
+            u.pendingSpellY = getInt(o, "pendingSpellY", -1);
+            if (u.pendingSpellId >= 0 &&
+                (u.pendingSpellId < 10 || u.pendingSpellId > 21 ||
+                 u.pendingSpellX < 0 || u.pendingSpellY < 0 ||
+                 u.pendingSpellX >= w || u.pendingSpellY >= h))
+                cancelPendingSpell(u);
             u.idleStepsLeft = getInt(o, "idleSteps");
             u.idlePause = getInt(o, "idlePause");
             u.idleStep = getInt(o, "idleStep");
@@ -1169,6 +1184,20 @@ tl::expected<void, LoadError> loadGame(SimState& outState,
             f.drops = getInt(o, "drops", 4);
             f.vx = getInt(o, "vx", 0);
             f.vy = getInt(o, "vy", 0);
+            f.px = getInt(o, "px", -1);
+            f.py = getInt(o, "py", -1);
+            f.pvx = getInt(o, "pvx", 0);
+            f.pvy = getInt(o, "pvy", 0);
+            f.phase = getInt(o, "phase", 0);
+            // Старый сейв без пиксельных координат: смерч продолжает
+            // жизнь из центра клетки, без дрейфа (vx/vy — старые поля).
+            if (f.px < 0 || f.py < 0) {
+                f.px = f.x * kCellUnits + kCellUnits / 2;
+                f.py = f.y * kCellUnits + kCellUnits / 2;
+                f.pvx = 0;
+                f.pvy = 0;
+                f.phase = 0;
+            }
             state.spellFields.push_back(f);
         }
     }

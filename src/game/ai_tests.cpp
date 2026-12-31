@@ -1017,6 +1017,27 @@ int runAIMageSpellTests(Content& content, std::uint32_t simSeed) {
               mage && field && mage->mana == 80 && hasEvent(w.sim, "смерч"));
     }
 
+    // C2. Смерч ИИ ждёт такт TIC & 7, не создавая поле заранее.
+    {
+        World w = makeWorld(3, 2);
+        const int mageId =
+            addUnit(w.sim, 1, 15, 20, 20, AiRole::WizardGuard, 120);
+        addUnit(w.sim, 0, 3, 26, 20, AiRole::Guard, 0);
+        w.sim.rebuildOccupancy();
+        w.sim.tick = 1;
+        updateAI(w.sim, w.c);
+        const UnitState* mage = w.sim.findUnit(mageId);
+        check("WizardGuard ждёт такт смерча, поле не создано",
+              mage && mage->pendingSpellId == 14 && mage->mana == 120 &&
+                  w.sim.spellFields.empty());
+        w.sim.tick = 8;
+        updateManualSpells(w.sim, w.c);
+        mage = w.sim.findUnit(mageId);
+        check("WizardGuard кастует смерч после такта TIC & 7",
+              mage && mage->pendingSpellId < 0 && mage->mana == 80 &&
+                  !w.sim.spellFields.empty());
+    }
+
     // D. Призыв ур. 3: WizardGuard и maxWizard>=3.
     {
         World w = makeWorld(3, 3);

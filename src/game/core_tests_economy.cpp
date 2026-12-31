@@ -144,6 +144,102 @@ void runCoreEconomyTests(Content& content, std::uint32_t simSeed,
         }
     }
 
+    // 14а. Рабочий закончил рубку, когда склада нет: остаётся с грузом в
+    // ожидании (не в Harvest — иначе спрайт «марширует»), а после постройки
+    // лесопилки сдаёт груз. Проверяем крестьянина и ИИ-пеона.
+    {
+        for (int side = 0; side < 2; ++side) {
+            Content flat = content;
+            flat.map.width = 16;
+            flat.map.height = 16;
+            flat.map.tiles.assign(16 * 16, 1);
+            flat.map.tiles[5 * 16 + 7] = 62;   // дерево в (7,5)
+            flat.map.units.clear();
+            flat.map.triggers.clear();
+            flat.map.zones.clear();
+            flat.buildings.clear();
+
+            SimState sim = initSim(
+                flat, simSeed + 0x14A0u + std::uint32_t(side));
+            sim.units.clear();
+            sim.buildings.clear();
+            sim.aiEnabled = 0;
+            sim.playerSide = 0;
+
+            UnitState worker;
+            worker.id = sim.nextUnitId++;
+            worker.type = (side == 0) ? 0 : 9;
+            worker.owner = side;
+            worker.x = 6 * kCellUnits + kCellUnits / 2;
+            worker.y = 5 * kCellUnits + kCellUnits / 2;
+            worker.hp = 50;
+            worker.alive = true;
+            sim.units.push_back(worker);
+            sim.rebuildOccupancy();
+
+            const int workerId = worker.id;
+            const int woodIdx = flat.resources.woodIndex;
+            const int woodBefore = sim.pools[side].amount(side, woodIdx);
+            const bool ordered =
+                orderHarvestAt(sim, flat, workerId, 7, 5, false);
+            for (int t = 0; t < 600; ++t) {
+                stepSim(sim, flat);
+                applyFelledTrees(sim, flat);
+                const UnitState* cur = sim.findUnit(workerId);
+                if (cur && cur->carryAmount > 0) break;
+            }
+            const UnitState* cur = sim.findUnit(workerId);
+            const std::string who = (side == 0) ? "крестьянин" : "пеон";
+            runner.check(
+                "добыча: без склада " + who +
+                    " закончил рубку и ждёт с грузом",
+                ordered && cur &&
+                    cur->carryAmount == flat.resources.woodPerTrip &&
+                    cur->harvestPhase == 2 &&
+                    cur->action == UnitAction::Idle &&
+                    !cur->movedThisTick && cur->harvestX == 7 &&
+                    cur->harvestY == 5);
+
+            const int px = cur ? cur->x : 0;
+            const int py = cur ? cur->y : 0;
+            bool stayed = true;
+            for (int t = 0; t < 60; ++t) {
+                stepSim(sim, flat);
+                applyFelledTrees(sim, flat);
+                const UnitState* now = sim.findUnit(workerId);
+                if (!now || now->action != UnitAction::Idle ||
+                    now->harvestPhase != 2 || now->carryAmount <= 0 ||
+                    now->x != px || now->y != py || !now->path.empty() ||
+                    now->targetX >= 0 || now->targetY >= 0) {
+                    stayed = false;
+                    break;
+                }
+            }
+            runner.check(
+                "добыча: без склада " + who +
+                    " стоит с грузом, а не марширует",
+                stayed);
+
+            const int sawmillId = debugBuildBuilding(
+                sim, flat, side, (side == 0) ? 2 : 12, 11, 10);
+            bool delivered = false;
+            for (int t = 0; t < 400; ++t) {
+                stepSim(sim, flat);
+                applyFelledTrees(sim, flat);
+                if (sim.pools[side].amount(side, woodIdx) > woodBefore) {
+                    delivered = true;
+                    break;
+                }
+            }
+            const UnitState* after = sim.findUnit(workerId);
+            runner.check(
+                "добыча: без склада " + who +
+                    " сдал груз после постройки лесопилки",
+                sawmillId >= 0 && delivered && after &&
+                    after->carryAmount == 0);
+        }
+    }
+
     // 15. Ближайший склад: лесопилка ближе главного здания.
     {
         SimState sim = initSim(content, simSeed);

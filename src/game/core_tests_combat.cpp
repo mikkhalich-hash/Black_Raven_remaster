@@ -123,14 +123,15 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
         }
     }
 
-    // 24. Катапульта разрушает частокол в зоне 3x3.
+    // 24. Катапульта разрушает частокол в зоне 3x3; проверяем не только
+    // распространённый тайл 66, но и другие секции забора (67/68).
     {
         Content catContent = content;
         catContent.map.width = 20;
         catContent.map.height = 20;
         catContent.map.tiles.assign(20 * 20, 1);
-        catContent.map.tiles[10 * 20 + 10] = 66;
-        catContent.map.tiles[10 * 20 + 11] = 66;
+        catContent.map.tiles[10 * 20 + 10] = 68;
+        catContent.map.tiles[10 * 20 + 11] = 67;
 
         SimState sim = initSim(catContent, simSeed);
         sim.units.clear();
@@ -168,7 +169,7 @@ void runCoreCombatTests(Content& content, std::uint32_t simSeed,
               (catContent.map.tile(10, 10)) == 1 &&
                   sim.grid.free(10, 10));
         runner.check("катапульта: соседняя секция получила 1 удар",
-              (catContent.map.tile(11, 10)) == 66 &&
+              (catContent.map.tile(11, 10)) == 67 &&
                   !sim.grid.free(11, 10));
     }
 

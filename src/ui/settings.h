@@ -136,6 +136,10 @@ bool saveSettings(const std::string& path, const GameSettings& settings);
 // Прогресс кампании (progress.json).
 void loadProgress(const std::string& path, CampaignProgress& out);
 bool saveProgress(const std::string& path, const CampaignProgress& progress);
+// Засчитывает победу в JSON-миссии: открывает следующую и запоминает место.
+// Вызывается общим обработчиком завершения сессии в main.cpp.
+void applyCampaignWin(CampaignProgress& progress, const std::string& campaign,
+                      int levelNumber);
 
 // Применяет громкости к проигрывателям (nullptr допустим).
 void applySettings(const GameSettings& settings, MusicPlayer* music,
